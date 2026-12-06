@@ -141,7 +141,7 @@ normalnie (serwer tylko ostrzega w logach). Włącza się dopiero po ustawieniu 
    DB_LOG_HOST=portfolio_db
    DB_LOG_PORT=3306
    DB_LOG_USER=39790326_temp
-   DB_LOG_PASSWORD=Mar2chewka1
+   DB_LOG_PASSWORD=<haslo_do_bazy>
    DB_LOG_DATABASE=39790326_temp
    EOF
    ```
