@@ -38,15 +38,12 @@ SS = 1 if args.draft else 2
 SCALE = 1.1172780075794888
 GAME_FROM_SOURCE = Matrix.Translation((0, 0.0983499447, 0.0341188788)) @ Matrix.Scale(SCALE, 4)
 
-# Mk IIa miał kółko ogonowe stałe; plan G2c chowa je dla czystej sylwetki. True przywraca je bez innych zmian.
-TAILWHEEL = False
-
 # etykiety części (atrybut ścian `part`)
-FUS, WING, STAB, RUD, FRAME, EXHAUST, MAST, GUN, SPINNER, BLADE, WELL, TAILCAP, PIT, PILOT, WHEEL, PLATE = range(16)
-SKIN = (FUS, WING, STAB, RUD, FRAME, EXHAUST, SPINNER, WELL, TAILCAP, PLATE)
+FUS, WING, STAB, RUD, FRAME, EXHAUST, MAST, GUN, SPINNER, BLADE, WELL, PIT, PILOT, WHEEL, PLATE = range(15)
+SKIN = (FUS, WING, STAB, RUD, FRAME, EXHAUST, SPINNER, WELL, PLATE, WHEEL)
 WING_CUT_X = 2.9  # podział na wing_L/R_outer (urywane w G5)
 
-# węzły źródła wg części; numery z eksportu Sketchfaba, podwozie i koła pominięte świadomie
+# węzły źródła wg części; numery z eksportu Sketchfaba, podwozie główne pominięte świadomie
 NODES = {
     FUS: (162, 134, 230, 232),
     WING: (166, 128, 130, 146, 212, 228),
@@ -59,7 +56,7 @@ NODES = {
     PLATE: (168, 170),  # klapki na burtach kadłuba
     BLADE: (150,),
     SPINNER: (160,),
-    WHEEL: (140, 194, 196) if TAILWHEEL else (),
+    WHEEL: (140, 194, 196),  # kółko ogonowe: w Mk IIa stałe
 }
 GLASS = (138, 172, 174, 226)
 WELL_C, WELL_R = (1.6215, 1.6615), 0.3235  # środek (|x|, z) i promień wnęki koła
@@ -91,31 +88,18 @@ def build(src):
         pk.drop_custom_normals(o)
         pk.weld(o, 1e-4)
 
-    # --- wnęki kół i kółka ogonowego: gładkie płaty w głębi wycięte, otwory zasklepione na wysokości poszycia ---
-    caps, outlines = [], {}
-
-    def close(o, part, inside, down):
-        lab = pk.smooth_patches(o)
-        c, _ = pk.face_centers(o)
-        gone = []
-        for k in range(lab.max() + 1):
-            f = np.flatnonzero(lab == k)
-            if len(f) < 100 and inside(c[f].min(0), c[f].max(0)):
-                gone += f.tolist()
-        pk.delete_faces(o, gone)
-        faces, outlines[part] = pk.fill_loops(o, inside, lambda c: down)
-        cap = pk.separate(o, faces, "cap")
-        use(cap, part, plain)
-        caps.append(cap)
-        print("INFO wnęka", part, "wycięte ściany", len(gone), "łaty", len(outlines[part]))
-
+    # --- wnęki kół: gładkie płaty w głębi wycięte, otwory zasklepione na wysokości poszycia ---
     def wheel_well(lo, hi):
         a, b = sorted((abs(lo[0]), abs(hi[0])))
         return a > 0.6 and b < 1.98 and lo[2] > 1.3 and hi[2] < 2.06 and hi[1] < -0.3
 
-    close(node(166), WELL, wheel_well, (0, -1, 0))
-    if not TAILWHEEL:
-        close(node(162), TAILCAP, lambda lo, hi: hi[1] < -0.06 and lo[2] > -3.56 and hi[2] < -3.30 and hi[0] < 0.05, (0, -1, 0))
+    wing = node(166)
+    lab = pk.smooth_patches(wing)
+    c, _ = pk.face_centers(wing)
+    inner = [f for f in (np.flatnonzero(lab == k) for k in range(lab.max() + 1)) if len(f) < 100 and wheel_well(c[f].min(0), c[f].max(0))]
+    pk.delete_faces(wing, np.concatenate(inner).tolist())
+    faces, outlines = pk.fill_loops(wing, wheel_well, lambda c: (0, -1, 0))
+    cap = use(pk.separate(wing, faces, "cap"), WELL, plain)
 
     # --- wnętrze kabiny: zostaje to, co widać przez szyby ---
     pit = [o for o in src.values() if o.name not in {f"Object_{i}" for i in GLASS} and o not in plane and o.data.materials and o.data.materials[0].name.startswith("Cabin")]
@@ -158,7 +142,7 @@ def build(src):
             le = max((hit((s * x, y, 4), (0, 0, -1)) for y in np.linspace(-0.6, 0.1, 71)), key=lambda p: p.z if p else -9)
             muzzles[f"mg303_{side}{k}"] = tuple(le)
     print("INFO lufy", {k: tuple(round(float(q), 3) for q in v) for k, v in muzzles.items()})
-    full = pk.join(plane + caps + [pit] + crew, "full")
+    full = pk.join(plane + [cap, pit] + crew, "full")
     for o in [o for o in bpy.data.objects if o not in (full, glass)]:
         bpy.data.objects.remove(o)
     donor.restrict(full)
@@ -181,8 +165,8 @@ hidden = ~pk.seen_from_outside(full, faces, 40)
 print("INFO ścian niewidocznych z zewnątrz", int(hidden.sum()), "z", len(faces))
 pk.pack_atlas(
     full,
-    (WELL, TAILCAP, PILOT),
-    {PIT: 0.32, PILOT: 0.5, BLADE: 0.5, MAST: 0.5, EXHAUST: 0.7, SPINNER: 0.8},
+    (WELL, PILOT),
+    {WHEEL: 0.6, PIT: 0.32, PILOT: 0.5, BLADE: 0.5, MAST: 0.5, EXHAUST: 0.7, SPINNER: 0.8},
     margin=0.0012,
     hidden=hidden,
 )
@@ -194,12 +178,8 @@ print("INFO nałożone wyspy UV: %.2f %% pola" % (100 * sk.overlap()))
 
 def wells():
     """Schowane podwozie: osłona goleni z połową koła, za jej krawędzią odsłonięta opona, jak w prawdziwym Mk II."""
-    for q in outlines[WELL]:
+    for q in outlines:
         sk.contour([WING, WELL], q, 0.012, 0.003)
-    for q in outlines.get(TAILCAP, ()):
-        sk.contour([FUS, TAILCAP], q, 0.009, 0.002)
-    if not TAILWHEEL:
-        sk.line([TAILCAP], (0, 0, 0), (1, 0, 0), None, 0.008, 0.002)
     i = sk.select([WELL])
     dx, dz = np.abs(sk.p[i, 0]) - WELL_C[0], sk.p[i, 2] - WELL_C[1]
     d = np.hypot(dx, dz)
@@ -243,17 +223,17 @@ def paint():
         a[under[ok]] = a[src_i]
     col = source.copy()
     ao[under[ok]] = 1
-    drawn = np.isin(part, (WELL, TAILCAP, PILOT))  # bez tekstury źródłowej
-    skin = np.isin(part, (FUS, WING, STAB, RUD, FRAME, WELL, TAILCAP, MAST, PLATE))
+    drawn = np.isin(part, (WELL, PILOT))  # bez tekstury źródłowej
+    skin = np.isin(part, (FUS, WING, STAB, RUD, FRAME, WELL, MAST, PLATE))
     mixin = lambda a, tint: col * (1 - np.clip(a, 0, 1)[:, None]) + np.asarray(tint, np.float32) * np.clip(a, 0, 1)[:, None]
 
     # --- klapy wnęk w barwie spodu ---
     belly = source[(part == WING) & (n[:, 1] < -0.9) & (ax > 0.6) & (ax < 2.0) & (ao > 0.9)]
-    col[drawn & (part != PILOT)] = np.median(belly, 0)
+    col[part == WELL] = np.median(belly, 0)
     i, door, tyre, hub, gap = well
     for m, tint in ((tyre, srgb(34, 33, 32)), (hub, srgb(96, 100, 100)), (gap, srgb(14, 14, 14))):
         col[i[m]] = tint
-    col[drawn & (part != PILOT)] *= (1 + 0.16 * (coarse - 0.5) + 0.12 * (mid - 0.5))[drawn & (part != PILOT), None]
+    col[part == WELL] *= (1 + 0.16 * (coarse - 0.5) + 0.12 * (mid - 0.5))[part == WELL, None]
 
     # --- odpryski źródła: jasne plamy o wysokim metalu; reszta to matowa farba ---
     chips = smoothstep(0.34, 0.60, spec[:, 2]) * np.isin(part, (FUS, WING, STAB, RUD, FRAME, SPINNER, MAST, PLATE))

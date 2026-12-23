@@ -11,5 +11,5 @@ Wynik i pomiary: `docs/grafika-v2-blender.md`, sekcja „Wynik G2c”. Tu tylko 
   Przez to przez chwilę „winne” były szyby. Pozę ustawiać na sztywno, punkt odniesienia mierzyć na początku i na końcu;
   z 300 m szum sięga 20–40 %.
 - **Numery węzłów źródła** (`Object_162` = kadłub, `Object_166` = skrzydło) są opisane w `NODES` w `spitfire.py`.
-- Kółko ogonowe Mk IIa było stałe; schowane na życzenie planu, przełącznik `TAILWHEEL`.
+- Kółko ogonowe zostaje widoczne w locie: w Mk IIa było stałe (decyzja usera, wbrew pierwotnemu planowi).
 - `packages/client/src/combatant.ts` nie jest nigdzie importowany (pozostałość po SP) — do usunięcia przy refaktorze.

@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
-**Status: G0 ukończone 2026-12-23; G2a (Bf 109), G2b (Zero) i G2c (Spitfire) zrobione 2026-12-23, wszystkie trzy
-czekają na akceptację zrzutów przez usera. Następny etap: G1 (las).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+**Status: G0, G2a (Bf 109) i G2b (Zero) ukończone i zaakceptowane 2026-12-23; G2c (Spitfire) zrobione 2026-12-23,
+czeka na akceptację zrzutów przez usera. Następny etap: G1 (las).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -180,7 +180,7 @@ Decyzje i pułapki:
 
 Powtórzenie pomiaru: `node tools/gfx-shots.mjs --out <katalog> [--igpu --ms] [--brzeg]` (ok. 10 s na samolot).
 
-### G2a — Bf 109: detal (zrobione, czeka na akceptację)
+### G2a — Bf 109: detal (ukończone)
 
 **Powód (user, 2026-12-23):** „grafiki samolotów są zbyt uproszczone, zwłaszcza bf109". Zbliżenia
 (`node tools/gfx-shots.mjs --shots detal`) i tekstury źródłowe pokazują, że to wada modelu:
@@ -228,7 +228,7 @@ z kamery pościgowej (16 m); brak migotania drobnych linii z 100–300 m (mipmap
 
 | Kryterium | Wynik |
 | --------- | ----- |
-| Akceptacja zrzutów | ⏳ user |
+| Akceptacja zrzutów | ✅ user, 2026-12-23 |
 | Blachy i nity z kamery pościgowej | ⚠️ linie blach czytelne; pojedynczych nitów z 16 m nie widać (piksel to ok. 2 cm), widać je z bliska |
 | Migotanie linii | ✅ na poziomie dawnego modelu, z daleka niższe niż Spitfire (tabela niżej) |
 | Budżet §4 | ✅ 30,7 / 6,9 / 1,4 tys. trójkątów, 1,31 MB (było 374 tys. i 2,72 MB) |
@@ -263,7 +263,7 @@ Decyzje i pułapki:
   krzyż i żółć znikały. Musi być `False`.
 - Dwa równoczesne uruchomienia `gfx-shots` trafiają w ten sam serwer Vite i mierzą to samo; tylko po kolei.
 
-### G2b — Zero: detal i malowanie z 1940 r. (zrobione, czeka na akceptację)
+### G2b — Zero: detal i malowanie z 1940 r. (ukończone)
 
 1. Linie blach i nity tym samym skryptem co w G2a.
 2. Jasny szarozielony, czarna osłona silnika, hinomaru bez białej obwódki, mniej odprysków (D4).
@@ -285,7 +285,7 @@ Decyzje i pułapki:
 
 | Kryterium | Wynik |
 | --------- | ----- |
-| Akceptacja zrzutów | ⏳ user |
+| Akceptacja zrzutów | ✅ user, 2026-12-23 |
 | Malowanie z 1940 r. (D4) | ✅ szarozielony, czarna osłona silnika, hinomaru bez obwódki, nieliczne odpryski |
 | Zbiornik | ✅ wycięty, brzuch i wnęki kół zasklepione |
 | Blachy z kamery pościgowej | ⚠️ jak w G2a: linie czytelne, pojedyncze nity dopiero z bliska |
@@ -325,7 +325,7 @@ Decyzje i pułapki:
 
 ### G2c — Spitfire: poprawki (zrobione, czeka na akceptację)
 
-1. Schowane kółko ogonowe, zamknięte wnęki kół, lepsze śmigło z tarczą rozmycia, pilot.
+1. Kółko ogonowe zostaje (decyzja usera: w Mk IIa było stałe), zamknięte wnęki kół, lepsze śmigło z tarczą rozmycia, pilot.
 2. Scalenie 120 meshy, WebP + Draco, LOD-y. Widoczne z zewnątrz wnętrze kabiny zostaje, upraszczamy tylko
    to, czego nie widać. Detal blach i nitów nie może ucierpieć.
 3. Sprzątanie `plane-mesh.ts`: znikają `fixEulerDeg`, wzorce podwozia i `propAxisFromGeometry`.
@@ -348,9 +348,9 @@ Decyzje i pułapki:
 | Akceptacja zrzutów | ⏳ user |
 | Detal bez strat | ✅ mapy źródła przepieczone w tej samej gęstości (179 px/m, było 184); linie blach czytelniejsze, bo rowki są przyciemnione |
 | Oznaczenia, godło, numery | ✅ skrypt porównuje teksele ze źródłem: zachowane w 100 % |
-| Kółko ogonowe, wnęki | ✅ schowane i zasklepione; na klapach osłona goleni i odsłonięta część opony |
+| Wnęki kół | ✅ zasklepione; na klapach osłona goleni i odsłonięta część opony |
 | Migotanie linii | ❌ z 100–300 m wyższe niż w starym modelu (tabela niżej) |
-| Budżet §4 | ✅ 31,4 / 7,1 / 1,4 tys. trójkątów, 1,42 MB (było 34,7 tys. widocznych i 15,6 MB) |
+| Budżet §4 | ✅ 32,5 / 7,1 / 1,4 tys. trójkątów, 1,41 MB (było 34,7 tys. widocznych i 15,6 MB) |
 | Draw calle | ✅ 6 w locie (7 podczas rozpędzania śmigła); cała klatka w ujęciu z góry 143 → 39 |
 | Położenie ±2 cm, błysk z luf | ✅ `scripts/plane-models.test.ts`, teraz dla trzech samolotów |
 | Radeon z procesora, 1600×900, z bliska | 68 ms, z tego 29 ms las (jak Zero w G2b); starego modelu nie mierzono |
@@ -360,7 +360,7 @@ Migotanie w ‰ pikseli samolotu, w tej samej pozie co w G2a:
 | | 16 m | 100 m | 200 m | 300 m |
 | -- | -- | -- | -- | -- |
 | Spitfire przed | 3,8 | 18 | 54 | 87 |
-| Spitfire po | 6,0 | 31 | 112 | 214 |
+| Spitfire po | 6,3 | 29 | 122 | 164 |
 | Zero (G2b) | 5,0 | 31 | 98–109 | 85–96 |
 
 Z 300 m samolot ma kilkadziesiąt pikseli i powtórzony pomiar różni się sam od siebie o 20–40 %. Kolejne wyłączenia
@@ -372,8 +372,8 @@ Jak powstaje model: `blender --background --python-exit-code 1 --python tools/bl
 `-- --draft` ok. 35 s). Źródła leżą w `assets-src/spitfire/`. Pobieranie trzech samolotów: 22 → 4,2 MB.
 
 Decyzje i pułapki:
-- **Kółko ogonowe Mk IIa było w rzeczywistości stałe.** Schowane zgodnie z planem; `TAILWHEEL = True` w skrypcie
-  przywraca je razem z otworem w kadłubie.
+- **Kółko ogonowe widać w locie celowo**: w Mk IIa było stałe. Pierwotny plan je chował, user zdecydował inaczej
+  2026-12-23. Na LOD2 znika.
 - **Malowanie zostaje ze źródła**, inaczej niż w Bf 109 i Zero. Skrypt przepieka trzy mapy (barwa, metal i szorstkość,
   normalne przeliczone na nową styczną), a dorysowuje klapy, okopcenia, wydechy, łopaty i przygaszoną zieleń kabiny.
 - **Farba jest teraz matowa**: źródło miało szorstkość ok. 0,3 i trochę metalu, więc Spitfire świecił jak plastik.
