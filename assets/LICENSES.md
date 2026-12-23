@@ -5,7 +5,7 @@ w którym trafia do repo (niezmiennik nr 8 z CLAUDE.md).
 
 | Plik w `assets/` | Nazwa / autor | Źródło (URL) | Licencja | Zmiany |
 | ---------------- | ------------- | ------------ | -------- | ------ |
-| `models/spitfire/` | Supermarine Spitfire Mk.IIa / barking_dogo | https://sketchfab.com/3d-models/supermarine-spitfire-mkiia-a49be5ab6d624e75b55231948a31b1b3 | CC-BY 4.0 | auto-skala do rozpiętości i reorientacja osi przy imporcie (kod, nie plik) |
+| `models/spitfire/` | Supermarine Spitfire Mk.IIa / barking_dogo | https://sketchfab.com/3d-models/supermarine-spitfire-mkiia-a49be5ab6d624e75b55231948a31b1b3 | CC-BY 4.0 | przeróbka w Blenderze do `spitfire-v2.glb` (skrypt `tools/blender/spitfire.py`, grafika v2 G2c): bez podwozia i kółka ogonowego, wnęki zasklepione; tekstury autora przepieczone do jednego atlasu 2K (oznaczenia bez zmian), rowki przyciemnione, farba matowa, okopcenia, wydechy i łopaty śmigła przemalowane; przezroczyste szyby, pilot, tarcza śmigła; 120 siatek scalonych, 3 poziomy LOD. Źródło: `assets-src/spitfire/` |
 | `models/bf109/` | Messerschmitt BF 109 / Jankenstein | https://sketchfab.com/3d-models/messerschmitt-bf-109-5a14d8cc4ee14c9bbd5ba13a38f44f44 | CC-BY 4.0 | przeróbka w Blenderze do `bf109-v2.glb` (skrypt `tools/blender/bf109.py`, grafika v2 G2a): bez podwozia i z zamkniętymi wnękami kół, wydechy uproszczone; dorobione linie blach i nity, okopcenia, lufy MG FF, chwyt powietrza, zastrzały usterzenia, rurka Pitota, drut anteny, wnętrze kabiny z pilotem, tarcza śmigła; tekstury przepieczone do jednego atlasu 2K, żółć przemalowana, oznaczenia bez zmian; 3 poziomy LOD. Źródło: `assets-src/bf109/` |
 | `models/zero/` | Mitsubishi A6M2 ZERO - zeke / Savinien B. | https://sketchfab.com/3d-models/mitsubishi-a6m2-zero-zeke-d701787b75fa4c979792b0c0c14221e2 | CC-BY 4.0 | przeróbka w Blenderze do `zero-v2.glb` (skrypt `tools/blender/zero.py`, grafika v2 G2b): bez podwozia, kółka ogonowego i zbiornika podwieszanego, brzuch i wnęki zasklepione; siatka odchudzona; malowanie zrobione od nowa (szarozielone z 1940 r., czarna osłona silnika, hinomaru bez obwódki, numer na stateczniku); dorobione linie blach i nity, okopcenia, pilot, przezroczyste szyby, drut anteny, tarcza śmigła; śmigło i kołpak rozdzielone; jeden atlas 2K, 3 poziomy LOD. Źródło: `assets-src/zero/` |
 | `dogfight-splash.jpg` | Grafika promo „Dogfight" / Tatanga (własna) | — (materiał projektu) | własny (©, all rights reserved) | tło ekranu poczekalni lobby (faza 10) |
@@ -41,7 +41,7 @@ i przekonwertowane `ffmpeg` (wycinek + mono + OGG); szczegóły strojenia w `pac
 > by barking_dogo (https://sketchfab.com/barking_dogo)
 > licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
-Oryginał formuły i licencji: `assets/models/spitfire/license.txt`.
+Oryginał formuły i licencji: `assets-src/spitfire/license.txt`.
 
 **`models/bf109/`** — model 3D Messerschmitta Bf 109 (drugi samolot, faza 19b):
 

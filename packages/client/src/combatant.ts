@@ -78,7 +78,6 @@ export class Combatant {
     readonly id: number,
     readonly isPlayer: boolean,
     plane: PlaneConfig,
-    wingspanM: number,
     /** Seed (stallMachine + rozrzut) — rozróżnia strumienie losowe slotów. */
     seed: number,
   ) {
@@ -88,7 +87,7 @@ export class Combatant {
     this.demands = createPilotDemands();
     this.rng = createRng(seed ^ 0x9e37);
     // SP lata wyłącznie Spitfire'em (drugi samolot dotyczy multiplayera, faza 19b).
-    this.model = createPlaneMesh('spitfire', wingspanM);
+    this.model = createPlaneMesh('spitfire');
     this.mesh = this.model.object;
     this.mesh.visible = false;
   }

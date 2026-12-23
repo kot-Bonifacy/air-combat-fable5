@@ -58,7 +58,13 @@ zrzutów w „Wynik G2a".
 w `assets-src/zero/`: malowanie z 1940 r. (szarozielony, czarna osłona, hinomaru bez obwódki), zbiornik wycięty,
 wnęki kół zamknięte, przezroczyste szyby z pilotem, linie blach, 3 LOD-y, 164 → 37,3 tys. trójkątów, 1,44 MB.
 Wspólny kod Blendera w `planekit.py`; starej ścieżki `plane-mesh.ts` używa już tylko Spitfire. ⏳ user: akceptacja
-zrzutów w „Wynik G2b". **NASTĘPNY ETAP: G2c** (Spitfire + sprzątanie starej ścieżki), na końcu las G1.
+zrzutów w „Wynik G2b".
+**G2c (Spitfire, 2026-12-23, 832 testy zielone, sam front):** `spitfire-v2.glb` ze skryptu `tools/blender/spitfire.py`
+i źródeł w `assets-src/spitfire/`: malowanie, blachy i nity ze źródła przepieczone do atlasu 2K, farba matowa, szyby
+przezroczyste (kokpit był w modelu), pilot, wnęki i kółko ogonowe zamknięte, tarcza śmigła, 3 LOD-y, 15,6 → 1,42 MB,
+120 → 6 draw calli. Stara ścieżka w `plane-mesh.ts` usunięta (−500 linii): wszystkie samoloty idą przez `plane-lod.ts`.
+Migotanie linii z 100–300 m wyższe niż w starym modelu (szczegóły w „Wynik G2c"). ⏳ user: akceptacja zrzutów.
+**NASTĘPNY ETAP: G1** (las).
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym

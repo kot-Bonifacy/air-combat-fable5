@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
-**Status: G0 ukończone 2026-12-23; G2a (Bf 109) i G2b (Zero) zrobione 2026-12-23, oba czekają na akceptację
-zrzutów przez usera. Następny etap: G2c (Spitfire).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+**Status: G0 ukończone 2026-12-23; G2a (Bf 109), G2b (Zero) i G2c (Spitfire) zrobione 2026-12-23, wszystkie trzy
+czekają na akceptację zrzutów przez usera. Następny etap: G1 (las).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -323,7 +323,7 @@ Decyzje i pułapki:
 - Stara ścieżka w `plane-mesh.ts` obsługuje już tylko Spitfire'a; kod potrzebny wcześniej Zero (oś śmigła z geometrii,
   podwozie po materiale, naprawa `ior`) usunie G2c.
 
-### G2c — Spitfire: poprawki
+### G2c — Spitfire: poprawki (zrobione, czeka na akceptację)
 
 1. Schowane kółko ogonowe, zamknięte wnęki kół, lepsze śmigło z tarczą rozmycia, pilot.
 2. Scalenie 120 meshy, WebP + Draco, LOD-y. Widoczne z zewnątrz wnętrze kabiny zostaje, upraszczamy tylko
@@ -331,6 +331,61 @@ Decyzje i pułapki:
 3. Sprzątanie `plane-mesh.ts`: znikają `fixEulerDeg`, wzorce podwozia i `propAxisFromGeometry`.
 
 **Odbiór:** jak w G2a, bez utraty detalu względem dzisiejszych zrzutów.
+
+#### Wynik G2c (2026-12-23)
+
+| przed | po |
+| ----- | -- |
+| ![](img/grafika/g2c-przed-detal.jpg) | ![](img/grafika/g2c-po-detal.jpg) |
+| ![](img/grafika/g2c-przed-spod.jpg) | ![](img/grafika/g2c-po-spod.jpg) |
+| ![](img/grafika/g2c-przed-poscig.jpg) | ![](img/grafika/g2c-po-poscig.jpg) |
+| góra ![](img/grafika/g2c-po-gora.jpg) | nos ![](img/grafika/g2c-po-nos.jpg) |
+| kabina ![](img/grafika/g2c-po-kabina.jpg) | LOD1 z 160 m (teleobiektyw) ![](img/grafika/g2c-po-lod1.jpg) |
+| LOD2 z 620 m ![](img/grafika/g2c-po-lod2.jpg) | |
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów | ⏳ user |
+| Detal bez strat | ✅ mapy źródła przepieczone w tej samej gęstości (179 px/m, było 184); linie blach czytelniejsze, bo rowki są przyciemnione |
+| Oznaczenia, godło, numery | ✅ skrypt porównuje teksele ze źródłem: zachowane w 100 % |
+| Kółko ogonowe, wnęki | ✅ schowane i zasklepione; na klapach osłona goleni i odsłonięta część opony |
+| Migotanie linii | ❌ z 100–300 m wyższe niż w starym modelu (tabela niżej) |
+| Budżet §4 | ✅ 31,4 / 7,1 / 1,4 tys. trójkątów, 1,42 MB (było 34,7 tys. widocznych i 15,6 MB) |
+| Draw calle | ✅ 6 w locie (7 podczas rozpędzania śmigła); cała klatka w ujęciu z góry 143 → 39 |
+| Położenie ±2 cm, błysk z luf | ✅ `scripts/plane-models.test.ts`, teraz dla trzech samolotów |
+| Radeon z procesora, 1600×900, z bliska | 68 ms, z tego 29 ms las (jak Zero w G2b); starego modelu nie mierzono |
+
+Migotanie w ‰ pikseli samolotu, w tej samej pozie co w G2a:
+
+| | 16 m | 100 m | 200 m | 300 m |
+| -- | -- | -- | -- | -- |
+| Spitfire przed | 3,8 | 18 | 54 | 87 |
+| Spitfire po | 6,0 | 31 | 112 | 214 |
+| Zero (G2b) | 5,0 | 31 | 98–109 | 85–96 |
+
+Z 300 m samolot ma kilkadziesiąt pikseli i powtórzony pomiar różni się sam od siebie o 20–40 %. Kolejne wyłączenia
+pokazały, że to barwa (bez niej ok. 2–3 razy mniej), a nie szyby, normalne, połysk ani wnętrze kabiny. Kontrast
+kamuflażu i kokard jest ten sam co w źródle, doszły ciemniejsze rowki. Jeśli będzie to widać w grze, pierwszą
+gałką jest siła rowków (`0.32 * seam` w `spitfire.py`).
+
+Jak powstaje model: `blender --background --python-exit-code 1 --python tools/blender/spitfire.py` (ok. 1,5 min;
+`-- --draft` ok. 35 s). Źródła leżą w `assets-src/spitfire/`. Pobieranie trzech samolotów: 22 → 4,2 MB.
+
+Decyzje i pułapki:
+- **Kółko ogonowe Mk IIa było w rzeczywistości stałe.** Schowane zgodnie z planem; `TAILWHEEL = True` w skrypcie
+  przywraca je razem z otworem w kadłubie.
+- **Malowanie zostaje ze źródła**, inaczej niż w Bf 109 i Zero. Skrypt przepieka trzy mapy (barwa, metal i szorstkość,
+  normalne przeliczone na nową styczną), a dorysowuje klapy, okopcenia, wydechy, łopaty i przygaszoną zieleń kabiny.
+- **Farba jest teraz matowa**: źródło miało szorstkość ok. 0,3 i trochę metalu, więc Spitfire świecił jak plastik.
+- **Kokpit był w modelu od początku**, zasłaniały go nieprzezroczyste szyby. Dorobiony jest tylko pilot.
+- **Wyspy UV, których nie widać z zewnątrz, są w atlasie pomniejszone** (`hidden` w `pack_atlas`): gęstość poszycia
+  wzrosła ze 151 do 179 px/m bez kasowania siatki.
+- **Pola pod klapkami na burtach** były w źródle puste i ciemne; na LOD2 wychodziły jako kwadrat na kokardzie.
+- **Pomiar `--linie` zależy od pozy**: drugi pomiar w tej samej sesji łapie już samolot w locie. Porównując warianty,
+  trzeba pozę ustawić na sztywno i powtórzyć punkt odniesienia na końcu.
+- `plane-mesh.ts` schudł o ok. 500 linii: zniknęły `fixEulerDeg`, wzorce podwozia, `propAxisFromGeometry`, autoskala,
+  naprawa `ior` i stare śmigło. Wszystkie samoloty idą przez `plane-lod.ts`.
+- Próbne budowy Bf 109 i Zero po zmianach w `planekit.py` dają te same liczby trójkątów; ich pliki nie były ruszane.
 
 ### G1 — Las (największy zysk wydajności)
 

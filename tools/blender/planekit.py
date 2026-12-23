@@ -9,6 +9,7 @@ import os
 import bmesh
 import bpy
 import numpy as np
+from bpy_extras.mesh_utils import mesh_linked_uv_islands
 from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 
@@ -499,8 +500,11 @@ class NormalDonor:
 # --- atlas UV i wypiek map pomocniczych -------------------------------------------------------------
 
 
-def pack_atlas(o, no_source_parts, weights, margin=0.002):
-    """Druga warstwa UV `atlas`: wyspy źródłowe w jednej gęstości, części bez źródła rozwinięte od nowa."""
+def pack_atlas(o, no_source_parts, weights, margin=0.002, hidden=None):
+    """Druga warstwa UV `atlas`: wyspy źródłowe w jednej gęstości, części bez źródła rozwinięte od nowa.
+
+    `hidden` (maska ścian niewidocznych z zewnątrz) zmniejsza wyspy, których w ogóle nie widać.
+    """
     me = o.data
     uv = me.uv_layers.new(name="atlas")
     src = np.empty(len(me.loops) * 2, np.float32)
@@ -548,6 +552,10 @@ def pack_atlas(o, no_source_parts, weights, margin=0.002):
     w = np.ones(len(me.polygons), np.float32)
     for p, k in weights.items():
         w[np.rint(part) == p] = k
+    if hidden is not None:
+        for island in mesh_linked_uv_islands(me):  # całymi wyspami: różna skala w jednej wyspie by ją rozerwała
+            if hidden[island].all():
+                w[island] = 0.15
     c = c.reshape(-1, 2) * np.repeat(w, loops)[:, None]
     uv.uv.foreach_set("vector", c.ravel())
     bpy.ops.object.mode_set(mode="EDIT")
@@ -563,11 +571,12 @@ def pack_atlas(o, no_source_parts, weights, margin=0.002):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
-def source_material(name, color_img=None, spec_img=None):
+def source_material(name, color_img=None, spec_img=None, normal_img=None):
     """Materiał roboczy: wypiek wybiera, który sygnał trafia do emisji."""
     m = bpy.data.materials.new(name)
     m["color"] = color_img or ""
     m["spec"] = spec_img or ""
+    m["normal"] = normal_img or ""
     return m
 
 
@@ -595,6 +604,20 @@ def _signal_nodes(m, signal):
         a.inputs[2].default_value = (add,) * 3
         return a.outputs[0]
 
+    if signal == "src_nrm":  # mapa normalnych źródła na cieniowaniu siatki, do wypieku w stycznej atlasu
+        bsdf = N("ShaderNodeBsdfDiffuse")
+        L(bsdf.outputs[0], out.inputs[0])
+        if m.get("normal"):
+            uv = N("ShaderNodeUVMap")
+            uv.uv_map = "src"
+            t = N("ShaderNodeTexImage")
+            t.image = bpy.data.images[m["normal"]]
+            nm = N("ShaderNodeNormalMap")
+            nm.uv_map = "src"
+            L(uv.outputs[0], t.inputs[0])
+            L(t.outputs[0], nm.inputs["Color"])
+            L(nm.outputs[0], bsdf.inputs["Normal"])
+        return nt
     if signal == "pos":
         sock = remap(N("ShaderNodeNewGeometry").outputs["Position"], 0.05, 0.5)
     elif signal == "nrm":
@@ -605,6 +628,7 @@ def _signal_nodes(m, signal):
             uv.uv_map = "src"
             t = N("ShaderNodeTexImage")
             t.image = bpy.data.images[m[signal]]
+            t.interpolation = "Cubic"
             L(uv.outputs[0], t.inputs[0])
             sock = t.outputs[0]
         else:
@@ -640,8 +664,11 @@ def _signal_nodes(m, signal):
     return nt
 
 
-def bake_maps(o, res, ao_distance=0.3, margin_px=12):
-    """Zwraca słownik tablic (res, res, 3) float32; `mask` = teksele pokryte siatką."""
+def bake_maps(o, res, ao_distance=0.3, margin_px=12, source_normals=False):
+    """Zwraca słownik tablic (res, res, 3) float32; `mask` = teksele pokryte siatką.
+
+    `source_normals` dokłada `src_nrm`: mapy normalnych źródła przeliczone na styczną atlasu.
+    """
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "GPU"
@@ -658,7 +685,7 @@ def bake_maps(o, res, ao_distance=0.3, margin_px=12):
 
     def run(name, kind, samples, margin):
         for m in o.data.materials:
-            nt = _signal_nodes(m, name if kind == "EMIT" else "pos")
+            nt = _signal_nodes(m, "pos" if kind == "AO" else name)
             t = nt.nodes.new("ShaderNodeTexImage")
             t.image = img
             nt.nodes.active = t
@@ -674,6 +701,8 @@ def bake_maps(o, res, ao_distance=0.3, margin_px=12):
     for name in ("pos", "nrm", "props", "noise_a", "noise_b", "color", "spec"):
         maps[name] = run(name, "EMIT", 1 if name not in ("color", "spec") else 4, margin_px)[..., :3]
     maps["ao"] = run("ao", "AO", 48, margin_px)[..., 0]
+    if source_normals:
+        maps["src_nrm"] = run("src_nrm", "NORMAL", 4, margin_px)[..., :3] * 2 - 1
     bpy.data.images.remove(img)
     p = (maps["pos"] - 0.5) * 20
     n = maps["nrm"] * 2 - 1
@@ -903,6 +932,11 @@ class Skin:
         out[self.idx] = v
         return out.reshape((self.res, self.res) + v.shape[1:])
 
+    def source_slopes(self, limit=0.6):
+        """Nachylenia (x, y) mapy normalnych źródła w stycznej atlasu; poza siatką zero."""
+        n = self.maps["src_nrm"]
+        return [np.where(self.valid, np.clip(n[..., k] / np.maximum(n[..., 2], 0.2), -limit, limit), 0) for k in (0, 1)]
+
     def normal_map(self, strength=2.0):
         """Normalne w przestrzeni stycznej z wysokości [m] i skali UV liczonej z mapy pozycji."""
         h = self.image(self.height)
@@ -916,6 +950,9 @@ class Skin:
             same = (fwd(part) == part) & (back(part) == part)
             ok = self.valid & fwd(self.valid) & back(self.valid) & same & (step > 1e-5) & (step < 0.05)
             out.append(np.where(ok, (fwd(h) - back(h)) / np.where(ok, step, 1), 0) * strength)
+        if "src_nrm" in self.maps:  # nachylenia ze źródła dodają się do rowków i nierówności z wysokości
+            for k, a in enumerate(self.source_slopes()):
+                out[k] = out[k] - a
         n = np.stack([-out[0], -out[1], np.ones_like(h)], -1)
         return n / np.linalg.norm(n, axis=-1, keepdims=True)
 
@@ -1187,6 +1224,7 @@ def export_plane(
                 prepare(rest, lod)
             decimate(halves["b"], spec["blades"])
             decimate(rest, spec["tris"])
+            rest.data.validate()  # silne uproszczenie zostawia zdublowane ściany
             m = join([rest, halves["b"]], "lod")
             smooth(m, spec["angle"])
             if normals:

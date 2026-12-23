@@ -53,7 +53,7 @@ const PLACEMENT_HALF_M = 3_000;
 const FOREST_SEED = 0x0f0235;
 
 const UP = new Vector3(0, 1, 0);
-/** Powyżej tego ior to artefakt eksportu/kompresji (jak w plane-mesh.ts) → przywróć dielektryk. */
+/** Powyżej tego ior to artefakt eksportu/kompresji → przywróć dielektryk. */
 const MAX_PHYSICAL_IOR = 2.5;
 
 interface Placement {
@@ -132,7 +132,7 @@ function asArray(material: Material | Material[]): Material[] {
 /**
  * Przygotowanie materiałów drzewa do instancingu: foliage (karty z alfą, BLEND) → alphaTest
  * (bez sortowania, depthWrite on, dwustronne, bo to płaszczyzny). Plus neutralizacja absurdalnego
- * ior wstrzykniętego przez kompresję (jak w plane-mesh.ts — inaczej materiał staje się lustrem).
+ * ior wstrzykniętego przez kompresję (inaczej materiał staje się lustrem).
  */
 function prepareMaterial(material: Material | Material[]): void {
   for (const m of asArray(material)) {

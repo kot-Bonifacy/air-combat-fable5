@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Grafika v2, G2c — decyzje](project_grafika_g2c_decisions.md) — Spitfire: przepiekanie map źródła zamiast malowania od nowa, pomniejszanie niewidocznych wysp UV, pułapki pomiaru `--linie` (poza, szum) i odczytu wyniku budowy w tle
 - [Grafika v2, G2b — decyzje](project_grafika_g2b_decisions.md) — podział zlanej siatki na gładkie płaty, normalne ze źródła dla łat i odchudzonej siatki, orientacja `triangle_fill`, prześwity w LOD2, barwa farby vs słońce
 - [Grafika v2, G2a — Bf 109](project_grafika_g2a_decisions.md) — pipeline Blendera (macierz z gry, linie jako płaszczyzny, pułapki UV i LOD) dla G2b/G2c
 - [Grafika v2 G0 — decyzje](project_grafika_g0_decisions.md) — mgła po tone mappingu, słońce ×π, odwrócona głębia bez polygonOffset, pomiar na zintegrowanym Radeonie

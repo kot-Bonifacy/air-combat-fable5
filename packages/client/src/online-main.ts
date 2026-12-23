@@ -44,7 +44,6 @@ import {
   surfaceHeightM,
   totalAmmo,
   vneWarnLevel,
-  wingspanM,
   ZONE_ROLES,
   type EntityDamage,
   type EntitySnapshot,
@@ -950,7 +949,7 @@ let localAmmoSecondaryFrac = 1;
 const explosions = new Explosions(scene);
 const smoke = new SmokeTrails(scene);
 // błysk luf własnego samolotu — WSZYSTKIE lufy lokalnego typu (faza 19b); odbudowywany w setLocalPlane
-let muzzleFlash = new MuzzleFlash(scene, visualMuzzles(localPlaneType, localPlane.armament));
+let muzzleFlash = new MuzzleFlash(scene, visualMuzzles(localPlaneType));
 const greyoutOverlay = new GreyoutOverlay();
 const roster = new RosterOverlay();
 // pasek kontroli strefy KotH (faza 17, parytet z SP) — fronty z autorytatywnych standings
@@ -1058,7 +1057,7 @@ function ensureMesh(id: number, type: PlaneType): PlaneModel {
     m = undefined;
   }
   if (!m) {
-    m = createPlaneMesh(type, wingspanM(planeConfigOf(type)));
+    m = createPlaneMesh(type);
     scene.add(m.object);
     meshes.set(id, m);
     meshTypeById.set(id, type);
@@ -1244,7 +1243,7 @@ function setLocalPlane(type: PlaneType): void {
   localFlapIndex = 0; // inny typ = inny zestaw pozycji klap — schowaj (uniknij indeksu poza zakresem)
   predictor = new Predictor(localPlane, terrain);
   muzzleFlash.dispose();
-  muzzleFlash = new MuzzleFlash(scene, visualMuzzles(type, localPlane.armament));
+  muzzleFlash = new MuzzleFlash(scene, visualMuzzles(type));
 }
 
 // --- zdarzenia walki (faza 11): MUZZLE → smugacze, HIT → marker, KILL → feed/marker ---
@@ -1352,7 +1351,7 @@ function spawnCosmeticVolley(ownerId: number, seed: number, shots: number): void
   const type = planeTypeById.get(ownerId) ?? DEFAULT_PLANE_TYPE;
   const cfg = planeConfigOf(type);
   const arm = primaryGroup(cfg.armament);
-  const muz = visualMuzzles(type, cfg.armament);
+  const muz = visualMuzzles(type);
   const rng = createRng(seed);
   const dispersionRad = arm.dispersionMrad * MRAD_TO_RAD;
   let counter = tracerCounter.get(ownerId) ?? 0;

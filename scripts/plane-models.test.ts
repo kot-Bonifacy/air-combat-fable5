@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { planeConfigOf } from '@air-combat/shared';
+import { allMuzzles, planeConfigOf } from '@air-combat/shared';
 import { LOD_DISTANCES_M } from '../packages/client/src/plane-lod';
 import { visualMuzzles } from '../packages/client/src/plane-mesh';
 
@@ -27,6 +27,16 @@ const PARTS = [
 
 // Położenie wobec fizyki: skrajne punkty modelu sprzed przeróbki [m] w układzie gry.
 const PLANES = [
+  {
+    type: 'spitfire',
+    file: 'spitfire/spitfire-v2.glb',
+    guns: ['L1', 'L2', 'L3', 'L4', 'R1', 'R2', 'R3', 'R4'].map((g) => `mg303_${g}`),
+    halfSpan: 5.617,
+    tailZ: -4.34, // światło ogonowe
+    topY: 1.586, // zaczep anteny na stateczniku
+    canopyY: 0.92,
+    noseZ: 4.34,
+  },
   {
     type: 'bf109',
     file: 'bf109/bf109-v2.glb',
@@ -100,7 +110,9 @@ describe.each(PLANES)('$file', (plane) => {
 
   it('błysk z luf wychodzi z luf modelu', () => {
     const inFile = plane.guns.map((n) => node(`muzzle_${n}`).translation ?? []);
-    visualMuzzles(plane.type, planeConfigOf(plane.type).armament).forEach((m, i) => {
+    const visual = visualMuzzles(plane.type);
+    expect(visual).toHaveLength(allMuzzles(planeConfigOf(plane.type).armament).length);
+    visual.forEach((m, i) => {
       m.forEach((v, k) => {
         expect(Math.abs(v - (inFile[i]?.[k] ?? NaN))).toBeLessThan(0.02);
       });
