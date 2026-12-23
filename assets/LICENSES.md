@@ -6,10 +6,10 @@ w którym trafia do repo (niezmiennik nr 8 z CLAUDE.md).
 | Plik w `assets/` | Nazwa / autor | Źródło (URL) | Licencja | Zmiany |
 | ---------------- | ------------- | ------------ | -------- | ------ |
 | `models/spitfire/` | Supermarine Spitfire Mk.IIa / barking_dogo | https://sketchfab.com/3d-models/supermarine-spitfire-mkiia-a49be5ab6d624e75b55231948a31b1b3 | CC-BY 4.0 | auto-skala do rozpiętości i reorientacja osi przy imporcie (kod, nie plik) |
-| `models/bf109/` | Messerschmitt BF 109 / Jankenstein | https://sketchfab.com/3d-models/messerschmitt-bf-109-5a14d8cc4ee14c9bbd5ba13a38f44f44 | CC-BY 4.0 | optymalizacja do `bf109-web.glb` (2,72 MB); auto-skala do rozpiętości i reorientacja osi przy imporcie (faza 19b) |
+| `models/bf109/` | Messerschmitt BF 109 / Jankenstein | https://sketchfab.com/3d-models/messerschmitt-bf-109-5a14d8cc4ee14c9bbd5ba13a38f44f44 | CC-BY 4.0 | przeróbka w Blenderze do `bf109-v2.glb` (skrypt `tools/blender/bf109.py`, grafika v2 G2a): bez podwozia i z zamkniętymi wnękami kół, wydechy uproszczone; dorobione linie blach i nity, okopcenia, lufy MG FF, chwyt powietrza, zastrzały usterzenia, rurka Pitota, drut anteny, wnętrze kabiny z pilotem, tarcza śmigła; tekstury przepieczone do jednego atlasu 2K, żółć przemalowana, oznaczenia bez zmian; 3 poziomy LOD. Źródło: `assets-src/bf109/` |
 | `models/zero/` | Mitsubishi A6M2 ZERO - zeke / Savinien B. | https://sketchfab.com/3d-models/mitsubishi-a6m2-zero-zeke-d701787b75fa4c979792b0c0c14221e2 | CC-BY 4.0 | optymalizacja do `zero-web.glb` (3,65 MB: WebP + Draco, gltf-transform); auto-skala do rozpiętości i reorientacja osi przy imporcie (trzeci samolot, etap 2) |
 | `dogfight-splash.jpg` | Grafika promo „Dogfight" / Tatanga (własna) | — (materiał projektu) | własny (©, all rights reserved) | tło ekranu poczekalni lobby (faza 10) |
-| `draco/` | Dekoder Draco / Google | https://github.com/google/draco | Apache-2.0 | bez zmian; skopiowane z `three` (`examples/jsm/libs/draco/gltf/`) do dekompresji `bf109-web.glb`; odświeżać po bumpie `three` (patrz `assets/draco/README.md`) |
+| `draco/` | Dekoder Draco / Google | https://github.com/google/draco | Apache-2.0 | bez zmian; skopiowane z `three` (`examples/jsm/libs/draco/gltf/`) do dekompresji modeli `.glb`; odświeżać po bumpie `three` (patrz `assets/draco/README.md`) |
 | `textures/waternormals.jpg` | Mapa normalnych wody / projekt three.js | https://github.com/mrdoob/three.js/blob/master/examples/textures/waternormals.jpg | MIT (three.js) | bez zmian; własny shader wody (faza 20, scroll normalnej + odbicie nieba, BEZ planar reflection) |
 | `textures/lensflare0.png` | Tarcza lens flare / projekt three.js | https://github.com/mrdoob/three.js/blob/master/examples/textures/lensflare/lensflare0.png | MIT (three.js) | bez zmian; efekt słońca (faza 20, addon `Lensflare`) |
 | `textures/lensflare3.png` | Duchy lens flare / projekt three.js | https://github.com/mrdoob/three.js/blob/master/examples/textures/lensflare/lensflare3.png | MIT (three.js) | bez zmian; efekt słońca (faza 20, addon `Lensflare`) |
@@ -50,7 +50,7 @@ Oryginał formuły i licencji: `assets/models/spitfire/license.txt`.
 > by Jankenstein (https://sketchfab.com/Jankenstein)
 > licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
-Oryginał formuły i licencji: `assets/models/bf109/license.txt`. Atrybucja widoczna też na ekranie
+Oryginał formuły i licencji: `assets-src/bf109/license.txt`. Atrybucja widoczna też na ekranie
 wejściowym lobby (wymóg CC-BY przy publicznym deployu).
 
 **`models/zero/`** — model 3D A6M2 Zero (trzeci samolot, etap 2):

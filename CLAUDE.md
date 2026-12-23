@@ -48,8 +48,12 @@ shaderach, mapa otoczenia z własnego nieba, odwrócony bufor głębi (fallback 
 w poczekalni (`graphics-quality.ts`; na razie tylko limit `pixelRatio`), `forceMetallic` usunięty. Narzędzie
 `tools/gfx-shots.mjs`: stałe ujęcia, trójkąty, czas klatki także na zintegrowanym Radeonie (`--igpu --ms`),
 migotanie brzegu (`--brzeg`). **Ustalenie:** na słabej grafice teren kosztuje tyle co las → oba w G1.
-Kolory zaakceptowane przez usera (zrzuty przed/po w „Wynik G0"). **NASTĘPNY ETAP: G2a** (detal
-Bf 109: linie blach, nity, wydechy, kabina), potem G2b Zero, G2c Spitfire, dopiero po nich las G1 — życzenie usera.
+Kolory zaakceptowane przez usera (zrzuty przed/po w „Wynik G0"). Kolejność na życzenie usera: samoloty przed lasem.
+**G2a (Bf 109, 2026-12-23, 824 testy zielone, sam front):** nowy `bf109-v2.glb` budowany skryptem
+`tools/blender/bf109.py` ze źródeł w `assets-src/bf109/` (linie blach, nity, wydechy, okopcenia, kabina z pilotem,
+MG FF, zastrzały; 3 LOD-y, atlas 2K, 374 → 30,7 tys. trójkątów, 1,31 MB). Nowa ścieżka klienta `plane-lod.ts`;
+Zero i Spitfire zostają na starej do G2b/c. Kontrakt pliku: `scripts/plane-models.test.ts`. ⏳ user: akceptacja
+zrzutów w „Wynik G2a". **NASTĘPNY ETAP: G2b** (Zero, z `planekit.py`), potem G2c Spitfire, na końcu las G1.
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym

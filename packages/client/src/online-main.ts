@@ -25,7 +25,6 @@ import {
   SPOT_RANGE_M,
   aimDirectionBody,
   airDensityKgM3,
-  allMuzzles,
   applyDispersion,
   createRng,
   createTerrain,
@@ -93,7 +92,13 @@ import {
   zoneSmokeTier,
   type SmokeTier,
 } from './smoke';
-import { createPlaneMesh, charPlaneMesh, restorePlaneMesh, type PlaneModel } from './plane-mesh';
+import {
+  createPlaneMesh,
+  charPlaneMesh,
+  restorePlaneMesh,
+  visualMuzzles,
+  type PlaneModel,
+} from './plane-mesh';
 import { DamageHud, criticalZoneLabel } from './damage-hud';
 import { loadGraphicsQuality, pixelRatioFor } from './graphics-quality';
 import { createSkyEnvironment, createWorld } from './world';
@@ -945,7 +950,7 @@ let localAmmoSecondaryFrac = 1;
 const explosions = new Explosions(scene);
 const smoke = new SmokeTrails(scene);
 // błysk luf własnego samolotu — WSZYSTKIE lufy lokalnego typu (faza 19b); odbudowywany w setLocalPlane
-let muzzleFlash = new MuzzleFlash(scene, allMuzzles(localPlane.armament));
+let muzzleFlash = new MuzzleFlash(scene, visualMuzzles(localPlaneType, localPlane.armament));
 const greyoutOverlay = new GreyoutOverlay();
 const roster = new RosterOverlay();
 // pasek kontroli strefy KotH (faza 17, parytet z SP) — fronty z autorytatywnych standings
@@ -1239,7 +1244,7 @@ function setLocalPlane(type: PlaneType): void {
   localFlapIndex = 0; // inny typ = inny zestaw pozycji klap — schowaj (uniknij indeksu poza zakresem)
   predictor = new Predictor(localPlane, terrain);
   muzzleFlash.dispose();
-  muzzleFlash = new MuzzleFlash(scene, allMuzzles(localPlane.armament));
+  muzzleFlash = new MuzzleFlash(scene, visualMuzzles(type, localPlane.armament));
 }
 
 // --- zdarzenia walki (faza 11): MUZZLE → smugacze, HIT → marker, KILL → feed/marker ---
@@ -1344,9 +1349,10 @@ function spawnCosmeticVolley(ownerId: number, seed: number, shots: number): void
   const mesh = meshes.get(ownerId);
   if (!mesh) return;
   // lufy i balistyka wg TYPU strzelca (faza 19b): smugacze z wszystkich luf, łuk grupy głównej
-  const cfg = planeConfigOf(planeTypeById.get(ownerId) ?? DEFAULT_PLANE_TYPE);
+  const type = planeTypeById.get(ownerId) ?? DEFAULT_PLANE_TYPE;
+  const cfg = planeConfigOf(type);
   const arm = primaryGroup(cfg.armament);
-  const muz = allMuzzles(cfg.armament);
+  const muz = visualMuzzles(type, cfg.armament);
   const rng = createRng(seed);
   const dispersionRad = arm.dispersionMrad * MRAD_TO_RAD;
   let counter = tracerCounter.get(ownerId) ?? 0;

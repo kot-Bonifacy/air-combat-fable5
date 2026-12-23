@@ -13,14 +13,27 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { DEFAULT_PLANE_TYPE, type PlaneType } from '@air-combat/shared';
+import { allMuzzles, type Armament, DEFAULT_PLANE_TYPE, type PlaneType } from '@air-combat/shared';
+import { buildLodPlane, NO_CHAR_KEY, prepareLodScene, type PropAnimator } from './plane-lod';
 
 // Rejestr modeli 3D per typ samolotu (faza 19b: drugi samolot). Każdy typ ma własny
 // ModelSpec: URL, korektę orientacji do naszego body frame oraz NAZWANE węzły śmigła i
 // podwozia (nazwy ze Sketchfaba są nic nieznaczące → trzymamy je w danych, nie zgadujemy
-// regexem). Bf 109 dodatkowo ukrywa podwozie po NAZWIE MATERIAŁU (109_Landing_Gear..., Tire)
-// — to odporne na re-eksport modelu. Błąd wczytania KAŻDEGO typu → bryła zastępcza (gra leci
-// dalej). Spitfire bez zmian względem faz 7/14.
+// regexem). Błąd wczytania KAŻDEGO typu → bryła zastępcza (gra leci dalej).
+//
+// Bf 109 przeszedł przez pipeline Blendera (grafika v2, G2a) i idzie ścieżką `LodModelSpec` z
+// plane-lod.ts; Spitfire i Zero zostają na starej ścieżce do etapów G2b i G2c.
+
+/** Model z pipeline'u Blendera: gotowe osie, skala, nazwy węzłów i LOD-y — nie ma czego korygować. */
+interface LodModelSpec {
+  lod: true;
+  url: string;
+  /**
+   * Wyloty luf MODELU w body frame [m] (kolejność jak w JSON samolotu) — stąd wychodzą błysk i smugacze.
+   * Fizyka strzela z punktów w JSON; te są tylko dla oka. W pliku to węzły `muzzle_*` (pilnuje test).
+   */
+  visualMuzzlesM: readonly (readonly [number, number, number])[];
+}
 
 /**
  * Opis modelu 3D jednego typu. Pozycję/skalę/orientację reszta loadera liczy sama z bbox;
@@ -28,6 +41,7 @@ import { DEFAULT_PLANE_TYPE, type PlaneType } from '@air-combat/shared';
  * śmigło/podwozie.
  */
 interface ModelSpec {
+  lod?: false;
   /** Ścieżka serwowana przez Vite z `assets/` (publicDir → ../../assets). */
   url: string;
   /**
@@ -43,7 +57,7 @@ interface ModelSpec {
   gearNodeNames: ReadonlySet<string>;
   /**
    * Opcjonalny wzorzec NAZWY MATERIAŁU podwozia — ukrywa mesh niezależnie od nazwy węzła
-   * (Bf 109: 109_Landing_Gear_and_Exausts, Tire). Bardziej odporne niż nazwy węzłów.
+   * (Zero: Leg d / Leg g). Bardziej odporne niż nazwy węzłów.
    */
   gearMaterialRe: RegExp | null;
   /** Dokładne nazwy węzłów śmigła (kręcone jako całość). */
@@ -55,15 +69,10 @@ interface ModelSpec {
   /**
    * Pivot ORAZ oś śmigła liczone z FAKTYCZNEJ geometrii łopat (centroid + normalna dysku), nie z
    * bbox/originu węzłów. Włączyć, gdy śmigło „nie kręci się współosiowo": origin/bbox bywają obok
-   * wału, a oś modelu bywa pochylona względem +Z (Bf 109 ~15°) → precesja. Domyślnie (brak/false)
+   * wału, a oś modelu bywa pochylona względem +Z (Zero ~12°) → precesja. Domyślnie (brak/false)
    * — bbox piasty + oś +Z (Spitfire, sprawdzone). Wymaga niepustego `bladeNodes`.
    */
   propAxisFromGeometry?: boolean;
-  /**
-   * Stała szorstkość farby zamiast mapy z modelu (Bf 109: konwersja ze spec-gloss zostawiła
-   * roughness ≈ 0, czyli lakier jak lustro). Materiały pasujące do `keepRe` zostają bez zmian.
-   */
-  paintRoughness?: { keepRe: RegExp; roughness: number };
 }
 
 /** Węzły dopasowane do tych wzorców znikają (podwozie schowane w locie) — wspólne dla typów. */
@@ -71,7 +80,7 @@ const GEAR_NAME_RE = /gear|wheel|undercarriage|landing|podwozie|ko[łl]o|strut|o
 /** Węzły pasujące tu są kręcone jak śmigło — wspólne dla typów. */
 const PROP_NAME_RE = /prop|spinner|airscrew|blade|śmig/i;
 
-const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
+const MODEL_SPECS: Record<PlaneType, ModelSpec | LodModelSpec> = {
   // Spitfire ze Sketchfaba (barking_dogo) — konfiguracja z faz 7/14, nazwy węzłów z analizy
   // geometrii (Cube.004_128 → Cube004_128: three sanityzuje kropki do pustego znaku).
   spitfire: {
@@ -94,53 +103,23 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
     hubNode: 'Circle_91',
     bladeNodes: new Set<string>(['Cube041_86']),
   },
-  // Bf 109 ze Sketchfaba (Jankenstein) — faza 19b. Nazwy z bf109-web.glb (zachowane po
-  // optymalizacji; kropki sanityzowane: Cube.030 → Cube030). Śmigło: spinner Cube030 + 3
-  // łopaty Cube036/037/038. Orientacja {0,0,0} potwierdzona z pozycji świata węzłów (nos +Z,
-  // góra +Y). Podwozie rozsiane po wielu węzłach/materiałach (zweryfikowane z pozycji świata + log DIAG):
-  //  - koła (mat. Tire) i osłony/wydechy (mat. Landing_Gear_and_Exausts) — łapane też po materiale,
-  //  - golenie główne Cylinder022/029 (z kołami) — po nazwie,
-  //  - golenie na współdzielonym mat. 109_General_Metal: Cylinder019 (kółko ogonowe), Cylinder020 (oś),
-  //  - golenie/owiewki na mat. 109_Body (X=±0.46): Cylinder024 + Cylinder031 — TYLKO po nazwie,
-  //  - Cube034 (Y=7.47, najniższy punkt ogona) — element goleni kółka ogonowego.
-  // NIE chowane: Cylinder021/Cube035 (Y wyżej niż spinner — to nie podwozie). Śmigło: oś modelu jest
-  // pochylona ~15° względem +Z (zmierzone: wektor origin→bbox spinnera = [0, .014, .050]), więc obrót
-  // wokół czystego +Z dawał precesję. propAxisFromGeometry: pivot=centroid łopat, oś=normalna dysku
-  // łopat liczona z faktycznej geometrii → śmigło kręci się współosiowo.
+  // Bf 109 E-3 (bryła: Jankenstein) — buduje go tools/blender/bf109.py z assets-src/bf109.
   bf109: {
-    url: '/models/bf109/bf109-web.glb',
-    // Pitch +13°: model ma kadłub zadarty nosem w górę względem +Z (zmierzone z nieskompresowanej
-    // geometrii: linia nos→ogon ~12°, linia środkowa kadłuba ~13°, oś ciągu/tarcza śmigła ~16.5°).
-    // Bez korekty samolot leci w locie poziomym z nosem ~15° w górę. +13° prostuje kadłub do
-    // poziomu (zostaje naturalne lekkie zadarcie od kąta natarcia). Śmigło dalej kręci się
-    // współosiowo: propAxisFromGeometry liczy oś PO tym obrocie (zob. niżej).
-    fixEulerDeg: { x: 13, y: 0, z: 0 },
-    gearNodeNames: new Set<string>([
-      'Cube032',
-      'Cube034',
-      'Cylinder011',
-      'Cylinder019',
-      'Cylinder020',
-      'Cylinder022',
-      'Cylinder024',
-      'Cylinder029',
-      'Cylinder031',
-      'Cylinder023',
-      'Cylinder030',
-    ]),
-    gearMaterialRe: /landing_gear|exaust|exhaust|tire|tyre/i,
-    propNodeNames: new Set<string>(['Cube030', 'Cube036', 'Cube037', 'Cube038']),
-    hubNode: 'Cube030',
-    bladeNodes: new Set<string>(['Cube036', 'Cube037', 'Cube038']),
-    propAxisFromGeometry: true,
-    paintRoughness: { keepRe: /glass|tire|tyre/i, roughness: 0.5 },
+    lod: true,
+    url: '/models/bf109/bf109-v2.glb',
+    visualMuzzlesM: [
+      [0.205, 0.638, 2.85],
+      [-0.205, 0.638, 2.85],
+      [2.0, -0.027, 2.622],
+      [-2.0, -0.027, 2.622],
+    ],
   },
   // A6M2 Zero ze Sketchfaba (Savinien B.) — etap 2 trzeciego samolotu. Model bardzo czysty:
   // 5 nazwanych grup (Rotor=śmigło, Verriere=owiewka, Corps=kadłub+skrzydła, Leg d/g=golenie;
   // three sanityzuje spacje: „Leg d" → Leg_d). Zmierzone z nieskompresowanej geometrii
   // (scene.gltf+scene.bin, world-space): nos w +X (śmigło na X_max) → yaw −90°; model stoi
   // „na trzech punktach" — kadłub zadarty ~10° (linia środkowa), oś śmigła ~12,3° → pitch +12
-  // prostuje do poziomu (kompromis pomiarów, strojony wzrokowo jednym polem jak Bf 109).
+  // prostuje do poziomu (kompromis pomiarów, strojony wzrokowo jednym polem).
   zero: {
     url: '/models/zero/zero-web.glb',
     fixEulerDeg: { x: 12, y: -90, z: 0 },
@@ -148,7 +127,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
     gearMaterialRe: /^leg[_ ]/i,
     // Śmigło = jeden węzeł/mesh (piasta+łopaty razem — nie da się zostawić kołpaka pełnego przy
     // wygaszaniu, znika całość w tarczę; akceptowalne). Oś z geometrii: tarcza pochylona ~12°
-    // względem +X modelu, więc bbox+czyste +Z dawałoby precesję jak w Bf 109.
+    // względem +X modelu, więc bbox+czyste +Z dawałoby precesję.
     propNodeNames: new Set<string>(['Rotor']),
     hubNode: 'Rotor',
     bladeNodes: new Set<string>(['Rotor']),
@@ -375,7 +354,7 @@ function buildSpinPivot(group: Group, nodes: Object3D[], hubNode: Object3D | nul
 
 /**
  * Środek i OŚ obrotu śmigła policzone z FAKTYCZNEJ geometrii łopat (układ grupy). Origin/bbox
- * węzłów bywają obok wału, a oś modelu bywa pochylona względem +Z (Bf 109 ~15° w górę) → śmigło
+ * węzłów bywają obok wału, a oś modelu bywa pochylona względem +Z (Zero ~12° w górę) → śmigło
  * precesuje („nie kręci się współosiowo"). Tu:
  *   center = centroid wierzchołków łopat (symetryczny dysk → leży na wale),
  *   axis   = normalna dysku = kierunek NAJMNIEJSZEJ wariancji (dysk jest cienki wzdłuż wału);
@@ -482,21 +461,19 @@ function matchesProp(name: string, spec: ModelSpec): boolean {
   return spec.propNodeNames.has(name) || (PROP_NAME_RE.test(name) && !GEAR_NAME_RE.test(name));
 }
 
-/** Czy któryś materiał mesha pasuje do wzorca podwozia (Bf 109: detekcja po materiale). */
+/** Czy któryś materiał mesha pasuje do wzorca podwozia (Zero: detekcja po materiale). */
 function materialNameMatches(material: Material | Material[], re: RegExp): boolean {
   if (Array.isArray(material)) return material.some((m) => re.test(m.name));
   return re.test(material.name);
 }
 
 interface ModelRefs {
-  prop: Object3D | null;
-  propAxis: Vector3;
-  bladeMats: Material[];
+  prop: PropAnimator | null;
 }
 
 /**
  * Wspólny dekoder Draco dla wszystkich typów (tworzony leniwie, raz). Bf 109
- * (`bf109-web.glb`) ma geometrię spakowaną Draco — `GLTFLoader` bez podpiętego
+ * i Zero mają geometrię spakowaną Draco — `GLTFLoader` bez podpiętego
  * `DRACOLoader` rzuca „No DRACOLoader instance provided" i model spada do bryły
  * zastępczej. Spitfire (nieskompresowany glTF) loadera Draco po prostu nie użyje.
  * Pliki dekodera serwujemy z `/draco/` (publicDir → `assets/draco/`, skopiowane z
@@ -514,6 +491,31 @@ function makeGltfLoader(): GLTFLoader {
   return loader;
 }
 
+/** Wczytane sceny modeli z LOD, po adresie: 8 samolotów jednego typu dzieli geometrię i tekstury. */
+const lodScenes = new Map<string, Promise<Object3D | null>>();
+
+function loadLodScene(url: string): Promise<Object3D | null> {
+  let p = lodScenes.get(url);
+  if (!p) {
+    p = makeGltfLoader()
+      .loadAsync(url)
+      .then((gltf) => {
+        prepareLodScene(gltf.scene);
+        return gltf.scene;
+      })
+      .catch((err: unknown) => {
+        console.warn(
+          `[plane-mesh] Nie udało się wczytać modelu (${url}) — używam bryły zastępczej.`,
+          err,
+        );
+        lodScenes.delete(url); // następny samolot spróbuje ponownie
+        return null;
+      });
+    lodScenes.set(url, p);
+  }
+  return p;
+}
+
 /**
  * Wczytuje model danego typu i podmienia placeholder w `group`. Skaluje model do
  * `targetWingspanM` (z fizyki), wyśrodkowuje, koryguje orientację osi, chowa podwozie i
@@ -525,8 +527,19 @@ async function loadPlaneModel(
   placeholder: Group,
   targetWingspanM: number,
   refs: ModelRefs,
-  spec: ModelSpec,
+  spec: ModelSpec | LodModelSpec,
 ): Promise<void> {
+  if (spec.lod) {
+    const scene = await loadLodScene(spec.url);
+    if (!scene) return;
+    const plane = buildLodPlane(scene);
+    group.add(plane.root);
+    group.remove(placeholder);
+    disposePlaceholder(placeholder);
+    refs.prop = plane.prop;
+    return;
+  }
+
   let gltf;
   try {
     gltf = await makeGltfLoader().loadAsync(spec.url);
@@ -557,8 +570,8 @@ async function loadPlaneModel(
   );
   // Wyśrodkowanie PO skali+obrocie: pivot (origin grupy, którym kręci fizyka i wokół którego
   // krąży kamera/od którego liczone są smugacze) ma leżeć w środku samolotu. Środek liczony
-  // przed obrotem nie pasuje, gdy fixEuler≠0 — obrót miesza osie i przesuwa bbox (Bf 109 ma
-  // korektę pitch ~13°, patrz ModelSpec). Dla fixEuler=0 (Spitfire) wynik bez zmian.
+  // przed obrotem nie pasuje, gdy fixEuler≠0 — obrót miesza osie i przesuwa bbox (Zero ma
+  // korektę pitch ~12°, patrz ModelSpec). Dla fixEuler=0 (Spitfire) wynik bez zmian.
   model.updateMatrixWorld(true);
   model.position.sub(new Box3().setFromObject(model).getCenter(new Vector3()));
 
@@ -568,7 +581,6 @@ async function loadPlaneModel(
 
   // Naprawa oświetlenia: zneutralizuj absurdalny ior wstrzyknięty przez kompresję (patrz helper).
   const iorFixed = sanitizeMaterialIor(model);
-  if (spec.paintRoughness) applyPaintRoughness(model, spec.paintRoughness);
 
   if (import.meta.env.DEV && DIAG_MATERIALS) diagnoseModel(model, spec.url);
 
@@ -608,14 +620,14 @@ async function loadPlaneModel(
       // Oś i środek z geometrii łopat: pivot bez własnej rotacji (układ = grupa), więc oś w
       // układzie grupy = oś w układzie pivota → podajemy ją wprost do rotateOnAxis.
       const pivot = buildSpinPivotAtLocal(group, propNodes, spin.center);
-      refs.prop = pivot;
-      refs.propAxis = spin.axis;
-      refs.bladeMats = collectBladeMaterials(pivot, spec.bladeNodes);
+      refs.prop = fadingProp(pivot, spin.axis, collectBladeMaterials(pivot, spec.bladeNodes));
     } else {
       const pivot = buildSpinPivot(group, propNodes, hubNode);
-      refs.prop = pivot;
-      refs.propAxis = propLocalSpinAxis(group, pivot);
-      refs.bladeMats = collectBladeMaterials(pivot, spec.bladeNodes);
+      refs.prop = fadingProp(
+        pivot,
+        propLocalSpinAxis(group, pivot),
+        collectBladeMaterials(pivot, spec.bladeNodes),
+      );
     }
   }
 
@@ -636,11 +648,11 @@ function isAncestor(maybe: Object3D, node: Object3D): boolean {
 
 /** Powyżej tego ior traktujemy jako artefakt eksportu/kompresji (diament ~2.42, szkło ~1.5). */
 const MAX_PHYSICAL_IOR = 2.5;
-/** Fizyczny ior dielektryka = wartość domyślna three = stan źródłowego glTF Bf 109. */
+/** Fizyczny ior dielektryka = wartość domyślna three. */
 const DEFAULT_IOR = 1.5;
 
 /**
- * Naprawia oświetlenie Bf 109. Krok kompresji (Draco/WebP) wstrzyknął do KAŻDEGO materiału
+ * Naprawia oświetlenie Zero. Krok kompresji (Draco/WebP) wstrzyknął do KAŻDEGO materiału
  * `KHR_materials_ior` z `ior: 1000` (źródłowy `scene.gltf` tego rozszerzenia NIE ma). ior=1000
  * daje współczynnik Fresnela F0 = ((ior−1)/(ior+1))² ≈ 0.996 → materiał staje się niemal
  * idealnym lustrem: pod mapą otoczenia odbija jednorodne tło
@@ -664,21 +676,26 @@ function sanitizeMaterialIor(root: Object3D): number {
   return fixed;
 }
 
-/** Podmienia mapę szorstkości na stałą — patrz `ModelSpec.paintRoughness`. */
-function applyPaintRoughness(
-  root: Object3D,
-  { keepRe, roughness }: NonNullable<ModelSpec['paintRoughness']>,
-): void {
-  root.traverse((o) => {
-    if (!(o instanceof Mesh)) return;
-    const mats: Material[] = Array.isArray(o.material) ? o.material : [o.material];
-    for (const m of mats) {
-      if (!(m instanceof MeshStandardMaterial) || keepRe.test(m.name)) continue;
-      m.roughness = roughness;
-      m.roughnessMap = null;
-      m.needsUpdate = true;
-    }
-  });
+/**
+ * Śmigło starej ścieżki: iluzja rozmycia to łopaty tym bardziej przezroczyste, im szybciej się kręcą
+ * (zlewają się w tarczę zamiast strobić ostrymi pozycjami).
+ */
+function fadingProp(pivot: Object3D, axis: Vector3, bladeMats: Material[]): PropAnimator {
+  return {
+    update(angleRad, blur01) {
+      pivot.rotateOnAxis(axis, angleRad);
+      for (const m of bladeMats) m.opacity = 1 - blur01 * (1 - PROP_BLADE_MIN_OPACITY);
+    },
+  };
+}
+
+/** Wyloty luf dla oka (błysk, smugacze): z modelu, jeśli je zna, inaczej z JSON samolotu. */
+export function visualMuzzles(
+  type: PlaneType,
+  armament: Armament,
+): readonly (readonly [number, number, number])[] {
+  const spec = MODEL_SPECS[type];
+  return spec.lod ? spec.visualMuzzlesM : allMuzzles(armament);
 }
 
 /**
@@ -692,7 +709,7 @@ export function createPlaneMesh(type: PlaneType, targetWingspanM: number): Plane
   const placeholder = buildPlaceholder();
   group.add(placeholder);
 
-  const refs: ModelRefs = { prop: null, propAxis: new Vector3(0, 0, 1), bladeMats: [] };
+  const refs: ModelRefs = { prop: null };
   // loadPlaneModel nigdy nie rzuca (błąd → bryła zastępcza), więc `ready` domyka się
   // też przy nieudanym pobraniu — ekran ładowania nie zawiśnie.
   const ready = loadPlaneModel(group, placeholder, targetWingspanM, refs, spec);
@@ -712,14 +729,10 @@ export function createPlaneMesh(type: PlaneType, targetWingspanM: number): Plane
       // wygładzanie wykładnicze (niezależne od dt) — rdzeń wirnika dobiega do celu
       const k = 1 - Math.exp(-dtS / PROP_SPIN_TAU_S);
       currentRevPerS += (targetRevPerS - currentRevPerS) * k;
-      refs.prop.rotateOnAxis(refs.propAxis, currentRevPerS * TAU * dtS);
-      // iluzja rozmycia: im szybciej, tym bardziej przezroczyste łopaty — szybkie
-      // i półprzezroczyste zlewają się w tarczę zamiast strobić ostrymi pozycjami
       const blur = clamp01(
         (currentRevPerS - PROP_BLUR_START_REV_S) / (PROP_BLUR_FULL_REV_S - PROP_BLUR_START_REV_S),
       );
-      const opacity = 1 - blur * (1 - PROP_BLADE_MIN_OPACITY);
-      for (const m of refs.bladeMats) m.opacity = opacity;
+      refs.prop.update(currentRevPerS * TAU * dtS, blur, dtS);
     },
   };
 }
@@ -755,7 +768,7 @@ const ORIG_MAT_KEY = '__origMat';
 export function charPlaneMesh(object: Object3D): void {
   const charred = sharedCharredMaterial();
   object.traverse((o) => {
-    if (!(o instanceof Mesh)) return;
+    if (!(o instanceof Mesh) || o.userData[NO_CHAR_KEY]) return;
     if (o.userData[ORIG_MAT_KEY] === undefined) o.userData[ORIG_MAT_KEY] = o.material;
     o.material = charred;
   });

@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
-**Status: G0 ukończone 2026-12-23, kolory zaakceptowane przez usera. Następny etap: G2a (detal
-Bf 109).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+**Status: G0 ukończone 2026-12-23; G2a (detal Bf 109) zrobione 2026-12-23, czeka na akceptację zrzutów
+przez usera. Następny etap: G2b (Zero).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -180,7 +180,7 @@ Decyzje i pułapki:
 
 Powtórzenie pomiaru: `node tools/gfx-shots.mjs --out <katalog> [--igpu --ms] [--brzeg]` (ok. 10 s na samolot).
 
-### G2a — Bf 109: detal (NASTĘPNY ETAP, przed lasem)
+### G2a — Bf 109: detal (zrobione, czeka na akceptację)
 
 **Powód (user, 2026-12-23):** „grafiki samolotów są zbyt uproszczone, zwłaszcza bf109". Zbliżenia
 (`node tools/gfx-shots.mjs --shots detal`) i tekstury źródłowe pokazują, że to wada modelu:
@@ -214,6 +214,54 @@ Tekstury 2K (dziś 1K) ze źródeł 4K. Oznaczenia, w tym swastyka, bez zmian (D
 **Odbiór:** user akceptuje zrzuty z czterech stron i zbliżenie `detal` obok Spitfire'a; blachy i nity czytelne
 z kamery pościgowej (16 m); brak migotania drobnych linii z 100–300 m (mipmapy, anizotropia); budżet z §4; test
 ładujący GLB sprawdza nazwy i trójkąty; błysk z luf wychodzi z luf; rozpiętość i położenie jak dziś (±2 cm).
+
+#### Wynik G2a (2026-12-23)
+
+| przed | po |
+| ----- | -- |
+| ![](img/grafika/g2a-przed-detal.jpg) | ![](img/grafika/g2a-po-detal.jpg) |
+| ![](img/grafika/g2a-przed-spod.jpg) | ![](img/grafika/g2a-po-spod.jpg) |
+| ![](img/grafika/g2a-przed-poscig.jpg) | ![](img/grafika/g2a-po-poscig.jpg) |
+| Spitfire dla porównania ![](img/grafika/g2a-spitfire-detal.jpg) | góra ![](img/grafika/g2a-po-gora.jpg) |
+| nos ![](img/grafika/g2a-po-nos.jpg) | kabina ![](img/grafika/g2a-po-kabina.jpg) |
+| LOD1 z 160 m (teleobiektyw) ![](img/grafika/g2a-po-lod1.jpg) | LOD2 z 620 m ![](img/grafika/g2a-po-lod2.jpg) |
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów | ⏳ user |
+| Blachy i nity z kamery pościgowej | ⚠️ linie blach czytelne; pojedynczych nitów z 16 m nie widać (piksel to ok. 2 cm), widać je z bliska |
+| Migotanie linii | ✅ na poziomie dawnego modelu, z daleka niższe niż Spitfire (tabela niżej) |
+| Budżet §4 | ✅ 30,7 / 6,9 / 1,4 tys. trójkątów, 1,31 MB (było 374 tys. i 2,72 MB) |
+| Draw calle | ✅ 6 w locie (7 podczas rozpędzania śmigła), cała klatka 75 → 58 |
+| Rozpiętość i położenie ±2 cm, błysk z luf | ✅ pilnuje `scripts/plane-models.test.ts` |
+| Oznaczenia (D3) | ✅ skrypt porównuje teksele ze źródłem i wypisuje wynik; ciemne i białe pola zachowane w 100 % |
+| Radeon z procesora, 1080p, z bliska | bez zmian: 81,8 ms (było 82,3), prawie całość to las i teren |
+
+Migotanie: ‰ pikseli samolotu, które przy ruchu kamery o ok. 0,3 px skaczą tam i z powrotem (`--linie`).
+
+| | 16 m | 100 m | 200 m | 300 m |
+| -- | -- | -- | -- | -- |
+| Bf 109 przed | 3,7 | 27 | 59 | 58 |
+| Bf 109 po | 5,5 | 35 | 71 | 71 |
+| Spitfire | 4,1 | 26 | 103 | 90 |
+
+Jak powstaje model: `blender --background --python-exit-code 1 --python tools/blender/bf109.py` (ok. 75 s;
+`-- --draft` ok. 45 s). Wspólna część dla G2b i G2c to `tools/blender/planekit.py`: atlas, wypiek map
+pomocniczych, linie i nity w metrach, normalne z wysokości, LOD-y, eksport. Źródła leżą w `assets-src/bf109/`.
+
+Decyzje i pułapki:
+- **Jeden atlas 2K zamiast pięciu tekstur.** Skrypt wypieka dla każdego teksela pozycję w samolocie, a potem
+  maluje w numpy we współrzędnych gry, więc linie nie rwą się na szwach UV. Gęstość ok. 180 px/m.
+- **8 samolotów dzieli geometrię i tekstury** (pamięć wczytanych plików w `plane-mesh.ts`); wcześniej każdy
+  samolot wczytywał własną kopię.
+- **Dodane ponad plan**, bo to cechy wersji E: zastrzały usterzenia, drut anteny, rurka Pitota, chwyt powietrza
+  na lewej burcie. Schowane koła są namalowane na płaskich klapach wnęk.
+- **Smugacze i błysk wychodzą z luf modelu** (`visualMuzzles`), pociski serwera nadal z punktów w JSON.
+- **Szyba**: mieszanie „odbicie dodane w całości, tło przygaszone”; zwykła alfa gasiła odbicia. Bez mgły.
+- **Tarcza śmigła kręci się wolno i niezależnie od łopat**, inaczej przy 30 obr./s stroboskopuje. Nie zwęgla się.
+- `average_islands_scale` nasuwa wyspy UV na siebie, a `pack_islands(merge_overlap=True)` je wtedy skleja:
+  krzyż i żółć znikały. Musi być `False`.
+- Dwa równoczesne uruchomienia `gfx-shots` trafiają w ten sam serwer Vite i mierzą to samo; tylko po kolei.
 
 ### G2b — Zero: detal i malowanie z 1940 r.
 

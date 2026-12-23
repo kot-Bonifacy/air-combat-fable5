@@ -4,7 +4,7 @@
 //
 //   node tools/gfx-shots.mjs --out <katalog> [--planes spitfire,bf109,zero] [--bots 1]
 //        [--quality low|medium|high] [--ms] [--brzeg] [--igpu] [--size 1600x900] [--dpr 1]
-//        [--query "depth=log"] [--shots poscig,wyspa] [--no-images]
+//        [--query "depth=log"] [--shots poscig,wyspa] [--no-images] [--linie]
 //
 // Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
 // `window.__acDebug.gfx` z online-main.ts (tylko DEV): samolot gracza stoi w stałym punkcie świata, więc
@@ -28,6 +28,7 @@ const { values: args } = parseArgs({
     quality: { type: 'string' },
     ms: { type: 'boolean', default: false },
     brzeg: { type: 'boolean', default: false },
+    linie: { type: 'boolean', default: false },
     igpu: { type: 'boolean', default: false },
     size: { type: 'string', default: '1600x900' },
     dpr: { type: 'string', default: '1' },
@@ -233,6 +234,18 @@ const SHOTS = {
   bliska: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [8.5, 3, 9.5], look: [0, 0, 0] },
   detal: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [4.6, 1.9, 4.6], look: [0.6, 0.1, 0.6] },
   spod: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [6, -8, 5], look: [0, 0, 0] },
+  gora: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [1.5, 8.5, -3], look: [0, 0, -0.2] },
+  nos: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [2.7, 1.1, 5.2], look: [0.2, 0.15, 2.4] },
+  kabina: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [1.9, 1.7, 2.3], look: [0, 0.6, 0.6] },
+  // teleobiektyw z odległości, przy której wchodzi dany poziom szczegółów
+  lod1: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [90, 40, 130], look: [0, 0, 0], fov: 4 },
+  lod2: {
+    plane: [900, 420, -4600],
+    noseYawDeg: -12,
+    cam: [340, 150, 500],
+    look: [0, 0, 0],
+    fov: 1.1,
+  },
   wyspa: {
     plane: [900, 420, -4600],
     noseYawDeg: 0,
@@ -288,7 +301,7 @@ async function applyShot(page, shot) {
       gfx.camera.position.copy(cam);
       gfx.camera.up.set(0, 1, 0);
       gfx.camera.lookAt(look);
-      gfx.camera.fov = 60;
+      gfx.camera.fov = s.fov ?? 60;
       gfx.camera.updateProjectionMatrix();
       gfx.camera.updateMatrixWorld();
     });
@@ -433,6 +446,71 @@ const measureShore = (page) =>
     return result;
   });
 
+/**
+ * Migotanie drobnych linii na samolocie: kamera przesuwa się w poprzek po ok. 0,3 px, a piksel, który w trzech
+ * kolejnych klatkach skacze tam i z powrotem o ≥ 10/255, migocze. Bez pasa 2 px przy krawędzi sylwetki,
+ * bo ta zmienia się przy każdym ruchu. Wynik w ‰ pikseli samolotu.
+ */
+const measureLines = (page) =>
+  page.evaluate(async () => {
+    const { gfx } = window.__acDebug;
+    const { scene, camera, renderer } = gfx;
+    gfx.direct(null);
+    const mesh = gfx.localMesh();
+    const hidden = scene.children.filter((o) => o !== mesh && o.visible && !o.isLight);
+    for (const o of hidden) o.visible = false;
+    const fog = scene.fog;
+    scene.fog = null;
+    const V = camera.position.constructor;
+    mesh.position.set(0, 3000, 0);
+    mesh.traverse((o) => {
+      if (/^prop_(blades|disc)/.test(o.name)) o.visible = false; // śmigło i tak się kręci
+    });
+    const gl = renderer.getContext();
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    const n = 360;
+    const buf = new Uint8Array(n * n * 4);
+    const result = {};
+    for (const distM of [16, 100, 200, 300]) {
+      let flicker = 0;
+      let covered = 0;
+      let a = null;
+      let b = null;
+      for (let step = 0; step < 16; step++) {
+        const shift = step * 0.0004 * distM;
+        camera.position.set(distM * 0.45 + shift, 3000 + distM * 0.35, -distM * 0.82);
+        camera.lookAt(new V(shift, 3000, 0));
+        camera.fov = 60;
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld();
+        renderer.render(scene, camera);
+        gl.readPixels((w - n) >> 1, (h - n) >> 1, n, n, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+        const c = new Float32Array(n * n);
+        for (let i = 0; i < c.length; i++)
+          c[i] = 0.3 * buf[i * 4] + 0.6 * buf[i * 4 + 1] + 0.1 * buf[i * 4 + 2];
+        const empty = c[0]; // róg wycinka = czyste tło
+        if (a && b)
+          for (let i = 2 * n; i < c.length - 2 * n; i++) {
+            const inside = [-2 * n, -n, -2, -1, 0, 1, 2, n, 2 * n].every(
+              (o) => Math.min(...[a, b, c].map((f) => Math.abs(f[i + o] - empty))) > 2,
+            );
+            if (!inside) continue;
+            covered++;
+            const u = b[i] - a[i];
+            const v = b[i] - c[i];
+            if (Math.min(Math.abs(u), Math.abs(v)) >= 10 && u * v > 0) flicker++;
+          }
+        a = b;
+        b = c;
+      }
+      result[`${distM} m`] = Number(((1000 * flicker) / Math.max(covered, 1)).toFixed(1));
+    }
+    for (const o of hidden) o.visible = true;
+    scene.fog = fog;
+    return result;
+  });
+
 const outDir = resolve(args.out);
 mkdirSync(outDir, { recursive: true });
 const profileDir = mkdtempSync(join(tmpdir(), 'gfx-shots-'));
@@ -466,6 +544,10 @@ try {
         await screenshot(page, shot.world || shot.forest ? `${name}.jpg` : `${name}-${plane}.jpg`);
       }
       console.log(plane, name, JSON.stringify(row));
+    }
+    if (args.linie) {
+      rows.migotanieLiniiPromile = await measureLines(page);
+      console.log(plane, 'migotanie linii [‰]:', JSON.stringify(rows.migotanieLiniiPromile));
     }
   }
   if (args.brzeg) {

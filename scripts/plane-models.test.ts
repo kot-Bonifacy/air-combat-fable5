@@ -1,0 +1,87 @@
+import { readFileSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { planeConfigOf } from '@air-combat/shared';
+import { LOD_DISTANCES_M } from '../packages/client/src/plane-lod';
+import { visualMuzzles } from '../packages/client/src/plane-mesh';
+
+// Kontrakt plików z tools/blender (grafika v2, §4 i §5): nazwy węzłów, budżety, położenie względem fizyki.
+// Plik z pipeline'u Blendera czytamy wprost z nagłówka JSON — bez dekodera Draco i WebGL.
+interface GlbJson {
+  nodes: { name: string; mesh?: number; translation?: number[]; rotation?: number[] }[];
+  meshes: {
+    primitives: { indices: number; material: number; attributes: { POSITION: number } }[];
+  }[];
+  accessors: { count: number; min?: number[]; max?: number[] }[];
+  materials: { name: string }[];
+}
+
+const FILE = resolve(import.meta.dirname, '../assets/models/bf109/bf109-v2.glb');
+const PARTS = [
+  'airframe',
+  'glass',
+  'prop_blades',
+  'prop_spinner',
+  'wing_L_outer',
+  'wing_R_outer',
+] as const;
+
+function readGlb(): GlbJson {
+  const b = readFileSync(FILE);
+  return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')) as GlbJson;
+}
+
+describe('bf109-v2.glb', () => {
+  const glb = readGlb();
+  const node = (name: string) => {
+    const n = glb.nodes.find((x) => x.name === name);
+    if (!n) throw new Error(`brak węzła ${name}`);
+    return n;
+  };
+  const prims = (name: string) => glb.meshes[node(name).mesh ?? -1]?.primitives ?? [];
+  const triangles = (name: string) =>
+    prims(name).reduce((s, p) => s + (glb.accessors[p.indices]?.count ?? 0) / 3, 0);
+  const bounds = (name: string) => {
+    const a = glb.accessors[prims(name)[0]?.attributes.POSITION ?? -1];
+    return { min: a?.min ?? [], max: a?.max ?? [] };
+  };
+
+  it('ma komplet węzłów, po jednym draw callu na część', () => {
+    for (const level of LOD_DISTANCES_M.keys())
+      for (const part of PARTS) expect(prims(`${part}_lod${String(level)}`)).toHaveLength(1);
+    expect(prims('prop_disc')).toHaveLength(1);
+  });
+
+  it('mieści się w budżecie trójkątów i rozmiaru (§4)', () => {
+    [40_000, 8_000, 1_500].forEach((limit, level) => {
+      const sum = PARTS.reduce((s, p) => s + triangles(`${p}_lod${String(level)}`), 0);
+      expect(sum).toBeGreaterThan(limit / 3);
+      expect(sum).toBeLessThanOrEqual(limit);
+    });
+    expect(statSync(FILE).size).toBeLessThan(3_000_000);
+  });
+
+  it('leży względem fizyki tak jak model sprzed G2a (±2 cm)', () => {
+    const near = (got: number | undefined, want: number) => {
+      expect(Math.abs((got ?? NaN) - want)).toBeLessThan(0.02);
+    };
+    near(bounds('wing_L_outer_lod0').max[0], 4.964);
+    near(bounds('wing_R_outer_lod0').min[0], -4.964);
+    near(bounds('airframe_lod0').min[2], -4.296); // ster kierunku
+    near(bounds('airframe_lod0').max[1], 1.364); // maszt anteny
+    near(bounds('glass_lod0').max[1], 0.908);
+    const spinner = node('prop_spinner_lod0');
+    near((spinner.translation?.[2] ?? NaN) + (bounds('prop_spinner_lod0').max[2] ?? NaN), 4.341);
+  });
+
+  it('błysk z luf wychodzi z luf modelu', () => {
+    const inFile = ['mg17_L', 'mg17_R', 'mgff_L', 'mgff_R'].map(
+      (n) => node(`muzzle_${n}`).translation ?? [],
+    );
+    visualMuzzles('bf109', planeConfigOf('bf109').armament).forEach((m, i) => {
+      m.forEach((v, k) => {
+        expect(Math.abs(v - (inFile[i]?.[k] ?? NaN))).toBeLessThan(0.02);
+      });
+    });
+  });
+});

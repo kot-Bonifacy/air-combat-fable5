@@ -9,3 +9,5 @@
 **/*.local
 # narzędzia/skrypty dev spoza obrazu
 tmp-*
+# źródła modeli dla tools/blender — nie są potrzebne w obrazie
+assets-src

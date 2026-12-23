@@ -1,7 +1,7 @@
 # Dekoder Draco (serwowany z `/draco/`)
 
-`bf109-web.glb` ma geometrię spakowaną kompresją **KHR_draco_mesh_compression**
-(150 MB → 2,72 MB, faza 19b). `GLTFLoader` musi mieć podpięty `DRACOLoader`, a ten
+`bf109-v2.glb` i `zero-web.glb` mają geometrię spakowaną kompresją **KHR_draco_mesh_compression**
+(pierwszy raz w fazie 19b). `GLTFLoader` musi mieć podpięty `DRACOLoader`, a ten
 pobiera w runtime pliki dekodera spod ścieżki ustawionej `setDecoderPath('/draco/')`
 (patrz `packages/client/src/plane-mesh.ts` → `makeGltfLoader`).
 
