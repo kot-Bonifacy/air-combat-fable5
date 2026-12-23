@@ -99,7 +99,8 @@ import {
   type PlaneModel,
 } from './plane-mesh';
 import { DamageHud, criticalZoneLabel } from './damage-hud';
-import { loadGraphicsQuality, pixelRatioFor } from './graphics-quality';
+import { plantForest } from './forest-layout';
+import { loadGraphicsQuality, pixelRatioFor, QUALITY_PRESETS } from './graphics-quality';
 import { createSkyEnvironment, createWorld } from './world';
 import { buildEmplacements, charEmplacement, restoreEmplacement } from './emplacement-mesh';
 import { AudioManager } from './audio/audio-manager';
@@ -288,7 +289,7 @@ let spectatedValid = false;
 
 // teren z TYM SAMYM seedem co serwer (TERRAIN_SEED) — świat zgodny po obu stronach
 const terrain = createTerrain();
-const world = createWorld(scene, terrain);
+const world = createWorld(scene, terrain, QUALITY_PRESETS[graphicsQuality]);
 
 // Naziemne stanowiska ogniowe (Część 2): meshe statyczne (pozycje z seeda terenu, jak serwer).
 // Stan zniszczenia + dym + pozycyjny dźwięk serii MG trzymane równolegle do grup; tracery ognia
@@ -768,6 +769,8 @@ if (import.meta.env.DEV) {
       renderer: WebGLRenderer;
       localMesh: () => PlaneModel['object'] | null;
       groundHeightM: (x: number, z: number) => number;
+      /** Drzewo z pierwszego zagajnika, tego samego na każdym presecie. */
+      grove: () => { x: number; z: number };
       /** Funkcja ustawiająca kadr co klatkę (nadpisuje kamerę i pozy); null oddaje kamerę grze. */
       direct: (fn: (() => void) | null) => void;
     };
@@ -894,6 +897,7 @@ if (import.meta.env.DEV) {
       renderer,
       localMesh: () => meshes.get(net?.localPlayerId ?? -1)?.object ?? null,
       groundHeightM: (x, z) => surfaceHeightM(terrain, x, z),
+      grove: () => plantForest(terrain, 1)[0] ?? { x: 0, z: 0 },
       direct: (fn) => {
         gfxDirector = fn;
       },
@@ -1594,6 +1598,7 @@ const lobby = new LobbyUI({
   }, // osobista pomoc HUD (per gracz, localStorage) — strzałki off-screen do innych samolotów
   onSelectQuality: (quality) => {
     graphicsQuality = quality;
+    world.setQuality(QUALITY_PRESETS[quality]);
     resize();
   },
 });
@@ -2874,7 +2879,7 @@ renderer.setAnimationLoop(() => {
   }
 
   if (import.meta.env.DEV) gfxDirector?.();
-  world.update(camera.position);
+  world.update(camera);
   updateConnOverlay();
   if (net) {
     overlay.update({

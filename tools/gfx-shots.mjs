@@ -4,7 +4,7 @@
 //
 //   node tools/gfx-shots.mjs --out <katalog> [--planes spitfire,bf109,zero] [--bots 1]
 //        [--quality low|medium|high] [--ms] [--brzeg] [--igpu] [--size 1600x900] [--dpr 1]
-//        [--query "depth=log"] [--shots poscig,wyspa] [--no-images] [--linie]
+//        [--query "depth=log"] [--shots poscig,wyspa] [--no-images] [--linie] [--lod]
 //
 // Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
 // `window.__acDebug.gfx` z online-main.ts (tylko DEV): samolot gracza stoi w stałym punkcie świata, więc
@@ -29,6 +29,7 @@ const { values: args } = parseArgs({
     ms: { type: 'boolean', default: false },
     brzeg: { type: 'boolean', default: false },
     linie: { type: 'boolean', default: false },
+    lod: { type: 'boolean', default: false },
     igpu: { type: 'boolean', default: false },
     size: { type: 'string', default: '1600x900' },
     dpr: { type: 'string', default: '1' },
@@ -174,9 +175,17 @@ async function startMatch(page, plane, bots) {
   const origin = `http://localhost:${CLIENT_PORT}`;
   await page.send('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' });
   await page.send('Page.navigate', { url: `${origin}/?${args.query}` });
-  await until('lobby', () =>
-    page.evaluate(() => !!document.querySelector('.lobby-entry.show') && !!window.__acDebug?.gfx),
-  );
+  await until('lobby', async () => {
+    // błąd kompilacji (nakładka Vite) albo wyjątek w skrypcie: strona już nie wstanie
+    const broken = await page.evaluate(
+      () =>
+        document.querySelector('vite-error-overlay')?.shadowRoot?.textContent.slice(0, 800) ?? '',
+    );
+    if (broken) throw new Error(broken);
+    return page.evaluate(
+      () => !!document.querySelector('.lobby-entry.show') && !!window.__acDebug?.gfx,
+    );
+  });
   await sleep(300);
   await page.evaluate(() =>
     [...document.querySelectorAll('.lobby-entry > .lobby-btn')]
@@ -209,7 +218,7 @@ async function startMatch(page, plane, bots) {
       page.evaluate(() => {
         let trees = 0;
         window.__acDebug.gfx.scene.traverse((o) => {
-          if (o.isInstancedMesh && o.geometry.index?.count > 1000) trees++;
+          if (o.name.startsWith('forest_')) trees++;
         });
         return trees > 0 && document.getElementById('loading').classList.contains('hidden');
       }),
@@ -253,7 +262,10 @@ const SHOTS = {
     cam: [-3600, 900, -4600],
     look: [0, 250, 0],
   },
-  las: { plane: [900, 420, -4600], noseYawDeg: 0, forest: true },
+  las: { plane: [900, 420, -4600], noseYawDeg: 0, forest: [170, 45] },
+  // z 800 m i z lotu tuż nad koronami
+  las800: { plane: [900, 420, -4600], noseYawDeg: 0, forest: [800, 260] },
+  lasblisko: { plane: [900, 420, -4600], noseYawDeg: 0, forest: [62, 22] },
   horyzont: {
     plane: [900, 420, -4600],
     noseYawDeg: 0,
@@ -278,16 +290,13 @@ async function applyShot(page, shot) {
     let cam = s.world ? new V(...s.cam) : s.forest ? null : rot(s.cam);
     let look = s.world ? new V(...s.look) : s.forest ? null : rot(s.look);
     if (s.forest) {
-      let trees = null;
-      gfx.scene.traverse((o) => {
-        if (!trees && o.isInstancedMesh && o.geometry.index?.count > 1000) trees = o;
-      });
-      const m = trees.instanceMatrix.array;
-      look = new V(m[12], gfx.groundHeightM(m[12], m[14]) + 12, m[14]);
-      // z pozycji od strony morza (na zewnątrz wyspy), nisko nad koronami
+      // środek gęstego zagajnika; z pozycji od strony morza (na zewnątrz wyspy)
+      const g = gfx.grove();
+      look = new V(g.x, gfx.groundHeightM(g.x, g.z) + 12, g.z);
       const out = new V(look.x, 0, look.z).normalize();
-      cam = look.clone().addScaledVector(out, 170);
-      cam.y = gfx.groundHeightM(cam.x, cam.z) + 45;
+      const [dist, up] = s.forest;
+      cam = look.clone().addScaledVector(out, dist);
+      cam.y = Math.max(gfx.groundHeightM(cam.x, cam.z) + up, look.y + up * 0.5);
     }
     gfx.scene.traverse((o) => {
       if (o.isSprite) o.visible = !s.horizon; // chmury zasłoniłyby linię horyzontu
@@ -359,7 +368,7 @@ const measureMs = (page) =>
     const px = new Uint8Array(4);
     const trees = [];
     gfx.scene.traverse((o) => {
-      if (o.isInstancedMesh && o.geometry.index?.count > 1000) trees.push(o);
+      if (o.name.startsWith('forest_') && o.visible) trees.push(o);
     });
     const median = () => {
       const t = [];
@@ -511,6 +520,68 @@ const measureLines = (page) =>
     return result;
   });
 
+/**
+ * Przeskok poziomu drzew: ten sam zagajnik z odległości progu narysowany poziomem bliższym i dalszym. Wynik:
+ * jasność i liczba pikseli drzew w obu wersjach (sam teren odejmujemy trzecim renderem). Zapisuje oba wycinki.
+ */
+async function measureTreeLod(page) {
+  const result = {};
+  for (const [distM, near, far] of [
+    [300, 0, 1],
+    [900, 1, 2],
+  ]) {
+    await applyShot(page, { ...SHOTS.las, forest: [distM, distM * 0.3] });
+    const rows = {};
+    for (const lod of [near, far]) {
+      rows[`LOD${lod}`] = await page.evaluate(async (level) => {
+        const { gfx } = window.__acDebug;
+        const { TREE_LOD_DISTANCES_M: limits } = await import('/src/forest-layout.ts');
+        window.__acLimits ??= [...limits];
+        [limits[0], limits[1]] = [
+          [1e9, 1e9],
+          [0, 1e9],
+          [0, 0],
+        ][level];
+        await new Promise((r) => setTimeout(r, 1200)); // las przelicza poziomy co 0,5 s
+        const { scene, camera, renderer } = gfx;
+        const gl = renderer.getContext();
+        const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+        const n = 400;
+        const grab = () => {
+          const b = new Uint8Array(n * n * 4);
+          renderer.render(scene, camera);
+          gl.readPixels((w - n) >> 1, (h - n) >> 1, n, n, gl.RGBA, gl.UNSIGNED_BYTE, b);
+          return b;
+        };
+        const withTrees = grab();
+        const trees = [];
+        scene.traverse((o) => {
+          if (o.name.startsWith('forest_') && o.visible) trees.push(o);
+        });
+        for (const o of trees) o.visible = false;
+        const bare = grab();
+        for (const o of trees) o.visible = true;
+        let px = 0;
+        const sum = [0, 0, 0];
+        for (let i = 0; i < bare.length; i += 4) {
+          const diff = [0, 1, 2].map((c) => Math.abs(withTrees[i + c] - bare[i + c]));
+          if (Math.max(...diff) < 6) continue;
+          px++;
+          for (let c = 0; c < 3; c++) sum[c] += withTrees[i + c];
+        }
+        return { piksele: px, barwa: sum.map((v) => Math.round(v / Math.max(px, 1))) };
+      }, lod);
+      if (!args['no-images']) await screenshot(page, `lod-${distM}m-LOD${lod}.jpg`);
+    }
+    result[`${distM} m`] = rows;
+  }
+  await page.evaluate(async () => {
+    const { TREE_LOD_DISTANCES_M: limits } = await import('/src/forest-layout.ts');
+    [limits[0], limits[1]] = window.__acLimits;
+  });
+  return result;
+}
+
 const outDir = resolve(args.out);
 mkdirSync(outDir, { recursive: true });
 const profileDir = mkdtempSync(join(tmpdir(), 'gfx-shots-'));
@@ -550,6 +621,10 @@ try {
       console.log(plane, 'migotanie linii [‰]:', JSON.stringify(rows.migotanieLiniiPromile));
     }
   }
+  if (args.lod) {
+    report.przeskokLodDrzew = await measureTreeLod(page);
+    console.log('przeskok LOD drzew:', JSON.stringify(report.przeskokLodDrzew));
+  }
   if (args.brzeg) {
     report.migotaniePikseliNaKlatke = await measureShore(page);
     console.log('migotanie brzegu [px/klatkę]:', JSON.stringify(report.migotaniePikseliNaKlatke));
@@ -561,8 +636,14 @@ try {
   );
   console.log('GPU:', report.gpu, '| bufor:', report.buforPx);
   if (page.errors.length) console.log('BŁĘDY KONSOLI:', page.errors.slice(0, 5).join('\n'));
+} catch (err) {
+  console.error(err);
+  process.exitCode = 1;
 } finally {
-  await page?.send('Browser.close').catch(() => {});
+  // Chrome potrafi zamknąć gniazdo bez odpowiedzi
+  await Promise.race([page?.send('Browser.close').catch(() => {}), sleep(2000)]);
+  if (page?.chrome.exitCode === null) await sleep(500);
+  if (page?.chrome.exitCode === null) page.chrome.kill();
   for (const p of game) p.kill();
   await sleep(500);
   try {
@@ -571,3 +652,5 @@ try {
     /* Chrome bywa jeszcze w trakcie zamykania — katalog tymczasowy posprząta system */
   }
 }
+// potomek Chrome (crashpad) trzyma otwarty potok stderr, więc sam proces by się nie skończył
+process.exit();

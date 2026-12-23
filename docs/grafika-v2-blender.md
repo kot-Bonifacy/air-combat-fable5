@@ -1,7 +1,8 @@
 # Grafika v2 — renderer + assety z Blendera
 
 **Status: G0, G2a (Bf 109) i G2b (Zero) ukończone i zaakceptowane 2026-12-23; G2c (Spitfire) zrobione 2026-12-23,
-czeka na akceptację zrzutów przez usera. Następny etap: G1 (las).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+czeka na akceptację zrzutów przez usera. G1 (las) zrobione 2026-12-23, też czeka na akceptację. Następny etap: G3
+(cienie samolotów).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -387,7 +388,7 @@ Decyzje i pułapki:
   naprawa `ior` i stare śmigło. Wszystkie samoloty idą przez `plane-lod.ts`.
 - Próbne budowy Bf 109 i Zero po zmianach w `planekit.py` dają te same liczby trójkątów; ich pliki nie były ruszane.
 
-### G1 — Las (największy zysk wydajności)
+### G1 — Las (zrobione, czeka na akceptację)
 
 1. Blender: z obecnych 7 sylwetek LOD0 i LOD1 oraz impostory (8 kierunków; kolor z alfą i normalne; jeden atlas).
 2. `forest.ts`: podział instancji na LOD-y wg odległości, przeliczany co ok. 0,5 s, i kafle z cullingiem.
@@ -396,6 +397,55 @@ Decyzje i pułapki:
    Tekstury terenu do WebP.
 
 **Odbiór:** ≤ 600 tys. trójkątów na klatkę w całej scenie, brak rażącego przeskoku LOD przy 400 km/h, las czytelny z 800 m.
+
+#### Wynik G1 (2026-12-23)
+
+| przed | po (preset średni) |
+| ----- | -- |
+| ![](img/grafika/g1-przed-las.jpg) | ![](img/grafika/g1-po-las.jpg) |
+| ![](img/grafika/g1-przed-wyspa.jpg) | ![](img/grafika/g1-po-wyspa.jpg) |
+| z 800 m ![](img/grafika/g1-po-las800.jpg) | z bliska ![](img/grafika/g1-po-lasblisko.jpg) |
+| 900 m, LOD1 ![](img/grafika/g1-po-lod1-900m.jpg) | 900 m, impostor ![](img/grafika/g1-po-impostor-900m.jpg) |
+
+Kadry „las” przed i po pokazują inne miejsca, bo zmieniło się rozmieszczenie drzew.
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów | ⏳ user |
+| ≤ 600 tys. trójkątów w całej scenie | ✅ 32–108 tys. z 8 samolotami na średnim, do 153 tys. na wysokim (było 9,2 mln) |
+| Draw calle ≤ 200 | ✅ 81–92 z 8 samolotami; las to najwyżej 15 |
+| Brak rażącego przeskoku LOD | ✅ na progu 300 m barwa ±1, powierzchnia drzew +3 %; na 900 m barwa ±3, powierzchnia −12 % (`--lod`). Na zrzutach; w locie ocenia user |
+| Las czytelny z 800 m | ✅ ciemne zagajniki z cieniem na gruncie |
+| Pobieranie ≤ 20 MB | ✅ 8,1 MB (drzewa 11,8 → 0,95; tekstury terenu 8,8 → 2,6) |
+| Brzeg bez migotania | ✅ 0–4 px na klatkę, jak w G0 |
+
+Czas klatki na Radeonie z procesora, 1080p, 1 bot. Stary kod zmierzony tego samego dnia:
+
+| Ujęcie | przed | niski | średni | wysoki |
+| ------ | ----- | ----- | ------ | ------ |
+| wyspa | 72,4 ms | **4,9** | 5,8 | 6,5 |
+| wyspa bez lasu | 44,9 ms | 4,7 | 5,0 | 5,4 |
+| nisko nad lasem | 56,9 ms (G0, inny kadr) | **6,5** | 10,3 | 10,9 |
+| tuż przy drzewach | — | **7,1** | 10,1 | 10,3 |
+
+**Cel D2 (16,7 ms) jest spełniony z zapasem na każdym presecie** na karcie słabszej niż typowa laptopowa. Potwierdzenie na
+laptopie należy do usera.
+
+Jak powstają pliki: `blender --background --python-exit-code 1 --python tools/blender/trees.py` (ok. 10 s; `-- --preview <katalog>`
+zapisuje podgląd, wtedy ok. 35 s) i `tools/blender/terrain_textures.py`. Źródła leżą w `assets-src/trees/` i `assets-src/terrain/`.
+
+Decyzje i pułapki:
+- **Korony są nowe, a nie uproszczone.** Dzisiejsze modele były prawie gołymi pniami, a gałązki straciły alfę. Skrypt renderuje
+  karty całych gałęzi z gałązek Poly Haven (maski dociągnięte stamtąd, CC0) i rozstawia je tam, gdzie źródło ma listowie.
+  7 sylwetek zostało: LOD0 428–884 trójkątów, LOD1 96–204, impostor 2 (plan zakładał 4).
+- **Impostory mają też 3 wysokości kamery** (5°, 35°, 70°), nie tylko 8 kierunków, bo z samolotu patrzy się na las z góry.
+- **Zagajniki zamiast pojedynczych drzew.** Niższy preset ma mniej zagajników, ale tak samo gęstych; to początek tej samej listy.
+- **Dodane ponad plan: cienie drzew na gruncie.** Mapa 1024² liczona z pozycji drzew, jeden odczyt w shaderze terenu.
+- **Dno morza wypadło z siatki terenu**, bo zasłania je nieprzezroczysta woda. Zniknął też podział na dwie gęstości siatki,
+  więc G4 nie musi już pilnować ich styku.
+- **Teren czyta 1–4 tekstury na typowy piksel zamiast 24**: warstwy i osie o zerowej wadze są pomijane.
+- Preset zmieniony w poczekalni działa od razu, bez przeładowania strony.
+- Zapas wydajności pozwala na znacznie gęstszy las niż w §4; to jedna liczba na preset w `graphics-quality.ts`.
 
 ### G3 — Cienie samolotów
 
@@ -413,7 +463,7 @@ Cień dynamiczny wokół oglądanego samolotu (skrzydło na kadłubie), presety 
 4. Chmury: 8 wariantów wyrenderowanych w Cycles jako atlas, zamiast rozmytych kół. **Pozycje, rozmiary
    i `coverRadiusM` bez zmian**, bo chmury przygaszają znacznik wroga.
 
-**Odbiór:** cień po stronie przeciwnej do słońca, styk obu siatek terenu niewidoczny, `cloudCoverAt` bez zmian.
+**Odbiór:** cień po stronie przeciwnej do słońca, `cloudCoverAt` bez zmian.
 
 ### G5 — Uszkodzenia, wraki i efekty
 

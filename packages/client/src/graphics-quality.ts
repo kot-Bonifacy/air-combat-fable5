@@ -1,6 +1,5 @@
 // Presety jakości grafiki (docs/grafika-v2-blender.md §4): wybór w poczekalni, zapis w localStorage,
-// czysto lokalny (bez protokołu). Na razie steruje limitem rozdzielczości; cienie i gęstość lasu
-// dojdą do tej samej tabeli w etapach G1/G3.
+// czysto lokalny (bez protokołu). Cienie dojdą do tej samej tabeli w etapie G3.
 
 export const GRAPHICS_QUALITIES = ['low', 'medium', 'high'] as const;
 export type GraphicsQuality = (typeof GRAPHICS_QUALITIES)[number];
@@ -8,15 +7,19 @@ export type GraphicsQuality = (typeof GRAPHICS_QUALITIES)[number];
 const DEFAULT_QUALITY: GraphicsQuality = 'medium';
 const QUALITY_STORAGE_KEY = 'air-combat:quality';
 
-interface QualityPreset {
+export interface QualityPreset {
   /** Górna granica pikseli renderu na piksel CSS — ekran HiDPI (2×) liczyłby 4× więcej pikseli. */
   maxPixelRatio: number;
+  /** Liczba drzew na wyspie. */
+  treeCount: number;
+  /** Druga, oddalona skala tekstur terenu: rozbija powtarzalny wzór, ale podwaja odczyty tekstur. */
+  terrainDetail: boolean;
 }
 
-const PRESETS: Record<GraphicsQuality, QualityPreset> = {
-  low: { maxPixelRatio: 1 },
-  medium: { maxPixelRatio: 1.5 },
-  high: { maxPixelRatio: 2 },
+export const QUALITY_PRESETS: Record<GraphicsQuality, QualityPreset> = {
+  low: { maxPixelRatio: 1, treeCount: 300, terrainDetail: false },
+  medium: { maxPixelRatio: 1.5, treeCount: 1_500, terrainDetail: true },
+  high: { maxPixelRatio: 2, treeCount: 3_000, terrainDetail: true },
 };
 
 function isQuality(raw: string | null): raw is GraphicsQuality {
@@ -42,5 +45,5 @@ export function saveGraphicsQuality(quality: GraphicsQuality): void {
 
 /** pixelRatio renderera dla presetu i ekranu; nigdy powyżej natywnego. */
 export function pixelRatioFor(quality: GraphicsQuality, devicePixelRatio: number): number {
-  return Math.min(devicePixelRatio || 1, PRESETS[quality].maxPixelRatio);
+  return Math.min(devicePixelRatio || 1, QUALITY_PRESETS[quality].maxPixelRatio);
 }

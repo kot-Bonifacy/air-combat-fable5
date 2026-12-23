@@ -20,11 +20,14 @@ import {
   Texture,
   TextureLoader,
   Vector3,
+  type PerspectiveCamera,
   type WebGLRenderer,
 } from 'three';
 import { Lensflare, LensflareElement } from 'three/examples/jsm/objects/Lensflare.js';
 import type { Terrain } from '@air-combat/shared';
-import { createForest } from './forest';
+import { createForest, type ForestLight } from './forest';
+import { FOREST_SHADOW_HALF_M } from './forest-layout';
+import type { QualityPreset } from './graphics-quality';
 import { applyNeutralToneMapping } from './tone-mapping';
 
 // Świat fazy 4 → Faza 20 (teren v2): JEDEN mesh wyspy (vertex colors wg wysokości
@@ -90,66 +93,39 @@ function fogUniforms(): Record<string, { value: Color | number }> {
   return { fogColor: { value: new Color() }, fogNear: { value: 0 }, fogFar: { value: 0 } };
 }
 
-// --- Teren w 2 poziomach gęstości (faza 20): pełna siatka w boksie wokół wyspy
-// (zawiera CAŁY ląd nad wodą), rzadsza (JEDEN przeskok, nie LOD) w dalekim
-// podwodnym pierścieniu. Granica leży pod nieprzezroczystym oceanem i we mgle →
-// ew. pęknięcia siatki niewidoczne. heightAt() w `shared` ma asymetrię (2026-06-21):
-// szeroka plaża na −Z sięga ~3.8 km → box pełnej siatki obejmuje też ją. ---
-/** Pół-bok pełnej rozdzielczości [m] — obejmuje CAŁY ląd nad wodą: górę (brzeg ~3 km),
- *  plażę wysuniętą na −Z (~3.8 km) i zatokę. Styk z rzadką siatką (~4.32 km) leży już
- *  pod nieprzezroczystą wodą → ew. pęknięcie niewidoczne. */
-const TERRAIN_INNER_HALF_M = 4_300;
-/** Co który węzeł w dalekim pierścieniu (jeden przeskok gęstości). */
-const TERRAIN_OUTER_STRIDE = 5;
-
-function range(lo: number, hi: number, step = 1): number[] {
-  const out: number[] = [];
-  for (let i = lo; i <= hi; i += step) out.push(i);
-  return out;
-}
-
 /**
- * Mesh terenu z regularnej podsiatki: węzły o indeksach `ixs`×`izs`, komórka
- * emitowana gdy `includeCell(gx,gz)`. Bez UV — barwa z triplanarnych tekstur
- * (materiał współdzielony); powtarzalność łamana w shaderze (2 skale + makro-szum).
+ * Siatka terenu bez dna morza: komórka powstaje tylko wtedy, gdy choć jeden jej róg wystaje nad ten poziom [m].
+ * Woda jest nieprzezroczysta, więc reszty nigdy nie widać, a karta liczyłaby jej piksele na darmo.
  */
-function buildTerrainChunk(
-  terrain: Terrain,
-  ixs: number[],
-  izs: number[],
-  includeCell: (gx: number, gz: number) => boolean,
-  material: ShaderMaterial,
-): Mesh {
-  const nx = ixs.length;
-  const nz = izs.length;
-  const positions = new Float32Array(nx * nz * 3);
-  for (let gz = 0; gz < nz; gz++) {
-    const iz = izs[gz]!;
-    for (let gx = 0; gx < nx; gx++) {
-      const ix = ixs[gx]!;
-      const i3 = (gz * nx + gx) * 3;
-      positions[i3] = terrain.nodeCoordM(ix);
-      positions[i3 + 1] = terrain.nodeHeightM(ix, iz);
-      positions[i3 + 2] = terrain.nodeCoordM(iz);
+const TERRAIN_MIN_VISIBLE_M = -1;
+
+/** Mesh wyspy z siatki heightmapy. Bez UV — barwa z tekstur rzutowanych po osiach świata. */
+function createTerrainMesh(terrain: Terrain, material: ShaderMaterial): Mesh {
+  const n = terrain.gridN;
+  const positions = new Float32Array(n * n * 3);
+  for (let iz = 0; iz < n; iz++)
+    for (let ix = 0; ix < n; ix++)
+      positions.set(
+        [terrain.nodeCoordM(ix), terrain.nodeHeightM(ix, iz), terrain.nodeCoordM(iz)],
+        (iz * n + ix) * 3,
+      );
+  const visible = (i: number): boolean => positions[i * 3 + 1]! > TERRAIN_MIN_VISIBLE_M;
+
+  const all: number[] = [];
+  const shown: number[] = [];
+  for (let iz = 0; iz < n - 1; iz++) {
+    for (let ix = 0; ix < n - 1; ix++) {
+      const a = iz * n + ix;
+      const [b, c, d] = [a + 1, a + n, a + n + 1];
+      all.push(a, c, b, b, c, d);
+      if (visible(a) || visible(b) || visible(c) || visible(d)) shown.push(a, c, b, b, c, d);
     }
   }
-
-  const indices: number[] = [];
-  for (let gz = 0; gz < nz - 1; gz++) {
-    for (let gx = 0; gx < nx - 1; gx++) {
-      if (!includeCell(gx, gz)) continue;
-      const a = gz * nx + gx;
-      const b = a + 1;
-      const c = a + nx;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
-    }
-  }
-
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setIndex(indices); // three dobiera Uint16/Uint32 wg liczby węzłów
-  geometry.computeVertexNormals(); // gładkie cieniowanie (naturalniej niż flat low-poly)
+  geometry.setIndex(all);
+  geometry.computeVertexNormals(); // z pełnej siatki, żeby brzeg miał poprawne normalne
+  geometry.setIndex(shown);
   return new Mesh(geometry, material);
 }
 
@@ -160,10 +136,10 @@ function buildTerrainChunk(
 // druga oddalona skala + proceduralny makro-szum jasności) usuwa widoczną „kratę"
 // powtórzeń. Oświetlenie ambient+słońce jak dawny Lambert; tone mapping, sRGB i mgła z three. ---
 const TERRAIN_TEX = [
-  { url: '/textures/terrain/grass.jpg', fallback: 0x5e7a3e },
-  { url: '/textures/terrain/rock.jpg', fallback: 0x8f8d88 }, // szary piarg (gray_rocks) — neutralny placeholder
-  { url: '/textures/terrain/snow.jpg', fallback: 0xeef2f4 },
-  { url: '/textures/terrain/sand.jpg', fallback: 0xcdbb86 },
+  { url: '/textures/terrain/grass.webp', fallback: 0x5e7a3e },
+  { url: '/textures/terrain/rock.webp', fallback: 0x8f8d88 }, // szary piarg (gray_rocks) — neutralny placeholder
+  { url: '/textures/terrain/snow.webp', fallback: 0xeef2f4 },
+  { url: '/textures/terrain/sand.webp', fallback: 0xcdbb86 },
 ] as const;
 
 /** Placeholder 1×1 (kolor średni warstwy) — teren ma sensowny kolor zanim doczyta się JPG. */
@@ -175,7 +151,7 @@ function colorDataTexture(hex: number): DataTexture {
   return t;
 }
 
-function createTerrainMaterial(): ShaderMaterial {
+function createTerrainMaterial(light: ForestLight, forestShadow: Texture): ShaderMaterial {
   const loader = new TextureLoader();
   const holders = TERRAIN_TEX.map((t) => {
     const holder: { value: Texture } = { value: colorDataTexture(t.fallback) };
@@ -188,9 +164,6 @@ function createTerrainMaterial(): ShaderMaterial {
     });
     return holder;
   });
-  const ambient = new Color(AMBIENT_COLOR).multiplyScalar(AMBIENT_BRIGHTNESS);
-  const sun = new Color(SUN_LIGHT_COLOR).multiplyScalar(SUN_BRIGHTNESS);
-
   return new ShaderMaterial({
     fog: true,
     uniforms: {
@@ -199,9 +172,10 @@ function createTerrainMaterial(): ShaderMaterial {
       uRock: holders[1]!,
       uSnow: holders[2]!,
       uSand: holders[3]!,
-      ambientColor: { value: ambient },
-      sunColor: { value: sun },
-      sunDir: { value: SUN_DIR },
+      uForest: { value: forestShadow },
+      ambientColor: { value: light.ambient },
+      sunColor: { value: light.sun },
+      sunDir: { value: light.sunDir },
     },
     vertexShader: /* glsl */ `
       #include <common>
@@ -223,22 +197,28 @@ function createTerrainMaterial(): ShaderMaterial {
       #include <common>
       #include <logdepthbuf_pars_fragment>
       #include <fog_pars_fragment>
-      uniform sampler2D uGrass, uRock, uSnow, uSand;
+      uniform sampler2D uGrass, uRock, uSnow, uSand, uForest;
       uniform vec3 ambientColor, sunColor, sunDir;
       varying vec3 vWorldPos;
       varying vec3 vNormal;
 
-      vec3 tri(sampler2D t, vec3 p, vec3 bw, float s) {
-        return texture2D(t, p.zy * s).rgb * bw.x
-             + texture2D(t, p.xz * s).rgb * bw.y
-             + texture2D(t, p.xy * s).rgb * bw.z;
+      // odczyty z jawnymi pochodnymi, bo w gałęziach if automatyczne są nieokreślone; oś o zerowej wadze nie czyta
+      vec3 tri(sampler2D t, vec3 p, vec3 dx, vec3 dy, vec3 bw) {
+        vec3 c = vec3(0.0);
+        if (bw.x > 0.0) c += textureGrad(t, p.zy, dx.zy, dy.zy).rgb * bw.x;
+        if (bw.y > 0.0) c += textureGrad(t, p.xz, dx.xz, dy.xz).rgb * bw.y;
+        if (bw.z > 0.0) c += textureGrad(t, p.xy, dx.xy, dy.xy).rgb * bw.z;
+        return c;
       }
       // anti-tiling 1: ta sama tekstura w drugiej, mocno ODDALONEJ i przesuniętej
       // skali (okres ~2.7× większy i niewspółmierny) — regularna „krata" się rozmywa
-      vec3 tri2(sampler2D t, vec3 p, vec3 bw, float s) {
-        vec3 a = tri(t, p, bw, s);
-        vec3 b = tri(t, p + vec3(41.7, 0.0, 23.3), bw, s * 0.37);
-        return mix(a, b, 0.45);
+      vec3 layer(sampler2D t, vec3 p, vec3 dx, vec3 dy, vec3 bw, float s) {
+        vec3 a = tri(t, p * s, dx * s, dy * s, bw);
+        #ifdef TERRAIN_DETAIL
+          float s2 = s * 0.37;
+          a = mix(a, tri(t, (p + vec3(41.7, 0.0, 23.3)) * s2, dx * s2, dy * s2, bw), 0.45);
+        #endif
+        return a;
       }
       // anti-tiling 2: tani proceduralny value-noise (bez tekstur) do wielkoskalowej,
       // NIEokresowej wariacji jasności — rozbija resztę powtarzalnego wzoru widzianego z lotu
@@ -258,42 +238,48 @@ function createTerrainMaterial(): ShaderMaterial {
       void main() {
         #include <logdepthbuf_fragment>
         vec3 n = normalize(vNormal);
-        vec3 bw = abs(n);
-        bw /= (bw.x + bw.y + bw.z + 1e-4);
+        // odjęty próg: na łagodnym stoku zostaje sam rzut z góry (1 odczyt zamiast 3)
+        vec3 bw = max(abs(n) - 0.2, 0.0);
+        bw /= (bw.x + bw.y + bw.z);
         float h = vWorldPos.y;
         float flatness = clamp(n.y, 0.0, 1.0);
+        vec3 dx = dFdx(vWorldPos), dy = dFdy(vWorldPos);
 
-        // większe okresy kafli (45–50 m zamiast 18–40) → mniej powtórzeń na zbocze
-        vec3 grass = tri2(uGrass, vWorldPos, bw, 1.0 / 45.0);
-        // realna zielona łąka górska (rocky_terrain_02) → tylko delikatne dostrojenie
-        // ku jednolitej zieleni (luma × target); zostawiamy naturalny detal tekstury
-        // łąka: tekstura (rocky_terrain_02) jest oliwkowo-przygaszona → narzucamy ŻYWĄ
-        // zieleń (zielony kanał podbity > neutralnej szarości tej samej jasności), zachowując
-        // detal jasności tekstury (gluma); mocny mix, bo user chce wyraźną zieleń łąki
-        float gluma = dot(grass, vec3(0.299, 0.587, 0.114));
-        grass = mix(grass, gluma * vec3(0.56, 0.78, 0.36), 0.6);
-        // szary alpejski piarg (gray_rocks): odsycony (kilka rdzawych okruchów w teksturze
-        // → neutralizujemy ku czystej szarości) i lekko rozjaśniony; izotropowy, więc bez
-        // pionowych smug dawnego klifu (rock_face_03)
-        vec3 rock  = tri2(uRock,  vWorldPos, bw, 1.0 / 40.0);
-        rock = mix(rock, vec3(dot(rock, vec3(0.299, 0.587, 0.114))), 0.15) * 1.12;
-        vec3 snow  = tri2(uSnow,  vWorldPos, bw, 1.0 / 40.0);
-        vec3 sand  = tri2(uSand,  vWorldPos, bw, 1.0 / 22.0);
-        sand *= vec3(1.12, 1.02, 0.82); // plaża z góry jest szarawa → ocieplamy ku piaskowi
-
-        vec3 col = grass;
         // alpejsko: zielona łąka w dolnych partiach, szary piarg w środkowych/górnych
         // (próg wysokości podniesiony z 300 → 440 m, by zieleń sięgała wyżej), a do tego
         // skała na stromiznach (klify) niezależnie od wysokości
         float rockByHeight = smoothstep(440.0, 760.0, h);
         float rockBySlope = 1.0 - smoothstep(0.50, 0.74, flatness);
-        col = mix(col, rock, clamp(max(rockByHeight, rockBySlope), 0.0, 1.0));
+        float rockW = max(rockByHeight, rockBySlope);
         // śnieg: czapa szczytowa na łagodniejszych powierzchniach (na klifie zostaje skała)
         float snowW = smoothstep(720.0, 980.0, h) * smoothstep(0.45, 0.72, flatness);
-        col = mix(col, snow, snowW);
         // plaża / niski ląd przy wodzie: pas piasku (lokalna plaża na −Z na ~+10 m;
         // piasek dominuje do ~15 m, gaśnie ku trawie do ~28 m)
-        col = mix(col, sand, smoothstep(28.0, 2.0, h));
+        float sandW = smoothstep(28.0, 2.0, h);
+        // każda warstwa przykrywa poprzednie → udział w sumie; zerowych nie czytamy
+        snowW *= 1.0 - sandW;
+        rockW *= (1.0 - sandW) * (1.0 - snowW / max(1.0 - sandW, 1e-3));
+        float grassW = max(1.0 - rockW - snowW - sandW, 0.0);
+
+        vec3 col = vec3(0.0);
+        // większe okresy kafli (45–50 m zamiast 18–40) → mniej powtórzeń na zbocze
+        if (grassW > 0.004) {
+          vec3 grass = layer(uGrass, vWorldPos, dx, dy, bw, 1.0 / 45.0);
+          // tekstura (rocky_terrain_02) jest oliwkowo-przygaszona → narzucamy ŻYWĄ zieleń, zachowując
+          // detal jasności; mocny mix, bo user chce wyraźną zieleń łąki
+          float gluma = dot(grass, vec3(0.299, 0.587, 0.114));
+          col += mix(grass, gluma * vec3(0.56, 0.78, 0.36), 0.6) * grassW;
+        }
+        if (rockW > 0.004) {
+          // szary alpejski piarg (gray_rocks): odsycony (kilka rdzawych okruchów) i lekko rozjaśniony
+          vec3 rock = layer(uRock, vWorldPos, dx, dy, bw, 1.0 / 40.0);
+          col += mix(rock, vec3(dot(rock, vec3(0.299, 0.587, 0.114))), 0.15) * 1.12 * rockW;
+        }
+        if (snowW > 0.004) col += layer(uSnow, vWorldPos, dx, dy, bw, 1.0 / 40.0) * snowW;
+        if (sandW > 0.004) {
+          // plaża z góry jest szarawa → ocieplamy ku piaskowi
+          col += layer(uSand, vWorldPos, dx, dy, bw, 1.0 / 22.0) * vec3(1.12, 1.02, 0.82) * sandW;
+        }
 
         // wielkoskalowa, NIEokresowa wariacja jasności (period ~600 m + ~220 m) —
         // łamie resztę widocznej „kraty" powtórzeń tekstury oglądanej z lotu
@@ -301,7 +287,9 @@ function createTerrainMaterial(): ShaderMaterial {
         col *= mix(0.90, 1.10, macro); // ±10% (było ±16%) — bez ciemnych „kałuż" cienia
 
         float diff = max(dot(n, sunDir), 0.0);
-        col *= ambientColor + sunColor * diff;
+        // cień lasu gasi słońce, a pod koronami jest też mniej nieba
+        float shade = texture2D(uForest, vWorldPos.xz / ${(2 * FOREST_SHADOW_HALF_M).toFixed(1)} + 0.5).r;
+        col *= ambientColor * (1.0 - 0.45 * shade) + sunColor * diff * (1.0 - 0.9 * shade);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -309,46 +297,6 @@ function createTerrainMaterial(): ShaderMaterial {
       }
     `,
   });
-}
-
-function createTerrainMeshes(terrain: Terrain): Mesh[] {
-  const material = createTerrainMaterial(); // współdzielony przez oba poziomy gęstości
-  const last = terrain.gridN - 1;
-  const mid = last / 2;
-  const stride = TERRAIN_OUTER_STRIDE;
-  const halfNodes = Math.round(TERRAIN_INNER_HALF_M / terrain.gridSpacingM / stride) * stride;
-  const innerLo = mid - halfNodes;
-  const innerHi = mid + halfNodes;
-  // siatka nietypowa (np. inny TERRAIN_GRID_N) → bezpieczny fallback: jeden pełny mesh
-  if (
-    !Number.isInteger(mid) ||
-    last % stride !== 0 ||
-    innerLo % stride !== 0 ||
-    innerLo <= 0 ||
-    innerHi >= last
-  ) {
-    const all = range(0, last);
-    return [buildTerrainChunk(terrain, all, all, () => true, material)];
-  }
-
-  const innerIdx = range(innerLo, innerHi);
-  const inner = buildTerrainChunk(terrain, innerIdx, innerIdx, () => true, material);
-
-  // rzadka siatka co `stride` na całym regionie; komórki TYLKO poza boksem pełnym
-  // (wnętrze pokrywa `inner` — żadnego podwójnego rysowania ani z-fightingu na lądzie)
-  const coarseIdx = range(0, last, stride);
-  const coarse = buildTerrainChunk(
-    terrain,
-    coarseIdx,
-    coarseIdx,
-    (gx, gz) => {
-      const insideX = coarseIdx[gx]! >= innerLo && coarseIdx[gx + 1]! <= innerHi;
-      const insideZ = coarseIdx[gz]! >= innerLo && coarseIdx[gz + 1]! <= innerHi;
-      return !(insideX && insideZ);
-    },
-    material,
-  );
-  return [inner, coarse];
 }
 
 function createSkyDome(): Mesh {
@@ -665,13 +613,15 @@ function createCloudField(scene: Scene): CloudField {
 }
 
 export interface World {
-  /** Wołać co klatkę: kopuła nieba podąża za kamerą (gracz nigdy nie doleci do jej krawędzi). */
-  update(cameraPosition: Vector3): void;
+  /** Wołać co klatkę po ustawieniu kamery: niebo podąża za nią, a las dobiera szczegóły i kafle w kadrze. */
+  update(camera: PerspectiveCamera): void;
+  /** Zmiana presetu grafiki (poczekalnia) — bez przeładowania strony. */
+  setQuality(preset: QualityPreset): void;
   /** [0..1] jak bardzo punkt świata jest spowity chmurą — do przygaszania znacznika HUD. */
   cloudCoverAt(point: Vector3): number;
 }
 
-export function createWorld(scene: Scene, terrain: Terrain): World {
+export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPreset): World {
   scene.fog = new Fog(FOG_COLOR, FOG_NEAR_M, FOG_FAR_M);
   scene.background = FOG_COLOR;
 
@@ -682,10 +632,20 @@ export function createWorld(scene: Scene, terrain: Terrain): World {
   sunLight.position.copy(SUN_DIR).multiplyScalar(10_000);
   scene.add(sunLight);
 
-  for (const m of createTerrainMeshes(terrain)) scene.add(m);
-
-  // las jodłowy na niższych zboczach (instancing, asynchroniczny — drzewa dojdą po wczytaniu modelu)
-  createForest(scene, terrain);
+  // teren i las liczą światło we własnych shaderach z tych samych wartości
+  const light: ForestLight = {
+    ambient: new Color(AMBIENT_COLOR).multiplyScalar(AMBIENT_BRIGHTNESS),
+    sun: new Color(SUN_LIGHT_COLOR).multiplyScalar(SUN_BRIGHTNESS),
+    sunDir: SUN_DIR,
+  };
+  const forest = createForest(scene, terrain, light, preset.treeCount);
+  const terrainMaterial = createTerrainMaterial(light, forest.shadow);
+  const setTerrainDetail = (on: boolean): void => {
+    terrainMaterial.defines = on ? { TERRAIN_DETAIL: '' } : {};
+    terrainMaterial.needsUpdate = true;
+  };
+  setTerrainDetail(preset.terrainDetail);
+  scene.add(createTerrainMesh(terrain, terrainMaterial));
 
   const water = createOceanWater();
   scene.add(water.mesh);
@@ -701,7 +661,8 @@ export function createWorld(scene: Scene, terrain: Terrain): World {
   let lastT = performance.now();
   let elapsedS = 0;
   return {
-    update: (cameraPosition) => {
+    update: (camera) => {
+      const cameraPosition = camera.position;
       const now = performance.now();
       // cap dt: po uśpieniu karty / przełączeniu zakładki delta byłaby ogromna
       const dtS = Math.min(0.1, (now - lastT) / 1000);
@@ -712,6 +673,11 @@ export function createWorld(scene: Scene, terrain: Terrain): World {
       sunFlare.position.copy(cameraPosition).addScaledVector(SUN_DIR, SUN_DISTANCE_M);
       clouds.update(dtS);
       water.update(elapsedS, cameraPosition);
+      forest.update(camera, elapsedS);
+    },
+    setQuality: (next) => {
+      setTerrainDetail(next.terrainDetail);
+      forest.setTreeCount(next.treeCount);
     },
     cloudCoverAt: (point) => clouds.coverAt(point),
   };
