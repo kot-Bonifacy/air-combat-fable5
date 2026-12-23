@@ -13,8 +13,7 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Quaternion, Vector
-from mathutils.bvhtree import BVHTree
+from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import planekit as pk
@@ -57,69 +56,6 @@ WING_CUT_X = 2.6  # podział na wing_L/R_outer (urywane w G5)
 WHEEL = (1.526, 1.796)  # środek wnęki koła (x, z)
 
 
-def import_source():
-    bpy.ops.wm.read_homefile(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, "scene.gltf"))
-    bpy.context.view_layer.update()
-    m = pk.AXES @ GAME_FROM_SOURCE @ pk.AXES.inverted()
-    objs = {}
-    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
-    world = {o: o.matrix_world.copy() for o in meshes}
-    for o in meshes:
-        o.parent = None
-        o.data.transform(m @ world[o])
-        o.matrix_world = Matrix()
-        o.data.uv_layers[0].name = "src"
-        for layer in list(o.data.uv_layers)[1:]:
-            o.data.uv_layers.remove(layer)
-        objs[o.name] = o
-    for o in [o for o in bpy.data.objects if o.type != "MESH"]:
-        bpy.data.objects.remove(o)
-    return objs
-
-
-def components(o):
-    """Spójne kawałki siatki: lista (indeksy ścian, min, max) w układzie gry."""
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    bm.faces.ensure_lookup_table()
-    seen, out = set(), []
-    for f in bm.faces:
-        if f.index in seen:
-            continue
-        stack, comp = [f], []
-        seen.add(f.index)
-        while stack:
-            g = stack.pop()
-            comp.append(g.index)
-            for e in g.edges:
-                for h in e.link_faces:
-                    if h.index not in seen:
-                        seen.add(h.index)
-                        stack.append(h)
-        pts = np.array([game(v.co) for i in comp for v in bm.faces[i].verts])
-        out.append((comp, pts.min(0), pts.max(0)))
-    bm.free()
-    return out
-
-
-def delete_faces(o, faces):
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    bm.faces.ensure_lookup_table()
-    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in faces], context="FACES")
-    bm.to_mesh(o.data)
-    bm.free()
-
-
-def separate(o, faces, name):
-    d = pk.duplicate(o, name)
-    keep = set(faces)
-    delete_faces(d, [i for i in range(len(o.data.polygons)) if i not in keep])
-    delete_faces(o, faces)
-    return d
-
-
 def close_wheel_wells(skin, wells):
     """Wnęki kół zamknięte płaską klapą na wysokości poszycia; koło i osłonę goleni dorysowuje tekstura."""
     rim = {tuple(round(c, 3) for c in v.co) for w in wells for v in w.data.vertices}
@@ -155,18 +91,6 @@ def close_wheel_wells(skin, wells):
     return o
 
 
-def surface(o):
-    """Rzutowanie promieni na siatkę: hit(punkt, kierunek) w układzie gry."""
-    dg = bpy.context.evaluated_depsgraph_get()
-    tree = BVHTree.FromObject(o, dg)
-
-    def hit(p, d):
-        r = tree.ray_cast(blend(p), blend(d))
-        return game(r[0]) if r[0] else None
-
-    return hit
-
-
 def cockpit(plain):
     """Wanna, tablica, fotel, celownik Revi i pilot; widoczne tylko z góry i boków przez oszklenie."""
     parts = []
@@ -193,15 +117,7 @@ def cockpit(plain):
     add(tub, PIT, RLM02)
 
     def box(c, s, part, tint, tilt=0.0, rough=0.75):
-        q = Quaternion((1, 0, 0), tilt)
-        vs = [
-            Vector(c) + q @ Vector((sx * s[0] / 2, sy * s[1] / 2, sz * s[2] / 2))
-            for sx in (-1, 1)
-            for sy in (-1, 1)
-            for sz in (-1, 1)
-        ]
-        fs = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
-        return add(pk.mesh_from("box", vs, fs, plain), part, tint, rough)
+        return add(pk.box("box", c, s, plain, tilt), part, tint, rough)
 
     box((0, 0.36, 1.30), (0.50, 0.30, 0.03), PANEL, srgb(44, 46, 46), 0.12)
     box((0, 0.52, 1.36), (0.40, 0.035, 0.16), PIT, srgb(30, 31, 31))  # daszek tablicy
@@ -211,26 +127,7 @@ def cockpit(plain):
     box((0.10, 0.575, 1.27), (0.07, 0.09, 0.10), PIT, srgb(24, 24, 25), 0.0, 0.5)  # Revi C/12
     box((0.10, 0.645, 1.27), (0.055, 0.06, 0.006), PIT, srgb(70, 84, 88), -0.7, 0.15)
 
-    vest, suit, skin_c = srgb(146, 124, 66), srgb(64, 66, 62), srgb(196, 146, 118)
-    ring = lambda c, rx, rz, n=10: [
-        (c[0] + rx * np.cos(2 * np.pi * i / n), c[1], c[2] + rz * np.sin(2 * np.pi * i / n)) for i in range(n)
-    ]
-    body = [((0, 0.05, 0.68), 0.17, 0.13), ((0, 0.25, 0.65), 0.18, 0.13), ((0, 0.42, 0.63), 0.20, 0.13)]
-    body += [((0, 0.52, 0.62), 0.17, 0.10), ((0, 0.585, 0.63), 0.075, 0.07)]
-    add(pk.loft("torso", [ring(*b) for b in body], plain), PILOT, vest, 0.85)
-    for s in (1, -1):
-        sh, el, ha = (s * 0.19, 0.48, 0.63), (s * 0.245, 0.24, 0.76), (s * 0.05, 0.20, 1.02)
-        add(pk.tube("arm", sh, el, 0.066, 0.055, plain, 7), PILOT, suit, 0.85)
-        add(pk.tube("arm", el, ha, 0.054, 0.04, plain, 7), PILOT, suit, 0.85)
-        add(pk.ellipsoid("shoulder", sh, (0.075, 0.07, 0.075), plain, 8, 5), PILOT, suit, 0.85)
-        add(pk.tube("leg", (s * 0.10, 0.10, 0.74), (s * 0.13, 0.12, 1.15), 0.085, 0.065, plain, 7), PILOT, suit, 0.85)
-    add(pk.ellipsoid("hands", (0, 0.205, 1.04), (0.07, 0.05, 0.045), plain, 8, 5), PILOT, srgb(60, 44, 32), 0.7)
-    add(pk.ellipsoid("face", (0, 0.695, 0.685), (0.075, 0.105, 0.085), plain, 10, 7), PILOT, skin_c, 0.6)
-    add(pk.ellipsoid("helmet", (0, 0.725, 0.655), (0.098, 0.105, 0.105), plain, 12, 8), PILOT, srgb(72, 50, 34), 0.6)
-    add(pk.ellipsoid("mask", (0, 0.65, 0.755), (0.045, 0.05, 0.04), plain, 8, 5), PILOT, srgb(46, 48, 46), 0.6)
-    for s in (1, -1):
-        add(pk.ellipsoid("goggle", (s * 0.036, 0.728, 0.752), (0.034, 0.027, 0.016), plain, 8, 4), PILOT, srgb(20, 24, 26), 0.12)
-    return parts
+    return parts + pk.pilot(plain, PILOT)
 
 
 def air_scoop(hit, plain):
@@ -299,26 +196,26 @@ def build_airframe(src):
     wing = use("Gen_1.036_109_Wings_0", WING, textured["109_Wings"])
     metal = use("Gen_1.036_109_General_Metal_0", MAST)
 
-    comps = components(metal)
+    comps = pk.components(metal)
     wells = [c for c in comps if c[2][2] < 2.4 and c[1][2] > 1.3]
     intake = [c for c in comps if c[1][2] > 2.9]
     well_faces = [i for c in wells for i in c[0]]
     intake_faces = [i for c in intake for i in c[0]]
     keep = [i for i in range(len(metal.data.polygons)) if i not in set(well_faces)]
     wells_o = pk.duplicate(metal, "wells_src")
-    delete_faces(wells_o, keep)
+    pk.delete_faces(wells_o, keep)
     chin = pk.duplicate(metal, "chin")
-    delete_faces(chin, [i for i in range(len(metal.data.polygons)) if i not in set(intake_faces)])
-    delete_faces(metal, well_faces + intake_faces)
+    pk.delete_faces(chin, [i for i in range(len(metal.data.polygons)) if i not in set(intake_faces)])
+    pk.delete_faces(metal, well_faces + intake_faces)
     pk.set_face_attrs(chin, CORE, BLACK, 0.85)
     out += [metal, chin]
 
-    comps = components(body)
+    comps = pk.components(body)
     rads = [c for c in comps if c[2][1] < -0.2 and len(c[0]) > 1000]
     scraps = [i for c in comps if len(c[0]) < 10 for i in c[0]]
-    rad = separate(body, [i for c in rads for i in c[0]] + scraps, "radiators")
-    comps = components(rad)
-    delete_faces(rad, [i for c in comps if len(c[0]) < 10 for i in c[0]])
+    rad = pk.separate(body, [i for c in rads for i in c[0]] + scraps, "radiators")
+    comps = pk.components(rad)
+    pk.delete_faces(rad, [i for c in comps if len(c[0]) < 10 for i in c[0]])
     pk.decimate(rad, 420)
     pk.set_face_attrs(rad, RAD, GREY)
     # wnętrze chłodnic: ściany cofnięte względem krawędzi wlotu
@@ -369,7 +266,7 @@ def build_airframe(src):
     out.append(ex)
 
     # --- nowe części ---
-    hit_wing, hit_body = surface(wing), surface(body)
+    hit_wing, hit_body = pk.surface(wing), pk.surface(body)
     out += air_scoop(hit_body, plain)
     muzzles = {}
     for s, side in ((1, "L"), (-1, "R")):
@@ -414,7 +311,7 @@ def build_airframe(src):
     prop = [use("Cube.030_109_Props_0", SPINNER, textured["109_Props"])]
     pk.decimate(prop[0], 2200)
     prop += [use(f"Cube.{n}_109_Props_0", BLADE, textured["109_Props"]) for n in ("036", "037", "038")]
-    hub, axis, radius = prop_axis(prop[1:], prop[0])
+    hub, axis, radius = pk.prop_axis(prop[1:], prop[0])
 
     glass = [src["Gen_1.034_109_Glass_0"], src["Gen_1.035_109_Glass_0"]]
     g = pk.join(glass, "glass")
@@ -428,25 +325,8 @@ def build_airframe(src):
     return full, g, (hub, axis, radius), muzzles
 
 
-def prop_axis(blades, spinner):
-    """Środek i oś wału: normalna tarczy przez łopaty, środek na osi kołpaka."""
-    pts = np.array([game(v.co) for b in blades for v in b.data.vertices])
-    tips = []
-    for b in blades:
-        q = np.array([game(v.co) for v in b.data.vertices])
-        s = np.array([game(v.co) for v in spinner.data.vertices]).mean(0)
-        tips.append(q[np.argmax(np.linalg.norm(q - s, axis=1))])
-    c = np.mean([np.array([game(v.co) for v in b.data.vertices]).mean(0) for b in blades], 0)
-    n = np.cross(tips[1] - tips[0], tips[2] - tips[0])
-    n /= np.linalg.norm(n)
-    n = n if n[2] > 0 else -n
-    r = max(np.linalg.norm((p - c) - n * np.dot(p - c, n)) for p in pts)
-    print("INFO śmigło: środek", c.round(3), "oś", n.round(4), "promień", round(float(r), 3))
-    return c, n, r
-
-
 # =====================================================================================================
-full, glass, prop, muzzles = build_airframe(import_source())
+full, glass, prop, muzzles = build_airframe(pk.import_gltf(os.path.join(SRC, "scene.gltf"), GAME_FROM_SOURCE))
 pk.weld(full, 2e-4)
 pk.smooth(full, 38)
 print("INFO LOD0 bez szyb:", pk.tri_count(full))
@@ -472,26 +352,6 @@ X, Y, Z = (lambda p: p[:, 0]), (lambda p: p[:, 1]), (lambda p: p[:, 2])
 # Podział blach E-3. Kadłub: pokrywy silnika, wręgi co ok. 0,5 m, podłużnice. Skrzydło: dźwigar, żebra,
 # sloty, klapy, lotki. Rozmieszczenie wg rysunków E-3, granice żółtych pokryw wg malowania źródłowego.
 # =====================================================================================================
-def zone(x=None, y=None, z=None, up=None, side=None):
-    """Zasięg linii: przedziały współrzędnych (x po module), `up` = strona skrzydła, `side` = burta."""
-
-    def f(p, n):
-        ok = np.ones(len(p), bool)
-        if x:
-            ok &= (np.abs(p[:, 0]) >= x[0]) & (np.abs(p[:, 0]) <= x[1])
-        if y:
-            ok &= (p[:, 1] >= y[0]) & (p[:, 1] <= y[1])
-        if z:
-            ok &= (p[:, 2] >= z[0]) & (p[:, 2] <= z[1])
-        if up is not None:
-            ok &= (n[:, 1] > 0) if up else (n[:, 1] <= 0)
-        if side:
-            ok &= p[:, 0] * side > 0
-        return ok
-
-    return f
-
-
 def around(p):
     """Współrzędna po obwodzie kadłuba [m]."""
     yc = np.interp(p[:, 2], [-3.6, 0, 3.8], [0.28, 0.15, 0.22])
@@ -510,32 +370,32 @@ def fuselage():
     sk.line([FUS], (0, 0, 3.80), (0, 0, 1), **GAP)
     sk.rows([FUS], (0, 0, 3.80), (0, 0, 1), around, None, 0.075, (-0.022, 0.022))
     slope = (0, 1, -0.02)
-    sk.line([FUS, SCOOP], (0, 0.185, 3.0), slope, zone(z=(2.257, 3.80)), **GAP)  # zawias górnej pokrywy
-    sk.line([FUS], (0, -0.13, 3.0), slope, zone(z=(2.53, 3.80)), **GAP)
+    sk.line([FUS, SCOOP], (0, 0.185, 3.0), slope, pk.zone(z=(2.257, 3.80)), **GAP)  # zawias górnej pokrywy
+    sk.line([FUS], (0, -0.13, 3.0), slope, pk.zone(z=(2.53, 3.80)), **GAP)
     for y0, z0 in ((0.185, 2.257), (-0.13, 2.53)):
-        sk.rows([FUS], (0, y0, 3.0), slope, Z, zone(z=(z0, 3.78)), 0.17, (-0.028, 0.028), 0.0115, 0.0010)
-    sk.line([FUS], (0, 0, 2.257), (0, 0, 1), zone(y=(-0.02, 0.478)), **GAP)
-    sk.rows([FUS], (0, 0, 2.257), (0, 0, 1), Y, zone(y=(0.0, 0.47)), 0.05, (-0.02, 0.02))
-    sk.line([FUS], (0, 0, 2.53), (0, 0, 1), zone(y=(-1, 0.0)), **GAP)
-    sk.rows([FUS], (0, 0, 2.53), (0, 0, 1), around, zone(y=(-1, 0.0)), 0.055, (-0.02, 0.02))
-    sk.line([FUS], (0, 0.478, 0), (0, 1, 0), zone(z=(1.56, 2.72)), **GAP)
-    sk.rows([FUS], (0, 0.478, 0), (0, 1, 0), Z, zone(z=(1.58, 2.70)), 0.13, (0.026,), 0.0115, 0.0010)
-    sk.line([FUS], (0, 0, 2.72), (0, 0, 1), zone(y=(0.19, 2)), **GAP)
-    sk.rows([FUS], (0, 0, 2.72), (0, 0, 1), around, zone(y=(0.19, 2)), 0.06, (-0.02, 0.02))
-    sk.line([FUS], (0, 0, 2.99), (0, 0, 1), zone(y=(-1, -0.13)), **SHEET)
-    sk.line([FUS], (0, 0, 0), (1, 0, 0), zone(y=(0.3, 2), z=(2.72, 3.80)), **SHEET)  # łączenie osłon na grzbiecie
-    sk.line([FUS], (0, 0, 0), (1, 0, 0), zone(y=(-1, 0), z=(3.45, 3.80)), **SHEET)
+        sk.rows([FUS], (0, y0, 3.0), slope, Z, pk.zone(z=(z0, 3.78)), 0.17, (-0.028, 0.028), 0.0115, 0.0010)
+    sk.line([FUS], (0, 0, 2.257), (0, 0, 1), pk.zone(y=(-0.02, 0.478)), **GAP)
+    sk.rows([FUS], (0, 0, 2.257), (0, 0, 1), Y, pk.zone(y=(0.0, 0.47)), 0.05, (-0.02, 0.02))
+    sk.line([FUS], (0, 0, 2.53), (0, 0, 1), pk.zone(y=(-1, 0.0)), **GAP)
+    sk.rows([FUS], (0, 0, 2.53), (0, 0, 1), around, pk.zone(y=(-1, 0.0)), 0.055, (-0.02, 0.02))
+    sk.line([FUS], (0, 0.478, 0), (0, 1, 0), pk.zone(z=(1.56, 2.72)), **GAP)
+    sk.rows([FUS], (0, 0.478, 0), (0, 1, 0), Z, pk.zone(z=(1.58, 2.70)), 0.13, (0.026,), 0.0115, 0.0010)
+    sk.line([FUS], (0, 0, 2.72), (0, 0, 1), pk.zone(y=(0.19, 2)), **GAP)
+    sk.rows([FUS], (0, 0, 2.72), (0, 0, 1), around, pk.zone(y=(0.19, 2)), 0.06, (-0.02, 0.02))
+    sk.line([FUS], (0, 0, 2.99), (0, 0, 1), pk.zone(y=(-1, -0.13)), **SHEET)
+    sk.line([FUS], (0, 0, 0), (1, 0, 0), pk.zone(y=(0.3, 2), z=(2.72, 3.80)), **SHEET)  # łączenie osłon na grzbiecie
+    sk.line([FUS], (0, 0, 0), (1, 0, 0), pk.zone(y=(-1, 0), z=(3.45, 3.80)), **SHEET)
     # klapki serwisowe na nosie: ramka czterech linii
     for z0, z1, y0, y1, side in ((3.52, 3.36, 0.30, 0.42, 1), (3.40, 3.18, 0.26, 0.40, -1), (3.30, 3.05, -0.10, 0.02, 0), (2.92, 2.72, -0.36, -0.24, 0)):
-        hatch(FUS, (z1, z0), (y0, y1), side)
+        sk.hatch(FUS, (z1, z0), (y0, y1), side)
     # kabina
     for z in (1.56, 0.88, 0.09):
-        sk.line([FUS], (0, 0, z), (0, 0, 1), zone(y=(-1, 0.445)), **SHEET)
-        sk.rows([FUS], (0, 0, z), (0, 0, 1), around, zone(y=(-1, 0.44)), 0.055, (-0.018, 0.018))
-    sk.line([FUS], (0, 0.435, 0), (0, 1, 0), zone(z=(0.09, 1.56)), **SHEET)
-    sk.rows([FUS], (0, 0.435, 0), (0, 1, 0), Z, zone(z=(0.09, 1.56)), 0.05, (-0.02,))
-    sk.line([FUS], (0, 0.12, 0), (0, 1, 0), zone(z=(0.09, 2.257)), **SHEET)
-    sk.rows([FUS], (0, 0.12, 0), (0, 1, 0), Z, zone(z=(0.09, 2.257)), 0.055, (-0.018, 0.018))
+        sk.line([FUS], (0, 0, z), (0, 0, 1), pk.zone(y=(-1, 0.445)), **SHEET)
+        sk.rows([FUS], (0, 0, z), (0, 0, 1), around, pk.zone(y=(-1, 0.44)), 0.055, (-0.018, 0.018))
+    sk.line([FUS], (0, 0.435, 0), (0, 1, 0), pk.zone(z=(0.09, 1.56)), **SHEET)
+    sk.rows([FUS], (0, 0.435, 0), (0, 1, 0), Z, pk.zone(z=(0.09, 1.56)), 0.05, (-0.02,))
+    sk.line([FUS], (0, 0.12, 0), (0, 1, 0), pk.zone(z=(0.09, 2.257)), **SHEET)
+    sk.rows([FUS], (0, 0.12, 0), (0, 1, 0), Z, pk.zone(z=(0.09, 2.257)), 0.055, (-0.018, 0.018))
     # tył: wręgi i podłużnice
     frames = (-0.40, -0.88, -1.34, -1.78, -2.20, -2.60)
     for z in frames:
@@ -545,42 +405,32 @@ def fuselage():
     for z in np.add(frames[:-1], np.diff(frames) / 2):
         sk.rows([FUS], (0, 0, z), (0, 0, 1), around, None, 0.06)
         sk.ridge([FUS], (0, 0, z), (0, 0, 1), None, 0.04, -0.0006)
-    sk.line([FUS], (0, 0, -3.02), (0, 0, 1), zone(y=(-1, 0.50)), **GAP)
-    sk.rows([FUS], (0, 0, -3.02), (0, 0, 1), around, zone(y=(-1, 0.50)), 0.05, (-0.02, 0.02))
+    sk.line([FUS], (0, 0, -3.02), (0, 0, 1), pk.zone(y=(-1, 0.50)), **GAP)
+    sk.rows([FUS], (0, 0, -3.02), (0, 0, 1), around, pk.zone(y=(-1, 0.50)), 0.05, (-0.02, 0.02))
     for k in (0.2, 0.4, 0.6, 0.8):
         ya, yb = (float(BOT(z) * (1 - k) + TOP(z) * k) for z in (0.0, -2.6))
         n = (0, 1, -(ya - yb) / 2.6)
-        sk.rows([FUS], (0, ya, 0), n, Z, zone(z=(-3.0, 0.07)), 0.06)
-        sk.ridge([FUS], (0, ya, 0), n, zone(z=(-3.0, 0.07)), 0.04, -0.0006)
+        sk.rows([FUS], (0, ya, 0), n, Z, pk.zone(z=(-3.0, 0.07)), 0.06)
+        sk.ridge([FUS], (0, ya, 0), n, pk.zone(z=(-3.0, 0.07)), 0.04, -0.0006)
     for s in (0.055, -0.055):  # listwa grzbietowa i brzuszna — styk półskorup
         for y in ((0.3, 2), (-2, -0.02)):
-            w = zone(y=y, z=(-2.95, 0.02 if y[0] > 0 else 2.5))
+            w = pk.zone(y=y, z=(-2.95, 0.02 if y[0] > 0 else 2.5))
             sk.line([FUS], (s, 0, 0), (1, 0, 0), w, **SHEET)
             sk.rows([FUS], (s, 0, 0), (1, 0, 0), Z, w, 0.055, (0.018 * np.sign(s),))
-    hatch(FUS, (-0.36, 0.02), (-0.30, -0.02), 1)  # luk radiostacji
-    hatch(FUS, (0.16, 0.36), (0.24, 0.41), 1)  # wlew paliwa
-    hatch(FUS, (-2.52, -2.28), (0.02, 0.18), 1)
-    hatch(FUS, (-0.78, -0.50), (0.05, 0.27), -1)  # apteczka i tlen
+    sk.hatch(FUS, (-0.36, 0.02), (-0.30, -0.02), 1)  # luk radiostacji
+    sk.hatch(FUS, (0.16, 0.36), (0.24, 0.41), 1)  # wlew paliwa
+    sk.hatch(FUS, (-2.52, -2.28), (0.02, 0.18), 1)
+    sk.hatch(FUS, (-0.78, -0.50), (0.05, 0.27), -1)  # apteczka i tlen
     ring((-2.84, 0.13), 0.035)
     # statecznik pionowy
     fin = lambda p, n: (p[:, 1] > 0.575) & (p[:, 2] < -2.45)
-    sk.line([FUS], (0, 0.575, 0), (0, 1, 0), zone(z=(-3.7, -2.55)), **SHEET)
-    sk.rows([FUS], (0, 0.575, 0), (0, 1, 0), Z, zone(z=(-3.7, -2.55)), 0.05, (-0.018, 0.018))
+    sk.line([FUS], (0, 0.575, 0), (0, 1, 0), pk.zone(z=(-3.7, -2.55)), **SHEET)
+    sk.rows([FUS], (0, 0.575, 0), (0, 1, 0), Z, pk.zone(z=(-3.7, -2.55)), 0.05, (-0.018, 0.018))
     spar = (0, 0.10, 1.0)
     sk.line([FUS], (0, 0.7, -3.30), spar, fin, **SHEET)
     sk.rows([FUS], (0, 0.7, -3.30), spar, Y, fin, 0.05, (-0.018, 0.018))
     for y in (0.76, 0.93, 1.09):
         sk.rows([FUS], (0, y, 0), (0, 1, 0), Z, fin, 0.05)
-
-
-def hatch(part, z, y, side):
-    """Prostokątna klapka: rowek po obwodzie i śruby w narożach."""
-    w = lambda p, n: (p[:, 2] > z[0] - 0.004) & (p[:, 2] < z[1] + 0.004) & (p[:, 1] > y[0] - 0.004) & (p[:, 1] < y[1] + 0.004) & (p[:, 0] * side >= 0)
-    for zz in z:
-        sk.line([part], (0, 0, zz), (0, 0, 1), w, 0.007, 0.0012)
-        sk.rows([part], (0, 0, zz), (0, 0, 1), Y, w, 0.07, (0.016 if zz == z[0] else -0.016,), 0.008, 0.0007)
-    for yy in y:
-        sk.line([part], (0, yy, 0), (0, 1, 0), w, 0.007, 0.0012)
 
 
 def ring(center, r, side=0):
@@ -594,29 +444,22 @@ LE = lambda x: 2.465 - 0.0658 * (x - 0.536)
 TE = lambda x: 0.405 + 0.1741 * (x - 0.76)
 
 
-def span_line(c, s):
-    """Płaszczyzna pionowa przez stałą część cięciwy `c`; `s` = strona skrzydła."""
-    a, b = 0.6, 4.7
-    za, zb = (LE(x) - c * (LE(x) - TE(x)) for x in (a, b))
-    return (s * a, 0, za), (-s * (zb - za), 0, b - a)
-
-
 def wings():
     w = [WING]
     for s in (1, -1):
-        on = lambda x, up=None, z=None: zone(x=x, up=up, side=s, z=z)
+        on = lambda x, up=None, z=None: pk.zone(x=x, up=up, side=s, z=z)
         # dźwigar i podział wzdłuż rozpiętości
         for c, x, gap in ((0.43, (0.62, 4.66), SHEET), (0.70, (0.62, 4.66), SHEET), (0.15, (2.70, 4.66), GAP)):
-            p0, n = span_line(c, s)
+            p0, n = pk.span_line(LE, TE, c, s)
             sk.line(w, p0, n, on(x, True if c == 0.15 else None), **gap)
             sk.rows(w, p0, n, X, on(x), 0.055, (-0.018, 0.018))
         for c in (0.24, 0.335, 0.52, 0.61):
-            p0, n = span_line(c, s)
+            p0, n = pk.span_line(LE, TE, c, s)
             sk.rows(w, p0, n, X, on((0.62, 4.66)), 0.06)
             sk.ridge(w, p0, n, on((0.62, 4.66)), 0.04, -0.0006)
-        p0, n = span_line(0.045, s)
+        p0, n = pk.span_line(LE, TE, 0.045, s)
         sk.line(w, p0, n, on((2.70, 4.66), False), **GAP)  # dolna krawędź slotu
-        p0, n = span_line(0.785, s)
+        p0, n = pk.span_line(LE, TE, 0.785, s)
         sk.line(w, p0, n, on((0.62, 3.07)), **GAP)  # klapy
         sk.rows(w, p0, n, X, on((0.62, 3.07)), 0.055, (0.022,))
         for x in (1.72, 3.07):
@@ -643,7 +486,7 @@ def wings():
         sk.rows(w, (s * 0.60, 0, 0), (1, 0, 0), Z, on((0.5, 0.7)), 0.06, (0.02, -0.02))
         # luki uzbrojenia: magazynek MG FF od góry i od spodu
         for up, (x0, x1), (z0, z1) in ((True, (1.80, 2.22), (1.42, 1.80)), (False, (1.98, 2.34), (1.10, 1.44)), (False, (3.20, 3.42), (1.45, 1.62))):
-            r = zone(x=(x0 - 0.004, x1 + 0.004), z=(z0 - 0.004, z1 + 0.004), up=up, side=s)
+            r = pk.zone(x=(x0 - 0.004, x1 + 0.004), z=(z0 - 0.004, z1 + 0.004), up=up, side=s)
             for x in (x0, x1):
                 sk.line(w, (s * x, 0, 0), (1, 0, 0), r, 0.008, 0.0014)
             for z in (z0, z1):
@@ -651,16 +494,16 @@ def wings():
                 sk.rows(w, (0, 0, z), (0, 0, 1), X, r, 0.075, (0.018 if z == z0 else -0.018,), 0.009, 0.0009)
         # lotka kryta płótnem: żebra jako łagodne grzbiety
         for x in np.arange(3.22, 4.8, 0.19):
-            sk.ridge([AIL], (s * x, 0, 0), (1, 0, 0), zone(side=s), 0.022, 0.0022)
-            sk.line([AIL], (s * x, 0, 0), (1, 0, 0), zone(side=s), 0.004, 0.0, 0.35, 0.4)
+            sk.ridge([AIL], (s * x, 0, 0), (1, 0, 0), pk.zone(side=s), 0.022, 0.0022)
+            sk.line([AIL], (s * x, 0, 0), (1, 0, 0), pk.zone(side=s), 0.004, 0.0, 0.35, 0.4)
         # usterzenie
         for x in (0.42, 0.74, 1.06):
-            sk.line([STAB], (s * x, 0, 0), (1, 0, 0), zone(side=s), **SHEET)
-            sk.rows([STAB], (s * x, 0, 0), (1, 0, 0), Z, zone(side=s), 0.05, (-0.016, 0.016))
+            sk.line([STAB], (s * x, 0, 0), (1, 0, 0), pk.zone(side=s), **SHEET)
+            sk.rows([STAB], (s * x, 0, 0), (1, 0, 0), Z, pk.zone(side=s), 0.05, (-0.016, 0.016))
         for x in np.arange(0.22, 1.45, 0.17):
-            sk.ridge([ELEV], (s * x, 0, 0), (1, 0, 0), zone(side=s), 0.02, 0.0020)
-            sk.line([ELEV], (s * x, 0, 0), (1, 0, 0), zone(side=s), 0.004, 0.0, 0.35, 0.4)
-        sk.line([ELEV], (s * 0.62, 0, 0), (1, 0, 0), zone(side=s, z=(-9, -3.86)), 0.007, 0.0012)
+            sk.ridge([ELEV], (s * x, 0, 0), (1, 0, 0), pk.zone(side=s), 0.02, 0.0020)
+            sk.line([ELEV], (s * x, 0, 0), (1, 0, 0), pk.zone(side=s), 0.004, 0.0, 0.35, 0.4)
+        sk.line([ELEV], (s * 0.62, 0, 0), (1, 0, 0), pk.zone(side=s, z=(-9, -3.86)), 0.007, 0.0012)
     sk.line([STAB], (0, 0, -3.34), (0, 0, 1), None, **SHEET)
     sk.rows([STAB], (0, 0, -3.34), (0, 0, 1), X, None, 0.05, (-0.016, 0.016))
     for y in np.arange(0.12, 1.2, 0.17):
@@ -788,14 +631,7 @@ def paint():
 
     # --- koło, tablica przyrządów, wnętrza ---
     col[wheel_i] = np.where((wheel_col == np.array(GREY, np.float32)).all(1)[:, None], col[wheel_i], wheel_col * (0.8 + 0.4 * mid[wheel_i])[:, None])
-    dial = part == PANEL
-    gx, gy = np.mod(x + 0.2, 0.08) - 0.04, np.mod(y - 0.02, 0.08) - 0.04
-    d = np.hypot(gx, gy)
-    face = dial & (n[:, 2] < -0.5)
-    col[face & (d < 0.031)] = srgb(12, 12, 13)
-    col[face & (np.abs(d - 0.032) < 0.003)] = srgb(120, 122, 118)
-    needle = face & (d < 0.026) & (np.abs(gx * np.cos(np.floor(x / 0.08) * 2.1) + gy * np.sin(np.floor(x / 0.08) * 2.1)) < 0.0022)
-    col[needle] = srgb(210, 208, 190)
+    pk.dials(col, p, (part == PANEL) & (n[:, 2] < -0.5))
     col *= np.where(np.isin(part, (PIT, PILOT, PANEL)), 0.35 + 0.65 * ao, 1)[:, None]
     # wydechy: przepalona stal, rdza plamami, sadza w szczelinach między rurami
     ex = part == EXHAUST
@@ -827,21 +663,10 @@ def paint():
     return np.clip(col, 0, 1), np.clip(rough, 0.05, 1), np.clip(metal, 0, 1), ao
 
 
-def compose():
-    col, rough, metal, ao = paint()
-    k = SS
-    valid = pk.downsample(sk.valid.astype(np.float32), k) > 0.5
-    c = pk.dilate(pk.downsample(sk.image(col), k), valid)
-    orm = pk.dilate(pk.downsample(sk.image(np.stack([ao, rough, metal], -1)), k), valid)
-    nm = pk.downsample(sk.normal_map(), k)
-    nm /= np.linalg.norm(nm, axis=-1, keepdims=True)
-    return pk.to_srgb(c), orm, nm * 0.5 + 0.5
-
-
 print("INFO malowanie…")
 maps_dir = args.maps or bpy.app.tempdir
 os.makedirs(maps_dir, exist_ok=True)
-color, orm, normal = compose()
+color, orm, normal = pk.compose(sk, *paint(), SS)
 imgs = [
     pk.save_image("bf109_color", color, os.path.join(maps_dir, "bf109_color.png"), "sRGB"),
     pk.save_image("bf109_orm", orm, os.path.join(maps_dir, "bf109_orm.png"), "Non-Color"),
@@ -852,133 +677,38 @@ paint_mat = pk.paint_material("bf109_paint", *imgs)
 
 
 # --- szyby i tarcza śmigła ----------------------------------------------------------------------------
-def simple_material(name, rgb, alpha, rough, image=None):
-    m = bpy.data.materials.new(name)
-    m.use_nodes = True
-    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    b.inputs["Base Color"].default_value = (*rgb, 1)
-    b.inputs["Roughness"].default_value = rough
-    b.inputs["Alpha"].default_value = alpha
-    if image:
-        t = m.node_tree.nodes.new("ShaderNodeTexImage")
-        t.image = image
-        m.node_tree.links.new(t.outputs[0], b.inputs["Base Color"])
-        m.node_tree.links.new(t.outputs[1], b.inputs["Alpha"])
-    m.surface_render_method = "BLENDED"
-    return m
+glass_mat = pk.simple_material("glass", srgb(60, 74, 78), 0.22, 0.06)
 
 
-glass_mat = simple_material("glass", srgb(60, 74, 78), 0.22, 0.06)
+disc_mat = pk.simple_material("prop_disc", (1, 1, 1), 1, 0.9, pk.disc_image([(0.84, (190, 150, 60))]))
+
+# --- LOD-y i eksport -----------------------------------------------------------------------------------
+def drop_wire(rest, lod):
+    """Drut anteny znika od LOD1: komponent dłuższy niż 3 m i cieńszy niż 2 cm."""
+    if lod == 1:
+        wire = [i for f, lo, hi in pk.components(rest) if hi[2] - lo[2] > 3 and hi[0] - lo[0] < 0.02 for i in f]
+        pk.delete_faces(rest, wire)
 
 
-def disc_image(n=512):
-    """Rozmyte łopaty: ciemna, przezroczysta tarcza z żółtym pierścieniem końcówek i lekkimi smugami."""
-    g = (np.arange(n) + 0.5) / n * 2 - 1
-    gx, gy = np.meshgrid(g, g)
-    r, a = np.hypot(gx, gy), np.arctan2(gy, gx)
-    chord = np.interp(r, [0.0, 0.17, 0.30, 0.55, 0.85, 0.97, 1.0], [0, 0.2, 0.8, 1.0, 0.75, 0.35, 0])
-    streaks = 0.70 + 0.30 * np.cos(3 * a) + 0.10 * np.cos(6 * a + 9 * r)
-    alpha = np.clip(0.24 * chord * streaks * (r < 1), 0, 1)
-    tip = smoothstep(0.84, 0.88, r)[..., None]
-    rgb = np.array([46, 48, 44]) / 255 * (1 - tip) + np.array([190, 150, 60]) / 255 * tip
-    img = bpy.data.images.new("prop_disc", n, n, alpha=True)
-    img.pixels.foreach_set(np.concatenate([rgb, alpha[..., None]], -1).astype(np.float32).ravel())
-    img.pack()
-    return img
-
-
-disc_mat = simple_material("prop_disc", (1, 1, 1), 1, 0.9, disc_image())
-
-# --- LOD-y ---------------------------------------------------------------------------------------------
-hub, axis, radius = prop
-# węzeł śmigła: początek w piaście, lokalne +Z gry = oś wału
-prop_frame = Matrix.Translation(blend(hub)) @ Vector((0, -1, 0)).rotation_difference(blend(axis)).to_matrix().to_4x4()
-LODS = ((0, None, None), (1, 6400, 240), (2, 1180, 60))
-exported, report = [], {}
-
-
-def drop_parts(o, parts):
-    me = o.data
-    part = np.empty(len(me.polygons), np.float32)
-    me.attributes["part"].data.foreach_get("value", part)
-    delete_faces(o, np.flatnonzero(np.isin(np.rint(part), parts)).tolist())
-
-
-def to_prop_frame(o):
-    o.data.transform(prop_frame.inverted())
-    o.matrix_world = prop_frame
-
-
-for lod, budget, blade_budget in LODS:
-    groups = {
-        f"prop_blades_lod{lod}": lambda part, c: part == BLADE,
-        f"prop_spinner_lod{lod}": lambda part, c: part == SPINNER,
-        f"wing_L_outer_lod{lod}": lambda part, c: np.isin(part, (WING, AIL, GUN, MAST)) & (c[:, 0] > WING_CUT_X),
-        f"wing_R_outer_lod{lod}": lambda part, c: np.isin(part, (WING, AIL, GUN, MAST)) & (c[:, 0] < -WING_CUT_X),
-        f"airframe_lod{lod}": lambda part, c: np.ones(len(part), bool),
-    }
-    m = pk.duplicate(full, "lod")
-    if budget:
-        blades = pk.split_by_part(m, {"b": groups[f"prop_blades_lod{lod}"], "rest": groups[f"airframe_lod{lod}"]})
-        bpy.data.objects.remove(m)
-        rest = blades["rest"]
-        # drobiazgi niewidoczne z tej odległości
-        drop_parts(rest, [PANEL, CORE] if lod == 1 else [PANEL, CORE, PIT, GUN, STRUT, CANOPY, PILOT, MAST])
-        if lod == 1:
-            comps = [i for f, lo, hi in components(rest) if hi[2] - lo[2] > 3 and hi[0] - lo[0] < 0.02 for i in f]
-            delete_faces(rest, comps)  # drut anteny
-        pk.decimate(blades["b"], blade_budget)
-        pk.decimate(rest, budget)
-        m = pk.join([rest, blades["b"]], "lod")
-        pk.smooth(m, 50 if lod == 1 else 65)
-    bm = bmesh.new()
-    bm.from_mesh(m.data)
-    layer = bm.faces.layers.float["part"]
-    for s in (1, -1):
-        faces = [f for f in bm.faces if round(f[layer]) in (WING, AIL)]
-        geom = faces + list({e for f in faces for e in f.edges}) + list({v for f in faces for v in f.verts})
-        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(s * WING_CUT_X, 0, 0), plane_no=(1, 0, 0))
-    bm.to_mesh(m.data)
-    bm.free()
-    pk.freeze_normals(m)
-    for name, o in pk.split_by_part(m, groups).items():
-        pk.thaw_normals(o)
-        pk.finish_mesh(o, paint_mat)
-        if name.startswith("prop"):
-            to_prop_frame(o)
-        exported.append(o)
-        report[name] = pk.tri_count(o)
-    bpy.data.objects.remove(m)
-    g = pk.duplicate(glass, f"glass_lod{lod}")
-    pk.smooth(g, 20)
-    pk.finish_mesh(g, glass_mat)
-    exported.append(g)
-    report[g.name] = pk.tri_count(g)
-
-n = 40
-ring_pts = [(1.0 * np.cos(2 * np.pi * i / n), 1.0 * np.sin(2 * np.pi * i / n)) for i in range(n)]
-me = bpy.data.meshes.new("prop_disc")
-me.from_pydata([(px * radius, 0, py * radius) for px, py in ring_pts], [], [tuple(range(n))])
-uv = me.uv_layers.new(name="atlas")
-for l in me.loops:
-    px, py = ring_pts[l.vertex_index]
-    uv.data[l.index].uv = (px / 2 + 0.5, py / 2 + 0.5)
-disc = bpy.data.objects.new("prop_disc", me)
-bpy.context.scene.collection.objects.link(disc)
-disc.matrix_world = prop_frame
-pk.finish_mesh(disc, disc_mat)
-exported.append(disc)
-
-for name, pos in muzzles.items():
-    e = bpy.data.objects.new("muzzle_" + name, None)
-    e.location = blend(pos)
-    bpy.context.scene.collection.objects.link(e)
-    exported.append(e)
-
-size = pk.export_glb(exported, args.out)
-for lod in range(3):
-    t = {k: v for k, v in report.items() if k.endswith(f"lod{lod}")}
-    print(f"INFO LOD{lod}: {sum(t.values())} trójkątów", t)
-print("INFO", args.out, round(size / 1e6, 2), "MB")
+pk.export_plane(
+    args.out,
+    full,
+    glass,
+    prop,
+    muzzles,
+    paint_mat,
+    glass_mat,
+    disc_mat,
+    blade=BLADE,
+    spinner=SPINNER,
+    wing_parts=(WING, AIL),
+    outer_parts=(WING, AIL, GUN, MAST),
+    cut_x=WING_CUT_X,
+    lods=(
+        dict(tris=6400, blades=240, drop=(PANEL, CORE), angle=50),
+        dict(tris=1180, blades=60, drop=(PANEL, CORE, PIT, GUN, STRUT, CANOPY, PILOT, MAST), angle=65),
+    ),
+    prepare=drop_wire,
+)
 if args.blend:
     bpy.ops.wm.save_as_mainfile(filepath=args.blend, compress=True)

@@ -16,7 +16,6 @@ interface GlbJson {
   materials: { name: string }[];
 }
 
-const FILE = resolve(import.meta.dirname, '../assets/models/bf109/bf109-v2.glb');
 const PARTS = [
   'airframe',
   'glass',
@@ -26,13 +25,38 @@ const PARTS = [
   'wing_R_outer',
 ] as const;
 
-function readGlb(): GlbJson {
-  const b = readFileSync(FILE);
+// Położenie wobec fizyki: skrajne punkty modelu sprzed przeróbki [m] w układzie gry.
+const PLANES = [
+  {
+    type: 'bf109',
+    file: 'bf109/bf109-v2.glb',
+    guns: ['mg17_L', 'mg17_R', 'mgff_L', 'mgff_R'],
+    halfSpan: 4.964,
+    tailZ: -4.296, // ster kierunku
+    topY: 1.364, // maszt anteny
+    canopyY: 0.908,
+    noseZ: 4.341,
+  },
+  {
+    type: 'zero',
+    file: 'zero/zero-v2.glb',
+    guns: ['mg97_L', 'mg97_R', 'mg99_L', 'mg99_R'],
+    halfSpan: 6.001,
+    tailZ: -4.993, // stożek ogonowy
+    topY: 1.597, // statecznik
+    canopyY: 0.804,
+    noseZ: 4.752,
+  },
+] as const;
+
+function readGlb(file: string): GlbJson {
+  const b = readFileSync(file);
   return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')) as GlbJson;
 }
 
-describe('bf109-v2.glb', () => {
-  const glb = readGlb();
+describe.each(PLANES)('$file', (plane) => {
+  const file = resolve(import.meta.dirname, '../assets/models', plane.file);
+  const glb = readGlb(file);
   const node = (name: string) => {
     const n = glb.nodes.find((x) => x.name === name);
     if (!n) throw new Error(`brak węzła ${name}`);
@@ -58,27 +82,25 @@ describe('bf109-v2.glb', () => {
       expect(sum).toBeGreaterThan(limit / 3);
       expect(sum).toBeLessThanOrEqual(limit);
     });
-    expect(statSync(FILE).size).toBeLessThan(3_000_000);
+    expect(statSync(file).size).toBeLessThan(3_000_000);
   });
 
-  it('leży względem fizyki tak jak model sprzed G2a (±2 cm)', () => {
+  it('leży względem fizyki tak jak model sprzed przeróbki (±2 cm)', () => {
     const near = (got: number | undefined, want: number) => {
       expect(Math.abs((got ?? NaN) - want)).toBeLessThan(0.02);
     };
-    near(bounds('wing_L_outer_lod0').max[0], 4.964);
-    near(bounds('wing_R_outer_lod0').min[0], -4.964);
-    near(bounds('airframe_lod0').min[2], -4.296); // ster kierunku
-    near(bounds('airframe_lod0').max[1], 1.364); // maszt anteny
-    near(bounds('glass_lod0').max[1], 0.908);
+    near(bounds('wing_L_outer_lod0').max[0], plane.halfSpan);
+    near(bounds('wing_R_outer_lod0').min[0], -plane.halfSpan);
+    near(bounds('airframe_lod0').min[2], plane.tailZ);
+    near(bounds('airframe_lod0').max[1], plane.topY);
+    near(bounds('glass_lod0').max[1], plane.canopyY);
     const spinner = node('prop_spinner_lod0');
-    near((spinner.translation?.[2] ?? NaN) + (bounds('prop_spinner_lod0').max[2] ?? NaN), 4.341);
+    near((spinner.translation?.[2] ?? NaN) + (bounds('prop_spinner_lod0').max[2] ?? NaN), plane.noseZ);
   });
 
   it('błysk z luf wychodzi z luf modelu', () => {
-    const inFile = ['mg17_L', 'mg17_R', 'mgff_L', 'mgff_R'].map(
-      (n) => node(`muzzle_${n}`).translation ?? [],
-    );
-    visualMuzzles('bf109', planeConfigOf('bf109').armament).forEach((m, i) => {
+    const inFile = plane.guns.map((n) => node(`muzzle_${n}`).translation ?? []);
+    visualMuzzles(plane.type, planeConfigOf(plane.type).armament).forEach((m, i) => {
       m.forEach((v, k) => {
         expect(Math.abs(v - (inFile[i]?.[k] ?? NaN))).toBeLessThan(0.02);
       });

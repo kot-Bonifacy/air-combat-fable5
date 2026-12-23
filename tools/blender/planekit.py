@@ -9,7 +9,8 @@ import os
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
+from mathutils.bvhtree import BVHTree
 
 # układ gry → układ Blendera
 AXES = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
@@ -179,6 +180,320 @@ def ellipsoid(name, c, r, material, nu=12, nv=8):
             ]
         )
     return loft(name, rings, material)
+
+
+def import_gltf(path, game_from_source):
+    """Pusta scena z siatkami pliku glTF w układzie gry: {nazwa: obiekt}, transformacje wypalone, UV `src`."""
+    bpy.ops.wm.read_homefile(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=path)
+    bpy.context.view_layer.update()
+    m = AXES @ game_from_source @ AXES.inverted()
+    objs = {}
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    world = {o: o.matrix_world.copy() for o in meshes}
+    for o in meshes:
+        o.parent = None
+        o.data.transform(m @ world[o])
+        o.matrix_world = Matrix()
+        o.data.uv_layers[0].name = "src"
+        for layer in list(o.data.uv_layers)[1:]:
+            o.data.uv_layers.remove(layer)
+        objs[o.name] = o
+    for o in [o for o in bpy.data.objects if o.type != "MESH"]:
+        bpy.data.objects.remove(o)
+    return objs
+
+
+def components(o):
+    """Spójne kawałki siatki: lista (indeksy ścian, min, max) w układzie gry."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.faces.ensure_lookup_table()
+    seen, out = set(), []
+    for f in bm.faces:
+        if f.index in seen:
+            continue
+        stack, comp = [f], []
+        seen.add(f.index)
+        while stack:
+            g = stack.pop()
+            comp.append(g.index)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h.index not in seen:
+                        seen.add(h.index)
+                        stack.append(h)
+        pts = np.array([game(v.co) for i in comp for v in bm.faces[i].verts])
+        out.append((comp, pts.min(0), pts.max(0)))
+    bm.free()
+    return out
+
+
+def delete_faces(o, faces):
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in faces], context="FACES")
+    bm.to_mesh(o.data)
+    bm.free()
+
+
+def separate(o, faces, name):
+    d = duplicate(o, name)
+    keep = set(faces)
+    delete_faces(d, [i for i in range(len(o.data.polygons)) if i not in keep])
+    delete_faces(o, faces)
+    return d
+
+
+def surface(o):
+    """Rzutowanie promieni na siatkę: hit(punkt, kierunek) w układzie gry."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    tree = BVHTree.FromObject(o, dg)
+
+    def hit(p, d):
+        r = tree.ray_cast(blend(p), blend(d))
+        return game(r[0]) if r[0] else None
+
+    return hit
+
+
+def surface_distance(o, points):
+    """Odległość punktów (układ gry) od siatki."""
+    tree = BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get())
+    return np.array([tree.find_nearest(blend(p))[3] for p in points])
+
+
+def prop_axis(blades, spinner):
+    """Środek i oś wału: normalna tarczy przez łopaty, środek na osi kołpaka."""
+    pts = np.array([game(v.co) for b in blades for v in b.data.vertices])
+    tips = []
+    for b in blades:
+        q = np.array([game(v.co) for v in b.data.vertices])
+        s = np.array([game(v.co) for v in spinner.data.vertices]).mean(0)
+        tips.append(q[np.argmax(np.linalg.norm(q - s, axis=1))])
+    c = np.mean([np.array([game(v.co) for v in b.data.vertices]).mean(0) for b in blades], 0)
+    n = np.cross(tips[1] - tips[0], tips[2] - tips[0])
+    n /= np.linalg.norm(n)
+    n = n if n[2] > 0 else -n
+    r = max(np.linalg.norm((p - c) - n * np.dot(p - c, n)) for p in pts)
+    print("INFO śmigło: środek", c.round(3), "oś", n.round(4), "promień", round(float(r), 3))
+    return c, n, r
+
+
+def box(name, c, s, material, tilt=0.0):
+    """Prostopadłościan o środku `c` i bokach `s`, pochylony wokół osi X o `tilt` [rad]."""
+    q = Quaternion((1, 0, 0), tilt)
+    vs = [
+        Vector(c) + q @ Vector((sx * s[0] / 2, sy * s[1] / 2, sz * s[2] / 2))
+        for sx in (-1, 1)
+        for sy in (-1, 1)
+        for sz in (-1, 1)
+    ]
+    fs = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    return mesh_from(name, vs, fs, material)
+
+
+def pilot(
+    plain,
+    part,
+    vest=srgb(146, 124, 66),
+    suit=srgb(64, 66, 62),
+    skin_c=srgb(196, 146, 118),
+    gloves=srgb(60, 44, 32),
+    helmet=srgb(72, 50, 34),
+):
+    """Siedzący pilot (ok. 1 tys. trójkątów), oczy na (0; 0,73; 0,75) w układzie Bf 109; przesuwać `data.transform`."""
+    parts = []
+
+    def add(o, part, tint, rough):
+        set_face_attrs(o, part, tint, rough)
+        parts.append(o)
+
+    ring = lambda c, rx, rz, n=10: [
+        (c[0] + rx * np.cos(2 * np.pi * i / n), c[1], c[2] + rz * np.sin(2 * np.pi * i / n)) for i in range(n)
+    ]
+    body = [((0, 0.05, 0.68), 0.17, 0.13), ((0, 0.25, 0.65), 0.18, 0.13), ((0, 0.42, 0.63), 0.20, 0.13)]
+    body += [((0, 0.52, 0.62), 0.17, 0.10), ((0, 0.585, 0.63), 0.075, 0.07)]
+    add(loft("torso", [ring(*b) for b in body], plain), part, vest, 0.85)
+    for s in (1, -1):
+        sh, el, ha = (s * 0.19, 0.48, 0.63), (s * 0.245, 0.24, 0.76), (s * 0.05, 0.20, 1.02)
+        add(tube("arm", sh, el, 0.066, 0.055, plain, 7), part, suit, 0.85)
+        add(tube("arm", el, ha, 0.054, 0.04, plain, 7), part, suit, 0.85)
+        add(ellipsoid("shoulder", sh, (0.075, 0.07, 0.075), plain, 8, 5), part, suit, 0.85)
+        add(tube("leg", (s * 0.10, 0.10, 0.74), (s * 0.13, 0.12, 1.15), 0.085, 0.065, plain, 7), part, suit, 0.85)
+    add(ellipsoid("hands", (0, 0.205, 1.04), (0.07, 0.05, 0.045), plain, 8, 5), part, gloves, 0.7)
+    add(ellipsoid("face", (0, 0.695, 0.685), (0.075, 0.105, 0.085), plain, 10, 7), part, skin_c, 0.6)
+    add(ellipsoid("helmet", (0, 0.725, 0.655), (0.098, 0.105, 0.105), plain, 12, 8), part, helmet, 0.6)
+    add(ellipsoid("mask", (0, 0.65, 0.755), (0.045, 0.05, 0.04), plain, 8, 5), part, srgb(46, 48, 46), 0.6)
+    for s in (1, -1):
+        add(ellipsoid("goggle", (s * 0.036, 0.728, 0.752), (0.034, 0.027, 0.016), plain, 8, 4), part, srgb(20, 24, 26), 0.12)
+    return parts
+
+
+def face_centers(o):
+    """Środki i normalne ścian w układzie gry."""
+    me = o.data
+    out = []
+    for name in ("center", "normal"):
+        a = np.empty(len(me.polygons) * 3, np.float32)
+        me.polygons.foreach_get(name, a)
+        a = a.reshape(-1, 3)
+        out.append(np.stack([a[:, 0], a[:, 2], -a[:, 1]], -1))
+    return out
+
+
+def smooth_patches(o, angle_deg=32):
+    """Numer gładkiego płatu każdej ściany (granice: ostre krawędzie) — tak rozdzielamy siatkę zlaną w całość."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.faces.ensure_lookup_table()
+    lab = np.full(len(bm.faces), -1)
+    limit, k = np.radians(angle_deg), 0
+    for f in bm.faces:
+        if lab[f.index] >= 0:
+            continue
+        lab[f.index] = k
+        stack = [f]
+        while stack:
+            for e in stack.pop().edges:
+                if not e.is_manifold or e.calc_face_angle(9) > limit:
+                    continue
+                for h in e.link_faces:
+                    if lab[h.index] < 0:
+                        lab[h.index] = k
+                        stack.append(h)
+        k += 1
+    bm.free()
+    return lab
+
+
+def seen_from_outside(o, faces, rays=40):
+    """Które ze ścian `faces` widać z zewnątrz: co najmniej dwa promienie z ich środka uciekają od samolotu."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.faces.ensure_lookup_table()
+    tree = BVHTree.FromBMesh(bm)
+    dirs = np.random.default_rng(0).normal(size=(rays, 3))
+    dirs = [Vector(d).normalized() for d in dirs]
+    out = np.zeros(len(faces), bool)
+    for k, i in enumerate(faces):
+        n = bm.faces[i].normal
+        c = bm.faces[i].calc_center_median() + n * 2e-4
+        free = 0
+        for d in dirs:
+            d = d if d.dot(n) > 0 else -d
+            free += tree.ray_cast(c + d * 2e-4, d)[0] is None
+            if free > 1:
+                out[k] = True
+                break
+    bm.free()
+    return out
+
+
+def fill_loops(o, where, outward):
+    """Zasklepia pętle brzegowe, których środek i rozmiar przejdą `where(min, max)`.
+
+    `outward(środek)` podaje kierunek na zewnątrz: triangle_fill orientuje ściany dowolnie, a odwrócone znikają w grze.
+    Zwraca numery nowych ścian i obrysy łat: tablice odcinków (n, 2, 3) w układzie gry.
+    """
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    left = dict.fromkeys(e for e in bm.edges if e.is_boundary)  # słownik, nie zbiór: stała kolejność łat
+    first, outlines = len(bm.faces), []
+    while left:
+        stack, loop = [left.popitem()[0]], []
+        while stack:
+            e = stack.pop()
+            loop.append(e)
+            for v in e.verts:
+                for h in v.link_edges:
+                    if h in left:
+                        del left[h]
+                        stack.append(h)
+        pts = np.array([game(v.co) for e in loop for v in e.verts])
+        lo, hi = pts.min(0), pts.max(0)
+        if len(loop) < 3 or not where(lo, hi):
+            continue
+        ends = [v for v in {v for e in loop for v in e.verts} if sum(h in loop for h in v.link_edges) == 1]
+        if len(ends) == 2:  # przerwa w obrysie — triangle_fill nie wypełniłby jej i nie zgłosił błędu
+            loop.append(bm.edges.get(ends) or bm.edges.new(ends))
+        outlines.append(np.array([[game(v.co) for v in e.verts] for e in loop], np.float32))
+        n = len(bm.faces)
+        bmesh.ops.triangle_fill(bm, edges=loop, use_beauty=True, use_dissolve=False)
+        print("INFO łata", lo.round(2), hi.round(2), "krawędzie", len(loop), "ściany", len(bm.faces) - n)
+        assert len(bm.faces) > n, "pusta łata"
+    bm.faces.ensure_lookup_table()
+    for f in bm.faces[first:]:
+        f.normal_update()
+        if f.normal.dot(blend(outward(game(f.calc_center_median())))) < 0:
+            f.normal_flip()
+    bm.to_mesh(o.data)
+    count = len(bm.faces)
+    bm.free()
+    return list(range(first, count)), outlines
+
+
+class NormalDonor:
+    """Normalne oryginalnej siatki po położeniu: uproszczona i łatana powierzchnia cieniuje się jak źródło."""
+
+    def __init__(self, o):
+        me = o.data
+        me.calc_loop_triangles()
+        n = len(me.loop_triangles)
+        vi, li = np.empty(n * 3, np.int32), np.empty(n * 3, np.int32)
+        me.loop_triangles.foreach_get("vertices", vi)
+        me.loop_triangles.foreach_get("loops", li)
+        co = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get("co", co)
+        nr = np.empty(len(me.loops) * 3, np.float32)
+        me.corner_normals.foreach_get("vector", nr)
+        self.tri = co.reshape(-1, 3)[vi].reshape(n, 3, 3).astype(np.float64)
+        self.nrm = nr.reshape(-1, 3)[li].reshape(n, 3, 3)
+        self._index()
+
+    def restrict(self, o):
+        """Zostawia tylko trójkąty leżące na siatce `o` — bez wnętrz wnęk i wyciętych części."""
+        tree = BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get())
+        ok = [tree.find_nearest(Vector(c), 1e-3)[0] is not None for c in self.tri.mean(1)]
+        self.tri, self.nrm = self.tri[ok], self.nrm[ok]
+        self._index()
+
+    def _index(self):
+        n = len(self.tri)
+        self.tree = BVHTree.FromPolygons(self.tri.reshape(-1, 3).tolist(), np.arange(n * 3).reshape(n, 3).tolist())
+
+    def apply(self, o, parts, max_dist=0.05, max_angle_deg=50):
+        """Podmienia normalne ścian z `parts`; tam, gdzie źródło jest daleko lub patrzy gdzie indziej, zostają własne."""
+        me = o.data
+        keep = np.empty(len(me.loops) * 3, np.float32)
+        me.corner_normals.foreach_get("vector", keep)
+        keep = keep.reshape(-1, 3)
+        part = np.empty(len(me.polygons), np.float32)
+        me.attributes["part"].data.foreach_get("value", part)
+        limit = np.cos(np.radians(max_angle_deg))
+        for i in np.flatnonzero(np.isin(np.rint(part), parts)):
+            f = me.polygons[i]
+            fn = f.normal
+            for l in f.loop_indices:
+                v = me.vertices[me.loops[l].vertex_index].co
+                # punkt cofnięty w głąb ściany: na ostrej krawędzi trafia we właściwą stronę
+                hit, _, t, _ = self.tree.find_nearest(v.lerp(f.center, 0.04) + fn * 0.003, max_dist)
+                if t is None:
+                    continue
+                a, b, c = self.tri[t]
+                e1, e2, w = b - a, c - a, np.array(hit) - a
+                d11, d12, d22, w1, w2 = e1 @ e1, e1 @ e2, e2 @ e2, w @ e1, w @ e2
+                det = d11 * d22 - d12 * d12
+                if det < 1e-16:
+                    continue
+                p, q = (d22 * w1 - d12 * w2) / det, (d11 * w2 - d12 * w1) / det
+                n = self.nrm[t][0] * (1 - p - q) + self.nrm[t][1] * p + self.nrm[t][2] * q
+                n = n / max(np.linalg.norm(n), 1e-9)
+                if n @ np.array(fn) > limit:
+                    keep[l] = n
+        me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), bool))
+        me.normals_split_custom_set(keep.tolist())
 
 
 # --- atlas UV i wypiek map pomocniczych -------------------------------------------------------------
@@ -371,6 +686,33 @@ def bake_maps(o, res, ao_distance=0.3, margin_px=12):
 # --- malowanie blach i nitów ------------------------------------------------------------------------
 
 
+def zone(x=None, y=None, z=None, up=None, side=None):
+    """Zasięg linii: przedziały współrzędnych (x po module), `up` = strona skrzydła, `side` = burta."""
+
+    def f(p, n):
+        ok = np.ones(len(p), bool)
+        if x:
+            ok &= (np.abs(p[:, 0]) >= x[0]) & (np.abs(p[:, 0]) <= x[1])
+        if y:
+            ok &= (p[:, 1] >= y[0]) & (p[:, 1] <= y[1])
+        if z:
+            ok &= (p[:, 2] >= z[0]) & (p[:, 2] <= z[1])
+        if up is not None:
+            ok &= (n[:, 1] > 0) if up else (n[:, 1] <= 0)
+        if side:
+            ok &= p[:, 0] * side > 0
+        return ok
+
+    return f
+
+
+def span_line(le, te, c, s):
+    """Płaszczyzna pionowa przez stałą część cięciwy `c`; `s` = strona skrzydła."""
+    a, b = 0.6, 4.7
+    za, zb = (le(x) - c * (le(x) - te(x)) for x in (a, b))
+    return (s * a, 0, za), (-s * (zb - za), 0, b - a)
+
+
 class Skin:
     """Teksele atlasu ze współrzędnymi modelu. Linie i nity zapisuje w metrach, więc nie zależą od UV."""
 
@@ -422,6 +764,13 @@ class Skin:
         uv_area = np.abs(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0])
         self.tri_density = np.sqrt(uv_area / np.maximum(area, 1e-12)) * self.res  # px/m
 
+    def overlap(self, tol=0.03):
+        """Udział pola trójkątów, których teksele zajęła inna ściana (nałożone wyspy UV)."""
+        uv = (self.tri_uv.mean(1) * self.res).astype(int).clip(0, self.res - 1)
+        got = self.maps["pos"][uv[:, 1], uv[:, 0]]
+        area = np.linalg.norm(np.cross(self.tri_p[:, 1] - self.tri_p[:, 0], self.tri_p[:, 2] - self.tri_p[:, 0]), axis=1)
+        return area[np.linalg.norm(got - self.tri_p.mean(1), axis=1) > tol].sum() / area.sum()
+
     def select(self, parts, where=None):
         m = np.isin(self.part, parts)
         i = np.flatnonzero(m)
@@ -449,6 +798,18 @@ class Skin:
         self.groove[i] = np.maximum(self.groove[i], dark * core)
         self.height[i] = np.minimum(self.height[i], -depth * core)
         self.dirt[i] = np.maximum(self.dirt[i], dirt * np.exp(-((np.abs(s) / 0.022) ** 1.2)))
+
+    def contour(self, parts, segments, width=0.009, depth=0.002, dirt=1.0, dark=1.0):
+        """Rowek wzdłuż łamanej z odcinków (n, 2, 3): obrys klapy, wnęki, luku."""
+        lo, hi = segments.min((0, 1)) - 0.12, segments.max((0, 1)) + 0.12
+        i = self.select(parts, lambda p, n: ((p > lo) & (p < hi)).all(1))
+        a, d = segments[:, 0], segments[:, 1] - segments[:, 0]
+        best = np.full(len(i), 9.0, np.float32)
+        for q, e in zip(a, d):
+            w = self.p[i] - q
+            t = np.clip(w @ e / max(e @ e, 1e-12), 0, 1)[:, None]
+            best = np.minimum(best, np.linalg.norm(w - t * e, axis=1))
+        self._groove(i, best, width, depth, dirt, dark)
 
     def wake(self, parts, p0, nrm, where=None, length=0.22, amount=1.0):
         """Zaciek za linią, w stronę ogona (−Z)."""
@@ -501,6 +862,15 @@ class Skin:
                 e = ends[ok, 0] * (1 - f) + ends[ok, 1] * f
                 keep = np.ones(len(e), bool) if where is None else where(e[:, :3], self.tri_n[t[ok]])
                 self.stamp(e[keep, 3:], self.tri_density[t[ok]][keep], r, h)
+
+    def hatch(self, part, z, y, side):
+        """Prostokątna klapka: rowek po obwodzie i śruby w narożach."""
+        w = lambda p, n: (p[:, 2] > z[0] - 0.004) & (p[:, 2] < z[1] + 0.004) & (p[:, 1] > y[0] - 0.004) & (p[:, 1] < y[1] + 0.004) & (p[:, 0] * side >= 0)
+        for zz in z:
+            self.line([part], (0, 0, zz), (0, 0, 1), w, 0.007, 0.0012)
+            self.rows([part], (0, 0, zz), (0, 0, 1), lambda p: p[:, 1], w, 0.07, (0.016 if zz == z[0] else -0.016,), 0.008, 0.0007)
+        for yy in y:
+            self.line([part], (0, yy, 0), (0, 1, 0), w, 0.007, 0.0012)
 
     def stamp(self, uv, density, r, h):
         """Łebki nitów w punktach UV: kopułka z ciemną obwódką."""
@@ -574,6 +944,29 @@ def dilate(a, valid, steps=8):
     return a
 
 
+def dials(col, p, face, cell=0.08, origin=(-0.2, 0.02)):
+    """Zegary na tablicy przyrządów (`face` = maska tekseli zwróconych do pilota)."""
+    x, y = p[:, 0], p[:, 1]
+    h = cell / 2
+    gx, gy = np.mod(x - origin[0], cell) - h, np.mod(y - origin[1], cell) - h
+    d = np.hypot(gx, gy) * 0.04 / h
+    col[face & (d < 0.031)] = srgb(12, 12, 13)
+    col[face & (np.abs(d - 0.032) < 0.003)] = srgb(120, 122, 118)
+    turn = np.floor(x / cell) * 2.1
+    needle = face & (d < 0.026) & (np.abs(gx * np.cos(turn) + gy * np.sin(turn)) < 0.0022)
+    col[needle] = srgb(210, 208, 190)
+
+
+def compose(sk, col, rough, metal, ao, ss):
+    """Teksele → obrazy (barwa sRGB, AO/szorstkość/metal, normalne) po zmniejszeniu `ss` razy."""
+    valid = downsample(sk.valid.astype(np.float32), ss) > 0.5
+    c = dilate(downsample(sk.image(col), ss), valid)
+    orm = dilate(downsample(sk.image(np.stack([ao, rough, metal], -1)), ss), valid)
+    nm = downsample(sk.normal_map(), ss)
+    nm /= np.linalg.norm(nm, axis=-1, keepdims=True)
+    return to_srgb(c), orm, nm * 0.5 + 0.5
+
+
 def save_image(name, rgb, path, colorspace):
     h, w = rgb.shape[:2]
     img = bpy.data.images.new(name, w, h, alpha=False)
@@ -622,6 +1015,40 @@ def paint_material(name, color, orm, normal):
     L(sep.outputs[0], gn.inputs["Occlusion"])
     m.use_backface_culling = True
     return m
+
+
+def simple_material(name, rgb, alpha, rough, image=None):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Base Color"].default_value = (*rgb, 1)
+    b.inputs["Roughness"].default_value = rough
+    b.inputs["Alpha"].default_value = alpha
+    if image:
+        t = m.node_tree.nodes.new("ShaderNodeTexImage")
+        t.image = image
+        m.node_tree.links.new(t.outputs[0], b.inputs["Base Color"])
+        m.node_tree.links.new(t.outputs[1], b.inputs["Alpha"])
+    m.surface_render_method = "BLENDED"
+    return m
+
+
+def disc_image(bands, base=(46, 48, 44), n=512):
+    """Rozmyte łopaty: przezroczysta tarcza z lekkimi smugami; `bands` = [(promień 0-1, barwa sRGB od niego)]."""
+    g = (np.arange(n) + 0.5) / n * 2 - 1
+    gx, gy = np.meshgrid(g, g)
+    r, a = np.hypot(gx, gy), np.arctan2(gy, gx)
+    chord = np.interp(r, [0.0, 0.17, 0.30, 0.55, 0.85, 0.97, 1.0], [0, 0.2, 0.8, 1.0, 0.75, 0.35, 0])
+    streaks = 0.70 + 0.30 * np.cos(3 * a) + 0.10 * np.cos(6 * a + 9 * r)
+    alpha = np.clip(0.24 * chord * streaks * (r < 1), 0, 1)
+    rgb = np.tile(np.array(base) / 255, (n, n, 1))
+    for r0, tint in bands:
+        k = smoothstep(r0, r0 + 0.04, r)[..., None]
+        rgb = rgb * (1 - k) + np.array(tint) / 255 * k
+    img = bpy.data.images.new("prop_disc", n, n, alpha=True)
+    img.pixels.foreach_set(np.concatenate([rgb, alpha[..., None]], -1).astype(np.float32).ravel())
+    img.pack()
+    return img
 
 
 def freeze_normals(o):
@@ -703,3 +1130,116 @@ def export_glb(objs, path):
         export_draco_texcoord_quantization=13,
     )
     return os.path.getsize(path)
+
+
+def drop_parts(o, parts):
+    me = o.data
+    part = np.empty(len(me.polygons), np.float32)
+    me.attributes["part"].data.foreach_get("value", part)
+    delete_faces(o, np.flatnonzero(np.isin(np.rint(part), parts)).tolist())
+
+
+def export_plane(
+    path,
+    full,
+    glass,
+    prop,
+    muzzles,
+    paint_mat,
+    glass_mat,
+    disc_mat,
+    *,
+    blade,
+    spinner,
+    wing_parts,
+    outer_parts,
+    cut_x,
+    lods,
+    prepare=None,
+    normals=None,
+):
+    """Trzy LOD-y pocięte na węzły z §5, tarcza śmigła, znaczniki luf i zapis GLB.
+
+    `lods` opisuje LOD1 i LOD2: budżet trójkątów (`tris`, `blades`, opcjonalnie `glass`), części do usunięcia (`drop`) i kąt
+    wygładzania. `prepare(rest, lod)` działa przed uproszczeniem, `normals(o)` po wygładzeniu.
+    """
+    hub, axis, radius = prop
+    # węzeł śmigła: początek w piaście, lokalne +Z gry = oś wału
+    turn = Vector((0, -1, 0)).rotation_difference(blend(axis)).to_matrix().to_4x4()
+    prop_frame = Matrix.Translation(blend(hub)) @ turn
+    exported, report = [], {}
+
+    for lod, spec in enumerate((None, *lods)):
+        groups = {
+            f"prop_blades_lod{lod}": lambda part, c: part == blade,
+            f"prop_spinner_lod{lod}": lambda part, c: part == spinner,
+            f"wing_L_outer_lod{lod}": lambda part, c: np.isin(part, outer_parts) & (c[:, 0] > cut_x),
+            f"wing_R_outer_lod{lod}": lambda part, c: np.isin(part, outer_parts) & (c[:, 0] < -cut_x),
+            f"airframe_lod{lod}": lambda part, c: np.ones(len(part), bool),
+        }
+        m = duplicate(full, "lod")
+        if spec:
+            halves = split_by_part(m, {"b": groups[f"prop_blades_lod{lod}"], "rest": groups[f"airframe_lod{lod}"]})
+            bpy.data.objects.remove(m)
+            rest = halves["rest"]
+            drop_parts(rest, spec["drop"])  # drobiazgi niewidoczne z tej odległości
+            if prepare:
+                prepare(rest, lod)
+            decimate(halves["b"], spec["blades"])
+            decimate(rest, spec["tris"])
+            m = join([rest, halves["b"]], "lod")
+            smooth(m, spec["angle"])
+            if normals:
+                normals(m)
+        bm = bmesh.new()
+        bm.from_mesh(m.data)
+        layer = bm.faces.layers.float["part"]
+        for s in (1, -1):
+            faces = [f for f in bm.faces if round(f[layer]) in wing_parts]
+            geom = faces + list({e for f in faces for e in f.edges}) + list({v for f in faces for v in f.verts})
+            bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(s * cut_x, 0, 0), plane_no=(1, 0, 0))
+        bm.to_mesh(m.data)
+        bm.free()
+        freeze_normals(m)
+        for name, o in split_by_part(m, groups).items():
+            thaw_normals(o)
+            finish_mesh(o, paint_mat)
+            if name.startswith("prop"):
+                o.data.transform(prop_frame.inverted())
+                o.matrix_world = prop_frame
+            exported.append(o)
+            report[name] = tri_count(o)
+        bpy.data.objects.remove(m)
+        g = duplicate(glass, f"glass_lod{lod}")
+        if spec and "glass" in spec:
+            decimate(g, spec["glass"])
+        smooth(g, 20)
+        finish_mesh(g, glass_mat)
+        exported.append(g)
+        report[g.name] = tri_count(g)
+
+    n = 40
+    ring_pts = [(np.cos(2 * np.pi * i / n), np.sin(2 * np.pi * i / n)) for i in range(n)]
+    me = bpy.data.meshes.new("prop_disc")
+    me.from_pydata([(px * radius, 0, py * radius) for px, py in ring_pts], [], [tuple(range(n))])
+    uv = me.uv_layers.new(name="atlas")
+    for l in me.loops:
+        px, py = ring_pts[l.vertex_index]
+        uv.data[l.index].uv = (px / 2 + 0.5, py / 2 + 0.5)
+    disc = bpy.data.objects.new("prop_disc", me)
+    bpy.context.scene.collection.objects.link(disc)
+    disc.matrix_world = prop_frame
+    finish_mesh(disc, disc_mat)
+    exported.append(disc)
+
+    for name, pos in muzzles.items():
+        e = bpy.data.objects.new("muzzle_" + name, None)
+        e.location = blend(pos)
+        bpy.context.scene.collection.objects.link(e)
+        exported.append(e)
+
+    size = export_glb(exported, path)
+    for lod in range(3):
+        t = {k: v for k, v in report.items() if k.endswith(f"lod{lod}")}
+        print(f"INFO LOD{lod}: {sum(t.values())} trójkątów", t)
+    print("INFO", path, round(size / 1e6, 2), "MB")

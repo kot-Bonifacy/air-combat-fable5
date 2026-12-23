@@ -53,7 +53,12 @@ Kolory zaakceptowane przez usera (zrzuty przed/po w „Wynik G0"). Kolejność n
 `tools/blender/bf109.py` ze źródeł w `assets-src/bf109/` (linie blach, nity, wydechy, okopcenia, kabina z pilotem,
 MG FF, zastrzały; 3 LOD-y, atlas 2K, 374 → 30,7 tys. trójkątów, 1,31 MB). Nowa ścieżka klienta `plane-lod.ts`;
 Zero i Spitfire zostają na starej do G2b/c. Kontrakt pliku: `scripts/plane-models.test.ts`. ⏳ user: akceptacja
-zrzutów w „Wynik G2a". **NASTĘPNY ETAP: G2b** (Zero, z `planekit.py`), potem G2c Spitfire, na końcu las G1.
+zrzutów w „Wynik G2a".
+**G2b (Zero, 2026-12-23, 828 testów zielonych, sam front):** `zero-v2.glb` ze skryptu `tools/blender/zero.py` i źródeł
+w `assets-src/zero/`: malowanie z 1940 r. (szarozielony, czarna osłona, hinomaru bez obwódki), zbiornik wycięty,
+wnęki kół zamknięte, przezroczyste szyby z pilotem, linie blach, 3 LOD-y, 164 → 37,3 tys. trójkątów, 1,44 MB.
+Wspólny kod Blendera w `planekit.py`; starej ścieżki `plane-mesh.ts` używa już tylko Spitfire. ⏳ user: akceptacja
+zrzutów w „Wynik G2b". **NASTĘPNY ETAP: G2c** (Spitfire + sprzątanie starej ścieżki), na końcu las G1.
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym

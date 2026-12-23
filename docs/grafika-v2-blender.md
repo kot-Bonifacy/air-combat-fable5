@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
-**Status: G0 ukończone 2026-12-23; G2a (detal Bf 109) zrobione 2026-12-23, czeka na akceptację zrzutów
-przez usera. Następny etap: G2b (Zero).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+**Status: G0 ukończone 2026-12-23; G2a (Bf 109) i G2b (Zero) zrobione 2026-12-23, oba czekają na akceptację
+zrzutów przez usera. Następny etap: G2c (Spitfire).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -263,7 +263,7 @@ Decyzje i pułapki:
   krzyż i żółć znikały. Musi być `False`.
 - Dwa równoczesne uruchomienia `gfx-shots` trafiają w ten sam serwer Vite i mierzą to samo; tylko po kolei.
 
-### G2b — Zero: detal i malowanie z 1940 r.
+### G2b — Zero: detal i malowanie z 1940 r. (zrobione, czeka na akceptację)
 
 1. Linie blach i nity tym samym skryptem co w G2a.
 2. Jasny szarozielony, czarna osłona silnika, hinomaru bez białej obwódki, mniej odprysków (D4).
@@ -271,6 +271,57 @@ Decyzje i pułapki:
 4. Śmigło i kołpak rozdzielone, wnętrze kabiny i pilot, okopcenia; czyszczenie i LOD jak w G2a.
 
 **Odbiór:** jak w G2a.
+
+#### Wynik G2b (2026-12-23)
+
+| przed | po |
+| ----- | -- |
+| ![](img/grafika/g2b-przed-detal.jpg) | ![](img/grafika/g2b-po-detal.jpg) |
+| ![](img/grafika/g2b-przed-spod.jpg) | ![](img/grafika/g2b-po-spod.jpg) |
+| ![](img/grafika/g2b-przed-poscig.jpg) | ![](img/grafika/g2b-po-poscig.jpg) |
+| góra ![](img/grafika/g2b-po-gora.jpg) | nos ![](img/grafika/g2b-po-nos.jpg) |
+| kabina ![](img/grafika/g2b-po-kabina.jpg) | LOD1 z 160 m (teleobiektyw) ![](img/grafika/g2b-po-lod1.jpg) |
+| LOD2 z 620 m ![](img/grafika/g2b-po-lod2.jpg) | |
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów | ⏳ user |
+| Malowanie z 1940 r. (D4) | ✅ szarozielony, czarna osłona silnika, hinomaru bez obwódki, nieliczne odpryski |
+| Zbiornik | ✅ wycięty, brzuch i wnęki kół zasklepione |
+| Blachy z kamery pościgowej | ⚠️ jak w G2a: linie czytelne, pojedyncze nity dopiero z bliska |
+| Migotanie linii | ⚠️ na poziomie Spitfire'a, ale wyższe niż w starym, ciemnym modelu (tabela niżej) |
+| Budżet §4 | ✅ 37,3 / 6,7 / 1,3 tys. trójkątów, 1,44 MB (było 164 tys. widocznych i 3,65 MB) |
+| Draw calle | ✅ 6 w locie (7 podczas rozpędzania śmigła) |
+| Położenie ±2 cm, błysk z luf | ✅ `scripts/plane-models.test.ts`, teraz dla obu samolotów |
+| Radeon z procesora, 1600×900, z bliska | 67,5 ms, z tego 29 ms las; starego modelu nie mierzono |
+
+Migotanie w ‰ pikseli samolotu, w tej samej pozie co w G2a:
+
+| | 16 m | 100 m | 200 m | 300 m |
+| -- | -- | -- | -- | -- |
+| Zero przed | 3,1 | 20 | 31 | 48 |
+| Zero po | 5,0 | 31 | 109 | 85 |
+| Spitfire | 4,0 | 26 | 105 | 100 |
+
+Miara mocno zależy od pozy: w ustawieniach z lotu to samo Zero ma z 200 m 27–28 ‰, Bf 109 39–47, a Spitfire 11–15.
+
+Jak powstaje model: `blender --background --python-exit-code 1 --python tools/blender/zero.py` (ok. 1,5 min;
+`-- --draft` szybciej). Źródła leżą w `assets-src/zero/`, więc do obrazu frontu nie trafia już ok. 29 MB surowego modelu.
+
+Decyzje i pułapki:
+- **Źródło okazało się bogatsze niż w grze**: kabina z fotelem i silnik były w modelu, ale zasłaniały je
+  nieprzezroczyste szyby i ciemna farba. Dorobiony jest tylko pilot, zegary i bęben za cylindrami.
+- **Siatka była jedną zlaną całością**, ale dzieli się po ostrych krawędziach na gładkie płaty; zbiornik, wnęki, hak
+  i kółko to osobne płaty. Ryzyko „łata to praca ręczna” z §7 się nie sprawdziło.
+- **Normalne poszycia pochodzą ze źródła**, po położeniu, także na łatach i na LOD1/LOD2.
+- **Malowanie nie używa tekstury źródłowej**, tylko współrzędnych samolotu. Kształt i położenie hinomaru, numeru i pól
+  blach to stałe na początku sekcji malowania w `zero.py`.
+- **Dodane ponad plan**: numer „3-112” na stateczniku (12. Kōkūtai, Chiny 1940), czerwona linia „nie stawać” nad
+  klapami, linia składanych końcówek skrzydeł, złożony hak lądowniczy, brązowe tyły łopat i czerwone paski na końcach.
+- **`planekit.py` przejął wspólne części z `bf109.py`** (import, pilot, strefy, klapki, LOD-y, eksport). Plik
+  `bf109-v2.glb` nie był przebudowany; próbna budowa po zmianie daje te same liczby trójkątów i zachowane oznaczenia.
+- Stara ścieżka w `plane-mesh.ts` obsługuje już tylko Spitfire'a; kod potrzebny wcześniej Zero (oś śmigła z geometrii,
+  podwozie po materiale, naprawa `ior`) usunie G2c.
 
 ### G2c — Spitfire: poprawki
 

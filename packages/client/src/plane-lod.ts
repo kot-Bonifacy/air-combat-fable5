@@ -15,7 +15,7 @@ import {
 
 // Samoloty z pipeline'u Blendera (docs/grafika-v2-blender.md, §5): GLB w metrach i w naszym body frame,
 // węzły o znaczących nazwach z sufiksem `_lod0/1/2`, śmigło z początkiem w piaście i lokalną osią +Z = wał.
-// Nic tu nie zgadujemy z geometrii — odwrotnie niż w starej ścieżce plane-mesh.ts (Spitfire i Zero do G2b/c).
+// Nic tu nie zgadujemy z geometrii — odwrotnie niż w starej ścieżce plane-mesh.ts (Spitfire do G2c).
 
 /** Od tej odległości [m] kamery wchodzi dany poziom szczegółów (§4: LOD0 do 150 m, LOD1 do 600 m). */
 export const LOD_DISTANCES_M = [0, 150, 600] as const;

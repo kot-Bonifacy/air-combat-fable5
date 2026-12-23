@@ -21,8 +21,8 @@ import { buildLodPlane, NO_CHAR_KEY, prepareLodScene, type PropAnimator } from '
 // podwozia (nazwy ze Sketchfaba są nic nieznaczące → trzymamy je w danych, nie zgadujemy
 // regexem). Błąd wczytania KAŻDEGO typu → bryła zastępcza (gra leci dalej).
 //
-// Bf 109 przeszedł przez pipeline Blendera (grafika v2, G2a) i idzie ścieżką `LodModelSpec` z
-// plane-lod.ts; Spitfire i Zero zostają na starej ścieżce do etapów G2b i G2c.
+// Bf 109 i Zero przeszły przez pipeline Blendera (grafika v2, G2a i G2b) i idą ścieżką `LodModelSpec` z
+// plane-lod.ts; Spitfire zostaje na starej ścieżce do etapu G2c.
 
 /** Model z pipeline'u Blendera: gotowe osie, skala, nazwy węzłów i LOD-y — nie ma czego korygować. */
 interface LodModelSpec {
@@ -114,24 +114,16 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec | LodModelSpec> = {
       [-2.0, -0.027, 2.622],
     ],
   },
-  // A6M2 Zero ze Sketchfaba (Savinien B.) — etap 2 trzeciego samolotu. Model bardzo czysty:
-  // 5 nazwanych grup (Rotor=śmigło, Verriere=owiewka, Corps=kadłub+skrzydła, Leg d/g=golenie;
-  // three sanityzuje spacje: „Leg d" → Leg_d). Zmierzone z nieskompresowanej geometrii
-  // (scene.gltf+scene.bin, world-space): nos w +X (śmigło na X_max) → yaw −90°; model stoi
-  // „na trzech punktach" — kadłub zadarty ~10° (linia środkowa), oś śmigła ~12,3° → pitch +12
-  // prostuje do poziomu (kompromis pomiarów, strojony wzrokowo jednym polem).
+  // A6M2 Zero (bryła: Savinien B.) — buduje go tools/blender/zero.py z assets-src/zero.
   zero: {
-    url: '/models/zero/zero-web.glb',
-    fixEulerDeg: { x: 12, y: -90, z: 0 },
-    gearNodeNames: new Set<string>(['Leg_d', 'Leg_g']),
-    gearMaterialRe: /^leg[_ ]/i,
-    // Śmigło = jeden węzeł/mesh (piasta+łopaty razem — nie da się zostawić kołpaka pełnego przy
-    // wygaszaniu, znika całość w tarczę; akceptowalne). Oś z geometrii: tarcza pochylona ~12°
-    // względem +X modelu, więc bbox+czyste +Z dawałoby precesję.
-    propNodeNames: new Set<string>(['Rotor']),
-    hubNode: 'Rotor',
-    bladeNodes: new Set<string>(['Rotor']),
-    propAxisFromGeometry: true,
+    lod: true,
+    url: '/models/zero/zero-v2.glb',
+    visualMuzzlesM: [
+      [0.2, 0.33, 4.02],
+      [-0.2, 0.33, 4.02],
+      [2.401, -0.505, 2.879],
+      [-2.401, -0.505, 2.879],
+    ],
   },
 };
 
