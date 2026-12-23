@@ -17,8 +17,8 @@ const high = plantForest(terrain, QUALITY_PRESETS.high.treeCount);
 
 describe('rozmieszczenie lasu', () => {
   it('sadzi pełną liczbę drzew z presetu, zawsze te same', () => {
-    expect(high).toHaveLength(3_000);
-    expect(plantForest(terrain, 3_000)).toEqual(high);
+    expect(high).toHaveLength(QUALITY_PRESETS.high.treeCount);
+    expect(plantForest(terrain, high.length)).toEqual(high);
   });
 
   it('niższy preset to początek tej samej listy', () => {

@@ -17,9 +17,9 @@ export interface QualityPreset {
 }
 
 export const QUALITY_PRESETS: Record<GraphicsQuality, QualityPreset> = {
-  low: { maxPixelRatio: 1, treeCount: 300, terrainDetail: false },
-  medium: { maxPixelRatio: 1.5, treeCount: 1_500, terrainDetail: true },
-  high: { maxPixelRatio: 2, treeCount: 3_000, terrainDetail: true },
+  low: { maxPixelRatio: 1, treeCount: 5_000, terrainDetail: false },
+  medium: { maxPixelRatio: 1.5, treeCount: 12_000, terrainDetail: true },
+  high: { maxPixelRatio: 2, treeCount: 16_000, terrainDetail: true },
 };
 
 function isQuality(raw: string | null): raw is GraphicsQuality {

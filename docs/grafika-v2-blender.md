@@ -88,7 +88,7 @@ model ich nie przykryje.
 | Asset | LOD0 | LOD1 | LOD2 | Plik |
 | ----- | ---- | ---- | ---- | ---- |
 | Samolot | ≤ 40 tys. (do 150 m) | ≤ 8 tys. (do 600 m) | ≤ 1,5 tys. | ≤ 3 MB (tekstury 2K), ≤ 6 draw calli |
-| Drzewo | ≤ 3 tys. (do 300 m) | ≤ 500 (do 900 m) | impostor, 4 trójkąty | ≤ 1 MB na gatunek |
+| Drzewo | ≤ 3 tys. (do 220 m) | ≤ 500 (do 900 m) | impostor, 4 trójkąty | ≤ 1 MB na gatunek |
 | Stanowisko AA | ≤ 6 tys. | ≤ 800 | — | ≤ 0,7 MB |
 
 Progi odległości są punktem startu do strojenia na zrzutach. Limit pliku samolotu podniesiony z 2 na 3 MB pod
@@ -100,7 +100,7 @@ detal z G2; żeby całość zmieściła się w 20 MB, tekstury terenu (9,4 MB) t
 | -- | -- | -- | -- |
 | Limit `pixelRatio` | 1 | 1,5 | 2 |
 | Cienie samolotów | wył. | 1024² | 2048² |
-| Drzewa | 300 | 1 500 | 3 000 |
+| Drzewa (zagęszczone na życzenie usera po G1; plan: 300 / 1 500 / 3 000) | 5 000 | 12 000 | 16 000 |
 | Światło wypieczone na wyspie | tak | tak | tak |
 
 ## 5. Zasady pipeline'u
@@ -405,6 +405,7 @@ Decyzje i pułapki:
 | ![](img/grafika/g1-przed-las.jpg) | ![](img/grafika/g1-po-las.jpg) |
 | ![](img/grafika/g1-przed-wyspa.jpg) | ![](img/grafika/g1-po-wyspa.jpg) |
 | z 800 m ![](img/grafika/g1-po-las800.jpg) | z bliska ![](img/grafika/g1-po-lasblisko.jpg) |
+| najgęstsze miejsce, 40 m nad gruntem ![](img/grafika/g1-po-gestwina.jpg) | |
 | 900 m, LOD1 ![](img/grafika/g1-po-lod1-900m.jpg) | 900 m, impostor ![](img/grafika/g1-po-impostor-900m.jpg) |
 
 Kadry „las” przed i po pokazują inne miejsca, bo zmieniło się rozmieszczenie drzew.
@@ -412,23 +413,27 @@ Kadry „las” przed i po pokazują inne miejsca, bo zmieniło się rozmieszcze
 | Kryterium | Wynik |
 | --------- | ----- |
 | Akceptacja zrzutów | ⏳ user |
-| ≤ 600 tys. trójkątów w całej scenie | ✅ 32–108 tys. z 8 samolotami na średnim, do 153 tys. na wysokim (było 9,2 mln) |
-| Draw calle ≤ 200 | ✅ 81–92 z 8 samolotami; las to najwyżej 15 |
-| Brak rażącego przeskoku LOD | ✅ na progu 300 m barwa ±1, powierzchnia drzew +3 %; na 900 m barwa ±3, powierzchnia −12 % (`--lod`). Na zrzutach; w locie ocenia user |
+| ≤ 600 tys. trójkątów w całej scenie | ✅ z 8 samolotami, w najgęstszym miejscu wyspy: 252 / 448 / 528 tys. (niski / średni / wysoki); typowo 50–250 tys. (było 9,2 mln) |
+| Draw calle ≤ 200 | ✅ 81–131 z 8 samolotami; las to najwyżej 15 |
+| Brak rażącego przeskoku LOD | ✅ na progu 220 m barwa ±1, powierzchnia drzew +5 %; na 900 m barwa ±3, powierzchnia −7 % (`--lod`). Na zrzutach; w locie ocenia user |
 | Las czytelny z 800 m | ✅ ciemne zagajniki z cieniem na gruncie |
 | Pobieranie ≤ 20 MB | ✅ 8,1 MB (drzewa 11,8 → 0,95; tekstury terenu 8,8 → 2,6) |
 | Brzeg bez migotania | ✅ 0–4 px na klatkę, jak w G0 |
 
-Czas klatki na Radeonie z procesora, 1080p, 1 bot. Stary kod zmierzony tego samego dnia:
+Czas klatki na Radeonie z procesora, 1080p, po zagęszczeniu (1 bot; ostatni wiersz 7 botów). Stary kod zmierzony tego samego dnia:
 
 | Ujęcie | przed | niski | średni | wysoki |
 | ------ | ----- | ----- | ------ | ------ |
-| wyspa | 72,4 ms | **4,9** | 5,8 | 6,5 |
-| wyspa bez lasu | 44,9 ms | 4,7 | 5,0 | 5,4 |
-| nisko nad lasem | 56,9 ms (G0, inny kadr) | **6,5** | 10,3 | 10,9 |
-| tuż przy drzewach | — | **7,1** | 10,1 | 10,3 |
+| wyspa | 72,4 ms | **4,8** | 6,0 | 6,5 |
+| wyspa bez lasu | 44,9 ms | 4,1 | 5,0 | 4,9 |
+| nisko nad lasem | 56,9 ms (G0, inny kadr) | **6,0** | 11,0 | 12,4 |
+| tuż przy drzewach | — | **7,2** | 12,5 | 13,2 |
+| najgęstsze miejsce | — | **11,3** | 17,8 | 18,3 |
 
-**Cel D2 (16,7 ms) jest spełniony z zapasem na każdym presecie** na karcie słabszej niż typowa laptopowa. Potwierdzenie na
+Wiersze 1–4 zmierzono jeszcze z progiem LOD 300 m (dziś 220 m, czyli taniej), a „wyspę” przy 2 / 8 / 16 tys. drzew.
+
+**Cel D2 (16,7 ms na presecie niskim) jest spełniony także w najgęstszym miejscu**, na karcie słabszej niż typowa
+laptopowa. Średni i wysoki przekraczają tam 60 fps o ok. 1–2 ms. Potwierdzenie na
 laptopie należy do usera.
 
 Jak powstają pliki: `blender --background --python-exit-code 1 --python tools/blender/trees.py` (ok. 10 s; `-- --preview <katalog>`
@@ -445,7 +450,9 @@ Decyzje i pułapki:
   więc G4 nie musi już pilnować ich styku.
 - **Teren czyta 1–4 tekstury na typowy piksel zamiast 24**: warstwy i osie o zerowej wadze są pomijane.
 - Preset zmieniony w poczekalni działa od razu, bez przeładowania strony.
-- Zapas wydajności pozwala na znacznie gęstszy las niż w §4; to jedna liczba na preset w `graphics-quality.ts`.
+- **Las zagęszczony na życzenie usera** (2026-12-23): 5–17 razy więcej drzew niż w planie i zagajniki do 420 drzew. LOD1 wchodzi
+  przez to od 220 m, nie 300. Ujęcie `gestwina` w `gfx-shots` pilnuje najgorszego miejsca; po zmianie rozmieszczenia trzeba
+  wyznaczyć je na nowo. Posadzenie 16 tys. drzew z mapą cieni trwa ok. 30 ms.
 
 ### G3 — Cienie samolotów
 

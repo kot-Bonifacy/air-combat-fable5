@@ -66,8 +66,8 @@ tarcza śmigła, 3 LOD-y, 15,6 → 1,41 MB, 120 → 6 draw calli. Stara ścieżk
 Migotanie linii z 100–300 m wyższe niż w starym modelu (szczegóły w „Wynik G2c"). ⏳ user: akceptacja zrzutów.
 **G1 (las i teren, 2026-12-23, 854 testy zielone, sam front):** 7 drzew z koronami zbudowanymi od nowa (`tools/blender/trees.py`,
 `assets/models/trees/`, 3 poziomy z impostorem), las rysowany w ≤ 15 draw callach z kafli w kadrze (`forest.ts`, czysta logika
-w `forest-layout.ts`), 300/1500/3000 drzew wg presetu, cienie drzew na gruncie, teren bez dna morza i bez zbędnych odczytów
-tekstur. 9,2 mln → 32–153 tys. trójkątów; Radeon z procesora 1080p 72 → 5–7 ms na presecie niskim; pobieranie 43 → 8 MB.
+w `forest-layout.ts`), 5/12/16 tys. drzew wg presetu (zagęszczone na życzenie usera), cienie drzew na gruncie, teren bez dna morza i bez zbędnych odczytów
+tekstur. 9,2 mln → najwyżej 528 tys. trójkątów; Radeon z procesora 1080p 72 → 5–11 ms na presecie niskim; pobieranie 43 → 8 MB.
 ⏳ user: akceptacja zrzutów („Wynik G1") + przeskok LOD w locie + fps na laptopie.
 **NASTĘPNY ETAP: G3** (cienie samolotów).
 

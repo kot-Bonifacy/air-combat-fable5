@@ -17,7 +17,7 @@ export const TREE_NAMES = [
 const CONIFER_COUNT = 6;
 
 /** Od tej odległości [m] wchodzi LOD1, a dalej impostor (docs/grafika-v2-blender.md §4). */
-export const TREE_LOD_DISTANCES_M = [300, 900] as const;
+export const TREE_LOD_DISTANCES_M = [220, 900] as const;
 /** Histereza progów — drzewo na granicy nie przeskakuje przy każdym przeliczeniu. */
 const LOD_HYSTERESIS = 0.06;
 
@@ -36,8 +36,8 @@ const SCALE_JITTER = 0.25;
 /** Najmniejszy odstęp pni [m] — korony (5–15 m) zachodzą na siebie, ale pnie się nie zlewają. */
 const MIN_SPACING_M = 6.5;
 /** Zagajnik: liczba drzew i średnia powierzchnia na drzewo [m²]. */
-const GROVE_TREES_MIN = 35;
-const GROVE_TREES_MAX = 150;
+const GROVE_TREES_MIN = 40;
+const GROVE_TREES_MAX = 420;
 const GROVE_AREA_PER_TREE_M2 = 130;
 const SEED = 0x0f0235;
 

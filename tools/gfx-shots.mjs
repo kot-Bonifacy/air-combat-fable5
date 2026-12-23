@@ -266,6 +266,15 @@ const SHOTS = {
   // z 800 m i z lotu tuż nad koronami
   las800: { plane: [900, 420, -4600], noseYawDeg: 0, forest: [800, 260] },
   lasblisko: { plane: [900, 420, -4600], noseYawDeg: 0, forest: [62, 22] },
+  // najwięcej drzew blisko kamery na całej wyspie (preset wysoki), 40 m nad gruntem
+  gestwina: {
+    plane: [900, 420, -4600],
+    noseYawDeg: 0,
+    world: true,
+    aboveGroundM: 40,
+    cam: [2755, 0, 201],
+    look: [1967, 0, -415],
+  },
   horyzont: {
     plane: [900, 420, -4600],
     noseYawDeg: 0,
@@ -289,6 +298,10 @@ async function applyShot(page, shot) {
     };
     let cam = s.world ? new V(...s.cam) : s.forest ? null : rot(s.cam);
     let look = s.world ? new V(...s.look) : s.forest ? null : rot(s.look);
+    if (s.aboveGroundM) {
+      cam.y = gfx.groundHeightM(cam.x, cam.z) + s.aboveGroundM;
+      look.y = cam.y - 100;
+    }
     if (s.forest) {
       // środek gęstego zagajnika; z pozycji od strony morza (na zewnątrz wyspy)
       const g = gfx.grove();
@@ -527,7 +540,7 @@ const measureLines = (page) =>
 async function measureTreeLod(page) {
   const result = {};
   for (const [distM, near, far] of [
-    [300, 0, 1],
+    [220, 0, 1],
     [900, 1, 2],
   ]) {
     await applyShot(page, { ...SHOTS.las, forest: [distM, distM * 0.3] });
