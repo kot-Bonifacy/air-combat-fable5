@@ -1,0 +1,318 @@
+# Grafika v2 — renderer + assety z Blendera
+
+**Status: G0 ukończone 2026-12-23, kolory zaakceptowane przez usera. Następny etap: G2a (detal
+Bf 109).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
+**G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
+`packages/shared` i bez serwera. Deploy samego frontu.
+
+---
+
+## 1. Cel
+
+Gra ma wyglądać wyraźnie lepiej i jednocześnie działać na słabszym sprzęcie: **60 fps w 1080p na laptopie
+ze zintegrowaną grafiką** (preset „niski"). Blender robi to, w czym jest dobry: czyści i odchudza modele,
+wypieka światło i tekstury, renderuje chmury i wybuchy. Błędy renderera naprawiamy w kodzie, bo żaden
+model ich nie przykryje.
+
+## 2. Decyzje
+
+| #  | Temat | Decyzja usera |
+| -- | ----- | ------------- |
+| D1 | Zakres | Renderer (kolory, tone mapping, cienie) wchodzi do projektu jako etap G0. Kolory akceptowane w fazie 20 wyraźnie się zmienią. |
+| D2 | Sprzęt | 60 fps w 1080p na zintegrowanej grafice; cienie do wyłączenia. |
+| D3 | Oznaczenia | **Swastyka na Bf 109 i na grafice tytułowej ZOSTAJE** (realizm). Każde przemalowanie lub wypiek tekstur ma ją zachować. |
+| D4 | Zero | Jasnoszare malowanie z 1940 r., bez podwieszanego zbiornika. |
+| D5 | Wyspa | Kilka nowych obiektów w ostatnim etapie, sama dekoracja bez kolizji. |
+| D6 | Detal samolotów | Samoloty są zbyt uproszczone, zwłaszcza Bf 109. Dorabiamy detal na obecnej bryle E-3, przed lasem: Bf 109, potem Zero, na końcu Spitfire. |
+
+## 3. Stan wyjściowy (zmierzony 2026-12-23, RTX 5070 Ti, ok. 1600×900)
+
+![przed](img/grafika/00-przed.jpg)
+
+| Co | Pomiar |
+| -- | ------ |
+| Trójkąty na klatkę | **9,29 mln** (1 bot), 10,07 mln (7 botów) |
+| w tym las | ok. 9,3 mln (300 drzew × średnio 31 tys.), bez LOD i bez cullingu |
+| Draw calle na klatkę | 178 (Bf 109 + 1 bot), 265 (Spitfire + 1 bot), 374 (Zero + 7 botów) |
+| FPS | ok. 160; na tym sprzęcie problemu nie widać |
+| Pobieranie modeli i tekstur | ok. 43 MB (Spitfire 15,6; drzewa 11,8; tekstury 9,4; Zero 3,6; Bf 2,7) |
+
+| Model | Trójkąty | Meshe | Tekstury | Wady |
+| ----- | -------- | ----- | -------- | ---- |
+| Spitfire | 41,7 tys. | **120** | 9 (do 2K, PNG) | bez kompresji, otwarte wnęki kół, kółko ogonowe widoczne w locie |
+| Bf 109 | **374 tys.** | 43 | 19 × 1K | 337,6 tys. trójkątów to rury wydechowe, w dodatku ukryte; wnęki kół białe |
+| Zero | 187 tys. | 6 | 11 × 2K | zieleń późnowojenna, zbiornik podwieszany, śmigło i kołpak w jednym meshu |
+
+![modele](img/grafika/01-modele-stan-obecny.jpg)
+
+### 3.1 Błędy i braki renderera
+
+1. **Niebo i woda bez kodowania sRGB** (`world.ts`, `createSkyDome` i `createOceanWater`). Shadery piszą kolor
+   liniowy wprost do `gl_FragColor`; teren koduje go ręcznie. Dowód: horyzont `0xddd8c6` ma na ekranie
+   [184,175,144], czyli dokładnie wartość liniową, zamiast [221,216,198]. Dlatego mgła na wyspie jest jaśniejsza
+   niż niebo za nią, a morze prawie czarne. Próba z `#include <colorspace_fragment>` w obu shaderach:
+
+   ![po](img/grafika/00-po-poprawce-srgb.jpg)
+2. **Brak tone mappingu.** Obejściem jest `forceMetallic` w `plane-mesh.ts`: Bf 109 i Zero wyglądają jak
+   polerowana blacha, a ich mapy szorstkości i metaliczności są wyrzucane.
+3. **Odbicia z wnętrza pokoju.** `scene.environment` to `RoomEnvironment`, więc samoloty odbijają studio, nie niebo.
+4. **Brak cieni**, także rzucanych przez górę. Przy słońcu 24,8° w cieniu powinno leżeć 17% lądu.
+5. **Dym i wybuchy to kwadraty**: `PointsMaterial` bez tekstury.
+6. **`setPixelRatio(devicePixelRatio)` bez limitu**: na laptopie HiDPI nawet 4× więcej pikseli.
+
+### 3.2 Próby wykonalności w Blenderze 5.3
+
+| Próba | Wynik |
+| ----- | ----- |
+| Wydechy Bf 109: scalenie + `DECIMATE` 0,012 | 337 560 → 4 049 trójkątów, kształt zachowany; materiał do poprawy (za biały) |
+| Cały Bf 109 bez podwozia, WebP + Draco | 35,4 tys. trójkątów, **0,94 MB** (było 2,72) |
+| Spitfire scalony po materiałach, WebP + Draco | 120 → **3** meshe, **1,49 MB** (było 15,6) |
+| Wypiek światła wyspy z heightmapy gry | 1024², ok. 2 s; obszar cienia zgodny z niezależnym rachunkiem (17%) |
+| Zbiornik Zero | **zrośnięty z kadłubem** (jedna wyspa siatki), trzeba go wyciąć ręcznie i załatać brzuch |
+
+![wypiek](img/grafika/02-proba-wypieku-i-wydechow.jpg)
+
+*Od lewej: światło bezpośrednie z cieniem góry, AO, Bf 109 z odzyskanymi wydechami.*
+
+## 4. Budżety
+
+| Metryka (8 samolotów, widok na wyspę) | Dziś | Cel |
+| ------------------------------------- | ---- | --- |
+| Trójkąty na klatkę | 10,07 mln | **≤ 600 tys.** |
+| Draw calle | 374 | **≤ 200** |
+| Pobieranie modeli i tekstur | ok. 43 MB | **≤ 20 MB** |
+| FPS, zintegrowana grafika, preset niski | niezmierzone | **≥ 60** |
+
+| Asset | LOD0 | LOD1 | LOD2 | Plik |
+| ----- | ---- | ---- | ---- | ---- |
+| Samolot | ≤ 40 tys. (do 150 m) | ≤ 8 tys. (do 600 m) | ≤ 1,5 tys. | ≤ 3 MB (tekstury 2K), ≤ 6 draw calli |
+| Drzewo | ≤ 3 tys. (do 300 m) | ≤ 500 (do 900 m) | impostor, 4 trójkąty | ≤ 1 MB na gatunek |
+| Stanowisko AA | ≤ 6 tys. | ≤ 800 | — | ≤ 0,7 MB |
+
+Progi odległości są punktem startu do strojenia na zrzutach. Limit pliku samolotu podniesiony z 2 na 3 MB pod
+detal z G2; żeby całość zmieściła się w 20 MB, tekstury terenu (9,4 MB) trzeba w G1 przepakować do WebP.
+
+**Presety jakości** (wybór w lobby, `localStorage`, PL/EN):
+
+| | niski | średni (domyślny) | wysoki |
+| -- | -- | -- | -- |
+| Limit `pixelRatio` | 1 | 1,5 | 2 |
+| Cienie samolotów | wył. | 1024² | 2048² |
+| Drzewa | 300 | 1 500 | 3 000 |
+| Światło wypieczone na wyspie | tak | tak | tak |
+
+## 5. Zasady pipeline'u
+
+- **Skrypty** w `tools/blender/*.py`, uruchamiane w tle z `--python-exit-code 1`. Ręcznie edytowane sceny
+  `.blend` w `assets-src/`. Każdy plik wynikowy ma dać się odtworzyć jednym poleceniem.
+- **Źródła poza `assets/`.** To `publicDir` Vite, więc dziś do obrazu frontu trafia ok. 170 MB surowych modeli.
+  Przenosimy je do `assets-src/` razem z plikami `license.txt`.
+- **Eksport**: GLB, WebP q88, Draco. Dekoder jest już w `assets/draco/`.
+- **Osie**: w Blenderze nos w −Y, góra +Z, lewe skrzydło +X. Po eksporcie daje to układ gry (+Z nos, +Y góra,
+  +X lewe). Transformacje zaaplikowane, skala w metrach, oś śmigła równoległa do +Z.
+- **Nazwy węzłów znaczące**: `airframe`, `glass`, `prop_blades`, `prop_spinner`, `prop_disc`, `wing_L_outer`,
+  `wing_R_outer`, z sufiksem `_lod0/1/2`. Znika zgadywanie po `Cube036` i materiałach.
+- **Nowa nazwa pliku przy każdej zmianie modelu** (`spitfire-v2.glb`). nginx cache'uje `/models/` na 30 dni,
+  więc pod starą nazwą gracze nie zobaczą nowej wersji.
+- **Licencje**: modele CC-BY można przerabiać. Kolumna „Zmiany" w `assets/LICENSES.md` aktualizowana w tym
+  samym commicie; atrybucja w lobby zostaje.
+
+## 6. Etapy
+
+### G0 — Renderer i narzędzia pomiarowe (bez Blendera)
+
+1. `tools/gfx-shots.mjs`: headless Chrome przez CDP, stałe ujęcia (pościg, z bliska, spód, wyspa, nisko nad lasem)
+   i licznik trójkątów oraz draw calli. Zapis stanu „przed".
+2. `#include <tonemapping_fragment>` i `<colorspace_fragment>` w shaderach nieba, wody i terenu; ręczne sRGB
+   w terenie znika.
+3. `NeutralToneMapping` (najmniej zmienia barwy malowania), potem korekta słońca, mgły, wody i zieleni.
+4. Mapa otoczenia z własnego nieba (`pmrem.fromScene`) zamiast `RoomEnvironment`. Zero bajtów do pobrania.
+5. Presety jakości i limit `pixelRatio`.
+6. Pomiar `reversedDepthBuffer` zamiast `logarithmicDepthBuffer`. Zapis głębi w shaderze wyłącza wczesny test
+   głębi, co boli na zintegrowanej grafice. Zmieniamy tylko, jeśli brzeg wyspy nie zacznie migotać.
+
+**Odbiór:** piksel horyzontu równy barwie mgły (±3), brak widocznej granicy mgła/niebo, brzeg bez migotania,
+user akceptuje nowe kolory na zrzutach przed/po.
+
+#### Wynik G0 (2026-12-23)
+
+| przed | po |
+| ----- | -- |
+| ![](img/grafika/g0-przed-poscig-spitfire.jpg) | ![](img/grafika/g0-po-poscig-spitfire.jpg) |
+| ![](img/grafika/g0-przed-wyspa.jpg) | ![](img/grafika/g0-po-wyspa.jpg) |
+| ![](img/grafika/g0-przed-bliska-bf109.jpg) | ![](img/grafika/g0-po-bliska-bf109.jpg) |
+| ![](img/grafika/g0-przed-bliska-zero.jpg) | ![](img/grafika/g0-po-bliska-zero.jpg) |
+| ![](img/grafika/g0-przed-spod-bf109.jpg) | ![](img/grafika/g0-po-spod-bf109.jpg) |
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Horyzont = mgła ±3 | ✅ niebo [212,208,191], morze [215,210,192], mgła [215,210,192] |
+| Brzeg bez migotania | ✅ 0–4 px na klatkę z 1,44 mln (stary bufor 0–1, zwykły 24-bitowy ok. 110) |
+| Akceptacja kolorów | ✅ user, 2026-12-23 (farba Bf 109 do poprawy w G2a) |
+
+**Pomiar na zintegrowanej grafice jest możliwy w sesji.** Ten komputer ma Radeona w procesorze (Ryzen 7
+9800X3D, 2 jednostki obliczeniowe, słabszy niż typowa grafika laptopowa); włącza go `--igpu`. Czas klatki
+w 1080p, 1 bot, przed zmianą bufora głębi i po niej:
+
+| Ujęcie | log, cała scena | odwrócony, cała scena | log, bez lasu | odwrócony, bez lasu |
+| ------ | --------------- | --------------------- | ------------- | ------------------- |
+| wyspa | 79,1 ms | 73,3 ms | 50,4 ms | 44,8 ms |
+| nisko nad lasem | 70,4 ms | 56,9 ms | 39,1 ms | 26,4 ms |
+
+**Wniosek dla celu D2: sam las nie wystarczy.** Las to ok. 30 ms, a teren kolejne 25–45 ms (samo morze: 3 ms,
+chmury: poniżej 1 ms). Cel 60 fps to 16,7 ms na wszystko. Shader terenu czyta teksturę 24 razy na piksel
+(4 warstwy × 3 osie × 2 skale), także warstwy o zerowej wadze. Do G1 trzeba dołożyć pomijanie takich warstw
+i uproszczenie na presecie niskim.
+
+Decyzje i pułapki:
+- **Mgła three działa PO tone mappingu i w sRGB**, więc jej barwa to horyzont przeliczony na CPU
+  (`tone-mapping.ts`). Własne shadery używają teraz tych samych chunków mgły co materiały three.
+- **Słońce ×π dla materiałów three**: dzielą światło przez π, a shader terenu nie. Wcześniej samoloty i drzewa
+  dostawały 3× mniej słońca niż ziemia. `AmbientLight` usunięty, światło rozproszone daje mapa nieba.
+- **`forceMetallic` usunięty już tutaj, nie w G3.** Przy mapie z nieba farba udająca metal odbijała ciemne morze
+  i spody samolotów były prawie czarne. Bf 109 ma stałą szorstkość 0,5, bo jego mapa daje lustro.
+- **`reversedDepthBuffer` włączony**, z powrotem do logarytmicznego bez `EXT_clip_control`. `polygonOffset` wody
+  usunięty: przy starym buforze nie działał, przy nowym przesuwał linię brzegu. Bliska płaszczyzna 0,5 → 1 m.
+- **Presety różnią się na razie tylko limitem `pixelRatio`** (sprawdzone na ekranie 2×: 1600×900, 2400×1350,
+  3200×1800). Na zwykłym ekranie wyglądają tak samo, dopóki G1 i G3 nie dodadzą drzew i cieni.
+- Drzewa nad lasem są pod słońce ciemne; poprawi to G1 razem z nowymi modelami.
+
+Powtórzenie pomiaru: `node tools/gfx-shots.mjs --out <katalog> [--igpu --ms] [--brzeg]` (ok. 10 s na samolot).
+
+### G2a — Bf 109: detal (NASTĘPNY ETAP, przed lasem)
+
+**Powód (user, 2026-12-23):** „grafiki samolotów są zbyt uproszczone, zwłaszcza bf109". Zbliżenia
+(`node tools/gfx-shots.mjs --shots detal`) i tekstury źródłowe pokazują, że to wada modelu:
+
+| Samolot | Co ma | Czego brakuje |
+| ------- | ----- | ------------- |
+| Spitfire | linie blach, nity, klapki, wydechy | kółko ogonowe wystaje, słabe śmigło |
+| Zero | zadrapania, odpryski, osłona silnika | linii blach i nitów |
+| Bf 109 | farba z plamami | linii blach i nitów, wydechów (ukryte), wnętrza kabiny i pilota |
+
+Mapa normalnych Bf 109 to losowe prostokąty bez układu blach, więc nie ma czego z niej odzyskać. **Modelu nie
+podmieniamy:** sensowne znalezione na Sketchfabie modele CC-BY to późniejsze wersje F i G/K (zaokrąglone końcówki
+skrzydeł, inny nos), a gra ma E-3; modele opisane jako War Thunder odpadają przez prawa autorskie.
+
+1. **Naprawa po G0:** stała szorstkość 0,5 (`paintRoughness`) spłaszczyła farbę, a mocniejsze słońce wybieliło
+   żółty nos. Szorstkość i metaliczność wracają jako mapy: odpryski błyszczą jak metal (maska jest w źródłowych
+   `*_specularGlossiness.png`), reszta matowa. `paintRoughness` znika. Żółć nosa ciemniejsza i nierówna.
+2. **Blachy:** linie podziału i nity w miejscach zgodnych z prawdziwym E-3 (wręgi, podłużnice, żebra, dźwigar,
+   pokrywy silnika, sloty, klapy, lotki). Skrypt rysuje je we współrzędnych modelu i wypieka przez istniejące UV
+   do normalnych, AO i lekkiego zabrudzenia. Losowe prostokąty znikają z mapy normalnych.
+3. **Nos:** widoczne wydechy (337,6 tys. → ok. 4 tys. trójkątów, próba w §3.2) z ciemnym metalem i okopceniem
+   za nimi, wyloty MG 17, wlot powietrza, chłodnice. Lufy MG FF w skrzydłach z śladami prochu.
+4. **Kabina:** pilot (ok. 800 trójkątów), fotel, tablica przyrządów, celownik; szyba z odbiciami.
+5. **Czyszczenie i LOD** wg §5: nazwy węzłów, scalone meshe, LOD-y, zamknięte wnęki kół, podwozie poza plikiem;
+   śmigło jako osobne łopaty, kołpak i tarcza rozmycia.
+6. `plane-mesh.ts`: `THREE.LOD` i uproszczony `ModelSpec` dla nowych plików; stara ścieżka zostaje, dopóki
+   korzystają z niej Zero i Spitfire. Zwęglanie i śmigło muszą działać na każdym LOD.
+
+Tekstury 2K (dziś 1K) ze źródeł 4K. Oznaczenia, w tym swastyka, bez zmian (D3): po wypieku porównać je ze źródłem.
+
+**Odbiór:** user akceptuje zrzuty z czterech stron i zbliżenie `detal` obok Spitfire'a; blachy i nity czytelne
+z kamery pościgowej (16 m); brak migotania drobnych linii z 100–300 m (mipmapy, anizotropia); budżet z §4; test
+ładujący GLB sprawdza nazwy i trójkąty; błysk z luf wychodzi z luf; rozpiętość i położenie jak dziś (±2 cm).
+
+### G2b — Zero: detal i malowanie z 1940 r.
+
+1. Linie blach i nity tym samym skryptem co w G2a.
+2. Jasny szarozielony, czarna osłona silnika, hinomaru bez białej obwódki, mniej odprysków (D4).
+3. Zbiornik wycięty, brzuch załatany i domalowany.
+4. Śmigło i kołpak rozdzielone, wnętrze kabiny i pilot, okopcenia; czyszczenie i LOD jak w G2a.
+
+**Odbiór:** jak w G2a.
+
+### G2c — Spitfire: poprawki
+
+1. Schowane kółko ogonowe, zamknięte wnęki kół, lepsze śmigło z tarczą rozmycia, pilot.
+2. Scalenie 120 meshy, WebP + Draco, LOD-y. Widoczne z zewnątrz wnętrze kabiny zostaje, upraszczamy tylko
+   to, czego nie widać. Detal blach i nitów nie może ucierpieć.
+3. Sprzątanie `plane-mesh.ts`: znikają `fixEulerDeg`, wzorce podwozia i `propAxisFromGeometry`.
+
+**Odbiór:** jak w G2a, bez utraty detalu względem dzisiejszych zrzutów.
+
+### G1 — Las (największy zysk wydajności)
+
+1. Blender: z obecnych 7 sylwetek LOD0 i LOD1 oraz impostory (8 kierunków; kolor z alfą i normalne; jeden atlas).
+2. `forest.ts`: podział instancji na LOD-y wg odległości, przeliczany co ok. 0,5 s, i kafle z cullingiem.
+3. Gęstszy las wg presetu. Rozmieszczenie zostaje deterministyczne.
+4. Shader terenu: pomijanie warstw o zerowej wadze, na presecie niskim jedna skala tekstury (patrz Wynik G0).
+   Tekstury terenu do WebP.
+
+**Odbiór:** ≤ 600 tys. trójkątów na klatkę w całej scenie, brak rażącego przeskoku LOD przy 400 km/h, las czytelny z 800 m.
+
+### G3 — Cienie samolotów
+
+Cień dynamiczny wokół oglądanego samolotu (skrzydło na kadłubie), presety średni i wysoki.
+
+**Odbiór:** user akceptuje zrzuty trzech samolotów; samoloty rozpoznawalne z 300 m; na presecie niskim zero kosztu.
+
+### G4 — Wyspa i chmury
+
+1. Skrypt eksportuje heightmapę z `createTerrain()`, Blender wypieka światło bezpośrednie z cieniem góry i AO
+   (2048², obszar ±4 320 m, 2 kanały). Shader terenu używa ich zamiast samego `dot(n, sunDir)`.
+2. Test pilnuje aktualności wypieku: skrót heightmapy i `SUN_DIR` zapisany obok tekstury. Zmiana terenu lub
+   słońca bez ponownego wypieku = czerwony test.
+3. Pas piany i płycizna przy brzegu, z tej samej heightmapy.
+4. Chmury: 8 wariantów wyrenderowanych w Cycles jako atlas, zamiast rozmytych kół. **Pozycje, rozmiary
+   i `coverRadiusM` bez zmian**, bo chmury przygaszają znacznik wroga.
+
+**Odbiór:** cień po stronie przeciwnej do słońca, styk obu siatek terenu niewidoczny, `cloudCoverAt` bez zmian.
+
+### G5 — Uszkodzenia, wraki i efekty
+
+1. Maska uszkodzeń (przestrzeliny, sadza) wypieczona w Blenderze i nakładana wg poziomów 6 stref, które klient
+   już dostaje w snapshocie. Strefa zapisana w atrybucie wierzchołków, więc bez dodatkowych draw calli.
+2. Urwana końcówka skrzydła przy rozpadzie konstrukcji lub zniszczeniu skrzydła; odpada jako osobny element.
+3. Model wraku na ziemi (złamany kadłub, wygięte śmigło) zamiast całego samolotu na czarno.
+4. Wybuch, dym i plusk: animowane atlasy z symulacji w Blenderze zamiast kwadratów; kilka odłamków.
+5. Zaległe z fazy 21: smugi z końcówek skrzydeł przy dużym G.
+
+**Odbiór:** uszkodzone skrzydło widać z 200 m; seria 8 wybuchów nie zbija fps poniżej 60 na presecie niskim;
+po respawnie samolot jest czysty.
+
+### G6 — Obiekty na ziemi
+
+1. Stanowisko AA z obracaną lafetą i lufami zwróconymi w kierunku ognia. **Wylot na 2,6 m**
+   (`EMPLACEMENT_MUZZLE_HEIGHT_M`), żeby smugacze wychodziły z luf.
+2. Dekoracje: polowe lotnisko, mały port z molem w zatoce, latarnia, skały przy brzegu. Łącznie ≤ 40 tys.
+   trójkątów i ≤ 15 draw calli.
+3. Obiekty niskie i z dala od stanowisk AA, bo przelatuje się przez nie bez kolizji. Teren zostaje nietknięty,
+   więc pas startowy leży na najbardziej płaskim odcinku plaży.
+
+**Odbiór:** żaden obiekt nie wisi ani nie tonie w terenie, budżet całej sceny z §4 nadal spełniony.
+
+### Kolejność
+
+**G0 → G2a → G2b → G2c → G1 → G3 → G5; G4 i G6 niezależne.** Numery etapów zostały, zmieniła się kolejność (D6).
+Skutek: gra przyspieszy na słabym sprzęcie (cel D2) dopiero po G1, czyli później niż w pierwotnym planie.
+Do oceny i deployu nadaje się każdy skończony samolot; pełna ocena wydajności po G1.
+
+## 7. Ryzyka i pułapki
+
+| Ryzyko | Zabezpieczenie |
+| ------ | -------------- |
+| **Przesunięcie modelu względem fizyki.** Loader centruje i skaluje po bbox razem z ukrytym podwoziem i zbiornikiem. Po ich usunięciu samolot przesunie się względem stref trafień i luf z JSON. | W każdym z etapów G2a–c najpierw zapisać obecne położenie punktów (nos, końcówki skrzydeł, kabina), potem wypalić transformację w pliku i wyłączyć autocentrowanie. |
+| Typowej zintegrowanej grafiki z laptopa nie ma w sesji | Mierzymy na słabszym Radeonie z procesora (`--igpu`, patrz Wynik G0); pomiar na laptopie robi user po G1 i na końcu. |
+| Zero: łata po zbiorniku i nowe malowanie to praca ręczna | Osobny etap G2b; w razie kłopotów zbiornik zostaje, a malowanie i tak wchodzi. |
+| Linie blach i nity migoczą z daleka albo rwą się na szwach UV | Mipmapy i margines wypieku, linie nie cieńsze niż ok. 2 px w 2K; najpierw próba na samym kadłubie i obejrzenie w grze. |
+| Wypieczone światło rozjedzie się z terenem | Test skrótu w G4. |
+| Rozrost repo (`.git` ma już 174 MB) | `.blend` z kompresją, bez kopii tekstur i pośrednich renderów. |
+| Skrypt Blendera cicho psuje model | Znane z prób: importer zostawia wszystko zaznaczone (scalenie obejmuje cały model), puste węzły mają te same nazwy co meshe, AO ma domyślny zasięg 10 m, wypiek `SHADOW` dał biel (używać `DIFFUSE` + `DIRECT`). Każdy wynik obejrzeć na renderze. |
+| Przezroczyste chmury i dym na słabej grafice | Pomiar w G4/G5; preset niski ogranicza liczbę cząstek. |
+
+## 8. Poza zakresem
+
+Kolizje z drzewami i obiektami, zmiana kształtu wyspy, kokpit z pierwszej osoby, pora dnia i pogoda, ruchome
+lotki i stery (podział siatki w G2 ma tego nie utrudnić), nowe samoloty, zmiana grafiki tytułowej.
+
+## 9. Definicja ukończenia
+
+- [ ] Budżety z §4 spełnione i zmierzone `tools/gfx-shots.mjs`
+- [ ] 60 fps w 1080p na zintegrowanej grafice, preset niski (pomiar usera)
+- [ ] Zestaw zrzutów przed/po dla każdego etapu w `docs/img/grafika/`
+- [ ] `typecheck`, testy, `lint` i `build` zielone po każdym etapie
+- [ ] `assets/LICENSES.md` aktualny
+- [ ] Wynik każdego etapu dopisany w tym dokumencie, status w `CLAUDE.md`

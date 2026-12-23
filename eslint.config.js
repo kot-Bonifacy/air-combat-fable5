@@ -41,5 +41,17 @@ export default tseslint.config(
     files: ['packages/server/**/*.ts'],
     rules: forbidLayerImports(['client'], 'server nie importuje z client'),
   },
+  {
+    // narzędzia: Node + funkcje wykonywane w stronie przez CDP
+    files: ['tools/**/*.mjs'],
+    languageOptions: {
+      globals: Object.fromEntries(
+        [
+          'process', 'console', 'Buffer', 'setTimeout', 'fetch', 'WebSocket',
+          'window', 'document', 'localStorage', 'performance', 'Event',
+        ].map((name) => [name, 'readonly']),
+      ),
+    },
+  },
   prettier,
 );

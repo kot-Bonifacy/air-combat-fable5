@@ -257,6 +257,7 @@ export class SmokeTrails {
       // dym bywa CIEMNY → NormalBlending (addytywne by go rozjaśniło); ogień jest jasny → addytywne
       blending: profile.additive ? AdditiveBlending : NormalBlending,
       depthWrite: false,
+      toneMapped: !profile.additive, // ogień świeci sam — tone mapping by go przygasił
     });
     const points = new Points(geometry, material);
     points.frustumCulled = false; // chmura rozłazi się szybciej niż bounding sphere

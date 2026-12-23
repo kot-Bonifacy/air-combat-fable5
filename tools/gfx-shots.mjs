@@ -1,0 +1,491 @@
+// Zrzuty i liczniki grafiki (docs/grafika-v2-blender.md, etap G0): headless Chrome przez CDP, stałe
+// ujęcia, trójkąty i draw calle z renderer.info, opcjonalnie
+// czas klatki. Bez zależności — Node 22+ ma WebSocket.
+//
+//   node tools/gfx-shots.mjs --out <katalog> [--planes spitfire,bf109,zero] [--bots 1]
+//        [--quality low|medium|high] [--ms] [--brzeg] [--igpu] [--size 1600x900] [--dpr 1]
+//        [--query "depth=log"] [--shots poscig,wyspa] [--no-images]
+//
+// Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
+// `window.__acDebug.gfx` z online-main.ts (tylko DEV): samolot gracza stoi w stałym punkcie świata, więc
+// ujęcia „przed" i „po" pokrywają się co do piksela mimo trwającego meczu.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+const ROOT = resolve(import.meta.dirname, '..');
+const CLIENT_PORT = 5173;
+const SERVER_PORT = 3001;
+
+const { values: args } = parseArgs({
+  options: {
+    out: { type: 'string', default: 'gfx-shots' },
+    planes: { type: 'string', default: 'spitfire,bf109,zero' },
+    bots: { type: 'string', default: '1' },
+    quality: { type: 'string' },
+    ms: { type: 'boolean', default: false },
+    brzeg: { type: 'boolean', default: false },
+    igpu: { type: 'boolean', default: false },
+    size: { type: 'string', default: '1600x900' },
+    dpr: { type: 'string', default: '1' },
+    query: { type: 'string', default: '' },
+    shots: { type: 'string' },
+    'no-images': { type: 'boolean', default: false },
+  },
+});
+const [WIDTH, HEIGHT] = args.size.split('x').map(Number);
+const PLANE_CARD_INDEX = { spitfire: 0, bf109: 1, zero: 2 }; // kolejność PLANE_TYPES
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function portOpen(port) {
+  return new Promise((done) => {
+    const s = connect({ port, host: 'localhost' });
+    s.once('connect', () => (s.destroy(), done(true)));
+    s.once('error', () => done(false));
+  });
+}
+
+async function until(what, probe, timeoutMs = 30_000) {
+  const t0 = Date.now();
+  for (;;) {
+    const v = await probe();
+    if (v) return v;
+    if (Date.now() - t0 > timeoutMs) throw new Error(`timeout: ${what}`);
+    await sleep(150);
+  }
+}
+
+function chromePath() {
+  const found = [
+    process.env.CHROME_PATH,
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ].find((p) => p && existsSync(p));
+  if (!found) throw new Error('nie znaleziono Chrome — ustaw CHROME_PATH');
+  return found;
+}
+
+/** Uruchamia brakujące procesy gry wprost przez node (bez npm — wtedy kill trafia we właściwy proces). */
+async function startGame() {
+  const started = [];
+  const run = (cwd, argv) =>
+    started.push(spawn(process.execPath, argv, { cwd: join(ROOT, cwd), stdio: 'ignore' }));
+  if (!(await portOpen(SERVER_PORT))) run('packages/server', ['--import', 'tsx', 'src/index.ts']);
+  if (!(await portOpen(CLIENT_PORT)))
+    run('packages/client', [join(ROOT, 'node_modules/vite/bin/vite.js'), '--strictPort']);
+  await until('serwer gry', () => portOpen(SERVER_PORT));
+  await until('Vite', () => portOpen(CLIENT_PORT));
+  return started;
+}
+
+/** Minimalny klient CDP: jedno połączenie z kartą, wywołania po id. */
+async function openPage(profileDir) {
+  const flags = [
+    '--headless=new',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${profileDir}`,
+    `--window-size=${WIDTH},${HEIGHT}`,
+    '--no-first-run',
+    '--mute-audio',
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--ignore-gpu-blocklist',
+  ];
+  if (args.igpu) flags.push('--force_low_power_gpu');
+  const chrome = spawn(chromePath(), [...flags, 'about:blank'], {
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let log = '';
+  chrome.stderr.on('data', (d) => (log += d));
+  const port = await until('Chrome', () => /ws:\/\/[^:]+:(\d+)\//.exec(log)?.[1]);
+  const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+  const ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
+  await new Promise((r) => (ws.onopen = r));
+  const pending = new Map();
+  const errors = [];
+  let nextId = 1;
+  ws.onmessage = ({ data }) => {
+    const m = JSON.parse(data);
+    if (m.id) {
+      const p = pending.get(m.id);
+      pending.delete(m.id);
+      if (m.error) p.reject(new Error(m.error.message));
+      else p.resolve(m.result);
+    } else if (m.method === 'Runtime.exceptionThrown') {
+      errors.push(
+        m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text,
+      );
+    } else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
+      errors.push(
+        m.params.args
+          .map((a) => a.value ?? a.description)
+          .join(' ')
+          .slice(0, 1500),
+      );
+    }
+  };
+  const send = (method, params = {}) =>
+    new Promise((res, rej) => {
+      const id = nextId++;
+      pending.set(id, { resolve: res, reject: rej });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  /** Wykonuje funkcję w stronie; argumenty i wynik przez JSON. */
+  const evaluate = async (fn, ...a) => {
+    const r = await send('Runtime.evaluate', {
+      expression: `(${fn})(...${JSON.stringify(a)})`,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
+    return r.result.value;
+  };
+  await send('Page.enable');
+  await send('Runtime.enable');
+  if (args.quality)
+    await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `localStorage.setItem('air-combat:quality', '${args.quality}')`,
+    });
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: WIDTH,
+    height: HEIGHT,
+    deviceScaleFactor: Number(args.dpr),
+    mobile: false,
+  });
+  return { send, evaluate, errors, chrome, close: () => ws.close() };
+}
+
+async function screenshot(page, file) {
+  const { data } = await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 88 });
+  writeFileSync(join(outDir, file), Buffer.from(data, 'base64'));
+}
+
+/** Lobby → mecz FFA danym samolotem z `bots` łatwymi botami; czeka na modele i las. */
+async function startMatch(page, plane, bots) {
+  // czysty zapis przeglądarki PRZED wczytaniem strony: stary token wznowiłby poprzedni mecz
+  const origin = `http://localhost:${CLIENT_PORT}`;
+  await page.send('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' });
+  await page.send('Page.navigate', { url: `${origin}/?${args.query}` });
+  await until('lobby', () =>
+    page.evaluate(() => !!document.querySelector('.lobby-entry.show') && !!window.__acDebug?.gfx),
+  );
+  await sleep(300);
+  await page.evaluate(() =>
+    [...document.querySelectorAll('.lobby-entry > .lobby-btn')]
+      .find((b) => /załóż/i.test(b.textContent))
+      .click(),
+  );
+  await until('poczekalnia', () =>
+    page.evaluate(() => !!document.querySelector('.lobby-waiting.show .lobby-plane-card')),
+  );
+  await page.evaluate(
+    (i) => document.querySelectorAll('.lobby-plane-card')[i].click(),
+    PLANE_CARD_INDEX[plane],
+  );
+  for (let i = 0; i < bots; i++) {
+    await page.evaluate(() => {
+      const diff = document.querySelector('.lobby-add-bot-selectors select:last-child');
+      diff.value = 'latwy';
+      diff.dispatchEvent(new Event('change'));
+      document.querySelector('.lobby-add-bot').click();
+    });
+    await sleep(250);
+  }
+  if (!args['no-images'] && plane === args.planes.split(',')[0])
+    await screenshot(page, 'poczekalnia.jpg');
+  await page.evaluate(() => document.querySelector('.lobby-action-row .lobby-btn-primary').click());
+  await until('samolot gracza', () => page.evaluate(() => !!window.__acDebug.gfx.localMesh()));
+  await until(
+    'modele i las',
+    () =>
+      page.evaluate(() => {
+        let trees = 0;
+        window.__acDebug.gfx.scene.traverse((o) => {
+          if (o.isInstancedMesh && o.geometry.index?.count > 1000) trees++;
+        });
+        return trees > 0 && document.getElementById('loading').classList.contains('hidden');
+      }),
+    60_000,
+  );
+  await page.evaluate(() => {
+    // same piksele gry: HUD i nakładki poza kadrem
+    const css = document.createElement('style');
+    css.textContent =
+      'body > *:not(#app) { visibility: hidden !important; } #app > *:not(canvas) { visibility: hidden !important; }';
+    document.head.append(css);
+  });
+  await sleep(1000); // tekstury terenu i wody
+}
+
+/**
+ * Ujęcia. `plane` = punkt świata samolotu gracza (nos w stronę `noseYawDeg`; 0 = +Z), `cam`/`look` =
+ * przesunięcie względem samolotu, a przy `world: true` współrzędne świata. `forest` liczy punkt z instancji lasu.
+ */
+const SHOTS = {
+  poscig: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [3.4, 4.5, -15.6], look: [-12, 0, 60] },
+  bliska: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [8.5, 3, 9.5], look: [0, 0, 0] },
+  detal: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [4.6, 1.9, 4.6], look: [0.6, 0.1, 0.6] },
+  spod: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [6, -8, 5], look: [0, 0, 0] },
+  wyspa: {
+    plane: [900, 420, -4600],
+    noseYawDeg: 0,
+    world: true,
+    cam: [-3600, 900, -4600],
+    look: [0, 250, 0],
+  },
+  las: { plane: [900, 420, -4600], noseYawDeg: 0, forest: true },
+  horyzont: {
+    plane: [900, 420, -4600],
+    noseYawDeg: 0,
+    world: true,
+    cam: [-6000, 500, -6000],
+    look: [-12000, 470, -9000],
+    horizon: true,
+  },
+};
+
+async function applyShot(page, shot) {
+  await page.evaluate((s) => {
+    const { gfx } = window.__acDebug;
+    const V = gfx.camera.position.constructor;
+    const plane = new V(...s.plane);
+    const yaw = (s.noseYawDeg * Math.PI) / 180;
+    const rot = (v) => {
+      const c = Math.cos(yaw);
+      const n = Math.sin(yaw);
+      return new V(v[0] * c + v[2] * n, v[1], -v[0] * n + v[2] * c).add(plane);
+    };
+    let cam = s.world ? new V(...s.cam) : s.forest ? null : rot(s.cam);
+    let look = s.world ? new V(...s.look) : s.forest ? null : rot(s.look);
+    if (s.forest) {
+      let trees = null;
+      gfx.scene.traverse((o) => {
+        if (!trees && o.isInstancedMesh && o.geometry.index?.count > 1000) trees = o;
+      });
+      const m = trees.instanceMatrix.array;
+      look = new V(m[12], gfx.groundHeightM(m[12], m[14]) + 12, m[14]);
+      // z pozycji od strony morza (na zewnątrz wyspy), nisko nad koronami
+      const out = new V(look.x, 0, look.z).normalize();
+      cam = look.clone().addScaledVector(out, 170);
+      cam.y = gfx.groundHeightM(cam.x, cam.z) + 45;
+    }
+    gfx.scene.traverse((o) => {
+      if (o.isSprite) o.visible = !s.horizon; // chmury zasłoniłyby linię horyzontu
+    });
+    gfx.direct(() => {
+      const mesh = gfx.localMesh();
+      if (mesh) {
+        mesh.position.copy(plane);
+        mesh.quaternion.setFromAxisAngle(new V(0, 1, 0), yaw);
+      }
+      gfx.camera.position.copy(cam);
+      gfx.camera.up.set(0, 1, 0);
+      gfx.camera.lookAt(look);
+      gfx.camera.fov = 60;
+      gfx.camera.updateProjectionMatrix();
+      gfx.camera.updateMatrixWorld();
+    });
+  }, shot);
+  await sleep(300);
+}
+
+/** Średnie i skrajne kolory pasów tuż nad i tuż pod linią horyzontu oraz barwa mgły (0–255). */
+function measureHorizon(page) {
+  return page.evaluate(async () => {
+    const { gfx } = window.__acDebug;
+    return new Promise((done) => {
+      const prev = gfx.scene.onAfterRender;
+      gfx.scene.onAfterRender = () => {
+        gfx.scene.onAfterRender = prev;
+        const gl = gfx.renderer.getContext();
+        const w = gl.drawingBufferWidth;
+        const h = gl.drawingBufferHeight;
+        const d = gfx.camera.getWorldDirection(gfx.camera.position.clone());
+        // linia pozioma w nieskończoności: kąt patrzenia w dół → przesunięcie w pikselach
+        const pitch = Math.asin(d.y);
+        const y0 = Math.round(h / 2 - (Math.tan(pitch) / Math.tan(Math.PI / 6)) * (h / 2));
+        const px = new Uint8Array(w * 4);
+        const band = (y) => {
+          gl.readPixels(0, y, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          const mean = [0, 0, 0];
+          for (let i = 0; i < w; i++) for (let c = 0; c < 3; c++) mean[c] += px[i * 4 + c] / w;
+          return mean.map((v) => Math.round(v));
+        };
+        done({
+          niebo: band(y0 + 3),
+          morze: band(y0 - 30),
+          mgla: gfx.scene.fog.color.getHexString(),
+        });
+      };
+    });
+  });
+}
+
+const counters = (page) =>
+  page.evaluate(() => {
+    const { render } = window.__acDebug.gfx.renderer.info;
+    return { trojkaty: render.triangles, drawCalle: render.calls };
+  });
+
+/**
+ * Czas klatki [ms]: seria renderów, każdy domknięty odczytem piksela (GPU musi skończyć). Bez zdejmowania
+ * vsync — zalana kolejka słabej karty zawieszała resztę skryptu. Kolejne
+ * wartości: cała scena, bez drzew, bez drzew i chmur.
+ */
+const measureMs = (page) =>
+  page.evaluate(() => {
+    const { gfx } = window.__acDebug;
+    const gl = gfx.renderer.getContext();
+    const px = new Uint8Array(4);
+    const trees = [];
+    gfx.scene.traverse((o) => {
+      if (o.isInstancedMesh && o.geometry.index?.count > 1000) trees.push(o);
+    });
+    const median = () => {
+      const t = [];
+      for (let i = 0; i < 24; i++) {
+        const t0 = performance.now();
+        gfx.renderer.render(gfx.scene, gfx.camera);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        t.push(performance.now() - t0);
+      }
+      return Number(t.sort((x, y) => x - y)[12].toFixed(2));
+    };
+    const all = median();
+    for (const o of trees) o.visible = false;
+    const noForest = median();
+    const clouds = [];
+    gfx.scene.traverse((o) => {
+      if (o.isSprite && o.visible) clouds.push(o);
+    });
+    for (const o of clouds) o.visible = false;
+    const noClouds = median();
+    for (const o of [...trees, ...clouds]) o.visible = true;
+    return { ms: all, msBezLasu: noForest, msBezLasuIChmur: noClouds };
+  });
+
+/**
+ * Migotanie brzegu: ląd na czerwono, woda na niebiesko (głębia i polygonOffset jak w grze), kamera leci
+ * krokami 1 m. Piksel, który w trzech kolejnych klatkach zmienia się tam i z powrotem, migocze.
+ */
+const measureShore = (page) =>
+  page.evaluate(async () => {
+    const { gfx } = window.__acDebug;
+    const url = performance
+      .getEntriesByType('resource')
+      .find((e) => /deps\/three\.js/.test(e.name)).name;
+    const { MeshBasicMaterial, Vector3 } = await import(url);
+    const { scene, camera, renderer } = gfx;
+    const flat = (color, like) =>
+      new MeshBasicMaterial({
+        color,
+        fog: false,
+        toneMapped: false,
+        polygonOffset: like.polygonOffset,
+        polygonOffsetFactor: like.polygonOffsetFactor,
+        polygonOffsetUnits: like.polygonOffsetUnits,
+      });
+    const swapped = [];
+    const hidden = [];
+    for (const o of scene.children) {
+      const u = o.material?.uniforms;
+      if (u?.uGrass || u?.uNormalMap) {
+        swapped.push([o, o.material]);
+        o.material = flat(u.uGrass ? 0xff0000 : 0x0000ff, o.material);
+      } else if (o.visible) {
+        hidden.push(o);
+        o.visible = false;
+      }
+    }
+    const gl = renderer.getContext();
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    const buf = new Uint8Array(w * h * 4);
+    const result = {};
+    for (const distM of [4000, 6000, 9000]) {
+      let flicker = 0;
+      let a = null;
+      let b = null;
+      for (let step = 0; step < 14; step++) {
+        camera.position.set(-distM + step, 300, -distM * 0.5);
+        camera.lookAt(new Vector3(0, 0, 0));
+        camera.updateMatrixWorld();
+        renderer.render(scene, camera);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+        const c = new Uint8Array(w * h);
+        for (let i = 0; i < c.length; i++) c[i] = buf[i * 4] > 127 ? 1 : 0;
+        if (a && b)
+          for (let i = 0; i < c.length; i++) if (a[i] === c[i] && a[i] !== b[i]) flicker++;
+        a = b;
+        b = c;
+      }
+      result[`${distM} m`] = Math.round(flicker / 12);
+    }
+    for (const [o, m] of swapped) o.material = m;
+    for (const o of hidden) o.visible = true;
+    return result;
+  });
+
+const outDir = resolve(args.out);
+mkdirSync(outDir, { recursive: true });
+const profileDir = mkdtempSync(join(tmpdir(), 'gfx-shots-'));
+const game = await startGame();
+let page;
+try {
+  page = await openPage(profileDir);
+  const report = { opcje: args, gpu: null, wyniki: {} };
+  for (const plane of args.planes.split(',')) {
+    await startMatch(page, plane, Number(args.bots));
+    report.gpu ??= await page.evaluate(() => {
+      const gl = window.__acDebug.gfx.renderer.getContext();
+      return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
+    });
+    report.buforPx ??= await page.evaluate(() => {
+      const c = window.__acDebug.gfx.renderer.domElement;
+      return `${c.width}x${c.height}`;
+    });
+    const rows = (report.wyniki[plane] = {});
+    // ujęcia krajobrazu nie zależą od typu samolotu — wystarczą z pierwszego
+    const first = Object.keys(report.wyniki).length === 1;
+    const names = args.shots?.split(',') ?? Object.keys(SHOTS);
+    for (const name of names) {
+      const shot = SHOTS[name];
+      if (!first && (shot.world || shot.forest)) continue;
+      await applyShot(page, shot);
+      const row = (rows[name] = await counters(page));
+      if (args.ms) Object.assign(row, await measureMs(page));
+      if (shot.horizon) row.horyzont = await measureHorizon(page);
+      if (!args['no-images']) {
+        await screenshot(page, shot.world || shot.forest ? `${name}.jpg` : `${name}-${plane}.jpg`);
+      }
+      console.log(plane, name, JSON.stringify(row));
+    }
+  }
+  if (args.brzeg) {
+    report.migotaniePikseliNaKlatke = await measureShore(page);
+    console.log('migotanie brzegu [px/klatkę]:', JSON.stringify(report.migotaniePikseliNaKlatke));
+  }
+  report.bledyKonsoli = page.errors;
+  writeFileSync(
+    join(outDir, `raport-${args.planes.replaceAll(',', '-')}.json`),
+    JSON.stringify(report, null, 2),
+  );
+  console.log('GPU:', report.gpu, '| bufor:', report.buforPx);
+  if (page.errors.length) console.log('BŁĘDY KONSOLI:', page.errors.slice(0, 5).join('\n'));
+} finally {
+  await page?.send('Browser.close').catch(() => {});
+  for (const p of game) p.kill();
+  await sleep(500);
+  try {
+    rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  } catch {
+    /* Chrome bywa jeszcze w trakcie zamykania — katalog tymczasowy posprząta system */
+  }
+}

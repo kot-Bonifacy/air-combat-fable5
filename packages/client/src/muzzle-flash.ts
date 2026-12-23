@@ -64,6 +64,7 @@ export class MuzzleFlash {
       blending: AdditiveBlending,
       depthWrite: false,
       fog: false,
+      toneMapped: false, // świeci samo — tone mapping przygasiłby je przy mieszaniu addytywnym
     });
     this.mesh = new InstancedMesh(new PlaneGeometry(1, 1), this.material, muzzles.length);
     this.mesh.frustumCulled = false;

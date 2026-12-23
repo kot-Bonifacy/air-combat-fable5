@@ -1,5 +1,4 @@
 import {
-  AmbientLight,
   BackSide,
   BufferAttribute,
   BufferGeometry,
@@ -10,6 +9,7 @@ import {
   Fog,
   Mesh,
   PlaneGeometry,
+  PMREMGenerator,
   RepeatWrapping,
   Scene,
   ShaderMaterial,
@@ -20,10 +20,12 @@ import {
   Texture,
   TextureLoader,
   Vector3,
+  type WebGLRenderer,
 } from 'three';
 import { Lensflare, LensflareElement } from 'three/examples/jsm/objects/Lensflare.js';
 import type { Terrain } from '@air-combat/shared';
 import { createForest } from './forest';
+import { applyNeutralToneMapping } from './tone-mapping';
 
 // Świat fazy 4 → Faza 20 (teren v2): JEDEN mesh wyspy (vertex colors wg wysokości
 // + szum, flat shading), płaszczyzna oceanu, kopuła nieba (gradient + glow słońca)
@@ -31,13 +33,15 @@ import { createForest } from './forest';
 // Faza 20 „złota godzina lekka": ciepłe światło kierunkowe + chłodne wypełnienie,
 // słońce z lens flare (three.js examples), cieplejszy horyzont/mgła.
 
-/** Kolor mgły = kolor horyzontu nieba — zlewają się w jedną linię (subtelnie ciepły, złota godzina lekka). */
-export const HORIZON_COLOR = 0xddd8c6;
-const ZENITH_COLOR = 0x4a78b0;
+/** Kolor horyzontu nieba (subtelnie ciepły, złota godzina lekka). */
+const HORIZON_COLOR = 0xddd8c6;
+/** Mgła = horyzont po tone mappingu, bo three nakłada mgłę już po nim — wtedy zlewają się w jedną linię. */
+const FOG_COLOR = applyNeutralToneMapping(new Color(HORIZON_COLOR));
+const ZENITH_COLOR = 0x3472b4;
 const FOG_NEAR_M = 2_500;
 const FOG_FAR_M = 12_500;
 const OCEAN_SIZE_M = 44_000;
-const OCEAN_COLOR = 0x1a4a60;
+const OCEAN_COLOR = 0x1b4256;
 const SKY_RADIUS_M = 24_000;
 
 // --- Słońce (jedno źródło prawdy: światło kierunkowe + glow nieba + lens flare) ---
@@ -46,12 +50,45 @@ const SUN_DIR = new Vector3(0.45, 0.42, 0.79).normalize();
 /** Dystans tarczy słońca od kamery [m] — wewnątrz kopuły nieba, przed jej tylną ścianą. */
 const SUN_DISTANCE_M = 20_000;
 const SUN_GLOW_COLOR = new Color(0xffe7b8);
-/** Ciepłe światło kluczowe (złota godzina) — intensywność zachowana, by nie rozstroić PBR samolotów. */
+/** Ciepłe światło kluczowe (złota godzina). */
 const SUN_LIGHT_COLOR = 0xffe6c4;
-const SUN_LIGHT_INTENSITY = 1.25;
-/** Chłodne wypełnienie nieba równoważy ciepłe słońce — łączna ekspozycja ≈ jak przed fazą 20. */
+/**
+ * Jasność białej matowej powierzchni zwróconej do słońca. Shader terenu mnoży przez nią albedo wprost;
+ * materiały three dzielą światło przez π, więc `DirectionalLight` dostaje ją pomnożoną przez π — dzięki
+ * temu teren, drzewa i samoloty są oświetlone jednakowo.
+ */
+const SUN_BRIGHTNESS = 1.8;
+/** Światło rozproszone nieba w shaderze terenu; samoloty i drzewa biorą je z mapy otoczenia. */
 const AMBIENT_COLOR = 0xc4d2e4;
-const AMBIENT_INTENSITY = 0.4;
+const AMBIENT_BRIGHTNESS = 0.7;
+
+/** Gradient nieba z poblaskiem słońca — wspólny dla kopuły, odbicia w wodzie i mapy otoczenia. */
+const SKY_GLSL = /* glsl */ `
+  uniform vec3 zenithColor, horizonColor, sunColor, sunDir;
+  vec3 skyAt(vec3 dir) {
+    float up = clamp(dir.y, 0.0, 1.0);
+    vec3 c = mix(horizonColor, zenithColor, pow(up, 0.6));
+    // atmosferyczny poblask wokół słońca: ostry rdzeń + wąska ciepła aureola (stonowana);
+    // gaśnie przy horyzoncie, bo mgła ma jedną barwę we wszystkich kierunkach
+    float s = max(dot(dir, sunDir), 0.0);
+    float glow = pow(s, 260.0) * 0.6 + pow(s, 16.0) * 0.16 + pow(s, 4.0) * 0.04;
+    return c + sunColor * glow * smoothstep(0.0, 0.2, up);
+  }
+`;
+
+function skyUniforms(): Record<string, { value: Color | Vector3 }> {
+  return {
+    zenithColor: { value: new Color(ZENITH_COLOR) },
+    horizonColor: { value: new Color(HORIZON_COLOR) },
+    sunColor: { value: SUN_GLOW_COLOR },
+    sunDir: { value: SUN_DIR },
+  };
+}
+
+/** Uniformy mgły three — wartości wpisuje renderer z `scene.fog` (materiał z `fog: true`). */
+function fogUniforms(): Record<string, { value: Color | number }> {
+  return { fogColor: { value: new Color() }, fogNear: { value: 0 }, fogFar: { value: 0 } };
+}
 
 // --- Teren w 2 poziomach gęstości (faza 20): pełna siatka w boksie wokół wyspy
 // (zawiera CAŁY ląd nad wodą), rzadsza (JEDEN przeskok, nie LOD) w dalekim
@@ -121,7 +158,7 @@ function buildTerrainChunk(
 // i nachylenia. Bez UV (siatka ich nie ma) — projekcja po 3 osiach świata, więc
 // strome stoki się nie rozmazują. Anti-tiling 3-warstwowy (większy okres kafla +
 // druga oddalona skala + proceduralny makro-szum jasności) usuwa widoczną „kratę"
-// powtórzeń. Oświetlenie ambient+słońce jak dawny Lambert; mgła + sRGB na wyjściu. ---
+// powtórzeń. Oświetlenie ambient+słońce jak dawny Lambert; tone mapping, sRGB i mgła z three. ---
 const TERRAIN_TEX = [
   { url: '/textures/terrain/grass.jpg', fallback: 0x5e7a3e },
   { url: '/textures/terrain/rock.jpg', fallback: 0x8f8d88 }, // szary piarg (gray_rocks) — neutralny placeholder
@@ -151,11 +188,13 @@ function createTerrainMaterial(): ShaderMaterial {
     });
     return holder;
   });
-  const ambient = new Color(AMBIENT_COLOR).multiplyScalar(AMBIENT_INTENSITY);
-  const sun = new Color(SUN_LIGHT_COLOR).multiplyScalar(SUN_LIGHT_INTENSITY);
+  const ambient = new Color(AMBIENT_COLOR).multiplyScalar(AMBIENT_BRIGHTNESS);
+  const sun = new Color(SUN_LIGHT_COLOR).multiplyScalar(SUN_BRIGHTNESS);
 
   return new ShaderMaterial({
+    fog: true,
     uniforms: {
+      ...fogUniforms(),
       uGrass: holders[0]!,
       uRock: holders[1]!,
       uSnow: holders[2]!,
@@ -163,35 +202,31 @@ function createTerrainMaterial(): ShaderMaterial {
       ambientColor: { value: ambient },
       sunColor: { value: sun },
       sunDir: { value: SUN_DIR },
-      fogColor: { value: new Color(HORIZON_COLOR) },
-      fogNear: { value: FOG_NEAR_M },
-      fogFar: { value: FOG_FAR_M },
     },
     vertexShader: /* glsl */ `
       #include <common>
+      #include <fog_pars_vertex>
       #include <logdepthbuf_pars_vertex>
       varying vec3 vWorldPos;
       varying vec3 vNormal;
-      varying float vFogDepth;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
         vNormal = normalize(mat3(modelMatrix) * normal);
-        vec4 mv = viewMatrix * wp;
-        vFogDepth = -mv.z;
-        gl_Position = projectionMatrix * mv;
+        vec4 mvPosition = viewMatrix * wp;
+        gl_Position = projectionMatrix * mvPosition;
         #include <logdepthbuf_vertex>
+        #include <fog_vertex>
       }
     `,
     fragmentShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_fragment>
+      #include <fog_pars_fragment>
       uniform sampler2D uGrass, uRock, uSnow, uSand;
-      uniform vec3 ambientColor, sunColor, sunDir, fogColor;
-      uniform float fogNear, fogFar;
+      uniform vec3 ambientColor, sunColor, sunDir;
       varying vec3 vWorldPos;
       varying vec3 vNormal;
-      varying float vFogDepth;
 
       vec3 tri(sampler2D t, vec3 p, vec3 bw, float s) {
         return texture2D(t, p.zy * s).rgb * bw.x
@@ -236,7 +271,7 @@ function createTerrainMaterial(): ShaderMaterial {
         // zieleń (zielony kanał podbity > neutralnej szarości tej samej jasności), zachowując
         // detal jasności tekstury (gluma); mocny mix, bo user chce wyraźną zieleń łąki
         float gluma = dot(grass, vec3(0.299, 0.587, 0.114));
-        grass = mix(grass, gluma * vec3(0.42, 0.82, 0.24), 0.6);
+        grass = mix(grass, gluma * vec3(0.56, 0.78, 0.36), 0.6);
         // szary alpejski piarg (gray_rocks): odsycony (kilka rdzawych okruchów w teksturze
         // → neutralizujemy ku czystej szarości) i lekko rozjaśniony; izotropowy, więc bez
         // pionowych smug dawnego klifu (rock_face_03)
@@ -267,11 +302,10 @@ function createTerrainMaterial(): ShaderMaterial {
 
         float diff = max(dot(n, sunDir), 0.0);
         col *= ambientColor + sunColor * diff;
-        float f = clamp((vFogDepth - fogNear) / (fogFar - fogNear), 0.0, 1.0);
-        col = clamp(mix(col, fogColor, f), 0.0, 1.0);
-        // sRGB na wyjściu (jak dawny MeshLambert; reszta świata bez tone mappingu)
-        col = mix(col * 12.92, 1.055 * pow(col, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, col));
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
       }
     `,
   });
@@ -322,12 +356,7 @@ function createSkyDome(): Mesh {
     side: BackSide,
     depthWrite: false,
     fog: false,
-    uniforms: {
-      zenithColor: { value: new Color(ZENITH_COLOR) },
-      horizonColor: { value: new Color(HORIZON_COLOR) },
-      sunColor: { value: SUN_GLOW_COLOR },
-      sunDir: { value: SUN_DIR },
-    },
+    uniforms: skyUniforms(),
     vertexShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_vertex>
@@ -341,24 +370,55 @@ function createSkyDome(): Mesh {
     fragmentShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_fragment>
-      uniform vec3 zenithColor;
-      uniform vec3 horizonColor;
-      uniform vec3 sunColor;
-      uniform vec3 sunDir;
+      ${SKY_GLSL}
       varying vec3 vDir;
       void main() {
         #include <logdepthbuf_fragment>
-        vec3 dir = normalize(vDir);
-        float up = clamp(dir.y, 0.0, 1.0);
-        vec3 col = mix(horizonColor, zenithColor, pow(up, 0.55));
-        // atmosferyczny poblask wokół słońca: ostry rdzeń + wąska ciepła aureola (stonowana)
-        float s = max(dot(dir, sunDir), 0.0);
-        col += sunColor * (pow(s, 260.0) * 0.6 + pow(s, 16.0) * 0.16 + pow(s, 4.0) * 0.04);
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(skyAt(normalize(vDir)), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
   return new Mesh(new SphereGeometry(SKY_RADIUS_M, 24, 12), material);
+}
+
+/**
+ * Mapa otoczenia (odbicia i światło rozproszone samolotów, drzew, stanowisk) z tego samego nieba, które
+ * widać w grze: u góry gradient ze słońcem, u dołu morze jaśniejące ku horyzontowi. Liczona raz, bez plików.
+ */
+export function createSkyEnvironment(renderer: WebGLRenderer): Texture {
+  const envScene = new Scene();
+  const material = new ShaderMaterial({
+    side: BackSide,
+    uniforms: { ...skyUniforms(), waterColor: { value: new Color(OCEAN_COLOR) } },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      ${SKY_GLSL}
+      uniform vec3 waterColor;
+      varying vec3 vDir;
+      void main() {
+        vec3 dir = normalize(vDir);
+        // zamglone morze: bez domieszki horyzontu spody samolotów byłyby prawie czarne
+        vec3 sea = mix(horizonColor, waterColor, 0.75 * smoothstep(0.0, 0.4, -dir.y));
+        gl_FragColor = vec4(dir.y > 0.0 ? skyAt(dir) : sea, 1.0);
+      }
+    `,
+  });
+  const dome = new Mesh(new SphereGeometry(10, 32, 16), material);
+  envScene.add(dome);
+  const pmrem = new PMREMGenerator(renderer);
+  const texture = pmrem.fromScene(envScene).texture;
+  pmrem.dispose();
+  dome.geometry.dispose();
+  material.dispose();
+  return texture;
 }
 
 /** Lens flare słońca (three.js examples, MIT) — tarcza + duchy wzdłuż osi ekran↔słońce. */
@@ -402,60 +462,42 @@ function createOceanWater(): Water {
   const uCameraPos = { value: new Vector3() };
 
   const material = new ShaderMaterial({
-    fog: false, // mgłę liczymy sami (spójnie z scene.fog), bez chunków three
-    // logarytmiczny bufor głębi (renderer) usuwa właściwy z-fighting brzegu na dystansie;
-    // lekki polygonOffset zostaje jako asekuracja na samym styku ląd↔woda (woda nieco w głąb)
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
+    fog: true,
+    // bez polygonOffset: przy odwróconej głębi odsuwałby taflę i odsłaniał dno, przesuwając linię brzegu
     uniforms: {
+      ...skyUniforms(),
+      ...fogUniforms(),
       uNormalMap: { value: normalMap },
       uCameraPos,
       uTime,
       uTile: { value: WATER_TILE_M },
       uStrength: { value: WATER_NORMAL_STRENGTH },
-      zenithColor: { value: new Color(ZENITH_COLOR) },
-      horizonColor: { value: new Color(HORIZON_COLOR) },
-      sunColor: { value: SUN_GLOW_COLOR },
-      sunDir: { value: SUN_DIR },
       waterColor: { value: new Color(OCEAN_COLOR) },
-      fogColor: { value: new Color(HORIZON_COLOR) },
-      fogNear: { value: FOG_NEAR_M },
-      fogFar: { value: FOG_FAR_M },
     },
     vertexShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_vertex>
-      uniform vec3 uCameraPos;
+      #include <fog_pars_vertex>
       varying vec3 vWorldPos;
-      varying float vFogDepth;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
-        vec4 mv = viewMatrix * wp;
-        vFogDepth = -mv.z;
-        gl_Position = projectionMatrix * mv;
+        vec4 mvPosition = viewMatrix * wp;
+        gl_Position = projectionMatrix * mvPosition;
         #include <logdepthbuf_vertex>
+        #include <fog_vertex>
       }
     `,
     fragmentShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_fragment>
+      #include <fog_pars_fragment>
       uniform sampler2D uNormalMap;
       uniform vec3 uCameraPos;
       uniform float uTime, uTile, uStrength;
-      uniform vec3 zenithColor, horizonColor, sunColor, sunDir, waterColor, fogColor;
-      uniform float fogNear, fogFar;
+      uniform vec3 waterColor;
       varying vec3 vWorldPos;
-      varying float vFogDepth;
-
-      vec3 skyAt(vec3 dir) {
-        float up = clamp(dir.y, 0.0, 1.0);
-        vec3 c = mix(horizonColor, zenithColor, pow(up, 0.55));
-        float s = max(dot(dir, sunDir), 0.0);
-        c += sunColor * (pow(s, 260.0) * 0.6 + pow(s, 16.0) * 0.16 + pow(s, 4.0) * 0.04);
-        return c;
-      }
+      ${SKY_GLSL}
 
       void main() {
         #include <logdepthbuf_fragment>
@@ -477,8 +519,10 @@ function createOceanWater(): Water {
         float ridge = dot(N, sunDir) * 0.5 + 0.5;
         col = mix(col, col * (0.85 + 0.3 * ridge), 0.6);
         col += sunColor * pow(max(dot(R, sunDir), 0.0), 120.0) * 1.2; // błysk słońca
-        float f = clamp((vFogDepth - fogNear) / (fogFar - fogNear), 0.0, 1.0);
-        gl_FragColor = vec4(mix(col, fogColor, f), 1.0);
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
       }
     `,
   });
@@ -504,7 +548,7 @@ const PUFFS_PER_CLUSTER = 5; // 130 sprite'ów (zakres fazy 50–150)
 const CLOUD_FIELD_HALF_M = 11_000;
 const CLOUD_LOW_ALT_M = 720; // tuż nad pułapem spawnu (800 m) — w gąszczu walki
 const CLOUD_HIGH_ALT_M = 1_500;
-const CLOUD_TINT = new Color(0xf2e8d6); // ciepła biel (złota godzina)
+const CLOUD_TINT = new Color(0xfff6e8).multiplyScalar(1.3); // ciepła biel, jaśniejsza od nieba u horyzontu
 const CLOUD_WIND = new Vector3(11, 0, 6); // ~12 m/s
 const CLOUD_PUFF_OPACITY = 0.82;
 
@@ -628,13 +672,13 @@ export interface World {
 }
 
 export function createWorld(scene: Scene, terrain: Terrain): World {
-  scene.fog = new Fog(HORIZON_COLOR, FOG_NEAR_M, FOG_FAR_M);
-  scene.background = new Color(HORIZON_COLOR);
+  scene.fog = new Fog(FOG_COLOR, FOG_NEAR_M, FOG_FAR_M);
+  scene.background = FOG_COLOR;
 
   // Światła scentralizowane tu (faza 20): kierunek słońca = SUN_DIR, wspólny z
-  // glow nieba i lens flare — by świecenie i cień zgadzały się po obu stronach.
-  scene.add(new AmbientLight(AMBIENT_COLOR, AMBIENT_INTENSITY));
-  const sunLight = new DirectionalLight(SUN_LIGHT_COLOR, SUN_LIGHT_INTENSITY);
+  // glow nieba i lens flare — by świecenie i cień zgadzały się po obu stronach. Światło
+  // rozproszone daje mapa otoczenia (`createSkyEnvironment`), więc bez AmbientLight.
+  const sunLight = new DirectionalLight(SUN_LIGHT_COLOR, SUN_BRIGHTNESS * Math.PI);
   sunLight.position.copy(SUN_DIR).multiplyScalar(10_000);
   scene.add(sunLight);
 

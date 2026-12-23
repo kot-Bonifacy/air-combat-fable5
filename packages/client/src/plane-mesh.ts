@@ -60,19 +60,10 @@ interface ModelSpec {
    */
   propAxisFromGeometry?: boolean;
   /**
-   * Wymusza metaliczny workflow (jak Spitfire) na materiałach modelu. Fix „płaskiego" matowego
-   * dielektryka: pod IBL (`RoomEnvironment`) + `AmbientLight` bez tone mappingu jasny dielektryk
-   * dostaje wielkie, jednorodne wypełnienie rozproszone, które topi kierunkowe N·L → płasko i
-   * jasno. Metal nie ma składowej diffuse, więc nie zbiera tego wypełnienia i czyta się z odbić +
-   * słońca (tak działa Spitfire — `metal=1`). Materiały pasujące do `keepDielectricRe` (szyba,
-   * opony) ZOSTAJĄ dielektrykami. Czyści też `metalnessMap` — inaczej tekstura metallicRoughness
-   * (kanał B≈0 po konwersji ze spec-gloss) cofnęłaby metalness do 0. Spitfire tego nie ustawia
-   * (już jest metaliczny natywnie). `roughness` (gdy podane) matuje metal do poziomu malowanego
-   * płatowca: ustawia stałą szorstkość i CZYŚCI `roughnessMap` — mapa z konwersji ze spec-gloss
-   * (glossiness=1 → roughness≈0) robiła z metalu lustro/chrom, a czynnika nie da się podbić ponad
-   * mapę (mnożą się). Bez `roughness` szorstkość zostaje z modelu.
+   * Stała szorstkość farby zamiast mapy z modelu (Bf 109: konwersja ze spec-gloss zostawiła
+   * roughness ≈ 0, czyli lakier jak lustro). Materiały pasujące do `keepRe` zostają bez zmian.
    */
-  forceMetallic?: { keepDielectricRe: RegExp; roughness?: number };
+  paintRoughness?: { keepRe: RegExp; roughness: number };
 }
 
 /** Węzły dopasowane do tych wzorców znikają (podwozie schowane w locie) — wspólne dla typów. */
@@ -142,11 +133,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
     hubNode: 'Cube030',
     bladeNodes: new Set<string>(['Cube036', 'Cube037', 'Cube038']),
     propAxisFromGeometry: true,
-    // Model pochodzi z workflow spec-gloss (specular=[1,1,1]); konwersja na metal-rough zrobiła z
-    // niego matowy dielektryk, który pod naszym IBL traci cieniowanie. Wymuszamy metal jak Spitfire;
-    // szyba (109_Glass) i opony (Tire) zostają dielektrykami. roughness ~0.45 = malowany metal z
-    // wyczuwalnym połyskiem (0.1≈chrom za błyszczący, 0.6 wychodził za płaski — okno jest wąskie).
-    forceMetallic: { keepDielectricRe: /glass|tire|tyre/i, roughness: 0.45 },
+    paintRoughness: { keepRe: /glass|tire|tyre/i, roughness: 0.5 },
   },
   // A6M2 Zero ze Sketchfaba (Savinien B.) — etap 2 trzeciego samolotu. Model bardzo czysty:
   // 5 nazwanych grup (Rotor=śmigło, Verriere=owiewka, Corps=kadłub+skrzydła, Leg d/g=golenie;
@@ -166,10 +153,6 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
     hubNode: 'Rotor',
     bladeNodes: new Set<string>(['Rotor']),
     propAxisFromGeometry: true,
-    // Kadłub ma metalness ≈0,15 z mapy (zmierzone: kanał B Corps_metallicRoughness śr. 37/255)
-    // → ta sama pułapka co Bf 109: matowy dielektryk pod IBL bez tone mappingu = „płasko/za
-    // jasno". Wymuszamy metal; owiewka (Verriere) zostaje szkłem-dielektrykiem.
-    forceMetallic: { keepDielectricRe: /verriere|glass/i, roughness: 0.45 },
   },
 };
 
@@ -585,14 +568,7 @@ async function loadPlaneModel(
 
   // Naprawa oświetlenia: zneutralizuj absurdalny ior wstrzyknięty przez kompresję (patrz helper).
   const iorFixed = sanitizeMaterialIor(model);
-  // Wymuś metal (jak Spitfire) na płatowcach matowych po konwersji ze spec-gloss (patrz forceMetallic).
-  const metalized = spec.forceMetallic
-    ? applyMetallicTreatment(
-        model,
-        spec.forceMetallic.keepDielectricRe,
-        spec.forceMetallic.roughness,
-      )
-    : 0;
+  if (spec.paintRoughness) applyPaintRoughness(model, spec.paintRoughness);
 
   if (import.meta.env.DEV && DIAG_MATERIALS) diagnoseModel(model, spec.url);
 
@@ -647,7 +623,7 @@ async function loadPlaneModel(
     console.info(
       `[plane-mesh] ${spec.url}: podwozie ukryte ${String(gearHidden)} węzł(y); ` +
         `śmigło ${String(propNodes.length)} węzł(y)${propNodes.length ? '' : ' (wskaż je: DUMP_NODES)'}; ` +
-        `ior naprawione w ${String(iorFixed)} materiał(ach); metal wymuszony w ${String(metalized)} materiał(ach)`,
+        `ior naprawione w ${String(iorFixed)} materiał(ach)`,
     );
   }
 }
@@ -667,7 +643,7 @@ const DEFAULT_IOR = 1.5;
  * Naprawia oświetlenie Bf 109. Krok kompresji (Draco/WebP) wstrzyknął do KAŻDEGO materiału
  * `KHR_materials_ior` z `ior: 1000` (źródłowy `scene.gltf` tego rozszerzenia NIE ma). ior=1000
  * daje współczynnik Fresnela F0 = ((ior−1)/(ior+1))² ≈ 0.996 → materiał staje się niemal
- * idealnym lustrem: pod neutralną mapą otoczenia (`RoomEnvironment`/PMREM) odbija jednorodne tło
+ * idealnym lustrem: pod mapą otoczenia odbija jednorodne tło
  * i wygląda „tak samo oświetlony" niezależnie od kierunku słońca, bo ginie cieniowanie rozproszone
  * (N·L). Przywrócenie fizycznego ior=1.5 wskrzesza cieniowanie kierunkowe (jak w Spitfire).
  * Generyczne: MeshStandardMaterial nie ma pola `ior`, więc Spitfire jest nietknięty.
@@ -688,46 +664,21 @@ function sanitizeMaterialIor(root: Object3D): number {
   return fixed;
 }
 
-/**
- * Wymusza metaliczny workflow na materiałach (poza `keepDielectricRe`). Patrz `ModelSpec.forceMetallic`
- * — fix matowego dielektryka tracącego cieniowanie pod IBL bez tone mappingu. Wyczyszczenie
- * `metalnessMap` zmienia definicje shadera, więc ustawiamy `needsUpdate` (rekompilacja, jednorazowo).
- */
-function applyMetallicTreatment(
+/** Podmienia mapę szorstkości na stałą — patrz `ModelSpec.paintRoughness`. */
+function applyPaintRoughness(
   root: Object3D,
-  keepDielectricRe: RegExp,
-  roughness: number | undefined,
-): number {
-  let changed = 0;
+  { keepRe, roughness }: NonNullable<ModelSpec['paintRoughness']>,
+): void {
   root.traverse((o) => {
     if (!(o instanceof Mesh)) return;
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const mats: Material[] = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
-      if (keepDielectricRe.test(m.name)) continue;
-      const phys = m as {
-        metalness?: number;
-        roughness?: number;
-        metalnessMap?: unknown | null;
-        roughnessMap?: unknown | null;
-        needsUpdate?: boolean;
-      };
-      if (typeof phys.metalness !== 'number') continue;
-      phys.metalness = 1;
-      if (phys.metalnessMap) {
-        phys.metalnessMap = null;
-        phys.needsUpdate = true;
-      }
-      if (roughness !== undefined) {
-        phys.roughness = roughness;
-        if (phys.roughnessMap) {
-          phys.roughnessMap = null;
-          phys.needsUpdate = true;
-        }
-      }
-      changed++;
+      if (!(m instanceof MeshStandardMaterial) || keepRe.test(m.name)) continue;
+      m.roughness = roughness;
+      m.roughnessMap = null;
+      m.needsUpdate = true;
     }
   });
-  return changed;
 }
 
 /**

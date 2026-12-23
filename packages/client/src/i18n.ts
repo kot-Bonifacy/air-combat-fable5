@@ -76,6 +76,10 @@ const pl = {
   'waiting.emptyTeamWarn': '⚠ Każda drużyna musi mieć przynajmniej jednego pilota lub bota — obsadź pustą stronę.',
   'waiting.hintPlayer': 'Wybierz samolot i drużynę, a potem kliknij „Gotów". Host wystartuje mecz.',
   'waiting.arrowsHelp': 'Strzałki wskazujące inne samoloty poza ekranem (dla początkujących)',
+  'waiting.quality': 'Jakość grafiki',
+  'quality.low': 'niska',
+  'quality.medium': 'średnia',
+  'quality.high': 'wysoka',
 
   // --- drużyny ---
   'team.a': 'Drużyna A',
@@ -344,6 +348,10 @@ const en: Record<MessageKey, string> = {
   'waiting.emptyTeamWarn': '⚠ Each team needs at least one pilot or bot — fill the empty side.',
   'waiting.hintPlayer': 'Pick an aircraft and a team, then click “Ready”. The host will start the match.',
   'waiting.arrowsHelp': 'Arrows pointing to off-screen aircraft (for beginners)',
+  'waiting.quality': 'Graphics quality',
+  'quality.low': 'low',
+  'quality.medium': 'medium',
+  'quality.high': 'high',
 
   'team.a': 'Team A',
   'team.b': 'Team B',

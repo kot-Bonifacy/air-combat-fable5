@@ -112,6 +112,7 @@ export class Explosions {
       transparent: true,
       blending: AdditiveBlending,
       depthWrite: false,
+      toneMapped: false, // świeci samo — tone mapping przygasiłby je przy mieszaniu addytywnym
     });
     const points = new Points(geometry, material);
     points.frustumCulled = false; // chmura rozlatuje się szybciej niż bounding sphere

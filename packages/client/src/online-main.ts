@@ -1,12 +1,11 @@
 import {
+  NeutralToneMapping,
   PerspectiveCamera,
-  PMREMGenerator,
   Quaternion,
   Scene,
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   AA_BALLISTICS,
   ARENA_WARNING_DISTANCE_M,
@@ -96,7 +95,8 @@ import {
 } from './smoke';
 import { createPlaneMesh, charPlaneMesh, restorePlaneMesh, type PlaneModel } from './plane-mesh';
 import { DamageHud, criticalZoneLabel } from './damage-hud';
-import { createWorld } from './world';
+import { loadGraphicsQuality, pixelRatioFor } from './graphics-quality';
+import { createSkyEnvironment, createWorld } from './world';
 import { buildEmplacements, charEmplacement, restoreEmplacement } from './emplacement-mesh';
 import { AudioManager } from './audio/audio-manager';
 import type { EngineVoice, GunVoice, WindVoice } from './audio/voices';
@@ -193,16 +193,36 @@ const app = requireEl('app');
 const hudEl = requireEl('hud');
 const connEl = requireEl('conn-overlay');
 
+/**
+ * Bufor głębi. Zwykły (24 bity, zasięg 30 km) migocze na styku brzegu z oceanem. Odwrócony usuwa to bez
+ * zapisu głębi w shaderze, więc karta odrzuca zasłonięte piksele przed ich policzeniem (na zintegrowanym
+ * Radeonie klatka bez lasu krótsza o 11–32%). Bez EXT_clip_control zostaje logarytmiczny.
+ * `?depth=log|plain|reversed` (tylko DEV) wymusza tryb do porównań w tools/gfx-shots.mjs.
+ */
+function pickDepthMode(): string {
+  const forced = import.meta.env.DEV ? new URLSearchParams(location.search).get('depth') : null;
+  if (forced) return forced;
+  const probe = document.createElement('canvas').getContext('webgl2');
+  const supported = probe?.getExtension('EXT_clip_control') != null;
+  probe?.getExtension('WEBGL_lose_context')?.loseContext(); // zwolnij kontekst próbny od razu
+  return supported ? 'reversed' : 'log';
+}
+
 let renderer: WebGLRenderer;
 try {
-  // logarithmicDepthBuffer: jak w SP (main.ts) — precyzja głębi kasuje z-fighting
-  // brzegu z oceanem; własne shadery świata piszą spójną głębię przez logdepthbuf
-  renderer = new WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  const depthMode = pickDepthMode();
+  renderer = new WebGLRenderer({
+    antialias: true,
+    logarithmicDepthBuffer: depthMode === 'log',
+    reversedDepthBuffer: depthMode === 'reversed',
+  });
 } catch (err) {
   showWebglError();
   throw err instanceof Error ? err : new Error('inicjalizacja WebGL nie powiodła się');
 }
-renderer.setPixelRatio(window.devicePixelRatio);
+// Khronos PBR Neutral: ściska prześwietlenia, a barwy malowania samolotów zostawia prawie bez zmian
+renderer.toneMapping = NeutralToneMapping;
+let graphicsQuality = loadGraphicsQuality();
 app.appendChild(renderer.domElement);
 renderer.domElement.addEventListener('webglcontextlost', (event) => {
   event.preventDefault();
@@ -223,7 +243,7 @@ const ZOOM_FOV_TAU_S = 0.1; // stała czasowa płynnego wchodzenia/wychodzenia z
 let rmbZoomHeld = false; // prawy przycisk wciśnięty = żądanie przybliżenia
 
 const scene = new Scene();
-const camera = new PerspectiveCamera(BASE_FOV, 1, 0.5, 30000);
+const camera = new PerspectiveCamera(BASE_FOV, 1, 1, 30000);
 camera.position.set(0, 1500, -1000);
 camera.lookAt(0, 800, 0);
 const chaseCamera = new ChaseCamera(camera, renderer.domElement);
@@ -325,12 +345,13 @@ function disposeEntityAudio(id: number): void {
   entityAudioById.delete(id);
 }
 
-// Światła (ambient + słońce kierunkowe) tworzy createWorld — wspólny SUN_DIR (faza 20).
-const pmrem = new PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+// Słońce (światło kierunkowe) tworzy createWorld; światło rozproszone i odbicia dodaje mapa z nieba.
+scene.environment = createSkyEnvironment(renderer);
 
 function resize(): void {
   const { clientWidth, clientHeight } = app;
+  // przy każdej zmianie rozmiaru, bo devicePixelRatio zmienia się z zoomem strony i między monitorami
+  renderer.setPixelRatio(pixelRatioFor(graphicsQuality, window.devicePixelRatio));
   renderer.setSize(clientWidth, clientHeight);
   camera.aspect = clientWidth / clientHeight || 1;
   camera.updateProjectionMatrix();
@@ -629,6 +650,8 @@ let e2eScriptElapsedS = 0;
 let e2eScriptBaseThrottle = 0.8;
 /** Bieżący indeks klap ze skryptu E2E (0 domyślnie) — przepisywany do localFlapIndex gdy skrypt aktywny. */
 let e2eFlapIndex = 0;
+/** Reżyser kadru dla `tools/gfx-shots.mjs` (tylko DEV): wołany tuż przed renderem, po grze i kamerze. */
+let gfxDirector: (() => void) | null = null;
 const telUp = new Vector3();
 const telFwd = new Vector3();
 
@@ -734,6 +757,16 @@ if (import.meta.env.DEV) {
     sampleReport: (sinceS?: number) => AcTelemetryReport | null;
     /** Skryptowe sterowanie zamiast pilota (deterministyczne manewry); null odwołuje. */
     overrideInput: (script: AcInputScript | null) => void;
+    /** Dostęp do sceny dla narzędzia zrzutów (`tools/gfx-shots.mjs`): stałe ujęcia i liczniki. */
+    gfx: {
+      scene: Scene;
+      camera: PerspectiveCamera;
+      renderer: WebGLRenderer;
+      localMesh: () => PlaneModel['object'] | null;
+      groundHeightM: (x: number, z: number) => number;
+      /** Funkcja ustawiająca kadr co klatkę (nadpisuje kamerę i pozy); null oddaje kamerę grze. */
+      direct: (fn: (() => void) | null) => void;
+    };
   }
   const orderedTelemetry = (): AcTelemetrySample[] =>
     telemetryBuf.length < TELEMETRY_CAP
@@ -850,6 +883,16 @@ if (import.meta.env.DEV) {
       };
       e2eScriptElapsedS = 0;
       e2eScriptBaseThrottle = keyboard.throttle;
+    },
+    gfx: {
+      scene,
+      camera,
+      renderer,
+      localMesh: () => meshes.get(net?.localPlayerId ?? -1)?.object ?? null,
+      groundHeightM: (x, z) => surfaceHeightM(terrain, x, z),
+      direct: (fn) => {
+        gfxDirector = fn;
+      },
     },
   };
 }
@@ -1544,6 +1587,10 @@ const lobby = new LobbyUI({
     showOffscreenArrows = enabled;
     net?.setOffscreenArrows(enabled); // rozgłoś do pokoju → tabela wyników pokazuje, kto lata z pomocą
   }, // osobista pomoc HUD (per gracz, localStorage) — strzałki off-screen do innych samolotów
+  onSelectQuality: (quality) => {
+    graphicsQuality = quality;
+    resize();
+  },
 });
 
 // --- nakładki pętli meczu (faza 13): scoreboard (Tab) + ekran wyników z rewanżem ---
@@ -2821,6 +2868,7 @@ renderer.setAnimationLoop(() => {
     updateHudOverlays();
   }
 
+  if (import.meta.env.DEV) gfxDirector?.();
   world.update(camera.position);
   updateConnOverlay();
   if (net) {

@@ -42,6 +42,15 @@ komplet ostrzeżeń]; `docs/fizyka-lotu.md` §5.2/§5.3/**nowa §13** [formuły 
 w „Wynik R5"; **PROJEKT FIZYKA v2 domknięty po stronie kodu/docs — pozostaje playtest usera + smoke v10 na
 produkcji**). ⏳ user: playtest czucia 3 samolotów (ankieta 8 pkt w „Wynik R5") + deploy front+back RAZEM (v10).
 
+**Grafika v2 (`docs/grafika-v2-blender.md`, etapy G0–G6), G0 2026-12-23 (818 testów zielonych, BEZ protokołu —
+v10, czysto klienckie, deploy samego frontu):** `NeutralToneMapping` + sRGB i mgła z chunków three we własnych
+shaderach, mapa otoczenia z własnego nieba, odwrócony bufor głębi (fallback logarytmiczny), presety jakości
+w poczekalni (`graphics-quality.ts`; na razie tylko limit `pixelRatio`), `forceMetallic` usunięty. Narzędzie
+`tools/gfx-shots.mjs`: stałe ujęcia, trójkąty, czas klatki także na zintegrowanym Radeonie (`--igpu --ms`),
+migotanie brzegu (`--brzeg`). **Ustalenie:** na słabej grafice teren kosztuje tyle co las → oba w G1.
+Kolory zaakceptowane przez usera (zrzuty przed/po w „Wynik G0"). **NASTĘPNY ETAP: G2a** (detal
+Bf 109: linie blach, nity, wydechy, kabina), potem G2b Zero, G2c Spitfire, dopiero po nich las G1 — życzenie usera.
+
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym
 wrogiem nie mają już „utrudniać sobie ataków" — jeden atakuje (lider), reszta trzyma dystans i ubezpiecza
