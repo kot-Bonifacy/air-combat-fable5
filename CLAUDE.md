@@ -42,6 +42,54 @@ komplet ostrzeżeń]; `docs/fizyka-lotu.md` §5.2/§5.3/**nowa §13** [formuły 
 w „Wynik R5"; **PROJEKT FIZYKA v2 domknięty po stronie kodu/docs — pozostaje playtest usera + smoke v10 na
 produkcji**). ⏳ user: playtest czucia 3 samolotów (ankieta 8 pkt w „Wynik R5") + deploy front+back RAZEM (v10).
 
+**Grafika v2 (`docs/grafika-v2-blender.md`, etapy G0–G6), G0 2026-12-23 (818 testów zielonych, BEZ protokołu —
+v10, czysto klienckie, deploy samego frontu):** `NeutralToneMapping` + sRGB i mgła z chunków three we własnych
+shaderach, mapa otoczenia z własnego nieba, odwrócony bufor głębi (fallback logarytmiczny), presety jakości
+w poczekalni (`graphics-quality.ts`; na razie tylko limit `pixelRatio`), `forceMetallic` usunięty. Narzędzie
+`tools/gfx-shots.mjs`: stałe ujęcia, trójkąty, czas klatki także na zintegrowanym Radeonie (`--igpu --ms`),
+migotanie brzegu (`--brzeg`). **Ustalenie:** na słabej grafice teren kosztuje tyle co las → oba w G1.
+Kolory zaakceptowane przez usera. Kolejność na życzenie usera: samoloty przed lasem.
+**G2a (Bf 109, 2026-12-23, 824 testy zielone, sam front):** nowy `bf109-v2.glb` budowany skryptem
+`tools/blender/bf109.py` ze źródeł w `assets-src/bf109/` (linie blach, nity, wydechy, okopcenia, kabina z pilotem,
+MG FF, zastrzały; 3 LOD-y, atlas 2K, 374 → 30,7 tys. trójkątów, 1,31 MB). Nowa ścieżka klienta `plane-lod.ts`;
+Zero i Spitfire zostają na starej do G2b/c. Kontrakt pliku: `scripts/plane-models.test.ts`. Zrzuty zaakceptowane przez
+usera („Wynik G2a").
+**G2b (Zero, 2026-12-23, 828 testów zielonych, sam front):** `zero-v2.glb` ze skryptu `tools/blender/zero.py` i źródeł
+w `assets-src/zero/`: malowanie z 1940 r. (szarozielony, czarna osłona, hinomaru bez obwódki), zbiornik wycięty,
+wnęki kół zamknięte, przezroczyste szyby z pilotem, linie blach, 3 LOD-y, 164 → 37,3 tys. trójkątów, 1,44 MB.
+Wspólny kod Blendera w `planekit.py`; starej ścieżki `plane-mesh.ts` używa już tylko Spitfire. Zrzuty zaakceptowane przez
+usera („Wynik G2b").
+**G2c (Spitfire, 2026-12-23, 832 testy zielone, sam front):** `spitfire-v2.glb` ze skryptu `tools/blender/spitfire.py`
+i źródeł w `assets-src/spitfire/`: malowanie, blachy i nity ze źródła przepieczone do atlasu 2K, farba matowa, szyby
+przezroczyste (kokpit był w modelu), pilot, wnęki kół zamknięte, kółko ogonowe stałe jak w Mk IIa (decyzja usera),
+tarcza śmigła, 3 LOD-y, 15,6 → 1,41 MB, 120 → 6 draw calli. Stara ścieżka w `plane-mesh.ts` usunięta (−500 linii): wszystkie samoloty idą przez `plane-lod.ts`.
+Migotanie linii z 100–300 m wyższe niż w starym modelu (szczegóły w „Wynik G2c"). Zrzuty zaakceptowane przez usera.
+**G1 (las i teren, 2026-12-23, 854 testy zielone, sam front):** 7 drzew z koronami zbudowanymi od nowa (`tools/blender/trees.py`,
+`assets/models/trees/`, 3 poziomy z impostorem), las rysowany w ≤ 15 draw callach z kafli w kadrze (`forest.ts`, czysta logika
+w `forest-layout.ts`), 5/12/16 tys. drzew wg presetu (zagęszczone na życzenie usera), cienie drzew na gruncie, teren bez dna morza i bez zbędnych odczytów
+tekstur. 9,2 mln → najwyżej 528 tys. trójkątów; Radeon z procesora 1080p 72 → 5–11 ms na presecie niskim; pobieranie 43 → 8 MB.
+Zrzuty zaakceptowane przez usera; ⏳ user: przeskok LOD w locie + fps na laptopie.
+**G3 (cienie samolotów, 2026-12-24, 858 testów zielonych, sam front):** jedna mapa cienia wokół oglądanego samolotu
+(`plane-shadow.ts`): skrzydło na kadłubie, krata kabiny na skrzydle, półcień w kokpicie. Preset niski 0 (zero kosztu),
+średni 1024², wysoki 2048² (najwyżej ok. 0,5 ms na Radeonie z procesora). Cienia na ziemi i wodzie nie ma.
+Zrzuty zaakceptowane przez usera („Wynik G3").
+**G5 (uszkodzenia, wraki, efekty, 2026-12-24, 885 testów zielonych, sam front):** dziury i sadza na poszyciu wg poziomów stref ze
+snapshotu, końcówka skrzydła odpada przy poziomie 3, złamany spalony wrak na gruncie, wybuch/dym/plusk z atlasu symulowanego w Blenderze
+(jeden draw call), odłamki, smugi pary przy dużym G. Skrypty `tools/blender/damage.py` i `effects.py`. 8 wybuchów naraz: 6,0 ms na
+Radeonie z procesora (preset niski). Przy okazji naprawione sortowanie obiektów przy odwróconej głębi (`depth-sort.ts`, błąd od G0).
+Zrzuty zaakceptowane przez usera („Wynik G5”); ⏳ user: playtest (próg smug pary 3,6 G, gęstość dymu wraku).
+**G4 (wyspa i chmury, 2026-12-24, 893 testy zielone, sam front):** światło wyspy wypieczone w Blenderze (`island_light.py`:
+cień góry, żłobienia na zboczach; test skrótu pilnuje zgodności z terenem i `SUN_DIR`), drzewa w cieniu góry, piana i płycizna
+przy brzegu (`shore-map.ts`), chmury z atlasu renderowanego z 6 kierunków światła (`clouds.py`, `clouds.ts`, 130 → 2 draw calle;
+pozycje i krycie bez zmian). Czas klatki bez zmian, w chmurach krótszy. Zrzuty zaakceptowane przez usera („Wynik G4”);
+⏳ user: ocena w locie (piana w ruchu).
+**G6 (obiekty na ziemi, 2026-12-24, 908 testów zielonych, sam front):** stanowiska AA z obrotową lafetą, strzelcem i wrakiem
+(`aa_gun.py`, `emplacement-mesh.ts`), stoją na RYSOWANYM terenie (drugie było zakopane na 2,4 m); lotnisko polowe na plaży, port na nabrzeżu
+w zatoce, latarnia i skały (`ground.py`, `ground-objects.ts`; 39,5 tys. trójkątów, 10 draw calli, bez kolizji; pas 1200 m). Koszt do 1,6 ms na Radeonie
+z procesora. Po zmianie terenu puścić `ground.py` (pilnuje test skrótu). Zrzuty zaakceptowane przez usera („Wynik G6”);
+⏳ user: ocena w locie i 60 fps na laptopie.
+**To był ostatni etap grafiki v2.**
+
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym
 wrogiem nie mają już „utrudniać sobie ataków" — jeden atakuje (lider), reszta trzyma dystans i ubezpiecza

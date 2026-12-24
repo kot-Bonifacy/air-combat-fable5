@@ -12,3 +12,5 @@
 # instalacji workspace'ów (package-lock odwołuje się do każdego pakietu).
 assets
 tmp-*
+# źródła modeli dla tools/blender — nie są potrzebne w obrazie
+assets-src

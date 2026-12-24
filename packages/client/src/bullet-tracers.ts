@@ -40,6 +40,7 @@ export class BulletTracers {
       blending: AdditiveBlending,
       depthWrite: false,
       fog: false,
+      toneMapped: false, // świeci samo — tone mapping przygasiłby je przy mieszaniu addytywnym
     });
     this.mesh = new InstancedMesh(geometry, material, capacity);
     this.mesh.frustumCulled = false; // pociski rozsiane szeroko; własny bbox bez sensu

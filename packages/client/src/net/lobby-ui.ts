@@ -1,4 +1,10 @@
 import {
+  GRAPHICS_QUALITIES,
+  loadGraphicsQuality,
+  saveGraphicsQuality,
+  type GraphicsQuality,
+} from '../graphics-quality';
+import {
   DIFFICULTY_LEVELS,
   MAX_CHAT_LENGTH,
   MAX_NICK_LENGTH,
@@ -130,6 +136,8 @@ export interface LobbyCallbacks {
   /** Gracz przełącza osobistą pomoc HUD: strzałki przy krawędzi ekranu wskazujące inne samoloty poza
    *  polem widzenia (dla początkujących; domyślnie wyłączone). Czysto klienckie — bez protokołu. */
   onToggleOffscreenArrows(enabled: boolean): void;
+  /** Zmiana presetu jakości grafiki — działa od razu, zapis lokalny robi lobby. */
+  onSelectQuality(quality: GraphicsQuality): void;
 }
 
 export interface WaitingView {
@@ -153,6 +161,11 @@ const DEFAULT_NICK = 'Pilot';
 /** Przełącznik strzałek off-screen wskazujących inne samoloty (pomoc dla początkujących, domyślnie
  *  WYŁĄCZONA — 2026-07-18). Czysto klienckie (per gracz), zapis w localStorage, bez wpływu na protokół. */
 const OFFSCREEN_ARROWS_STORAGE_KEY = 'air-combat:offscreen-arrows';
+const QUALITY_KEY: Record<GraphicsQuality, MessageKey> = {
+  low: 'quality.low',
+  medium: 'quality.medium',
+  high: 'quality.high',
+};
 
 export class LobbyUI {
   private readonly root: HTMLDivElement;
@@ -372,7 +385,28 @@ export class LobbyUI {
     const arrowsText = el('span', 'lobby-checkbox-text');
     this.track(arrowsText, 'waiting.arrowsHelp');
     arrowsLabel.append(this.offscreenArrowsCheckbox, arrowsText);
-    this.hudOptionsRow.append(arrowsLabel);
+    // jakość grafiki (docs/grafika-v2-blender.md §4) — też osobista i lokalna, więc w tym samym wierszu
+    const qualityLabel = el('label', 'lobby-checkbox');
+    const qualityText = el('span', 'lobby-checkbox-text');
+    this.track(qualityText, 'waiting.quality');
+    const qualitySelect = selectEl(
+      'lobby-select',
+      GRAPHICS_QUALITIES.map((q) => ({ value: q, label: t(QUALITY_KEY[q]) })),
+      loadGraphicsQuality(),
+    );
+    qualitySelect.addEventListener('change', () => {
+      const quality = qualitySelect.value as GraphicsQuality;
+      saveGraphicsQuality(quality);
+      this.cb.onSelectQuality(quality);
+    });
+    this.langUpdaters.push(() => {
+      GRAPHICS_QUALITIES.forEach((q, i) => {
+        const opt = qualitySelect.options[i];
+        if (opt) opt.textContent = t(QUALITY_KEY[q]);
+      });
+    });
+    qualityLabel.append(qualityText, qualitySelect);
+    this.hudOptionsRow.append(arrowsLabel, qualityLabel);
 
     // gotowość (system „Gotów" 2026-06-26): przycisk dla nie-hosta — trafia do paska akcji obok „Wyjdź"
     // (host widzi tam Start; oba są rozłączne), więc nie zajmuje osobnego pełnego wiersza. Etykieta
@@ -1131,7 +1165,7 @@ const LOBBY_CSS = `
 }
 .lobby-plane-card.selected .lobby-plane-pick { color: #ffb060; }
 /* osobista pomoc HUD (per gracz): przełącznik strzałek off-screen — widoczny dla każdego, domyślnie off */
-.lobby-hud-options-row { justify-content: center; }
+.lobby-hud-options-row { justify-content: center; flex-wrap: wrap; gap: 8px 24px; }
 .lobby-checkbox { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .lobby-checkbox input { width: 16px; height: 16px; cursor: pointer; accent-color: #4a90d0; }
 .lobby-checkbox-text { font-size: 13px; color: #cde; }
