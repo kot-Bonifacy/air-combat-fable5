@@ -238,6 +238,9 @@ async function startMatch(page, plane, bots) {
  * Ujęcia. `plane` = punkt świata samolotu gracza (nos w stronę `noseYawDeg`; 0 = +Z), `cam`/`look` =
  * przesunięcie względem samolotu (`bankDeg` przechyla sam samolot), a przy `world: true` współrzędne świata. `forest` liczy punkt z instancji lasu.
  */
+const VIEW = { plane: [900, 420, -4600], noseYawDeg: -60 };
+/** Miejsce wraku i wybuchów na ziemi: łąka przy południowej plaży. */
+const GROUND = [300, -2300];
 const SHOTS = {
   poscig: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [3.4, 4.5, -15.6], look: [-12, 0, 60] },
   bliska: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [8.5, 3, 9.5], look: [0, 0, 0] },
@@ -291,6 +294,30 @@ const SHOTS = {
   las800: { plane: [900, 420, -4600], noseYawDeg: 0, forest: [800, 260] },
   lasblisko: { plane: [900, 420, -4600], noseYawDeg: 0, forest: [62, 22] },
   // najwięcej drzew blisko kamery na całej wyspie (preset wysoki), 40 m nad gruntem
+  // --- G5: `levels` = poziomy stref (silnik, kabina, zbiornik, skrzydło L, P, ogon), `wreck` = wrak na gruncie,
+  // `effects` = scena z EFFECTS zatrzymana w wybranej chwili
+  lekkie: { ...VIEW, cam: [-7, 6, -6.5], look: [-0.6, 0, 0], levels: [1, 1, 1, 1, 1, 1] },
+  ciezkie: { ...VIEW, cam: [-7, 6, -6.5], look: [-0.6, 0, 0], levels: [2, 2, 2, 2, 2, 2] },
+  skrzydlo: { ...VIEW, cam: [8, 4.5, -7], look: [1, 0, 0], levels: [2, 0, 1, 3, 1, 0] },
+  kikut: { ...VIEW, cam: [5.6, 1.6, 2.2], look: [2.9, 0, 0], levels: [0, 0, 0, 3, 0, 0] },
+  z200: { ...VIEW, noseYawDeg: 120, bankDeg: 50, cam: [-127, 40, -149], look: [0, 0, 0], levels: [0, 0, 0, 2, 0, 0], effects: 'skrzydlo' },
+  z200cale: { ...VIEW, noseYawDeg: 120, bankDeg: 50, cam: [-127, 40, -149], look: [0, 0, 0] },
+  wrak: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [8, 5, 9], look: [0, 0.5, 0] },
+  wraktyl: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [-7, 4.5, -10], look: [0, 0.5, -1] },
+  dym: { ...VIEW, cam: [16, 5, 14], look: [-2, 1, -26], levels: [3, 1, 1, 2, 0, 0], effects: 'dym' },
+  para: { ...VIEW, bankDeg: 60, cam: [3.4, 4.5, -15.6], look: [-3, 0, 20], effects: 'para' },
+  // stromy stok góry
+  wrakstok: { ...VIEW, wreck: true, ground: [700, -900], levels: [3, 2, 2, 2, 1, 2], cam: [9, 9, 9], look: [0, 0, 0] },
+  wybuch02: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [30, 14, 48], look: [0, 9, 0], effects: 'wybuch', atS: 0.2 },
+  wybuch06: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [30, 14, 48], look: [0, 9, 0], effects: 'wybuch', atS: 0.6 },
+  wybuch15: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [30, 14, 48], look: [0, 9, 0], effects: 'wybuch', atS: 1.5 },
+  wybuch35: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [30, 14, 48], look: [0, 9, 0], effects: 'wybuch', atS: 3.5 },
+  zestrzelenie: { ...VIEW, cam: [8, 4.5, -22], look: [1, 0, 0], levels: [3, 0, 1, 3, 1, 0], effects: 'powietrze', atS: 0.35 },
+  plusk05: { ...VIEW, plane: [900, 2, -4600], cam: [24, 9, 40], look: [0, 8, 0], effects: 'plusk', atS: 0.5 },
+  plusk13: { ...VIEW, plane: [900, 2, -4600], cam: [24, 9, 40], look: [0, 8, 0], effects: 'plusk', atS: 1.3 },
+  // to samo ujęcie bez wybuchów, do porównania czasu klatki
+  wybuchy0: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [0, 0, 60] },
+  wybuchy8: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [0, 0, 60], effects: 'seria', atS: 0.7 },
   gestwina: {
     plane: [900, 420, -4600],
     noseYawDeg: 0,
@@ -310,10 +337,14 @@ const SHOTS = {
 };
 
 async function applyShot(page, shot) {
-  await page.evaluate((s) => {
+  await page.evaluate(async (s, ground) => {
     const { gfx } = window.__acDebug;
     const V = gfx.camera.position.constructor;
-    const plane = new V(...s.plane);
+    if (s.ground) ground = s.ground;
+    const plane = s.wreck ? new V(ground[0], gfx.groundHeightM(...ground), ground[1]) : new V(...s.plane);
+    const model = gfx.localModel();
+    if (s.wreck) model.showWreck();
+    else model.hideWreck();
     const yaw = (s.noseYawDeg * Math.PI) / 180;
     const rot = (v) => {
       const c = Math.cos(yaw);
@@ -344,6 +375,12 @@ async function applyShot(page, shot) {
         mesh.position.copy(plane);
         mesh.quaternion.setFromAxisAngle(new V(0, 1, 0), yaw);
         mesh.rotateZ(((s.bankDeg ?? 0) * Math.PI) / 180);
+        model.setDamage(s.levels ?? null);
+        if (s.wreck) {
+          const pose = gfx.wreckPose(plane, mesh.quaternion.clone());
+          mesh.position.copy(pose.position);
+          mesh.quaternion.copy(pose.quaternion);
+        }
       }
       gfx.camera.position.copy(cam);
       gfx.camera.up.set(0, 1, 0);
@@ -352,7 +389,48 @@ async function applyShot(page, shot) {
       gfx.camera.updateProjectionMatrix();
       gfx.camera.updateMatrixWorld();
     });
-  }, shot);
+    const still = (n) => Array.from({ length: Math.round(n * 60) }, () => () => {});
+    const { explosions, sprites, vapor } = gfx.effects();
+    const zero = new V();
+    const scenes = {
+      wybuch: () => [() => explosions.spawn(plane, 1), ...still(s.atS)],
+      powietrze: () => [() => explosions.spawn(plane, 0.4), ...still(s.atS)],
+      plusk: () => [() => explosions.splash(plane.clone().setY(0)), ...still(s.atS)],
+      seria: () => [
+        () => {
+          for (let i = 0; i < 8; i++) explosions.spawn(rot([(i % 4) * 26 - 39, (i >> 2) * 14 - 4, 45 + i * 9]), 1, zero);
+        },
+        ...still(s.atS),
+      ],
+      dym: async () => {
+        const { SmokeEmitter, WRECK_TIER, FIRE_TIER, zoneSmokeTier } = await import('/src/smoke.ts');
+        const from = [new SmokeEmitter(), new SmokeEmitter(), new SmokeEmitter()];
+        return Array.from({ length: 200 }, (_, i) => () => {
+          const back = -(199 - i) * 1.9; // 114 m/s
+          from[0].update(sprites, WRECK_TIER, rot([0, 0, back - 3]), 1 / 60);
+          from[1].update(sprites, FIRE_TIER, rot([0, 0.1, back + 2.1]), 1 / 60);
+          from[2].update(sprites, zoneSmokeTier(2), rot([4.6, -0.1, back - 0.2]), 1 / 60);
+        });
+      },
+      skrzydlo: async () => {
+        const { SmokeEmitter, zoneSmokeTier } = await import('/src/smoke.ts');
+        const e = new SmokeEmitter();
+        return Array.from({ length: 120 }, (_, i) => () => e.update(sprites, zoneSmokeTier(2), rot([3, 3.5, (i - 119) * 1.9]), 1 / 60));
+      },
+      para: () =>
+        Array.from({ length: 80 }, (_, i) => () => {
+          const a = (79 - i) * 0.0075; // łuk o promieniu 250 m, przechył 60°
+          const c = [Math.cos((s.bankDeg * Math.PI) / 180), Math.sin((s.bankDeg * Math.PI) / 180)];
+          for (const side of ['L', 'R']) {
+            const { x, y, z } = model.wingTips[side];
+            const r = 250 + x * c[0] - y * c[1];
+            vapor.track(side, rot([r * Math.cos(a) - 250, x * c[1] + y * c[0], z - r * Math.sin(a)]), 1, 1 / 60);
+          }
+        }),
+    };
+    await new Promise((r) => setTimeout(r, 60)); // kamera ujęcia już stoi: od niej zależy sortowanie i wstęgi
+    gfx.stageEffects(s.effects ? await scenes[s.effects]() : null);
+  }, shot, GROUND);
   await sleep(300);
 }
 
@@ -401,9 +479,10 @@ const counters = (page) =>
   });
 
 /**
- * Czas klatki [ms]: seria renderów, każdy domknięty odczytem piksela (GPU musi skończyć). Bez zdejmowania
- * vsync — zalana kolejka słabej karty zawieszała resztę skryptu. Kolejne
- * wartości: cała scena, bez drzew, bez drzew i chmur.
+ * Czas klatki [ms]: paczki po 8 renderów, każda domknięta odczytem piksela (GPU musi skończyć). Pojedynczy render
+ * z odczytem zaokrąglał się w górę do odświeżania monitora (6,25 ms przy 160 Hz). Bez zdejmowania vsync —
+ * zalana kolejka słabej karty zawieszała resztę skryptu. Kolejne wartości: cała scena, bez efektów (dym, wybuchy,
+ * odłamki, para), bez drzew, bez drzew i chmur.
  */
 const measureMs = (page) =>
   page.evaluate(() => {
@@ -416,15 +495,23 @@ const measureMs = (page) =>
     });
     const median = () => {
       const t = [];
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 11; i++) {
         const t0 = performance.now();
-        gfx.renderer.render(gfx.scene, gfx.camera);
+        for (let k = 0; k < 8; k++) gfx.renderer.render(gfx.scene, gfx.camera);
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-        t.push(performance.now() - t0);
+        t.push((performance.now() - t0) / 8);
       }
-      return Number(t.sort((x, y) => x - y)[12].toFixed(2));
+      return Number(t.sort((x, y) => x - y)[5].toFixed(2));
     };
+    median(); // rozgrzewka: karta wchodzi na pełne taktowanie
     const all = median();
+    const effects = [];
+    gfx.scene.traverse((o) => {
+      if (/^(effect_sprites|debris|wing_vapor)$/.test(o.name) && o.visible) effects.push(o);
+    });
+    for (const o of effects) o.visible = false;
+    const noEffects = effects.length ? median() : all;
+    for (const o of effects) o.visible = true;
     for (const o of trees) o.visible = false;
     const noForest = median();
     const clouds = [];
@@ -434,7 +521,7 @@ const measureMs = (page) =>
     for (const o of clouds) o.visible = false;
     const noClouds = median();
     for (const o of [...trees, ...clouds]) o.visible = true;
-    return { ms: all, msBezLasu: noForest, msBezLasuIChmur: noClouds };
+    return { ms: all, msBezEfektow: noEffects, msBezLasu: noForest, msBezLasuIChmur: noClouds };
   });
 
 /**

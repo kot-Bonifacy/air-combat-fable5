@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Grafika G5 — uszkodzenia i efekty](project_grafika_g5_decisions.md) — `damage.py` po każdej zmianie modelu, wymuszanie zestrzeleń w teście, efekty a kamera zrzutu, Mantaflow
 - [Grafika G3 — cienie samolotów](project_grafika_g3_decisions.md) — bez przyciągania mapy do pikseli, znak `bias` przy odwróconej głębi, liczniki three pomijają mapę cienia, sprawdzanie czułości pomiaru
 - [Grafika G1 — las i teren](project_grafika_g1_decisions.md) — źródła drzew zniszczone → korony z kart gałęzi, dno morza i odczyty tekstur kosztowały więcej niż las, `textureGrad` w gałęziach, alfa w mipmapach, worktree wewnątrz repo do porównań
 - [Grafika v2, G2c — decyzje](project_grafika_g2c_decisions.md) — Spitfire: przepiekanie map źródła zamiast malowania od nowa, pomniejszanie niewidocznych wysp UV, pułapki pomiaru `--linie` (poza, szum) i odczytu wyniku budowy w tle

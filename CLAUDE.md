@@ -73,7 +73,12 @@ Zrzuty zaakceptowane przez usera; ⏳ user: przeskok LOD w locie + fps na laptop
 (`plane-shadow.ts`): skrzydło na kadłubie, krata kabiny na skrzydle, półcień w kokpicie. Preset niski 0 (zero kosztu),
 średni 1024², wysoki 2048² (najwyżej ok. 0,5 ms na Radeonie z procesora). Cienia na ziemi i wodzie nie ma.
 Zrzuty zaakceptowane przez usera („Wynik G3").
-**NASTĘPNY ETAP: G5** (uszkodzenia, wraki i efekty); G4 i G6 niezależne.
+**G5 (uszkodzenia, wraki, efekty, 2026-12-24, 885 testów zielonych, sam front):** dziury i sadza na poszyciu wg poziomów stref ze
+snapshotu, końcówka skrzydła odpada przy poziomie 3, złamany spalony wrak na gruncie, wybuch/dym/plusk z atlasu symulowanego w Blenderze
+(jeden draw call), odłamki, smugi pary przy dużym G. Skrypty `tools/blender/damage.py` i `effects.py`. 8 wybuchów naraz: 6,0 ms na
+Radeonie z procesora (preset niski). Przy okazji naprawione sortowanie obiektów przy odwróconej głębi (`depth-sort.ts`, błąd od G0).
+⏳ user: akceptacja zrzutów („Wynik G5”) i playtest.
+**NASTĘPNE ETAPY: G4** (wyspa i chmury) i **G6** (obiekty na ziemi), kolejność dowolna.
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym

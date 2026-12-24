@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
 **Status: G0, G2a–c (samoloty), G1 (las) i G3 (cienie samolotów) ukończone, zrzuty zaakceptowane przez usera
-(ostatnie 2026-12-24). Następny etap: G5 (uszkodzenia i efekty).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+(ostatnie 2026-12-24). G5 (uszkodzenia i efekty) zrobione, czeka na akceptację zrzutów. Zostają G4 i G6.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -514,7 +514,7 @@ Decyzje i pułapki:
 
 **Odbiór:** cień po stronie przeciwnej do słońca, `cloudCoverAt` bez zmian.
 
-### G5 — Uszkodzenia, wraki i efekty
+### G5 — Uszkodzenia, wraki i efekty (zrobione, czeka na akceptację usera)
 
 1. Maska uszkodzeń (przestrzeliny, sadza) wypieczona w Blenderze i nakładana wg poziomów 6 stref, które klient
    już dostaje w snapshocie. Strefa zapisana w atrybucie wierzchołków, więc bez dodatkowych draw calli.
@@ -525,6 +525,67 @@ Decyzje i pułapki:
 
 **Odbiór:** uszkodzone skrzydło widać z 200 m; seria 8 wybuchów nie zbija fps poniżej 60 na presecie niskim;
 po respawnie samolot jest czysty.
+
+#### Wynik G5 (2026-12-24)
+
+| Poziom 1 wszystkich stref | Poziom 2 |
+| -- | -- |
+| ![](img/grafika/g5-po-lekkie-bf109.jpg) | ![](img/grafika/g5-po-ciezkie-bf109.jpg) |
+| ![](img/grafika/g5-po-ciezkie-spitfire.jpg) | ![](img/grafika/g5-po-ciezkie-zero.jpg) |
+
+| Urwana końcówka | |
+| -- | -- |
+| ![](img/grafika/g5-po-kikut-spitfire.jpg) | ![](img/grafika/g5-po-skrzydlo-zero.jpg) |
+| ![](img/grafika/g5-po-wrak-spitfire.jpg) | ![](img/grafika/g5-po-wrak-zero.jpg) |
+| ![](img/grafika/g5-po-wybuch.jpg) | ![](img/grafika/g5-po-wybuch-dym.jpg) |
+| ![](img/grafika/g5-po-plusk.jpg) | ![](img/grafika/g5-po-pozar-bf109.jpg) |
+| ![](img/grafika/g5-po-zestrzelenie-spitfire.jpg) | ![](img/grafika/g5-po-8-wybuchow.jpg) |
+
+Prawdziwy mecz, Zero po utracie skrzydła: ![](img/grafika/g5-po-gra-zero.jpg)
+
+Z 200 m, środek kadru powiększony; parami: cały samolot i lewe skrzydło na poziomie 2:
+![](img/grafika/g5-po-200m.png)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Uszkodzone skrzydło widać z 200 m | ✅ na wszystkich trzech samolotach (zrzut wyżej) |
+| 8 wybuchów naraz ≥ 60 fps na presecie niskim | ✅ 6,0 ms na klatkę na Radeonie z procesora w 1080p, z tego wybuchy 1,2 ms |
+| Po respawnie samolot czysty | ✅ test jednostkowy i nowy mecz po wraku w prawdziwej grze |
+| Akceptacja zrzutów | ⏳ user |
+
+Czas klatki na Radeonie z procesora, 1080p:
+
+| Ujęcie | niski | średni | wysoki |
+| ------ | ----- | ------ | ------ |
+| 8 wybuchów | 6,0 ms | 7,2 | 7,4 |
+| to samo bez efektów | 4,8 ms | 6,3 | 6,6 |
+| wybuch z bliska na wyspie | 5,0 ms | 7,9 | 10,0 |
+| pościg | 5,5 ms | 7,8 | 7,9 |
+
+Liczb nie porównywać z tabelami G1 i G3: zmieniła się metoda (niżej). Maska na poszyciu kosztuje ok. 0,2 ms, gdy samolot
+jest blisko. Najgęstsze miejsce wyspy z 8 samolotami bez zmian: 449 tys. trójkątów, 135 draw calli (średni).
+Wszystkie kłęby dymu, ognia i wody to jeden draw call, odłamki drugi, smugi pary trzeci; gdy ich nie ma, zero.
+Do pobrania dochodzi 2,9 MB: atlas efektów 1,4 MB i po ok. 0,5 MB na samolot.
+
+Co robi co:
+- `tools/blender/damage.py`: maska i siatki uszkodzeń z gotowego `<samolot>-v2.glb` (źródeł nie rusza). Trzy samoloty
+  × `--only mask|mesh` równolegle: ok. 30 s.
+- `tools/blender/effects.py`: symulacje gazu, render i atlas 8 × 8; ok. 5 min.
+- Klient: `plane-damage.ts` (materiał, strefy), `plane-lod.ts` (kikut, wrak), `effect-sprites.ts`, `smoke.ts`,
+  `explosion.ts`, `debris.ts`, `wing-vapor.ts`, `wreck-pose.ts`.
+
+Decyzje i pułapki:
+- **Strefę wierzchołka liczy klient** z JSON samolotu, tą samą funkcją, którą serwer przypisuje trafienia. Zmiana stref
+  nie wymaga ponownego eksportu modeli.
+- **Końcówka odpada przy poziomie 3 skrzydła**, czyli dokładnie wtedy, gdy serwer zabija samolot. Lot się nie zmienia.
+- **Brzeg dziury jest w masce wartością pośrednią** (0 farba, ok. 0,5 goła blacha, 1 dziura), więc filtrowanie samo go rysuje.
+- **Krycie w atlasie zaczyna się od 2/255**, bo WebP podmienia barwę pikseli całkiem przezroczystych (białe kropki).
+- **Three sortowało obiekty odwrotnie od G0**: przy odwróconym buforze głębi klucz sortowania maleje z odległością,
+  więc dalekie chmury rysowały się na wierzchu wybuchu. Naprawia to `depth-sort.ts`; sprawdzić po podbiciu wersji three.
+- **Wrak stoi na rysowanych trójkątach terenu**, nie na `heightAt`; na stoku różnica sięgała tyle, że skrzydła tonęły.
+- **Stary pomiar `--ms` zaokrąglał w górę do odświeżania monitora** (6,25 ms). Teraz odczyt domyka paczkę 8 klatek.
+- **Preset niski** ma o połowę mniej kłębów i odłamków (`effectDensity`).
+- Smugi pary pojawiają się od 3,6 G i gasną przy samej kamerze; próg do strojenia w `wing-vapor.ts`.
 
 ### G6 — Obiekty na ziemi
 

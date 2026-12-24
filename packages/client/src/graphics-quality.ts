@@ -16,12 +16,14 @@ export interface QualityPreset {
   terrainDetail: boolean;
   /** Bok mapy cienia oglądanego samolotu [px]; 0 = bez cieni. */
   shadowMapPx: number;
+  /** Mnożnik liczby kłębów dymu i odłamków. */
+  effectDensity: number;
 }
 
 export const QUALITY_PRESETS: Record<GraphicsQuality, QualityPreset> = {
-  low: { maxPixelRatio: 1, treeCount: 5_000, terrainDetail: false, shadowMapPx: 0 },
-  medium: { maxPixelRatio: 1.5, treeCount: 12_000, terrainDetail: true, shadowMapPx: 1024 },
-  high: { maxPixelRatio: 2, treeCount: 16_000, terrainDetail: true, shadowMapPx: 2048 },
+  low: { maxPixelRatio: 1, treeCount: 5_000, terrainDetail: false, shadowMapPx: 0, effectDensity: 0.5 },
+  medium: { maxPixelRatio: 1.5, treeCount: 12_000, terrainDetail: true, shadowMapPx: 1024, effectDensity: 1 },
+  high: { maxPixelRatio: 2, treeCount: 16_000, terrainDetail: true, shadowMapPx: 2048, effectDensity: 1 },
 };
 
 function isQuality(raw: string | null): raw is GraphicsQuality {

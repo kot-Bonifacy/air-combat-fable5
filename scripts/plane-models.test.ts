@@ -108,6 +108,32 @@ describe.each(PLANES)('$file', (plane) => {
     near((spinner.translation?.[2] ?? NaN) + (bounds('prop_spinner_lod0').max[2] ?? NaN), plane.noseZ);
   });
 
+  it('zestaw uszkodzeń ma komplet części, mieści się w budżecie i pasuje do modelu', () => {
+    const base = file.replace('-v2.glb', '-damage-v1');
+    const kit = readGlb(`${base}.glb`);
+    const part = (name: string) => {
+      const prim = kit.meshes[kit.nodes.find((n) => n.name === name)?.mesh ?? -1]?.primitives[0];
+      if (!prim) throw new Error(`brak części ${name}`);
+      const pos = kit.accessors[prim.attributes.POSITION];
+      return { tris: (kit.accessors[prim.indices]?.count ?? 0) / 3, min: pos?.min ?? [], max: pos?.max ?? [] };
+    };
+    const cut = bounds('wing_L_outer_lod0').min[0] ?? NaN;
+    for (const [side, sign] of [['L', 1], ['R', -1]] as const) {
+      const [stub, tip] = [part(`stub_${side}`), part(`tip_${side}`)];
+      const root = sign > 0 ? stub.min[0] : -(stub.max[0] ?? NaN);
+      const end = sign > 0 ? tip.max[0] : -(tip.min[0] ?? NaN);
+      expect(Math.abs((root ?? NaN) - cut)).toBeLessThan(0.02); // kikut zaczyna się tam, gdzie znika końcówka
+      expect(Math.abs((end ?? NaN) - plane.halfSpan)).toBeLessThan(0.02);
+      expect(stub.tris + part(`stub_${side}_inner`).tris).toBeLessThan(6_000);
+      expect(tip.tris + part(`tip_${side}_inner`).tris).toBeLessThan(6_000);
+    }
+    const wreck = ['wreck_body', 'wreck_inner', 'wreck_wing_L', 'wreck_wing_L_inner', 'wreck_wing_R'].map(part);
+    expect(wreck.reduce((n, p) => n + p.tris, 0)).toBeLessThan(30_000);
+    const floor = Math.min(...wreck.map((p) => p.min[1] ?? NaN));
+    expect(Math.abs(floor)).toBeLessThan(0.35); // stoi na y = 0, najwyżej lekko wgnieciony w grunt
+    expect(statSync(`${base}.glb`).size + statSync(`${base}.webp`).size).toBeLessThan(700_000);
+  });
+
   it('błysk z luf wychodzi z luf modelu', () => {
     const inFile = plane.guns.map((n) => node(`muzzle_${n}`).translation ?? []);
     const visual = visualMuzzles(plane.type);

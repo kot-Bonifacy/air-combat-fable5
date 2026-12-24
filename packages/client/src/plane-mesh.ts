@@ -1,16 +1,30 @@
 import {
   BoxGeometry,
   ConeGeometry,
+  DataTexture,
   Group,
   type Material,
   Mesh,
   MeshStandardMaterial,
   type Object3D,
+  type Texture,
+  TextureLoader,
+  type Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { DEFAULT_PLANE_TYPE, type PlaneType } from '@air-combat/shared';
-import { buildLodPlane, NO_CHAR_KEY, prepareLodScene, type PropAnimator } from './plane-lod';
+import { DEFAULT_PLANE_TYPE, planeConfigOf, type PlaneType } from '@air-combat/shared';
+import {
+  buildLodPlane,
+  NO_CHAR_KEY,
+  type PlaneDamage,
+  prepareLodScene,
+  type PropAnimator,
+  tagDamageZones,
+  type WingTips,
+  wingTipsOf,
+} from './plane-lod';
+import { type DamageKit, WING_SIDES, type WingSide } from './plane-damage';
 
 // Rejestr modeli 3D per typ samolotu. Wszystkie pochodzą z pipeline'u Blendera (docs/grafika-v2-blender.md, G2a–c):
 // gotowe osie, skala, nazwy węzłów i LOD-y, więc loader niczego nie koryguje ani nie zgaduje.
@@ -18,6 +32,8 @@ import { buildLodPlane, NO_CHAR_KEY, prepareLodScene, type PropAnimator } from '
 interface ModelSpec {
   /** Ścieżka serwowana przez Vite z `assets/` (publicDir → ../../assets). */
   url: string;
+  /** Maska (.webp) i siatki (.glb) uszkodzeń z tools/blender/damage.py, bez rozszerzenia. */
+  damageUrl: string;
   /**
    * Wyloty luf MODELU w body frame [m] (kolejność jak w JSON samolotu) — stąd wychodzą błysk i smugacze.
    * Fizyka strzela z punktów w JSON; te są tylko dla oka. W pliku to węzły `muzzle_*` (pilnuje test).
@@ -29,6 +45,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   // Spitfire Mk IIa (bryła i tekstury: barking_dogo) — buduje go tools/blender/spitfire.py z assets-src/spitfire.
   spitfire: {
     url: '/models/spitfire/spitfire-v2.glb',
+    damageUrl: '/models/spitfire/spitfire-damage-v1',
     visualMuzzlesM: [
       [2.15, -0.34, 2.636],
       [2.77, -0.27, 2.614],
@@ -43,6 +60,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   // Bf 109 E-3 (bryła: Jankenstein) — buduje go tools/blender/bf109.py z assets-src/bf109.
   bf109: {
     url: '/models/bf109/bf109-v2.glb',
+    damageUrl: '/models/bf109/bf109-damage-v1',
     visualMuzzlesM: [
       [0.205, 0.638, 2.85],
       [-0.205, 0.638, 2.85],
@@ -53,6 +71,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   // A6M2 Zero (bryła: Savinien B.) — buduje go tools/blender/zero.py z assets-src/zero.
   zero: {
     url: '/models/zero/zero-v2.glb',
+    damageUrl: '/models/zero/zero-damage-v1',
     visualMuzzlesM: [
       [0.2, 0.33, 4.02],
       [-0.2, 0.33, 4.02],
@@ -93,6 +112,17 @@ export interface PlaneModel {
    * `engineRunning=false` (zestrzelony wrak) → śmigło wytraca obroty.
    */
   update(dtS: number, throttle01: number, engineRunning?: boolean): void;
+  /** Poziomy stref ze snapshotu; tanie, wołać co klatkę. Zwraca skrzydła, których końcówka odpadła właśnie teraz. */
+  setDamage(levels: readonly number[] | null): readonly WingSide[];
+  /** Urwana końcówka jako osobny obiekt (`offset` = jej miejsce w układzie samolotu); null bez modelu. */
+  looseWing(side: WingSide): { object: Group; offset: Vector3 } | null;
+  isWingTorn(side: WingSide): boolean;
+  /** Wrak na ziemi zamiast samolotu; true = `object` ma teraz stać na gruncie, nie w punkcie uderzenia. */
+  showWreck(): boolean;
+  /** Cofa `showWreck` (nowe życie). */
+  hideWreck(): void;
+  /** Skrajne punkty skrzydeł w układzie samolotu; null do czasu wczytania modelu. */
+  readonly wingTips: WingTips | null;
 }
 
 /**
@@ -138,6 +168,8 @@ function disposePlaceholder(group: Group): void {
 
 interface ModelRefs {
   prop: PropAnimator | null;
+  damage: PlaneDamage | null;
+  wingTips: WingTips | null;
 }
 
 /**
@@ -157,27 +189,55 @@ function makeGltfLoader(): GLTFLoader {
   return loader;
 }
 
-/** Wczytane sceny modeli, po adresie: 8 samolotów jednego typu dzieli geometrię i tekstury. */
-const lodScenes = new Map<string, Promise<Object3D | null>>();
+interface LoadedPlane {
+  scene: Object3D;
+  kit: DamageKit;
+  wingTips: WingTips | null;
+}
 
-function loadLodScene(url: string): Promise<Object3D | null> {
-  let p = lodScenes.get(url);
+/** Wczytane modele wg typu: 8 samolotów jednego typu dzieli geometrię i tekstury. */
+const loaded = new Map<PlaneType, Promise<LoadedPlane | null>>();
+
+const orNull = <T>(what: string, p: Promise<T>): Promise<T | null> =>
+  p.catch((err: unknown) => {
+    console.warn(`[plane-mesh] Nie udało się wczytać: ${what}.`, err);
+    return null;
+  });
+
+/** Maska, gdy pliku nie ma: samolot zostaje czysty. */
+function emptyMask(): Texture {
+  const t = new DataTexture(new Uint8Array(4), 1, 1);
+  t.needsUpdate = true;
+  return t;
+}
+
+function loadPlane(type: PlaneType): Promise<LoadedPlane | null> {
+  let p = loaded.get(type);
   if (!p) {
-    p = makeGltfLoader()
-      .loadAsync(url)
-      .then((gltf) => {
-        prepareLodScene(gltf.scene);
-        return gltf.scene;
-      })
-      .catch((err: unknown) => {
-        console.warn(
-          `[plane-mesh] Nie udało się wczytać modelu (${url}) — używam bryły zastępczej.`,
-          err,
-        );
-        lodScenes.delete(url); // następny samolot spróbuje ponownie
+    const { url, damageUrl } = MODEL_SPECS[type];
+    const loader = makeGltfLoader();
+    p = Promise.all([
+      orNull(`${url} (zostaje bryła zastępcza)`, loader.loadAsync(url)),
+      orNull(`${damageUrl}.glb`, loader.loadAsync(`${damageUrl}.glb`)),
+      orNull(`${damageUrl}.webp`, new TextureLoader().loadAsync(`${damageUrl}.webp`)),
+    ]).then(([model, parts, mask]) => {
+      if (!model) {
+        loaded.delete(type); // następny samolot spróbuje ponownie
         return null;
-      });
-    lodScenes.set(url, p);
+      }
+      if (mask) {
+        mask.flipY = false; // UV z glTF
+        mask.anisotropy = 4;
+      }
+      prepareLodScene(model.scene);
+      tagDamageZones([model.scene, parts?.scene ?? null], planeConfigOf(type).zones);
+      return {
+        scene: model.scene,
+        kit: { mask: mask ?? emptyMask(), parts: parts?.scene ?? null },
+        wingTips: wingTipsOf(model.scene),
+      };
+    });
+    loaded.set(type, p);
   }
   return p;
 }
@@ -186,19 +246,16 @@ function loadLodScene(url: string): Promise<Object3D | null> {
  * Wczytuje model danego typu i podmienia placeholder w `group`. Błąd wczytania NIE wywraca gry — zostaje
  * bryła zastępcza, a `refs` pozostaje pusty.
  */
-async function loadPlaneModel(
-  group: Group,
-  placeholder: Group,
-  refs: ModelRefs,
-  spec: ModelSpec,
-): Promise<void> {
-  const scene = await loadLodScene(spec.url);
-  if (!scene) return;
-  const plane = buildLodPlane(scene);
+async function loadPlaneModel(group: Group, placeholder: Group, refs: ModelRefs, type: PlaneType): Promise<void> {
+  const model = await loadPlane(type);
+  if (!model) return;
+  const plane = buildLodPlane(model.scene, model.kit);
   group.add(plane.root);
   group.remove(placeholder);
   disposePlaceholder(placeholder);
   refs.prop = plane.prop;
+  refs.damage = plane.damage;
+  refs.wingTips = model.wingTips;
 }
 
 /** Wyloty luf modelu dla oka (błysk, smugacze), w kolejności luf z JSON samolotu. */
@@ -211,15 +268,14 @@ export function visualMuzzles(type: PlaneType): readonly (readonly [number, numb
  * danego typu (podmieni placeholder po udanym pobraniu).
  */
 export function createPlaneMesh(type: PlaneType): PlaneModel {
-  const spec = MODEL_SPECS[type] ?? MODEL_SPECS[DEFAULT_PLANE_TYPE];
   const group = new Group();
   const placeholder = buildPlaceholder();
   group.add(placeholder);
 
-  const refs: ModelRefs = { prop: null };
+  const refs: ModelRefs = { prop: null, damage: null, wingTips: null };
   // loadPlaneModel nigdy nie rzuca (błąd → bryła zastępcza), więc `ready` domyka się
   // też przy nieudanym pobraniu — ekran ładowania nie zawiśnie.
-  const ready = loadPlaneModel(group, placeholder, refs, spec);
+  const ready = loadPlaneModel(group, placeholder, refs, type in MODEL_SPECS ? type : DEFAULT_PLANE_TYPE);
 
   // Bieżące obroty śmigła [obr./s] — dochodzą do celu z bezwładnością (PROP_SPIN_TAU_S),
   // żeby zestrzelony silnik wytracał obroty płynnie, a nie zatrzymywał się skokowo.
@@ -240,6 +296,27 @@ export function createPlaneMesh(type: PlaneType): PlaneModel {
         (currentRevPerS - PROP_BLUR_START_REV_S) / (PROP_BLUR_FULL_REV_S - PROP_BLUR_START_REV_S),
       );
       refs.prop.update(currentRevPerS * TAU * dtS, blur, dtS);
+    },
+    setDamage(levels) {
+      const { damage } = refs;
+      if (!damage) return [];
+      const before = WING_SIDES.filter((s) => damage.isTorn(s));
+      damage.setLevels(levels);
+      return WING_SIDES.filter((s) => damage.isTorn(s) && !before.includes(s));
+    },
+    looseWing: (side) => refs.damage?.looseWing(side) ?? null,
+    isWingTorn: (side) => refs.damage?.isTorn(side) ?? false,
+    showWreck() {
+      if (refs.damage?.showWreck()) return true;
+      charPlaneMesh(group); // bez modelu wraku zostaje zwęglony cały samolot
+      return false;
+    },
+    hideWreck() {
+      refs.damage?.restore();
+      restorePlaneMesh(group);
+    },
+    get wingTips() {
+      return refs.wingTips;
     },
   };
 }

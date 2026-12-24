@@ -1,50 +1,20 @@
-import {
-  AdditiveBlending,
-  BufferAttribute,
-  BufferGeometry,
-  Color,
-  NormalBlending,
-  Points,
-  PointsMaterial,
-  Scene,
-  Vector3,
-} from 'three';
+import { Vector3 } from 'three';
+import { type EffectSprites, screenColor, type SpriteLook } from './effect-sprites';
 
-// Smuga dymu. Każdy „kłąb" to mała chmura punktów rzucana co interwał w bieżącej
-// pozycji samolotu; maszyna ucieka do przodu, kłęby zostają w tyle i razem rysują
-// smugę. Kłąb unosi się lekko, rośnie i gaśnie. Integracja na CPU jak w explosion.ts;
-// Math.random OK — czysty efekt wizualny, nie symulacja.
-//
-// Intensywność i barwa zależą od stanu maszyny (caller dobiera profil): trafiony, ale
-// żywy samolot dymi tym mocniej i ciemniej, im mniej HP (biały → szary → ciemnoszary),
-// a spadający wrak ciągnie gęstą, niemal czarną smugę. Caller decyduje, KIEDY emitować
-// i z jakim profilem; tu żyją tylko parametry wyglądu i integracja.
+// Smugi dymu i ognia uszkodzonych maszyn. Każdy kłąb to jeden sprite z atlasu, zostawiany na torze lotu;
+// maszyna ucieka do przodu, a kłęby razem rysują smugę. Intensywność i barwa zależą od stanu maszyny: żywa dymi tym
+// mocniej i ciemniej, im mniej ma HP (biały → szary → ciemnoszary), spadający wrak ciągnie czarną smugę.
+// Caller decyduje, KIEDY i z jakim profilem emitować.
 
-/** Parametry wyglądu pojedynczego poziomu dymu (od lekkiego, białego, po czarny wrak). */
-export interface SmokeProfile {
-  /** Liczba cząstek w kłębie. */
-  particlesPerPuff: number;
-  /** Czas życia kłębu [s]. */
-  lifetimeS: number;
-  /** Początkowy promień rozrzutu cząstek kłębu [m]. */
+/** Wygląd i ruch kłębu. */
+export interface SmokeProfile extends SpriteLook {
+  /** Rozrzut miejsca pojawienia się [m]. */
   spawnRadiusM: number;
-  /** Wyporność dymu (unosi się) [m/s]. */
+  /** Wyporność [m/s] i losowy rozrzut prędkości wokół niej. */
   riseSpeedMs: number;
-  /** Losowy rozrzut prędkości wokół wyporności [m/s]. */
   spreadSpeedMs: number;
-  /** Rozmiar punktu na starcie i końcu życia [px] — dym pęcznieje, rozrzedzając się. */
-  sizeStart: number;
-  sizeEnd: number;
-  /** Krycie u progu życia — gaśnie do 0. */
-  opacityStart: number;
-  /** Barwa świeżego dymu i rozrzedzonego (lerp po czasie życia). */
-  colorStart: Color;
-  colorEnd: Color;
-  /**
-   * Mieszanie addytywne zamiast normalnego — dla OGNIA (jasne, świecące języki rozjaśniają tło).
-   * Dym zostaje na NormalBlending (bywa ciemny → addytywne by go rozjaśniło). Domyślnie false.
-   */
-  additive?: boolean;
+  /** Jaka część prędkości źródła przechodzi na kłąb: płomień trzyma się silnika, dym zostaje w tyle. */
+  carry?: number;
 }
 
 /** Poziom dymu = wygląd (profil) + częstość emisji kłębów. */
@@ -56,113 +26,105 @@ export interface SmokeTier {
 
 // --- Profile poziomów (rosnąco wg powagi uszkodzeń) ---
 
-/** Lekkie uszkodzenia: cienka, jasna (biała) smużka. */
+/** Lekkie uszkodzenia: cienka, jasna smużka. */
 const LIGHT_PROFILE: SmokeProfile = {
-  particlesPerPuff: 4,
-  lifetimeS: 0.9,
-  spawnRadiusM: 0.5,
-  riseSpeedMs: 3,
-  spreadSpeedMs: 1.2,
-  sizeStart: 3,
-  sizeEnd: 7,
-  opacityStart: 0.3,
-  colorStart: new Color(0xd8d8d8), // jasny, niemal biały
-  colorEnd: new Color(0xf2f2f2), // blaknie do bieli i znika
+  clip: 'smoke',
+  lifetimeS: 1.1,
+  spawnRadiusM: 0.15,
+  riseSpeedMs: 1,
+  spreadSpeedMs: 0.6,
+  sizeStartM: 1.3,
+  sizeEndM: 4,
+  opacity: 0.3,
+  colorStart: screenColor(0xe4e4e4),
+  colorEnd: screenColor(0xffffff),
 };
 
 /** Średnie uszkodzenia: wyraźniejszy, szary dym. */
 const MEDIUM_PROFILE: SmokeProfile = {
-  particlesPerPuff: 6,
-  lifetimeS: 1.2,
-  spawnRadiusM: 0.7,
-  riseSpeedMs: 3.5,
-  spreadSpeedMs: 1.8,
-  sizeStart: 4,
-  sizeEnd: 10,
-  opacityStart: 0.45,
-  colorStart: new Color(0x808080), // średnia szarość
-  colorEnd: new Color(0xb4b4b4),
+  clip: 'smoke',
+  lifetimeS: 1.6,
+  spawnRadiusM: 0.2,
+  riseSpeedMs: 1.2,
+  spreadSpeedMs: 0.8,
+  sizeStartM: 1.7,
+  sizeEndM: 6,
+  opacity: 0.5,
+  colorStart: screenColor(0x858585),
+  colorEnd: screenColor(0xc0c0c0),
 };
 
 /** Ciężkie uszkodzenia: gęsty, ciemnoszary dym (krok przed czernią wraku). */
 const HEAVY_PROFILE: SmokeProfile = {
-  particlesPerPuff: 8,
-  lifetimeS: 1.5,
-  spawnRadiusM: 0.95,
-  riseSpeedMs: 4,
-  spreadSpeedMs: 2.4,
-  sizeStart: 4.5,
-  sizeEnd: 13,
-  opacityStart: 0.6,
-  colorStart: new Color(0x3a3a3a), // ciemna szarość
-  colorEnd: new Color(0x707070),
+  clip: 'smoke',
+  lifetimeS: 2.2,
+  spawnRadiusM: 0.3,
+  riseSpeedMs: 1.6,
+  spreadSpeedMs: 1.1,
+  sizeStartM: 2.1,
+  sizeEndM: 8.5,
+  opacity: 0.7,
+  colorStart: screenColor(0x3c3a38),
+  colorEnd: screenColor(0x808080),
 };
 
 /** Wrak po zestrzeleniu: najgęstsza, niemal czarna smuga. */
 const WRECK_PROFILE: SmokeProfile = {
-  particlesPerPuff: 10,
-  lifetimeS: 1.8,
-  spawnRadiusM: 1.2,
-  riseSpeedMs: 4,
-  spreadSpeedMs: 3,
-  sizeStart: 5,
-  sizeEnd: 16,
-  opacityStart: 0.75,
-  colorStart: new Color(0x161616), // świeży, niemal czarny
-  colorEnd: new Color(0x5a5a5a), // rozrzedzony, szary
+  clip: 'smoke',
+  lifetimeS: 3.2,
+  spawnRadiusM: 0.4,
+  riseSpeedMs: 2,
+  spreadSpeedMs: 1.3,
+  sizeStartM: 3.2,
+  sizeEndM: 12,
+  opacity: 0.88,
+  colorStart: screenColor(0x1d1b1a),
+  colorEnd: screenColor(0x5c5a58),
 };
 
 /** Spadający wrak: gęsta, ciągła czarna smuga. */
-export const WRECK_TIER: SmokeTier = { profile: WRECK_PROFILE, intervalS: 0.05 };
+export const WRECK_TIER: SmokeTier = { profile: WRECK_PROFILE, intervalS: 0.024 };
 
-/**
- * Zwęglony wrak leżący na lądzie po uderzeniu — „lekko dymi": rzadka, cienka, ciemna
- * smużka unosząca się ze szczątków (dłużej żyjące kłęby niż przy spadającym wraku, ale
- * dużo rzadziej emitowane → kolumna dymu zamiast gęstej smugi). Emitowany aż do końca meczu.
- */
+/** Wrak leżący na lądzie: cienka kolumna ciemnego dymu, do końca meczu. */
 const GROUND_FIRE_PROFILE: SmokeProfile = {
-  particlesPerPuff: 5,
-  lifetimeS: 2.2,
-  spawnRadiusM: 0.9,
-  riseSpeedMs: 4.5,
-  spreadSpeedMs: 1.4,
-  sizeStart: 4,
-  sizeEnd: 14,
-  opacityStart: 0.4,
-  colorStart: new Color(0x242424), // ciemny dym palącego się płatowca
-  colorEnd: new Color(0x707070), // rozrzedza się do szarości i znika
+  clip: 'smoke',
+  lifetimeS: 5,
+  spawnRadiusM: 0.6,
+  riseSpeedMs: 5,
+  spreadSpeedMs: 0.9,
+  sizeStartM: 2,
+  sizeEndM: 11,
+  opacity: 0.6,
+  colorStart: screenColor(0x2a2826),
+  colorEnd: screenColor(0x848280),
 };
-
-/** Lekki, stały dym zwęglonego wraku na lądzie (rzadki interwał → cienka kolumna). */
-export const GROUND_FIRE_TIER: SmokeTier = { profile: GROUND_FIRE_PROFILE, intervalS: 0.2 };
+export const GROUND_FIRE_TIER: SmokeTier = { profile: GROUND_FIRE_PROFILE, intervalS: 0.28 };
 
 /**
- * Pożar płatowca (faza 22 cz.4): krótkie, jasne, ADDYTYWNE języki ognia migoczące u źródła
- * (silnik / urwana końcówka). Kurczą się i gasną szybko (sizeEnd<sizeStart), więc kolejne kłęby
- * czytają się jako trzepoczący płomień, a nie kula dymu. Towarzyszy mu ciężki, czarny dym (caller
- * podbija poziom dymu kadłuba przy pożarze). Współdzieli budżet MAX_PUFFS — bez nieograniczonego
- * narastania (w odróżnieniu od ponawianych wybuchów Explosions, które nie mają limitu).
+ * Pożar płatowca (faza 22 cz.4): krótkie języki ognia u źródła (silnik / urwana końcówka). Towarzyszy mu ciężki,
+ * czarny dym (caller podbija poziom dymu kadłuba przy pożarze).
  */
 const FIRE_PROFILE: SmokeProfile = {
-  particlesPerPuff: 6,
-  lifetimeS: 0.45,
-  spawnRadiusM: 0.5,
-  riseSpeedMs: 6,
-  spreadSpeedMs: 2.4,
-  sizeStart: 8,
-  sizeEnd: 2, // płomień kurczy się i gaśnie, zamiast pęcznieć jak dym
-  opacityStart: 0.9,
-  colorStart: new Color(0xffd070), // jasny, żółto-pomarańczowy rdzeń
-  colorEnd: new Color(0xc02808), // ciemnieje do czerwieni i gaśnie
-  additive: true,
+  clip: 'fire',
+  lifetimeS: 0.32,
+  spawnRadiusM: 0.25,
+  riseSpeedMs: 1.5,
+  spreadSpeedMs: 1.5,
+  sizeStartM: 2.4,
+  sizeEndM: 3.6,
+  opacity: 1,
+  colorStart: screenColor(0xffffff),
+  colorEnd: screenColor(0xffa070),
+  glow: 0.65,
+  carry: 0.9,
+  dragPerS: 0,
 };
+/** Ogień u źródła — gęsto emitowane, krótkie języki. */
+export const FIRE_TIER: SmokeTier = { profile: FIRE_PROFILE, intervalS: 0.03 };
 
-/** Ogień u źródła (silnik / urwana końcówka skrzydła) — gęsto emitowane, krótkie języki. */
-export const FIRE_TIER: SmokeTier = { profile: FIRE_PROFILE, intervalS: 0.05 };
-
-const LIGHT_TIER: SmokeTier = { profile: LIGHT_PROFILE, intervalS: 0.16 };
-const MEDIUM_TIER: SmokeTier = { profile: MEDIUM_PROFILE, intervalS: 0.11 };
-const HEAVY_TIER: SmokeTier = { profile: HEAVY_PROFILE, intervalS: 0.07 };
+const LIGHT_TIER: SmokeTier = { profile: LIGHT_PROFILE, intervalS: 0.024 };
+const MEDIUM_TIER: SmokeTier = { profile: MEDIUM_PROFILE, intervalS: 0.024 };
+const HEAVY_TIER: SmokeTier = { profile: HEAVY_PROFILE, intervalS: 0.024 };
 
 /** Poziom dymu (0..3) → profil żywej, trafionej maszyny; 0 = brak dymu. Wrak ('dying') używa
  *  osobnego WRECK_TIER. Indeks = poziom (HP albo strefy), wspólny dla wszystkich źródeł. */
@@ -213,100 +175,53 @@ export function zoneSmokeTier(level: number): SmokeTier | null {
   return l >= 2 ? (LIVING_TIERS[l] ?? null) : null;
 }
 
-/** Maksymalna liczba żywych kłębów (wszystkie maszyny) — twardy budżet draw calls. */
-const MAX_PUFFS = 260;
+const scratchPos = new Vector3();
+const scratchVel = new Vector3();
+const jitter = (k: number): number => (Math.random() * 2 - 1) * k;
 
-interface Puff {
-  points: Points<BufferGeometry, PointsMaterial>;
-  velocities: Float32Array;
-  ageS: number;
-  /** Profil użyty przy emisji — steruje starzeniem (rozmiar/krycie/barwa). */
-  profile: SmokeProfile;
+/** Rzuca jeden kłąb danego profilu w punkcie. */
+export function emitPuff(sprites: EffectSprites, positionM: Vector3, profile: SmokeProfile, sourceVelocity?: Vector3): void {
+  const r = profile.spawnRadiusM;
+  const v = profile.spreadSpeedMs;
+  scratchPos.set(jitter(r), jitter(r), jitter(r)).add(positionM);
+  scratchVel.set(jitter(v), profile.riseSpeedMs + jitter(v), jitter(v));
+  if (sourceVelocity && profile.carry) scratchVel.addScaledVector(sourceVelocity, profile.carry);
+  sprites.spawn(profile, scratchPos, scratchVel);
 }
 
-export class SmokeTrails {
-  private readonly scene: Scene;
-  private readonly puffs: Puff[] = [];
+/** Skok pozycji większy niż to [m] w jednej klatce = teleport (zawinięcie świata), nie lot. */
+const TELEPORT_M = 200;
 
-  constructor(scene: Scene) {
-    this.scene = scene;
-  }
+/**
+ * Jedno źródło dymu: dawkuje kłęby do interwału poziomu i rozkłada je równo wzdłuż toru między klatkami,
+ * żeby smuga była ciągła także przy małej liczbie fps.
+ */
+export class SmokeEmitter {
+  private debtS = 0;
+  private hasLast = false;
+  private readonly last = new Vector3();
+  private readonly at = new Vector3();
+  private readonly velocity = new Vector3();
 
-  /** Rzuca jeden kłąb dymu danego profilu w punkcie. Caller dawkuje częstotliwość. */
-  emit(positionM: Vector3, profile: SmokeProfile): void {
-    if (this.puffs.length >= MAX_PUFFS) this.recycleOldest();
-    const n = profile.particlesPerPuff;
-    const positions = new Float32Array(n * 3);
-    const velocities = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const i3 = i * 3;
-      positions[i3] = positionM.x + (Math.random() * 2 - 1) * profile.spawnRadiusM;
-      positions[i3 + 1] = positionM.y + (Math.random() * 2 - 1) * profile.spawnRadiusM;
-      positions[i3 + 2] = positionM.z + (Math.random() * 2 - 1) * profile.spawnRadiusM;
-      velocities[i3] = (Math.random() * 2 - 1) * profile.spreadSpeedMs;
-      velocities[i3 + 1] = profile.riseSpeedMs + (Math.random() * 2 - 1) * profile.spreadSpeedMs;
-      velocities[i3 + 2] = (Math.random() * 2 - 1) * profile.spreadSpeedMs;
+  /** `density` < 1 rozrzedza dym (preset niski); `tier` null = źródło nie dymi. */
+  update(sprites: EffectSprites, tier: SmokeTier | null, pos: Vector3, dtS: number, density = 1): void {
+    if (tier === null) {
+      this.debtS = 0;
+      this.hasLast = false;
+      return;
     }
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(positions, 3));
-    const material = new PointsMaterial({
-      color: profile.colorStart.clone(),
-      size: profile.sizeStart,
-      transparent: true,
-      opacity: profile.opacityStart,
-      // dym bywa CIEMNY → NormalBlending (addytywne by go rozjaśniło); ogień jest jasny → addytywne
-      blending: profile.additive ? AdditiveBlending : NormalBlending,
-      depthWrite: false,
-      toneMapped: !profile.additive, // ogień świeci sam — tone mapping by go przygasił
-    });
-    const points = new Points(geometry, material);
-    points.frustumCulled = false; // chmura rozłazi się szybciej niż bounding sphere
-    this.scene.add(points);
-    this.puffs.push({ points, velocities, ageS: 0, profile });
-  }
-
-  /** Natychmiast usuwa wszystkie żywe kłęby dymu (reset meczu / reconnect — bez artefaktów). */
-  clear(): void {
-    for (let p = this.puffs.length - 1; p >= 0; p--) this.disposePuff(p);
-  }
-
-  update(dtS: number): void {
-    for (let p = this.puffs.length - 1; p >= 0; p--) {
-      const puff = this.puffs[p];
-      if (puff === undefined) continue; // nieosiągalne — strict indexed access
-      const prof = puff.profile;
-      puff.ageS += dtS;
-      if (puff.ageS >= prof.lifetimeS) {
-        this.disposePuff(p);
-        continue;
-      }
-      const positionAttr = puff.points.geometry.getAttribute('position') as BufferAttribute;
-      const positions = positionAttr.array as Float32Array;
-      const velocities = puff.velocities;
-      for (let i = 0; i < positions.length; i += 3) {
-        positions[i] = (positions[i] ?? 0) + (velocities[i] ?? 0) * dtS;
-        positions[i + 1] = (positions[i + 1] ?? 0) + (velocities[i + 1] ?? 0) * dtS;
-        positions[i + 2] = (positions[i + 2] ?? 0) + (velocities[i + 2] ?? 0) * dtS;
-      }
-      positionAttr.needsUpdate = true;
-      const life01 = puff.ageS / prof.lifetimeS;
-      const mat = puff.points.material;
-      mat.size = prof.sizeStart + (prof.sizeEnd - prof.sizeStart) * life01;
-      mat.opacity = prof.opacityStart * (1 - life01); // liniowe gaśnięcie do zera
-      mat.color.copy(prof.colorStart).lerp(prof.colorEnd, life01);
+    const interval = tier.intervalS / density;
+    const moving = this.hasLast && dtS > 0 && this.last.distanceTo(pos) < TELEPORT_M;
+    this.velocity.set(0, 0, 0);
+    if (moving) this.velocity.subVectors(pos, this.last).divideScalar(dtS);
+    this.debtS += dtS;
+    while (this.debtS >= interval) {
+      this.debtS -= interval; // tyle sekund temu powinien był powstać ten kłąb
+      this.at.copy(pos);
+      if (moving) this.at.lerp(this.last, Math.min(1, this.debtS / dtS));
+      emitPuff(sprites, this.at, tier.profile, this.velocity);
     }
-  }
-
-  private recycleOldest(): void {
-    if (this.puffs.length > 0) this.disposePuff(0);
-  }
-
-  private disposePuff(index: number): void {
-    const puff = this.puffs[index];
-    if (puff === undefined) return;
-    this.scene.remove(puff.points);
-    puff.points.geometry.dispose();
-    puff.points.material.dispose();
-    this.puffs.splice(index, 1);
+    this.last.copy(pos);
+    this.hasLast = true;
   }
 }
