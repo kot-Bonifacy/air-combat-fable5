@@ -85,7 +85,7 @@ pozycje i krycie bez zmian). Czas klatki bez zmian, w chmurach krótszy. Zrzuty 
 ⏳ user: ocena w locie (piana w ruchu).
 **G6 (obiekty na ziemi, 2026-12-24, 908 testów zielonych, sam front):** stanowiska AA z obrotową lafetą, strzelcem i wrakiem
 (`aa_gun.py`, `emplacement-mesh.ts`), stoją na RYSOWANYM terenie (drugie było zakopane na 2,4 m); lotnisko polowe na plaży, port na nabrzeżu
-w zatoce, latarnia i skały (`ground.py`, `ground-objects.ts`; 39,2 tys. trójkątów, 10 draw calli, bez kolizji). Koszt do 1,5 ms na Radeonie
+w zatoce, latarnia i skały (`ground.py`, `ground-objects.ts`; 39,5 tys. trójkątów, 10 draw calli, bez kolizji; pas 1200 m). Koszt do 1,6 ms na Radeonie
 z procesora. Po zmianie terenu puścić `ground.py` (pilnuje test skrótu). ⏳ user: akceptacja zrzutów G6, ocena w locie i 60 fps na laptopie.
 **To był ostatni etap grafiki v2.**
 

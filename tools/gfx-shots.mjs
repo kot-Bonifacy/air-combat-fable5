@@ -349,7 +349,7 @@ const SHOTS = {
   aawrak: { ...VIEW, aa: [0, [0.5, 0.45, 0.6], true], cam: [7, 5, 9], look: [0, -1, 0] },
   aadaleko: { ...VIEW, aa: [0, [0.5, 0.45, 0.6]], cam: [170, 70, 190], look: [0, 0, 0] },
   lotnisko: { ...VIEW, world: true, cam: [260, 95, -3640], look: [40, 0, -3400] },
-  pas: { ...VIEW, world: true, cam: [470, 40, -3495], look: [60, 0, -3470] },
+  pas: { ...VIEW, world: true, cam: [770, 45, -3425], look: [60, 0, -3470] },
   hangary: { ...VIEW, world: true, cam: [70, 26, -3440], look: [112, 12, -3390] },
   lotniskogora: { ...VIEW, world: true, cam: [-200, 520, -4100], look: [40, 0, -3430] },
   port: { ...VIEW, world: true, cam: [560, 45, 2440], look: [655, 6, 2285] },

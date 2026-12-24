@@ -559,9 +559,9 @@ Decyzje i pułapki:
 | Kryterium | Wynik |
 | --------- | ----- |
 | Nic nie wisi ani nie tonie | ✅ test sprawdza oparcie każdego obiektu stojącego na gruncie i każdej skały względem rysowanych trójkątów terenu |
-| Dekoracje ≤ 40 tys. trójkątów i ≤ 15 draw calli | ✅ 39,2 tys. i 10 (lotnisko, port, latarnia, 4 grupy skał, 3 nakładki na grunt) |
+| Dekoracje ≤ 40 tys. trójkątów i ≤ 15 draw calli | ✅ 39,5 tys. i 10 (lotnisko, port, latarnia, 4 grupy skał, 3 nakładki na grunt) |
 | Stanowisko AA ≤ 6 tys. / ≤ 800 trójkątów, plik ≤ 0,7 MB | ✅ 4 919 / 362, 0,50 MB; zniszczone 4 043 / 330 |
-| Budżet całej sceny (§4) | ✅ najgęstsze miejsce z 8 samolotami, preset wysoki: 545 tys. trójkątów, 63 draw calle; modele i tekstury 13,8 MB |
+| Budżet całej sceny (§4) | ✅ najgęstsze miejsce z 8 samolotami, preset wysoki: 545 tys. trójkątów, 63 draw calle; modele i tekstury 14,0 MB |
 | Lufy w kierunku ognia | ✅ sprawdzone w meczu z podmienionym krokiem serwera: kąty zgodne co do 0,001 rad, zniszczone zamienia się we wrak |
 | Brzeg bez migotania | ✅ 0–4 px na klatkę, jak w G0 |
 | Akceptacja zrzutów | ⏳ user |
@@ -570,13 +570,14 @@ Czas klatki na Radeonie z procesora, 1080p, 1 bot, bez obiektów naziemnych → 
 
 | Ujęcie | niski | średni |
 | ------ | ----- | ------ |
-| całe lotnisko | 5,7 → 6,2 ms | 9,4 → 9,7 |
-| lotnisko z bliska | 5,9 → 7,4 ms | 9,5 → 10,7 |
+| całe lotnisko | 5,9 → 6,5 ms | 9,6 → 10,1 |
+| lotnisko z bliska | 5,9 → 7,5 ms | 9,7 → 11,1 |
+| wzdłuż pasa startowego | 5,7 → 6,4 ms | 9,8 → 10,2 |
 | port nisko nad wodą | 5,7 → 6,5 ms | 9,0 → 9,6 |
 | przy stanowisku AA | 4,4 → 4,7 ms | 5,4 → 5,9 |
 | najgęstsze miejsce lasu | 10,0 → 10,1 ms | 16,2 → 16,2 |
 
-Do pobrania dochodzi 2,0 MB.
+Do pobrania dochodzi 2,2 MB.
 
 Jak powstają pliki (oba skrypty naraz ok. 30 s; `-- --preview <katalog>` zapisuje podglądy):
 - `tools/blender/aa_gun.py`: stanowisko. `tools/blender/ground.py`: ozdoby, ustawione na heightmapie z kodu gry.
@@ -588,6 +589,7 @@ Decyzje i pułapki:
   o tyle samo niższego; sfera trafień (5 m) nadal obejmuje działo.
 - **Na wysokości 2,6 m leży oś podniesienia luf, a nie wylot.** Dzięki temu smugacze lecą wzdłuż luf w każdym kierunku;
   zaczynają się 1,3 m dalej, przy wylocie.
+- **Pas startowy ma 1200 m** (pierwsza wersja 640 m, wydłużony na życzenie usera).
 - **Port stoi na kamiennym nabrzeżu**, bo brzeg zatoki jest wszędzie stromy. Domy na stoku mają podmurówki.
 - **Pas startowy, ścieżki i cienie to nakładki na grunt** wycięte z trójkątów terenu i przysunięte do kamery o 0,2 % odległości,
   więc nie migoczą, a na ekranie stoją w miejscu.

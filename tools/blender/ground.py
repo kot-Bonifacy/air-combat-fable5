@@ -590,7 +590,7 @@ class Site:
 
 
 field = Site("airfield", 60, -3470, -86)  # +Y ku morzu, pas wzdłuż X
-RUNWAY = (320, 21)  # połowy długości i szerokości
+RUNWAY = (600, 21)  # połowy długości i szerokości
 for x, yaw in ((-58, 3), (-34, -2)):
     field.put("hangar", x, -82, yaw + 180)
 field.put("tower", 6, -58, 180)
@@ -612,9 +612,9 @@ for x, y, yaw in ((-96, -72, 0), (-93, -70, 40), (-99, -70, 75), (-90, -73, 10),
     field.put("drums", x, y, yaw)
 for x, y, yaw in ((-24, -74, 10), (-21, -76, 50), (14, -70, 0), (50, -72, 25), (-162, -50, 70), (184, -48, 15), (-104, -76, 30)):
     field.put("crates", x, y, yaw)
-for i in range(9):
+for i in range(17):
     for side in (-1, 1):
-        field.put("marker", -300 + 75 * i, side * (RUNWAY[1] + 3), 0, tint=1)
+        field.put("marker", (i / 8 - 1) * (RUNWAY[0] - 20), side * (RUNWAY[1] + 3), 0, tint=1)
 
 QUAY_Z = 2.2
 QUAY_Y1 = 24
@@ -830,10 +830,10 @@ def fade_edges(a, m):
     return a
 
 
-# atlas nakładek 2048 × 1024: u góry lotnisko, na dole port i latarnia
-DW, DH = 2048, 1024
+# atlas nakładek 4096 × 1024: u góry lotnisko, na dole port i latarnia
+DW, DH = 4096, 1024
 decal = np.zeros((DH, DW, 4), np.float32)
-FIELD_RECT, FIELD_PX = (-345.0, -112.0, 345.0, 44.0), (2048, 463)
+FIELD_RECT, FIELD_PX = (-625.0, -112.0, 625.0, 44.0), (4096, 500)
 PORT_RECT, PORT_PX = (-60.0, -70.0, 70.0, 24.0), (720, 520)
 CAPE_RECT, CAPE_PX = (-40.0, -20.0, 40.0, 40.0), (680, 510)
 uv = lambda x, y, size: ((x / DW, y / DH), ((x + size[0]) / DW, (y + size[1]) / DH))
@@ -877,7 +877,7 @@ wide = gk.value_noise(X.shape, 170, rng)
 edge = lambda d, soft: smoothstep(-soft, soft, d + (rough - 0.5) * 6)
 strip = np.minimum(edge(RUNWAY[1] - np.abs(Y), 1.4), edge(RUNWAY[0] - np.abs(X), 4))
 TAXI = [
-    [(-250, 0), (-228, -30), (-190, -38), (-150, -38), (-100, -44), (-46, -52), (6, -44), (60, -44), (128, -38), (172, -38), (222, -30), (250, 0)],
+    [(-530, 0), (-505, -30), (-460, -38), (-190, -38), (-150, -38), (-100, -44), (-46, -52), (6, -44), (60, -44), (128, -38), (172, -38), (460, -38), (505, -30), (530, 0)],
     [(-190, -38), (-190, -60)], [(-150, -38), (-150, -60)], [(128, -38), (128, -60)], [(172, -38), (172, -60)], [(-46, -52), (-46, -4)],
 ]
 taxi = np.maximum.reduce([road(X, Y, t, 5.5, rough) for t in TAXI])
@@ -888,8 +888,8 @@ cover = worn * (0.74 + 0.3 * rough)
 light_soil, dark_soil = np.array(srgb(178, 156, 118)), np.array(srgb(124, 104, 74))
 mix = np.clip(0.3 + 0.75 * (wide - 0.5) + 0.7 * (fine - 0.5), 0, 1)
 tracks = np.zeros(X.shape)
-for _ in range(26):  # ślady startów i lądowań: długie, prawie równoległe do osi
-    y, slope, a, b = rng.normal(0, 6), rng.normal(0, 0.012), rng.uniform(-300, 120), rng.uniform(120, 420)
+for _ in range(44):  # ślady startów i lądowań: długie, prawie równoległe do osi
+    y, slope, a, b = rng.normal(0, 6), rng.normal(0, 0.012), rng.uniform(-580, 250), rng.uniform(150, 600)
     line = y + slope * (X - a)
     on = smoothstep(a, a + 40, X) * (1 - smoothstep(a + b - 60, a + b, X))
     for w in (-0.95, 0.95):
@@ -902,7 +902,7 @@ for x, y in ((-58, -70), (-34, -70), (-190, -52), (-150, -52), (172, -52), (-100
 paint = light_soil * (1 - mix[..., None]) + dark_soil * mix[..., None]
 paint = paint * (1 - 0.42 * tracks - 0.6 * oil)[..., None]
 cross = np.zeros(X.shape)  # białe znaki progów pasa
-for x in (-300, 300):
+for x in (-RUNWAY[0] + 20, RUNWAY[0] - 20):
     for y in (-10, 0, 10):
         cross = np.maximum(cross, (np.abs(X - x) < 6) * (np.abs(Y - y) < 1.1) * (0.6 + 0.4 * fine))
 paint = paint * (1 - cross[..., None]) + np.array(srgb(222, 216, 198)) * cross[..., None]
