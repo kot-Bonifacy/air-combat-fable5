@@ -78,7 +78,11 @@ snapshotu, końcówka skrzydła odpada przy poziomie 3, złamany spalony wrak na
 (jeden draw call), odłamki, smugi pary przy dużym G. Skrypty `tools/blender/damage.py` i `effects.py`. 8 wybuchów naraz: 6,0 ms na
 Radeonie z procesora (preset niski). Przy okazji naprawione sortowanie obiektów przy odwróconej głębi (`depth-sort.ts`, błąd od G0).
 Zrzuty zaakceptowane przez usera („Wynik G5”); ⏳ user: playtest (próg smug pary 3,6 G, gęstość dymu wraku).
-**NASTĘPNE ETAPY: G4** (wyspa i chmury) i **G6** (obiekty na ziemi), kolejność dowolna.
+**G4 (wyspa i chmury, 2026-12-24, 893 testy zielone, sam front):** światło wyspy wypieczone w Blenderze (`island_light.py`:
+cień góry, żłobienia na zboczach; test skrótu pilnuje zgodności z terenem i `SUN_DIR`), drzewa w cieniu góry, piana i płycizna
+przy brzegu (`shore-map.ts`), chmury z atlasu renderowanego z 6 kierunków światła (`clouds.py`, `clouds.ts`, 130 → 2 draw calle;
+pozycje i krycie bez zmian). Czas klatki bez zmian, w chmurach krótszy. ⏳ user: akceptacja zrzutów („Wynik G4”) i ocena w locie.
+**NASTĘPNY ETAP: G6** (obiekty na ziemi), ostatni.
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym

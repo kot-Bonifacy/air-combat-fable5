@@ -2948,7 +2948,7 @@ renderer.setAnimationLoop(() => {
     if (gfxEffectsStaged) updateEffects(0); // czas stoi, ale sortowanie i wstęgi zależą od kamery ujęcia
   }
   const viewedId = (isSpectating() ? currentSpectateId() : null) ?? net?.localPlayerId ?? -1;
-  world.update(camera, meshes.get(viewedId)?.object.position ?? null);
+  world.update(camera, meshes.get(viewedId)?.object.position ?? null, effectSprites.center);
   updateConnOverlay();
   if (net) {
     overlay.update({

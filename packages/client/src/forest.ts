@@ -37,6 +37,7 @@ import {
   TREE_NAMES,
   treeLod,
 } from './forest-layout';
+import { sunVisibility } from './island-light';
 
 // Las (docs/grafika-v2-blender.md, etap G1). Modele i atlas impostorów buduje tools/blender/trees.py.
 // Rysowanie: po jednym meshu na (drzewo × LOD0/LOD1) i jeden wspólny na wszystkie impostory, czyli najwyżej 15
@@ -61,7 +62,9 @@ const CAMERA_JUMP_M = 60;
 const TILE_MARGIN_M = 42;
 /** Pień wchodzi w grunt [m], żeby na stoku nie wisiał od strony doliny. */
 const SINK_M = 0.6;
-const FLOATS_PER_INSTANCE = 8;
+/** Punkt drzewa nad gruntem [m], dla którego sprawdzamy, czy widzi słońce. */
+const SUN_PROBE_M = 8;
+const FLOATS_PER_INSTANCE = 9;
 
 export interface ForestLight {
   ambient: Color;
@@ -78,7 +81,7 @@ export interface Forest {
   setTreeCount(count: number): void;
 }
 
-/** Bufor instancji jednego mesha: (x, y, z, skala) i (cos, sin obrotu, jasność, numer drzewa). */
+/** Bufor instancji jednego mesha: (x, y, z, skala), (cos, sin obrotu, jasność, numer drzewa) i słońce ponad górą. */
 interface Batch {
   mesh: Mesh;
   geometry: InstancedBufferGeometry;
@@ -89,12 +92,13 @@ interface Batch {
 
 const FRAGMENT_LIGHT = /* glsl */ `
   uniform vec3 ambientColor, sunColor, sunDir;
+  varying float vSun; // 0 = drzewo w cieniu góry
   vec3 lit(vec3 albedo, vec3 n, vec3 toCamera) {
     float d = dot(n, sunDir);
     // liście przepuszczają światło: łagodne przejście w cień i poświata pod słońce
     float sun = max(d * 0.8 + 0.2, 0.0) + 0.25 * pow(max(-dot(toCamera, sunDir), 0.0), 3.0);
-    vec3 sky = ambientColor * (0.75 + 0.35 * n.y);
-    return albedo * (sky + sunColor * sun);
+    vec3 sky = ambientColor * (0.75 + 0.35 * n.y) * (1.35 - 0.35 * vSun); // odbite światło w cieniu, jak na gruncie
+    return albedo * (sky + sunColor * sun * vSun);
   }
 `;
 
@@ -137,12 +141,15 @@ function treeMaterial(map: Texture, light: ForestLight): ShaderMaterial {
       #include <fog_pars_vertex>
       #include <logdepthbuf_pars_vertex>
       attribute vec4 iPlace, iLook;
+      attribute float iSun;
+      varying float vSun;
       varying vec2 vUv;
       varying vec3 vN, vTint, vToCamera;
       vec3 turn(vec3 v) { return vec3(v.x * iLook.x + v.z * iLook.y, v.y, v.z * iLook.x - v.x * iLook.y); }
       void main() {
         vec3 world = turn(position) * iPlace.w + iPlace.xyz;
         vUv = uv;
+        vSun = iSun;
         vN = turn(normal);
         vTint = color.rgb * iLook.z;
         vToCamera = cameraPosition - world;
@@ -200,6 +207,8 @@ function impostorMaterial(
       #include <fog_pars_vertex>
       #include <logdepthbuf_pars_vertex>
       attribute vec4 iPlace, iLook;
+      attribute float iSun;
+      varying float vSun;
       uniform vec2 uFrames[${n}];
       varying vec2 vUv;
       varying vec3 vToCamera;
@@ -226,6 +235,7 @@ function impostorMaterial(
         vToCamera = d;
         vTint = vec3(iLook.z);
         vTurn = iLook.xy;
+        vSun = iSun;
         vec4 mvPosition = viewMatrix * vec4(world, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <logdepthbuf_vertex>
@@ -287,6 +297,7 @@ function resizeBatch(batch: Batch, capacity: number): void {
   Object.assign(batch, instanceBuffer(capacity));
   batch.geometry.setAttribute('iPlace', new InterleavedBufferAttribute(batch.buffer, 4, 0));
   batch.geometry.setAttribute('iLook', new InterleavedBufferAttribute(batch.buffer, 4, 4));
+  batch.geometry.setAttribute('iSun', new InterleavedBufferAttribute(batch.buffer, 1, 8));
 }
 
 /** Zwraca [LOD0…, LOD1…, impostory]: indeks = lod · liczba gatunków + gatunek, ostatni = impostory. */
@@ -345,6 +356,7 @@ export function createForest(
   let trees: Tree[] = [];
   let tiles: Tile[] = [];
   let lods = new Uint8Array(0);
+  let sun = new Float32Array(0);
   let inView: boolean[] = [];
   let batches: Batch[] = []; // puste do wczytania modeli
   let dirty = true;
@@ -372,6 +384,7 @@ export function createForest(
     trees = plantForest(terrain, count);
     tiles = tileForest(trees, TILE_MARGIN_M);
     lods = new Uint8Array(trees.length).fill(2);
+    sun = Float32Array.from(trees, (t) => sunVisibility(terrain, t.x, t.y + SUN_PROBE_M, t.z));
     inView = tiles.map(() => false);
     paintForestShadow(trees, light.sunDir.x, light.sunDir.z, shadowPx);
     shadow.needsUpdate = true;
@@ -411,6 +424,7 @@ export function createForest(
         b.data[o + 5] = Math.sin(t.rotY);
         b.data[o + 6] = t.tint;
         b.data[o + 7] = t.kind;
+        b.data[o + 8] = sun[k]!;
       }
     });
     for (const b of batches) {

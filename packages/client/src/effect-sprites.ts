@@ -108,6 +108,11 @@ export class EffectSprites {
     return this.sprites.length;
   }
 
+  /** Środek widocznych kłębów (po nim three układa kolejność rysowania) albo null, gdy nic nie widać. */
+  get center(): Vector3 | null {
+    return this.mesh.visible ? this.mesh.position : null;
+  }
+
   /** Dodaje sprite; `delayS` opóźnia pojawienie się. Pełna pula oddaje miejsce najstarszego. */
   spawn(look: SpriteLook, position: Vector3, velocity: Vector3, delayS = 0, angle = Math.random() * Math.PI * 2): void {
     const s: Sprite =

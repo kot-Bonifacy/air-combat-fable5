@@ -326,6 +326,21 @@ const SHOTS = {
     cam: [2755, 0, 201],
     look: [1967, 0, -415],
   },
+  // --- G4: światło wyspy, brzeg i chmury (słońce stoi nad +X+Z)
+  wyspaslonce: { ...VIEW, world: true, cam: [3900, 700, 4300], look: [0, 300, 0] },
+  wyspabok: { ...VIEW, world: true, cam: [-4300, 700, 2200], look: [0, 300, 0] },
+  gorablisko: { ...VIEW, world: true, cam: [-1900, 900, -300], look: [0, 600, 100] },
+  dolina: { ...VIEW, world: true, cam: [-2400, 260, -1700], look: [-900, 260, -500] },
+  plaza: { ...VIEW, world: true, cam: [700, 60, -4150], look: [0, 0, -3500] },
+  plazagora: { ...VIEW, world: true, cam: [300, 500, -4500], look: [0, 0, -3500] },
+  zatoka: { ...VIEW, world: true, cam: [500, 420, 3700], look: [0, 0, 2400] },
+  brzegklif: { ...VIEW, world: true, cam: [3700, 120, 500], look: [2900, 20, -200] },
+  // w środku ławicy: chmury na całym ekranie, najgorszy przypadek dla karty
+  wchmurze: { ...VIEW, world: true, cam: [-5700, 704, -9500], look: [-4700, 740, -8800] },
+  chmury: { ...VIEW, world: true, cam: [-5000, 900, 3000], look: [-9000, 900, 4500] },
+  chmuryslonce: { ...VIEW, world: true, cam: [-3000, 900, -6000], look: [-1000, 1200, -2500] },
+  chmurygora: { ...VIEW, world: true, cam: [-5000, 2600, -5000], look: [0, 600, 0] },
+  chmuryspod: { ...VIEW, world: true, cam: [5200, 250, -3000], look: [7000, 900, -5000] },
   horyzont: {
     plane: [900, 420, -4600],
     noseYawDeg: 0,
@@ -367,7 +382,7 @@ async function applyShot(page, shot) {
       cam.y = Math.max(gfx.groundHeightM(cam.x, cam.z) + up, look.y + up * 0.5);
     }
     gfx.scene.traverse((o) => {
-      if (o.isSprite) o.visible = !s.horizon; // chmury zasłoniłyby linię horyzontu
+      if (o.isSprite || o.name.startsWith('clouds')) o.visible = !s.horizon; // chmury zasłoniłyby linię horyzontu
     });
     gfx.direct(() => {
       const mesh = gfx.localMesh();
@@ -516,7 +531,7 @@ const measureMs = (page) =>
     const noForest = median();
     const clouds = [];
     gfx.scene.traverse((o) => {
-      if (o.isSprite && o.visible) clouds.push(o);
+      if ((o.isSprite || o.name.startsWith('clouds')) && o.visible) clouds.push(o);
     });
     for (const o of clouds) o.visible = false;
     const noClouds = median();

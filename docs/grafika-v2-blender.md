@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
 **Status: G0, G2a–c (samoloty), G1 (las), G3 (cienie samolotów) i G5 (uszkodzenia i efekty) ukończone, zrzuty
-zaakceptowane przez usera (ostatnie 2026-12-24). Zostają G4 i G6.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+zaakceptowane przez usera (ostatnie 2026-12-24). G4 (wyspa i chmury) zrobione, zrzuty czekają na akceptację. Zostaje G6.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -434,7 +434,7 @@ Decyzje i pułapki:
 - **Liczniki `gfx-shots` obejmują teraz mapę cienia.** Three zeruje je dopiero po jej narysowaniu.
 - Preset zmieniony w trakcie meczu działa od razu, a mapa jest zwalniana z pamięci karty.
 
-### G4 — Wyspa i chmury
+### G4 — Wyspa i chmury (zrobione, czeka na akceptację zrzutów)
 
 1. Skrypt eksportuje heightmapę z `createTerrain()`, Blender wypieka światło bezpośrednie z cieniem góry i AO
    (2048², obszar ±4 320 m, 2 kanały). Shader terenu używa ich zamiast samego `dot(n, sunDir)`.
@@ -445,6 +445,48 @@ Decyzje i pułapki:
    i `coverRadiusM` bez zmian**, bo chmury przygaszają znacznik wroga.
 
 **Odbiór:** cień po stronie przeciwnej do słońca, `cloudCoverAt` bez zmian.
+
+#### Wynik G4 (2026-12-24)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Cień po stronie przeciwnej do słońca | ✅ wypiek zgodny w 98,9 % z niezależnym rachunkiem po heightmapie; strony pilnuje też test |
+| `cloudCoverAt` bez zmian | ✅ test porównuje pozycje, rozmiary i promienie 130 kłębów z liczbami sprzed zmiany |
+| Wypiek aktualny | ✅ test skrótu terenu i `SUN_DIR`; czerwony po zmianie jednego węzła o 1 m |
+| Brzeg bez migotania | ✅ 0–4 px na klatkę, jak w G0 (geometria; piany ten pomiar nie obejmuje) |
+| Budżet sceny | ✅ najgęstsze miejsce z 8 samolotami, preset wysoki: 529 tys. trójkątów, 67 draw calli (chmury 130 → 2) |
+| Akceptacja zrzutów | ⏳ user |
+
+Czas klatki na Radeonie z procesora, 1080p, 1 bot, przed → po:
+
+| Ujęcie | niski | średni |
+| ------ | ----- | ------ |
+| wyspa | 3,9 → 4,0 ms | 5,5 → 5,4 |
+| góra z bliska | 5,3 → 5,2 ms | 8,8 → 8,8 |
+| plaża | 4,7 → 4,5 ms | 6,6 → 6,7 |
+| w środku ławicy chmur | 6,6 → **5,3** ms | 7,1 → **6,1** |
+| najgęstsze miejsce | 10,1 → 10,1 ms | 16,2 → 16,3 |
+
+Do pobrania dochodzi 0,75 MB. Przygotowanie mapy brzegu i cieni drzew razem z terenem i lasem trwa przy starcie ok. 0,1 s.
+
+Jak powstają pliki:
+- `blender --background --python-exit-code 1 --python tools/blender/island_light.py` (ok. 40 s; `-- --preview <katalog>` zapisuje
+  podgląd). Skrypt sam bierze heightmapę z kodu gry przez `tools/export-island.ts`.
+- `tools/blender/clouds.py`: `render` w dwóch częściach naraz (ok. 1 min), potem `pack`.
+- Klient: `island-light.ts`, `shore-map.ts`, `clouds.ts`; shadery terenu i wody w `world.ts`.
+
+Decyzje i pułapki:
+- **Ponad plan: drobna rzeźba w świetle.** Siatka ma oczka 48 m i góra wyglądała jak ciasto, więc wypiek liczy żłobienia spływające
+  ze zboczy. Zmienia tylko światło: kształt, kolizje i sylwetka góry są te same.
+- **Drzewa też stoją w cieniu góry** (`sunVisibility`, liczone raz przy sadzeniu); inaczej świeciłyby na ciemnym stoku. Samoloty
+  i stanowiska AA cienia góry nie dostają.
+- **Chmura ma sześć obrazów, po jednym na kierunek światła**, a gra miesza je wg położenia słońca. Dlatego jest jasna od strony
+  słońca, a pod słońce ma ciemniejszy środek i świecący brzeg. Pion chmury to pion świata, nie ekranu.
+- **Pod słońce obraz jest celowo złagodzony** (`clouds.py`, `pack`): wierny render dawał czarne wnętrza i kontury w ławicach.
+- **Chmury dzielą się na dwa draw calle względem dymów i wybuchów** (dalsze od nich i bliższe), bo wszystko to jest przezroczyste.
+- **Chmury rozpływają się przy zboczu i nad morzem**, zamiast urywać się prostą kreską.
+- **Mapa brzegu powstaje w grze, nie w Blenderze**, z rysowanych trójkątów terenu, więc nie może się zestarzeć.
+- Po zmianie terenu albo słońca: puścić `island_light.py` i podbić numer w nazwie tekstury (nginx trzyma ją 30 dni).
 
 ### G5 — Uszkodzenia, wraki i efekty (ukończone)
 
