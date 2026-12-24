@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
-**Status: G0, G2a–c (samoloty), G1 (las), G3 (cienie samolotów) i G5 (uszkodzenia i efekty) ukończone, zrzuty
-zaakceptowane przez usera (ostatnie 2026-12-24). G4 (wyspa i chmury) zrobione, zrzuty czekają na akceptację. Zostaje G6.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+**Status: G0, G2a–c (samoloty), G1 (las), G3 (cienie samolotów), G4 (wyspa i chmury) i G5 (uszkodzenia i efekty)
+ukończone, zrzuty zaakceptowane przez usera (ostatnie 2026-12-24). Zostaje G6.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -434,7 +434,7 @@ Decyzje i pułapki:
 - **Liczniki `gfx-shots` obejmują teraz mapę cienia.** Three zeruje je dopiero po jej narysowaniu.
 - Preset zmieniony w trakcie meczu działa od razu, a mapa jest zwalniana z pamięci karty.
 
-### G4 — Wyspa i chmury (zrobione, czeka na akceptację zrzutów)
+### G4 — Wyspa i chmury (ukończone)
 
 1. Skrypt eksportuje heightmapę z `createTerrain()`, Blender wypieka światło bezpośrednie z cieniem góry i AO
    (2048², obszar ±4 320 m, 2 kanały). Shader terenu używa ich zamiast samego `dot(n, sunDir)`.
@@ -455,7 +455,7 @@ Decyzje i pułapki:
 | Wypiek aktualny | ✅ test skrótu terenu i `SUN_DIR`; czerwony po zmianie jednego węzła o 1 m |
 | Brzeg bez migotania | ✅ 0–4 px na klatkę, jak w G0 (geometria; piany ten pomiar nie obejmuje) |
 | Budżet sceny | ✅ najgęstsze miejsce z 8 samolotami, preset wysoki: 529 tys. trójkątów, 67 draw calli (chmury 130 → 2) |
-| Akceptacja zrzutów | ⏳ user |
+| Akceptacja zrzutów | ✅ user, 2026-12-24 |
 
 Czas klatki na Radeonie z procesora, 1080p, 1 bot, przed → po:
 

@@ -81,7 +81,8 @@ Zrzuty zaakceptowane przez usera („Wynik G5”); ⏳ user: playtest (próg smu
 **G4 (wyspa i chmury, 2026-12-24, 893 testy zielone, sam front):** światło wyspy wypieczone w Blenderze (`island_light.py`:
 cień góry, żłobienia na zboczach; test skrótu pilnuje zgodności z terenem i `SUN_DIR`), drzewa w cieniu góry, piana i płycizna
 przy brzegu (`shore-map.ts`), chmury z atlasu renderowanego z 6 kierunków światła (`clouds.py`, `clouds.ts`, 130 → 2 draw calle;
-pozycje i krycie bez zmian). Czas klatki bez zmian, w chmurach krótszy. ⏳ user: akceptacja zrzutów („Wynik G4”) i ocena w locie.
+pozycje i krycie bez zmian). Czas klatki bez zmian, w chmurach krótszy. Zrzuty zaakceptowane przez usera („Wynik G4”);
+⏳ user: ocena w locie (piana w ruchu).
 **NASTĘPNY ETAP: G6** (obiekty na ziemi), ostatni.
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
