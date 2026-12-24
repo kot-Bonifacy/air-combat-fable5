@@ -72,7 +72,7 @@ Zrzuty zaakceptowane przez usera; ⏳ user: przeskok LOD w locie + fps na laptop
 **G3 (cienie samolotów, 2026-12-24, 858 testów zielonych, sam front):** jedna mapa cienia wokół oglądanego samolotu
 (`plane-shadow.ts`): skrzydło na kadłubie, krata kabiny na skrzydle, półcień w kokpicie. Preset niski 0 (zero kosztu),
 średni 1024², wysoki 2048² (najwyżej ok. 0,5 ms na Radeonie z procesora). Cienia na ziemi i wodzie nie ma.
-⏳ user: akceptacja zrzutów („Wynik G3").
+Zrzuty zaakceptowane przez usera („Wynik G3").
 **NASTĘPNY ETAP: G5** (uszkodzenia, wraki i efekty); G4 i G6 niezależne.
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ

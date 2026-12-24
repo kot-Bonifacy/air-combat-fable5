@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
-**Status: G0, G2a–c (samoloty) i G1 (las) ukończone, zrzuty zaakceptowane przez usera (ostatnie 2026-12-24).
-G3 (cienie samolotów) zrobione 2026-12-24, czeka na akceptację zrzutów. Następny etap: G5 (uszkodzenia i efekty).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+**Status: G0, G2a–c (samoloty), G1 (las) i G3 (cienie samolotów) ukończone, zrzuty zaakceptowane przez usera
+(ostatnie 2026-12-24). Następny etap: G5 (uszkodzenia i efekty).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -453,7 +453,7 @@ Decyzje i pułapki:
   przez to od 220 m, nie 300. Ujęcie `gestwina` w `gfx-shots` pilnuje najgorszego miejsca; po zmianie rozmieszczenia trzeba
   wyznaczyć je na nowo. Posadzenie 16 tys. drzew z mapą cieni trwa ok. 30 ms.
 
-### G3 — Cienie samolotów (zrobione, czeka na akceptację)
+### G3 — Cienie samolotów (ukończone)
 
 Cień dynamiczny wokół oglądanego samolotu (skrzydło na kadłubie), presety średni i wysoki.
 
@@ -477,7 +477,7 @@ Z 300 m, środek kadru gry powiększony. Kolumny 1 i 3: preset niski, 2 i 4: śr
 
 | Kryterium | Wynik |
 | --------- | ----- |
-| Akceptacja zrzutów trzech samolotów | ⏳ user |
+| Akceptacja zrzutów trzech samolotów | ✅ user, 2026-12-24 |
 | Rozpoznawalne z 300 m | ✅ typy da się odróżnić w słońcu i od strony cienia; najtrudniejszy jest Spitfire na tle lasu, tak samo bez cieni |
 | Zero kosztu na presecie niskim | ✅ brak przebiegu, mapy i kodu cienia w shaderach; te same trójkąty i draw calle co przed zmianą |
 | Cień nie drży w locie po prostej | ✅ 0 px na klatkę (`--linie`); mapa celowo oderwana od samolotu daje 169 |
