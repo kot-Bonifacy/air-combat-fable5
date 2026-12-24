@@ -28,8 +28,6 @@ model ich nie przykryje.
 
 ## 3. Stan wyjściowy (zmierzony 2026-12-23, RTX 5070 Ti, ok. 1600×900)
 
-![przed](img/grafika/00-przed.jpg)
-
 | Co | Pomiar |
 | -- | ------ |
 | Trójkąty na klatkę | **9,29 mln** (1 bot), 10,07 mln (7 botów) |
@@ -44,16 +42,13 @@ model ich nie przykryje.
 | Bf 109 | **374 tys.** | 43 | 19 × 1K | 337,6 tys. trójkątów to rury wydechowe, w dodatku ukryte; wnęki kół białe |
 | Zero | 187 tys. | 6 | 11 × 2K | zieleń późnowojenna, zbiornik podwieszany, śmigło i kołpak w jednym meshu |
 
-![modele](img/grafika/01-modele-stan-obecny.jpg)
-
 ### 3.1 Błędy i braki renderera
 
 1. **Niebo i woda bez kodowania sRGB** (`world.ts`, `createSkyDome` i `createOceanWater`). Shadery piszą kolor
    liniowy wprost do `gl_FragColor`; teren koduje go ręcznie. Dowód: horyzont `0xddd8c6` ma na ekranie
    [184,175,144], czyli dokładnie wartość liniową, zamiast [221,216,198]. Dlatego mgła na wyspie jest jaśniejsza
-   niż niebo za nią, a morze prawie czarne. Próba z `#include <colorspace_fragment>` w obu shaderach:
+   niż niebo za nią, a morze prawie czarne. Próba z `#include <colorspace_fragment>` w obu shaderach to potwierdziła.
 
-   ![po](img/grafika/00-po-poprawce-srgb.jpg)
 2. **Brak tone mappingu.** Obejściem jest `forceMetallic` w `plane-mesh.ts`: Bf 109 i Zero wyglądają jak
    polerowana blacha, a ich mapy szorstkości i metaliczności są wyrzucane.
 3. **Odbicia z wnętrza pokoju.** `scene.environment` to `RoomEnvironment`, więc samoloty odbijają studio, nie niebo.
@@ -70,10 +65,6 @@ model ich nie przykryje.
 | Spitfire scalony po materiałach, WebP + Draco | 120 → **3** meshe, **1,49 MB** (było 15,6) |
 | Wypiek światła wyspy z heightmapy gry | 1024², ok. 2 s; obszar cienia zgodny z niezależnym rachunkiem (17%) |
 | Zbiornik Zero | **zrośnięty z kadłubem** (jedna wyspa siatki), trzeba go wyciąć ręcznie i załatać brzuch |
-
-![wypiek](img/grafika/02-proba-wypieku-i-wydechow.jpg)
-
-*Od lewej: światło bezpośrednie z cieniem góry, AO, Bf 109 z odzyskanymi wydechami.*
 
 ## 4. Budżety
 
@@ -136,14 +127,6 @@ detal z G2; żeby całość zmieściła się w 20 MB, tekstury terenu (9,4 MB) t
 user akceptuje nowe kolory na zrzutach przed/po.
 
 #### Wynik G0 (2026-12-23)
-
-| przed | po |
-| ----- | -- |
-| ![](img/grafika/g0-przed-poscig-spitfire.jpg) | ![](img/grafika/g0-po-poscig-spitfire.jpg) |
-| ![](img/grafika/g0-przed-wyspa.jpg) | ![](img/grafika/g0-po-wyspa.jpg) |
-| ![](img/grafika/g0-przed-bliska-bf109.jpg) | ![](img/grafika/g0-po-bliska-bf109.jpg) |
-| ![](img/grafika/g0-przed-bliska-zero.jpg) | ![](img/grafika/g0-po-bliska-zero.jpg) |
-| ![](img/grafika/g0-przed-spod-bf109.jpg) | ![](img/grafika/g0-po-spod-bf109.jpg) |
 
 | Kryterium | Wynik |
 | --------- | ----- |
@@ -217,15 +200,6 @@ z kamery pościgowej (16 m); brak migotania drobnych linii z 100–300 m (mipmap
 
 #### Wynik G2a (2026-12-23)
 
-| przed | po |
-| ----- | -- |
-| ![](img/grafika/g2a-przed-detal.jpg) | ![](img/grafika/g2a-po-detal.jpg) |
-| ![](img/grafika/g2a-przed-spod.jpg) | ![](img/grafika/g2a-po-spod.jpg) |
-| ![](img/grafika/g2a-przed-poscig.jpg) | ![](img/grafika/g2a-po-poscig.jpg) |
-| Spitfire dla porównania ![](img/grafika/g2a-spitfire-detal.jpg) | góra ![](img/grafika/g2a-po-gora.jpg) |
-| nos ![](img/grafika/g2a-po-nos.jpg) | kabina ![](img/grafika/g2a-po-kabina.jpg) |
-| LOD1 z 160 m (teleobiektyw) ![](img/grafika/g2a-po-lod1.jpg) | LOD2 z 620 m ![](img/grafika/g2a-po-lod2.jpg) |
-
 | Kryterium | Wynik |
 | --------- | ----- |
 | Akceptacja zrzutów | ✅ user, 2026-12-23 |
@@ -273,15 +247,6 @@ Decyzje i pułapki:
 **Odbiór:** jak w G2a.
 
 #### Wynik G2b (2026-12-23)
-
-| przed | po |
-| ----- | -- |
-| ![](img/grafika/g2b-przed-detal.jpg) | ![](img/grafika/g2b-po-detal.jpg) |
-| ![](img/grafika/g2b-przed-spod.jpg) | ![](img/grafika/g2b-po-spod.jpg) |
-| ![](img/grafika/g2b-przed-poscig.jpg) | ![](img/grafika/g2b-po-poscig.jpg) |
-| góra ![](img/grafika/g2b-po-gora.jpg) | nos ![](img/grafika/g2b-po-nos.jpg) |
-| kabina ![](img/grafika/g2b-po-kabina.jpg) | LOD1 z 160 m (teleobiektyw) ![](img/grafika/g2b-po-lod1.jpg) |
-| LOD2 z 620 m ![](img/grafika/g2b-po-lod2.jpg) | |
 
 | Kryterium | Wynik |
 | --------- | ----- |
@@ -333,15 +298,6 @@ Decyzje i pułapki:
 **Odbiór:** jak w G2a, bez utraty detalu względem dzisiejszych zrzutów.
 
 #### Wynik G2c (2026-12-23)
-
-| przed | po |
-| ----- | -- |
-| ![](img/grafika/g2c-przed-detal.jpg) | ![](img/grafika/g2c-po-detal.jpg) |
-| ![](img/grafika/g2c-przed-spod.jpg) | ![](img/grafika/g2c-po-spod.jpg) |
-| ![](img/grafika/g2c-przed-poscig.jpg) | ![](img/grafika/g2c-po-poscig.jpg) |
-| góra ![](img/grafika/g2c-po-gora.jpg) | nos ![](img/grafika/g2c-po-nos.jpg) |
-| kabina ![](img/grafika/g2c-po-kabina.jpg) | LOD1 z 160 m (teleobiektyw) ![](img/grafika/g2c-po-lod1.jpg) |
-| LOD2 z 620 m ![](img/grafika/g2c-po-lod2.jpg) | |
 
 | Kryterium | Wynik |
 | --------- | ----- |
@@ -399,16 +355,6 @@ Decyzje i pułapki:
 
 #### Wynik G1 (2026-12-23)
 
-| przed | po (preset średni) |
-| ----- | -- |
-| ![](img/grafika/g1-przed-las.jpg) | ![](img/grafika/g1-po-las.jpg) |
-| ![](img/grafika/g1-przed-wyspa.jpg) | ![](img/grafika/g1-po-wyspa.jpg) |
-| z 800 m ![](img/grafika/g1-po-las800.jpg) | z bliska ![](img/grafika/g1-po-lasblisko.jpg) |
-| najgęstsze miejsce, 40 m nad gruntem ![](img/grafika/g1-po-gestwina.jpg) | |
-| 900 m, LOD1 ![](img/grafika/g1-po-lod1-900m.jpg) | 900 m, impostor ![](img/grafika/g1-po-impostor-900m.jpg) |
-
-Kadry „las” przed i po pokazują inne miejsca, bo zmieniło się rozmieszczenie drzew.
-
 | Kryterium | Wynik |
 | --------- | ----- |
 | Akceptacja zrzutów | ✅ user, 2026-12-24 |
@@ -460,20 +406,6 @@ Cień dynamiczny wokół oglądanego samolotu (skrzydło na kadłubie), presety 
 **Odbiór:** user akceptuje zrzuty trzech samolotów; samoloty rozpoznawalne z 300 m; na presecie niskim zero kosztu.
 
 #### Wynik G3 (2026-12-24)
-
-| bez cieni | po (preset średni) |
-| --------- | -- |
-| ![](img/grafika/g3-przed-cien-spitfire.jpg) | ![](img/grafika/g3-po-cien-spitfire.jpg) |
-| ![](img/grafika/g3-przed-przechyl-spitfire.jpg) | ![](img/grafika/g3-po-przechyl-spitfire.jpg) |
-| ![](img/grafika/g3-przed-cien-bf109.jpg) | ![](img/grafika/g3-po-cien-bf109.jpg) |
-| ![](img/grafika/g3-przed-przechyl-bf109.jpg) | ![](img/grafika/g3-po-przechyl-bf109.jpg) |
-| ![](img/grafika/g3-przed-cien-zero.jpg) | ![](img/grafika/g3-po-cien-zero.jpg) |
-| ![](img/grafika/g3-przed-przechyl-zero.jpg) | ![](img/grafika/g3-po-przechyl-zero.jpg) |
-
-Półcień w kabinie: ![](img/grafika/g3-po-kabina-zero.jpg)
-
-Z 300 m, środek kadru gry powiększony. Kolumny 1 i 3: preset niski, 2 i 4: średni (stąd inna liczba drzew):
-![](img/grafika/g3-300m.png)
 
 | Kryterium | Wynik |
 | --------- | ----- |
@@ -528,27 +460,9 @@ po respawnie samolot jest czysty.
 
 #### Wynik G5 (2026-12-24)
 
-| Poziom 1 wszystkich stref | Poziom 2 |
-| -- | -- |
-| ![](img/grafika/g5-po-lekkie-bf109.jpg) | ![](img/grafika/g5-po-ciezkie-bf109.jpg) |
-| ![](img/grafika/g5-po-ciezkie-spitfire.jpg) | ![](img/grafika/g5-po-ciezkie-zero.jpg) |
-
-| Urwana końcówka | |
-| -- | -- |
-| ![](img/grafika/g5-po-kikut-spitfire.jpg) | ![](img/grafika/g5-po-skrzydlo-zero.jpg) |
-| ![](img/grafika/g5-po-wrak-spitfire.jpg) | ![](img/grafika/g5-po-wrak-zero.jpg) |
-| ![](img/grafika/g5-po-wybuch.jpg) | ![](img/grafika/g5-po-wybuch-dym.jpg) |
-| ![](img/grafika/g5-po-plusk.jpg) | ![](img/grafika/g5-po-pozar-bf109.jpg) |
-| ![](img/grafika/g5-po-zestrzelenie-spitfire.jpg) | ![](img/grafika/g5-po-8-wybuchow.jpg) |
-
-Prawdziwy mecz, Zero po utracie skrzydła: ![](img/grafika/g5-po-gra-zero.jpg)
-
-Z 200 m, środek kadru powiększony; parami: cały samolot i lewe skrzydło na poziomie 2:
-![](img/grafika/g5-po-200m.png)
-
 | Kryterium | Wynik |
 | --------- | ----- |
-| Uszkodzone skrzydło widać z 200 m | ✅ na wszystkich trzech samolotach (zrzut wyżej) |
+| Uszkodzone skrzydło widać z 200 m | ✅ na wszystkich trzech samolotach (powiększony kadr z gry) |
 | 8 wybuchów naraz ≥ 60 fps na presecie niskim | ✅ 6,0 ms na klatkę na Radeonie z procesora w 1080p, z tego wybuchy 1,2 ms |
 | Po respawnie samolot czysty | ✅ test jednostkowy i nowy mecz po wraku w prawdziwej grze |
 | Akceptacja zrzutów | ✅ user, 2026-12-24 |
@@ -626,7 +540,7 @@ lotki i stery (podział siatki w G2 ma tego nie utrudnić), nowe samoloty, zmian
 
 - [ ] Budżety z §4 spełnione i zmierzone `tools/gfx-shots.mjs`
 - [ ] 60 fps w 1080p na zintegrowanej grafice, preset niski (pomiar usera)
-- [ ] Zestaw zrzutów przed/po dla każdego etapu w `docs/img/grafika/`
+- [ ] Zrzuty przed/po każdego etapu zaakceptowane przez usera (robi je `tools/gfx-shots.mjs`; nie trzymamy ich w repo)
 - [ ] `typecheck`, testy, `lint` i `build` zielone po każdym etapie
 - [ ] `assets/LICENSES.md` aktualny
 - [ ] Wynik każdego etapu dopisany w tym dokumencie, status w `CLAUDE.md`

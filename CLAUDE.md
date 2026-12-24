@@ -48,7 +48,7 @@ shaderach, mapa otoczenia z własnego nieba, odwrócony bufor głębi (fallback 
 w poczekalni (`graphics-quality.ts`; na razie tylko limit `pixelRatio`), `forceMetallic` usunięty. Narzędzie
 `tools/gfx-shots.mjs`: stałe ujęcia, trójkąty, czas klatki także na zintegrowanym Radeonie (`--igpu --ms`),
 migotanie brzegu (`--brzeg`). **Ustalenie:** na słabej grafice teren kosztuje tyle co las → oba w G1.
-Kolory zaakceptowane przez usera (zrzuty przed/po w „Wynik G0"). Kolejność na życzenie usera: samoloty przed lasem.
+Kolory zaakceptowane przez usera. Kolejność na życzenie usera: samoloty przed lasem.
 **G2a (Bf 109, 2026-12-23, 824 testy zielone, sam front):** nowy `bf109-v2.glb` budowany skryptem
 `tools/blender/bf109.py` ze źródeł w `assets-src/bf109/` (linie blach, nity, wydechy, okopcenia, kabina z pilotem,
 MG FF, zastrzały; 3 LOD-y, atlas 2K, 374 → 30,7 tys. trójkątów, 1,31 MB). Nowa ścieżka klienta `plane-lod.ts`;
