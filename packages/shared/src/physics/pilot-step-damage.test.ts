@@ -55,6 +55,18 @@ describe('pilotStep — skutki uszkodzeń', () => {
     expect(low).toBeCloseTo(full * 0.3, 3);
   });
 
+  it('przy małej prędkości ciąg uszkodzonego silnika maleje jak moc^(2/3), bez podwójnego liczenia', () => {
+    const thrustAt5Ms = (levels: number[] | null): number => {
+      const sim = makeSim(levels);
+      sim.state.velocity.set(0, 0, 5);
+      return thrustMag(pilotStep(sim, plane, cruise, FIXED_DT_S));
+    };
+    const full = thrustAt5Ms(null);
+    expect(thrustAt5Ms(lvl(1))).toBeCloseTo(full * 0.6 ** (2 / 3), 3);
+    expect(thrustAt5Ms(lvl(2))).toBeCloseTo(full * 0.3 ** (2 / 3), 3);
+    expect(thrustAt5Ms(lvl(3))).toBe(0);
+  });
+
   it('zniszczone prawe skrzydło → stały bias roll w prawo (gracz musi kontrować)', () => {
     const sim = makeSim(lvl(0, 0, 0, 0, 3, 0));
     pilotStep(sim, plane, cruise, FIXED_DT_S);

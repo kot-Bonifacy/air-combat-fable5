@@ -38,8 +38,16 @@ export interface PlaneConfig {
    * Vmax na WEP → R4 (na razie WEP daje bonus ponad złote Vmax, które mierzą się bez WEP).
    */
   wepBoostFrac: number;
+  /**
+   * Zanik WEP z wysokością (fizyka v3 L2) [m]: pełny zysk do `wepFullHeightM`, liniowo do zera przy
+   * `wepZeroHeightM`. Bez znaczenia przy wepBoostFrac = 0.
+   */
+  wepFullHeightM: number;
+  wepZeroHeightM: number;
+  /** Wysokość krytyczna sprężarki [m], gdy brak `powerCurve`; z krzywą wyznacza ją jej ostatni punkt. */
   fullThrottleHeightM: number;
   propEfficiency: number;
+  /** Ciąg w miejscu na mocy bojowej przy ziemi [N]; z gazem, WEP i wysokością skaluje go thrustForce. */
   staticThrustN: number;
   /**
    * Prędkość nieprzekraczalna Vne [km/h IAS] (fizyka v2 R2, §6.2): powyżej narasta flutter — strukturalne
@@ -109,8 +117,8 @@ export interface PlaneConfig {
   propEffect: PropEffectConfig;
   /**
    * OPCJONALNA krzywa mocy vs wysokość (fizyka v2 R1 infrastruktura, §6.6): punkty
-   * [h m, frac 0..1.5], moc = enginePowerW·frac(h). Brak pola = prosty model sprężarki
-   * (pełna moc do fullThrottleHeightM, wyżej ∝ ρ). Kalibracja liczbowa per silnik → R4.
+   * [h m, frac 0.05..1.5], moc = enginePowerW·frac(h). Ostatni punkt = wysokość krytyczna,
+   * wyżej moc spada ∝ ρ (fizyka v3 L2). Brak pola = pełna moc do fullThrottleHeightM, wyżej ∝ ρ.
    */
   powerCurve?: readonly (readonly [altitudeM: number, frac: number])[];
   /** Stała czasowa weathervaningu nosa do toru lotu [s] (rozdz. 6.4). */
@@ -412,6 +420,8 @@ const NUMERIC_RANGES: Record<NumericKey, readonly [min: number, max: number]> = 
   enginePowerW: [10_000, 100_000_000],
   wepBoostFrac: [0, 0.5], // 0 = brak WEP (Zero — Sakae bez overboostu); historycznie ~0.1–0.15 (+12 vs +9 lb),
   // ale gameplayowo podniesione do ~0.22–0.24 (2026-07-12), by boost był ODCZUWALNY (+~37 km/h ≈ +8% Vmax; zgł. usera)
+  wepFullHeightM: [0, 20_000],
+  wepZeroHeightM: [0, 20_000],
   fullThrottleHeightM: [0, 20_000],
   propEfficiency: [0.1, 1],
   staticThrustN: [100, 10_000_000],
@@ -662,10 +672,11 @@ const PITCH_AUTHORITY_CURVE_SPEC: CurveSpec = {
   yLabel: 'frac', yUnit: 'frac', yRange: [0.05, 1],
 };
 
-// frac do 1.5: RAM/overboost może chwilowo przekraczać moc nominalną enginePowerW.
+// frac do 1.5: RAM/overboost może chwilowo przekraczać moc nominalną enginePowerW. Dół > 0, bo
+// thrustForce dzieli przez moc na poziomie morza.
 const POWER_CURVE_SPEC: CurveSpec = {
   xLabel: 'h', xUnit: 'm', xRange: [0, 20_000],
-  yLabel: 'frac', yUnit: 'frac', yRange: [0, 1.5],
+  yLabel: 'frac', yUnit: 'frac', yRange: [0.05, 1.5],
 };
 
 function checkMuzzles(group: Record<string, unknown>, prefix: string, problems: string[]): void {
@@ -886,6 +897,12 @@ export function loadPlaneConfig(raw: unknown, source = 'konfiguracja samolotu'):
   const nMin = obj['nMinG'];
   if (typeof nMin === 'number' && nMin >= 0) {
     problems.push(`nMinG: ${String(nMin)} — limit ujemny musi być < 0`);
+  }
+
+  const wepFull = obj['wepFullHeightM'];
+  const wepZero = obj['wepZeroHeightM'];
+  if (typeof wepFull === 'number' && typeof wepZero === 'number' && wepZero <= wepFull) {
+    problems.push(`wepZeroHeightM: ${String(wepZero)} musi być > wepFullHeightM (${String(wepFull)})`);
   }
 
   // walidacja krzyżowa termiki (R2): WEP MUSI przebić czerwoną linię (militaryEqHeat·wepHeatMul > 1),

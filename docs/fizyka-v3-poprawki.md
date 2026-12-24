@@ -1,6 +1,6 @@
 # Fizyka lotu v3: poprawki po weryfikacji
 
-**Status: L0 i L1 ukończone, decyzje z §5 zatwierdzone (2026-12-24). Następny etap: L2.** Realizacja w etapach **L0–L6**,
+**Status: L0–L2 ukończone, decyzje z §5 zatwierdzone (2026-12-24). Następny etap: L3.** Realizacja w etapach **L0–L6**,
 jeden etap = jedna sesja. Dokument uzupełnia `docs/fizyka-lotu.md` (konwencje, wzory) i
 `docs/fizyka-v2-rekalibracja.md` (cele liczbowe §5, relacje §5.4). Bez zmiany protokołu: zostaje v10.
 
@@ -376,13 +376,56 @@ W pierwszych chwilach meczu zostaje jednorazowa korekta ok. 3°, bo serwer leci 
 
 **Uwaga:** zamrożone czasy do 6000 m zmienią się świadomie (Spitfire ok. 354, Bf 109 ok. 417, Zero ok. 378 s).
 
+#### Wynik L2 (2026-12-24)
+Kryteria spełnione bez strojenia płatowców i bez zmiany `wepBoostFrac`. Protokół v10 bez zmian. **Deploy frontu i backendu razem.**
+
+| Kryterium | Spitfire | Bf 109 | Zero |
+|---|---|---|---|
+| Zakręt ustalony 500 m, moc bojowa → WEP | 18,4 → **17,3 s** | 23,4 → **21,9 s** | 15,0 s, brak WEP |
+| Wznoszenie 100 m, moc bojowa → WEP | 15,6 → **19,9 m/s** | 13,9 → **17,9 m/s** | 14,8 m/s, brak WEP |
+| Vmax 5500 m, przed → po (moc bojowa) | 566 → 572 km/h | 515 → 552 km/h | 479 → 532 km/h |
+| Zysk WEP na 5500 m, przed → po | 46 → **0 km/h** | 44 → **0 km/h** | brak WEP |
+| Vmax 7600 m, przed → po | 458 → 563 km/h | 433 → 543 km/h | 429 → **527 km/h** |
+| Czas do 6000 m, przed → po | 345 → 354 s | 433 → 418 s | 375 → 378 s |
+
+Złote testy na mocy bojowej przeszły bez zmian. Zysk WEP na ziemi (+37 i +36 km/h) też się nie zmienił.
+
+**Co się zmieniło:**
+- Limit ciągu skaluje się jak P^(2/3)·ρ^(1/3), więc gaz i WEP działają przy każdej prędkości. Przy 100 km/h Spitfire ma 3053 N na 25 % gazu,
+  7693 N na 100 % i 8880 N z WEP (dotąd 5577, 7700 i 7700 N).
+- Uszkodzony silnik: limit maleje jak moc^(2/3), nie liniowo. Przy małej prędkości silnik z 60 % mocy daje więc 71 % ciągu zamiast 60 %.
+- `powerCurve` kończy się na wysokości krytycznej (5350 / 4500 / 4550 m), a wyżej moc spada z gęstością. Strome odcinki z R4 usunięte.
+- Nowe pola `wepFullHeightM` i `wepZeroHeightM` (3500 i 5000 m we wszystkich JSON-ach, zgodnie z D6).
+
+**Pojedynki asów** (ta sama sonda co w U5, ale 40 ziaren zamiast 10, czyli 80 walk na parę):
+
+| Para | Zwycięstwa przed | Zwycięstwa po | Rozbicia przed → po |
+|---|---|---|---|
+| Spitfire : Zero | 44 : 11 | **14 : 50** | 4 → 6 |
+| Bf 109 : Zero | 9 : 51 | 7 : 46 | 11 → 3 |
+| Spitfire : Bf 109 | 12 : 27 | 17 : 30 | 8 → **24** |
+
+- Całą różnicę w parach ze Spitfire'em daje limit ciągu. Zmiany na wysokości nie wpływają na te walki w ogóle, bo toczą się one niżej.
+- **As gorzej walczy z Zero, gdy ma WEP:** po wyłączeniu WEP w nowej fizyce Spitfire remisuje z Zero (25 : 20). Bot trzyma WEP bez przerwy.
+  To wskazuje na taktykę bota, nie na osiągi, ale samej przyczyny nie badałem. O balansie między ludźmi te liczby nic nie mówią.
+- W teście z 10 ziarnami pary z Zero mają teraz zero rozbić, a Spitfire–Bf 109 siedem.
+
+**Wnioski dla L3:**
+- 10 ziaren to za mało, by dowieść naprawy U5. Kryterium „zero rozbić” sprawdzić na 40 ziarnach (ok. 17 s, trzy pary równolegle).
+- Zbadać, kiedy as ma używać WEP. Dziś trzyma go zawsze przy pełnym gazie.
+
+**Do decyzji:** powyżej 5000 m WEP nic nie daje, ale nadal grzeje silnik, a HUD pokazuje go jak zwykle.
+
+**Źródła** (z wyciągów z wyszukiwarki): zysk z +12 lb kończy się na wysokości pełnej mocy, a moc Merlina XII przy +12 lb podawana jest dla 10 500 ft
+(3200 m), co pasuje do początku zaniku na 3500 m. Zakresu wysokości Notleistung w Bf 109 dalej nie potwierdziłem, 3500–5000 m to założenie z D6.
+
 ### L3. Instruktor i boty (U4, U5)
 **Pliki:** `shared/instructor/instructor.ts`, `shared/ai/bot.ts`, sekcja `instructor` w JSON-ach.
 **Kryteria:**
 - cel 2–5° w bok przy 250–550 km/h: ustalenie ≤ 2 s (Zero przy 550 km/h ≤ 3 s), przestrzelenie ≤ 0,3°,
 - cel 3° w górę: ≤ 2 s w całym zakresie,
 - pętla, split-S, immelmann i nurkowanie z `player-maneuvers` bez regresji,
-- 60 pojedynków asów i 10 minut lotu asem na trzech samolotach: zero rozbić o ziemię,
+- 60 pojedynków asów i 10 minut lotu asem na trzech samolotach: zero rozbić o ziemię (pojedynki sprawdzić na 40 ziarnach, patrz „Wynik L2”),
 - celność botów łatwych i normalnych nie rośnie o więcej niż 20 %; jeśli rośnie, zwiększyć ich `aimErrorDeg`
   (najpierw trzeba zbudować miarę i zmierzyć stan sprzed zmian, patrz „Wynik L0”).
 

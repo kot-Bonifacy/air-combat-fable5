@@ -61,7 +61,7 @@ const FROZEN: readonly FrozenBaseline[] = [
     // 9.4 (R1: 9.5) — R4 op. indukowany (oswaldE 0.87→0.78); koszt beczek ~bez ruchu (ctrlDragK stały)
     rollBleedKmh: 9.4,
     ps5g350Ms: -27.1, // R4: −17.8→−27.1 (oswaldE ↓ = wyższy opór indukowany przy 5 G)
-    timeTo6000S: 345, // R4: 328→345 (krzywa mocy §6.6, moc bojowa niższa; hist. 420 s poza modelem — patrz Wynik R4)
+    timeTo6000S: 354, // v3 L2: 345→354 (limit ciągu maleje z gęstością; hist. 420 s poza modelem — patrz Wynik R4)
   },
   {
     label: 'Bf 109 E-3 (DB 601A)',
@@ -82,7 +82,7 @@ const FROZEN: readonly FrozenBaseline[] = [
     // 8.5 (R1: 8.4) — clMax ↑ nieznacznie; ctrlDragK stały
     rollBleedKmh: 8.5,
     ps5g350Ms: -53.7, // R4: −51.1→−53.7 (moc bojowa niższa + clMax ↑)
-    timeTo6000S: 433, // R4: 376→433 (krzywa mocy §6.6 — bliżej hist. 465 s; wys. krytyczna 4500 daje zapaść mocy)
+    timeTo6000S: 418, // v3 L2: 433→418 (moc nad 4500 m ∝ gęstość; decyzja D7: prędkość na wysokości ważniejsza niż hist. 465 s)
   },
   {
     label: 'A6M2 Zero model 21 (Sakae 12)',
@@ -102,7 +102,7 @@ const FROZEN: readonly FrozenBaseline[] = [
     // 10.3 (R1: 10.2) — bez ruchu (roll/ctrlDragK stałe; krzywa mocy prawie nie rusza beczki @400)
     rollBleedKmh: 10.3,
     ps5g350Ms: -12.8, // R4: −11.3→−12.8 (moc bojowa niższa przy 5 G)
-    timeTo6000S: 375, // R4: 357→375 (krzywa mocy §6.6; hist. 447 s poza modelem — wys. krytyczna 4550, patrz Wynik R4)
+    timeTo6000S: 378, // v3 L2: 375→378 (hist. 447 s poza modelem, patrz Wynik R4)
   },
 ];
 
@@ -148,11 +148,9 @@ describe.each(FROZEN)('baseline v2 zamrożony (R0) — $label', (t) => {
   });
 
   it(`czas wznoszenia 100→6000 m ≈ ${String(t.timeTo6000S)} s ±3%`, () => {
-    // R4: krzywa mocy §6.6 przybliżyła historię (Bf 376→433 s vs cel 465; Spit 328→345 vs 420;
-    // Zero 357→375 vs 447). Bf trafia najlepiej (wysokość krytyczna 4500 m < 6000 → zapaść mocy
-    // wydłuża wznoszenie). Spit/Zero zostają optymistyczne: ich wysoka wys. krytyczna (5350/4550)
-    // trzyma silnik mocny prawie do 6000 m, a punkt-masa bez spadku sprawności śmigła z wys. daje
-    // wciąż mocne wznoszenie u góry — pełne 420/447 s poza modelem bez psucia Vmax@wys. (patrz Wynik R4).
+    // Wszystkie trzy wznoszą się szybciej niż w źródłach (465 / 420 / 447 s dla Bf / Spit / Zero):
+    // punkt-masa ma stałą sprawność śmigła. Stroma zapaść mocy z R4 zbliżała Bf do historii kosztem
+    // prędkości na wysokości; fizyka v3 L2 świadomie odwróciła ten wybór (decyzja D7).
     expectFrozen(timeToAltitudeTest(t.config, 6000), t.timeTo6000S, 'czas do 6000 m');
   });
 });

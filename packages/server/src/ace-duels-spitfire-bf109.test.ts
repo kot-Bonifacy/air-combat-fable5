@@ -5,7 +5,7 @@ import { ACE_DUEL_SEEDS, aceDuels } from './duel-probe';
 it('U5 (L3): asy spitfire i bf109 rozbijają się o ziemię', () => {
   expect(aceDuels('spitfire', 'bf109', ACE_DUEL_SEEDS)).toEqual({
     duels: 20,
-    groundCrashes: { spitfire: 1, bf109: 1 },
-    unresolved: 8,
+    groundCrashes: { spitfire: 5, bf109: 2 },
+    unresolved: 9,
   });
 }, 60_000);

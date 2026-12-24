@@ -97,9 +97,13 @@ nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawe
 **L1 (zgodność klient–serwer, 2026-12-24, 996 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** predyktor zapisuje ukryty stan
 (`HiddenPilotState`: rezerwa G, przeciągnięcie, filtry instruktora, temperatura) po każdym inpucie i cofa go do potwierdzonego przed replayem;
 strona zwału liczona ze stanu samolotu zamiast z RNG. Korekty bez strat poniżej 0,01°, zaciemnienie klienta równe serwerowemu. **Każdy nowy
-akumulator w fizyce trzeba dopisać do `HiddenPilotState`.** Następny etap: **L2** (ciąg, WEP, wysokość).
+akumulator w fizyce trzeba dopisać do `HiddenPilotState`.** 
+**L2 (ciąg, WEP i wysokość, 2026-12-24, 1003 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** limit ciągu skaluje się jak P^(2/3)·ρ^(1/3)
+(`thrust.ts`), więc gaz i WEP działają też przy małej prędkości: WEP skraca zakręt o 1,1–1,6 s i dodaje ok. 4 m/s wznoszenia. WEP zanika między
+3500 a 5000 m, a moc powyżej wysokości krytycznej (ostatni punkt `powerCurve`) spada z gęstością. Asy przez to częściej się rozbijają w parze Spitfire–Bf 109,
+a Spitfire-as przegrywa z Zero 14:50 (było 44:11): do naprawy w L3, liczby w „Wynik L2”. Następny etap: **L3** (instruktor i boty).
 Decyzje D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
-⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu).
+⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości).
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym

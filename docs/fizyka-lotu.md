@@ -95,9 +95,11 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
 - **Krzywa mocy `powerCurve` (v2 R4, §6.6):** odcinkowa `[[hM, frac]…]` (interpolacja liniowa,
   jak `rollRateCurve`) zastępuje prosty model tam, gdzie istnieje: `P(h) = P0 · frac(h)`. Rozprzęga
   Vmax SL od Vmax na wysokości (prosty model sprzęgał oba jednym knobem `h_fth` → „hojne SL").
-  Kalibracja per silnik: niższy `frac` przy SL, szczyt przy wysokości krytycznej, stroma zapaść
-  wyżej. `P0` = moc **bojowa** (przelotowa); WEP dokłada osobno (§13.2).
-- `T = min(T_static, η · P(h) · throttle / max(V, V_eps))` — clamp statyczny usuwa osobliwość przy V→0.
+  Kalibracja per silnik: niższy `frac` przy SL, szczyt przy wysokości krytycznej. Ostatni punkt krzywej
+  = wysokość krytyczna, wyżej moc spada ∝ ρ (v3 L2). `P0` = moc **bojowa** (przelotowa); WEP dokłada osobno (§13.2).
+- `T = min(T_static · (P/P_SL)^(2/3) · (ρ/ρ0)^(1/3), η · P / max(V, V_eps))`, gdzie `P = P(h) · throttle` (z WEP i uszkodzeniami),
+  a `P_SL` to moc bojowa przy ziemi. Limit usuwa osobliwość przy V→0; skaluje się jak ciąg śmigła w miejscu (teoria strumienia),
+  więc gaz i WEP działają przy każdej prędkości (v3 L2, wcześniej limit był stały).
   `η` (sprawność śmigła) STAŁE 0,8 — brak modelu spadku η z wysokością to udokumentowane
   ograniczenie point-mass (D1): czas do 6000 m optymistyczny dla Spit/Zero (§6.6 rekalibracji).
 - Kierunek: `getForward(orientation)`.
@@ -317,7 +319,7 @@ Człony translacji (opór sterów §5.2, krzywa mocy §5.3) opisane przy odpowie
 ### 13.2 WEP / boost (R2, §6.3 rekal.) — protokół v10
 - Input binarny (bit `wep` w bajcie flag INPUT). `P_eff = P_mil · (1 + wepBoostFrac)` tylko przy
   gazie ≥ `WEP_MIN_THROTTLE` (0,99) i `wepBoostFrac > 0`. `state.wepActive` = per-tick echo inputu
-  (bez akumulatora → reconcile-safe). Zero: `wepBoostFrac = 0` (Sakae 12 bez overboostu).
+  (bez akumulatora → reconcile-safe). Zysk pełny do `wepFullHeightM`, liniowo do zera przy `wepZeroHeightM` (v3 L2). Zero: `wepBoostFrac = 0` (Sakae 12 bez overboostu).
 - Limit czasowy przez ISTNIEJĄCĄ termikę (nie osobny timer): `militaryEqHeat < 1` (100 % mocy
   bojowej OSIADA pod czerwoną linią = lot bez limitu), `wepHeatMul` wypycha `heatEq` ponad 1;
   `τ` grzania wyprowadzana z `wepTimeToRedlineS` (Spit 5 min / Bf 1 min Notleistung).

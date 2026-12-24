@@ -107,7 +107,7 @@ export function quantizeZoneLevel(hpFrac: number, tuning: DamageTuning): number 
  * braku uszkodzeń — złote testy nieuszkodzonego samolotu zostają bez zmian (niezmiennik fazy 22).
  */
 export interface DamageModifiers {
-  /** Mnożnik mocy silnika (enginePowerW i staticThrustN). */
+  /** Mnożnik mocy silnika (limit ciągu śmigła maleje jak moc^(2/3)). */
   enginePowerFactor: number;
   /** Mnożnik clMax (gorsze ze skrzydeł). */
   clMaxFactor: number;

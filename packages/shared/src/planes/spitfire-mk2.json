@@ -11,14 +11,14 @@
   "clAlphaPerRad": 5.0,
   "enginePowerW": 977000,
   "wepBoostFrac": 0.24,
+  "wepFullHeightM": 3500,
+  "wepZeroHeightM": 5000,
   "fullThrottleHeightM": 3400,
   "powerCurve": [
     [0, 0.79],
     [2500, 0.86],
     [4300, 0.92],
-    [5350, 0.88],
-    [6000, 0.72],
-    [7500, 0.42]
+    [5350, 0.88]
   ],
   "propEfficiency": 0.8,
   "staticThrustN": 7700,

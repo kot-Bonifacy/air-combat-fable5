@@ -5,6 +5,7 @@ import {
   NO_DAMAGE_MODIFIERS,
   type DamageModifiers,
 } from '../combat/damage-model';
+import { staticThrustFactor } from '../aero/thrust';
 import { GRAVITY_MS2 } from '../constants';
 import { stepEngineHeat } from './engine-heat';
 import { effectiveFlapIndex } from './flaps';
@@ -87,7 +88,9 @@ function effectivePlaneConfig(
   return {
     ...base,
     enginePowerW: base.enginePowerW * engF,
-    staticThrustN: base.staticThrustN * engF,
+    // thrustForce skaluje limit ciągu względem mocy TEGO configu, więc spadek mocy od uszkodzeń by się
+    // w nim skrócił; dokładamy go tu tym samym prawem P^(2/3) (nie liniowo, jak przed fizyką v3 L2)
+    staticThrustN: base.staticThrustN * staticThrustFactor(engF, 1),
     clMax: base.clMax * clF + flapClMaxAdd,
     cd0: base.cd0 + cd0A + flapCd0Add,
   };

@@ -16,6 +16,8 @@ function validRaw(): Record<string, unknown> {
     clAlphaPerRad: 5.0,
     enginePowerW: 768000,
     wepBoostFrac: 0.12,
+    wepFullHeightM: 3500,
+    wepZeroHeightM: 5000,
     fullThrottleHeightM: 5000,
     propEfficiency: 0.8,
     staticThrustN: 13000,
@@ -395,13 +397,28 @@ describe('loader konfiguracji samolotu', () => {
     expect(config.powerCurve?.[1]?.[1]).toBe(1.1);
   });
 
-  it('powerCurve: frac poza [0, 1.5] → PlaneConfigError', () => {
+  it('powerCurve: frac poza [0.05, 1.5] → PlaneConfigError', () => {
     const raw = validRaw();
     raw['powerCurve'] = [
       [0, 1],
       [4500, 2.5],
     ];
     expect(() => loadPlaneConfig(raw)).toThrowError(/powerCurve\[1\]\[1\]/);
+  });
+
+  it('powerCurve: zerowa moc na poziomie morza → PlaneConfigError (dzielnik limitu ciągu)', () => {
+    const raw = validRaw();
+    raw['powerCurve'] = [
+      [0, 0],
+      [4500, 1],
+    ];
+    expect(() => loadPlaneConfig(raw)).toThrowError(/powerCurve\[0\]\[1\]/);
+  });
+
+  it('zanik WEP: wepZeroHeightM musi leżeć powyżej wepFullHeightM', () => {
+    const raw = validRaw();
+    raw['wepZeroHeightM'] = raw['wepFullHeightM'];
+    expect(() => loadPlaneConfig(raw)).toThrowError(/wepZeroHeightM/);
   });
 
   it('powerCurve: malejąca wysokość → PlaneConfigError (monotoniczność)', () => {

@@ -19,6 +19,8 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
     clAlphaPerRad: 5,
     enginePowerW: 600_000,
     wepBoostFrac: 0, // fikstura: bez WEP (thrust liczony ręcznie na mocy bojowej)
+    wepFullHeightM: 3500,
+    wepZeroHeightM: 5000,
     fullThrottleHeightM: 4000,
     propEfficiency: 0.8,
     staticThrustN: 10_000,

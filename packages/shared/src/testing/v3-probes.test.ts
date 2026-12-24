@@ -20,8 +20,9 @@ import {
   wingOffWreckProbe,
 } from './v3-probes';
 
-// Stan SPRZED poprawek fizyki v3 (etap L0, docs/fizyka-v3-poprawki.md). Te testy utrwalają BŁĘDY,
-// nie cele: etap podany w nazwie ma je świadomie przestawić na swoje kryterium z §6 dokumentu.
+// Fizyka v3 (docs/fizyka-v3-poprawki.md). Testy z dopiskiem „kryterium” pilnują celu ukończonego etapu.
+// Pozostałe utrwalają BŁĘDY sprzed poprawek (L0), nie cele: etap podany w nazwie ma je świadomie
+// przestawić na swoje kryterium z §6 dokumentu.
 // U1 pilnuje client/net/reconcile-probe.test.ts, U5 server/ace-duels-*.test.ts.
 
 /** Pasmo ±3 % wokół zamrożonej wartości (symulacja jest deterministyczna). */
@@ -47,9 +48,8 @@ interface FrozenV3 {
   aimUp550S: number;
   /** U6: G w pierwszym ticku S, G w pierwszym ticku po przerzuceniu na W, tempo beczki [°/s]. */
   onset: readonly [firstG: number, reversalG: number, rollDegS: number];
-  /** U8: Vmax [km/h TAS] na 5500 m: [moc bojowa, WEP]; na 7600 m moc bojowa. */
-  vMax5500Kmh: readonly [number, number];
-  vMax7600Kmh: number;
+  /** U8: Vmax na mocy bojowej [km/h TAS] na 5500 i 7600 m. */
+  vMaxHighKmh: readonly [number, number];
   /** U9: lotki przy zerowej prędkości [°/s]. */
   rollAtZeroDegS: number;
   /** U10: średnie G przez 10 s pełnego wypchnięcia. */
@@ -64,13 +64,12 @@ const FROZEN: readonly FrozenV3[] = [
     config: SPITFIRE_MK2,
     hardTurn: [[220, 7.82, 7.95], [250, 7.42, 7.07], [300, 6.42, 6.1]],
     heldStall: [258, 4.76],
-    turnS: [18.4, 18.4],
-    climbMs: [15.6, 16.7],
+    turnS: [18.4, 17.3],
+    climbMs: [15.6, 19.9],
     overshoot2Deg: 1.9,
     aimUp550S: 4.83,
     onset: [8, -4, 57.5],
-    vMax5500Kmh: [566, 612],
-    vMax7600Kmh: 458,
+    vMaxHighKmh: [572, 563],
     rollAtZeroDegS: 32,
     negativeMeanG: -3.64,
     idleDecelS: 54.8,
@@ -80,13 +79,12 @@ const FROZEN: readonly FrozenV3[] = [
     config: BF109_E,
     hardTurn: [[220, 9.57, 10.38], [250, 8.97, 8.95], [300, 7.87, 7.57]],
     heldStall: [226, 3.23],
-    turnS: [23.3, 23.4],
-    climbMs: [13.9, 15.7],
+    turnS: [23.4, 21.9],
+    climbMs: [13.9, 17.9],
     overshoot2Deg: 1.99,
     aimUp550S: 4.55,
     onset: [8, -4, 69.6],
-    vMax5500Kmh: [515, 559],
-    vMax7600Kmh: 433,
+    vMaxHighKmh: [552, 543],
     rollAtZeroDegS: 38,
     negativeMeanG: -3.33,
     idleDecelS: 56.2,
@@ -101,15 +99,14 @@ const FROZEN: readonly FrozenV3[] = [
     overshoot2Deg: 1.34,
     aimUp550S: 4.92,
     onset: [7, -3.5, 24],
-    vMax5500Kmh: [479, 479],
-    vMax7600Kmh: 429,
+    vMaxHighKmh: [532, 527],
     rollAtZeroDegS: 50,
     negativeMeanG: -2.31,
     idleDecelS: 49.8,
   },
 ];
 
-describe.each(FROZEN)('stan sprzed fizyki v3 — $label', (t) => {
+describe.each(FROZEN)('fizyka v3 — $label', (t) => {
   const plane = t.config;
 
   // Przed L1 ziarno zwału sondy zawsze pogłębiało przechył, więc pełne S wygrywało o 1–2 s. Teraz przy
@@ -142,20 +139,39 @@ describe.each(FROZEN)('stan sprzed fizyki v3 — $label', (t) => {
     }
   });
 
-  it('U3 (L2): WEP nie skraca zakrętu i prawie nie poprawia wznoszenia', () => {
-    expectFrozen(sustainedTurnTest(plane, 500).turnTimeS, t.turnS[0], 'zakręt, moc bojowa');
-    expectFrozen(sustainedTurnTest(plane, 500, true).turnTimeS, t.turnS[1], 'zakręt, WEP');
-    expectFrozen(bestSteadyClimbPoint(plane, 100).rocMs, t.climbMs[0], 'wznoszenie, moc bojowa');
-    expectFrozen(bestSteadyClimbPoint(plane, 100, true).rocMs, t.climbMs[1], 'wznoszenie, WEP');
+  it('U3 (L2, kryterium): WEP skraca zakręt o 1–2,5 s i dodaje 2,5–4,5 m/s wznoszenia', () => {
+    const turnS = [false, true].map((wep) => sustainedTurnTest(plane, 500, wep).turnTimeS) as [number, number];
+    const climbMs = [false, true].map((wep) => bestSteadyClimbPoint(plane, 100, wep).rocMs) as [number, number];
+    expectFrozen(turnS[0], t.turnS[0], 'zakręt, moc bojowa');
+    expectFrozen(turnS[1], t.turnS[1], 'zakręt, WEP');
+    expectFrozen(climbMs[0], t.climbMs[0], 'wznoszenie, moc bojowa');
+    expectFrozen(climbMs[1], t.climbMs[1], 'wznoszenie, WEP');
+    if (plane.wepBoostFrac === 0) {
+      expect(turnS[1]).toBe(turnS[0]);
+      expect(climbMs[1]).toBe(climbMs[0]);
+      return;
+    }
+    expect(turnS[0] - turnS[1]).toBeGreaterThan(1);
+    expect(turnS[0] - turnS[1]).toBeLessThan(2.5);
+    expect(climbMs[1] - climbMs[0]).toBeGreaterThan(2.5);
+    expect(climbMs[1] - climbMs[0]).toBeLessThan(4.5);
   });
 
-  it('U3 (L2): przy małej prędkości ciąg nie zależy od gazu ani WEP', () => {
-    const max = plane.staticThrustN;
-    expect(thrustProbe(plane, 10, 0.05)).toBeCloseTo(max, 6);
-    expect(thrustProbe(plane, 100, 0.5)).toBeCloseTo(max, 6);
-    expect(thrustProbe(plane, 200, 0.75)).toBeCloseTo(max, 6);
-    expect(thrustProbe(plane, 200, 1, true)).toBeCloseTo(max, 6);
-    // przy dużej prędkości gaz działa normalnie
+  it('U3 (L2, kryterium): ciąg ściśle rośnie z gazem i WEP przy każdej prędkości', () => {
+    for (const altitudeM of [0, 3000, 7000]) {
+      for (const tasKmh of [1, 10, 100, 200, 300, 450, 700]) {
+        let prevN = 0;
+        for (let step = 1; step <= 50; step++) {
+          const thrustN = thrustProbe(plane, tasKmh, step / 50, false, altitudeM);
+          expect(thrustN, `gaz ${String(step * 2)} % @ ${String(tasKmh)} km/h`).toBeGreaterThan(prevN);
+          prevN = thrustN;
+        }
+        if (plane.wepBoostFrac > 0 && altitudeM < plane.wepZeroHeightM) {
+          expect(thrustProbe(plane, tasKmh, 1, true, altitudeM)).toBeGreaterThan(prevN);
+        }
+      }
+    }
+    // przy dużej prędkości ciąg jest proporcjonalny do gazu, jak dotąd
     expect(thrustProbe(plane, 450, 0.75)).toBeCloseTo(0.75 * thrustProbe(plane, 450, 1), 6);
   });
 
@@ -204,10 +220,11 @@ describe.each(FROZEN)('stan sprzed fizyki v3 — $label', (t) => {
     }
   });
 
-  it('U8 (L2): WEP działa na 5500 m, a na 7600 m moc jest już mocno obcięta', () => {
-    expectFrozen(topSpeedTest(plane, 5500) * MS_TO_KMH, t.vMax5500Kmh[0], 'Vmax 5500 m');
-    expectFrozen(topSpeedTest(plane, 5500, true) * MS_TO_KMH, t.vMax5500Kmh[1], 'Vmax 5500 m, WEP');
-    expectFrozen(topSpeedTest(plane, 7600) * MS_TO_KMH, t.vMax7600Kmh, 'Vmax 7600 m');
+  it('U8 (L2, kryterium): na 5500 m WEP nic nie daje, a prędkość nad wysokością krytyczną się nie załamuje', () => {
+    const at5500 = topSpeedTest(plane, 5500);
+    expect(topSpeedTest(plane, 5500, true)).toBe(at5500);
+    expectFrozen(at5500 * MS_TO_KMH, t.vMaxHighKmh[0], 'Vmax 5500 m');
+    expectFrozen(topSpeedTest(plane, 7600) * MS_TO_KMH, t.vMaxHighKmh[1], 'Vmax 7600 m');
   });
 
   it('U9 (L5): stery działają przy zerowej prędkości, a ster kierunku nie sztywnieje', () => {
@@ -231,10 +248,17 @@ describe.each(FROZEN)('stan sprzed fizyki v3 — $label', (t) => {
   });
 });
 
-describe('stan sprzed fizyki v3 — pojedyncze przypadki', () => {
+describe('fizyka v3 — pojedyncze przypadki', () => {
   it('U7 (L5): Zero przy 450 km/h ma mniej lotek niż ściągania od skrzydła', () => {
     const r = wingDamageRollProbe(A6M2_ZERO, 450, 2);
     expect(r.aileronDegS).toBeLessThan(0.6 * r.biasDegS);
+  });
+
+  // próby amerykańskie zdobycznego Zero (Akutan): 507 km/h na 7,6 km
+  it('U8 (L2, kryterium): Zero na 7600 m osiąga 500–535 km/h', () => {
+    const vKmh = topSpeedTest(A6M2_ZERO, 7600) * MS_TO_KMH;
+    expect(vKmh).toBeGreaterThan(500);
+    expect(vKmh).toBeLessThan(535);
   });
 
   it('U7 (L5): ranny pilot jest oznaczony, ale leci jak zdrowy', () => {
