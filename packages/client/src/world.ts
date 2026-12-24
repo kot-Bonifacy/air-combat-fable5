@@ -65,6 +65,7 @@ const SUN_BRIGHTNESS = 1.8;
 /** Światło rozproszone nieba w shaderze terenu; samoloty i drzewa biorą je z mapy otoczenia. */
 const AMBIENT_COLOR = 0xc4d2e4;
 const AMBIENT_BRIGHTNESS = 0.7;
+export const GROUND_AMBIENT = new Color(AMBIENT_COLOR).multiplyScalar(AMBIENT_BRIGHTNESS);
 /** Jasność chmur w słońcu i w cieniu względem światła na ziemi: białe obłoki odbijają je wielokrotnie. */
 const CLOUD_SUN_GAIN = 1.5;
 const CLOUD_SKY_GAIN = 1.6;
@@ -564,7 +565,7 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
 
   // teren i las liczą światło we własnych shaderach z tych samych wartości
   const light: ForestLight = {
-    ambient: new Color(AMBIENT_COLOR).multiplyScalar(AMBIENT_BRIGHTNESS),
+    ambient: GROUND_AMBIENT,
     sun: new Color(SUN_LIGHT_COLOR).multiplyScalar(SUN_BRIGHTNESS),
     sunDir: SUN_DIR,
   };

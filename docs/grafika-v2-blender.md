@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
-**Status: G0, G2a–c (samoloty), G1 (las), G3 (cienie samolotów), G4 (wyspa i chmury) i G5 (uszkodzenia i efekty)
-ukończone, zrzuty zaakceptowane przez usera (ostatnie 2026-12-24). Zostaje G6.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+**Status: wszystkie etapy G0–G6 wykonane. Zrzuty G0–G5 zaakceptowane przez usera (ostatnie 2026-12-24); zrzuty G6 czekają
+na ocenę, a pomiar na laptopie na usera (§9).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -543,7 +543,7 @@ Decyzje i pułapki:
 - **Preset niski** ma o połowę mniej kłębów i odłamków (`effectDensity`).
 - Smugi pary pojawiają się od 3,6 G i gasną przy samej kamerze; próg do strojenia w `wing-vapor.ts`.
 
-### G6 — Obiekty na ziemi
+### G6 — Obiekty na ziemi (wykonane, czeka na akceptację zrzutów)
 
 1. Stanowisko AA z obracaną lafetą i lufami zwróconymi w kierunku ognia. **Wylot na 2,6 m**
    (`EMPLACEMENT_MUZZLE_HEIGHT_M`), żeby smugacze wychodziły z luf.
@@ -553,6 +553,47 @@ Decyzje i pułapki:
    więc pas startowy leży na najbardziej płaskim odcinku plaży.
 
 **Odbiór:** żaden obiekt nie wisi ani nie tonie w terenie, budżet całej sceny z §4 nadal spełniony.
+
+#### Wynik G6 (2026-12-24)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Nic nie wisi ani nie tonie | ✅ test sprawdza oparcie każdego obiektu stojącego na gruncie i każdej skały względem rysowanych trójkątów terenu |
+| Dekoracje ≤ 40 tys. trójkątów i ≤ 15 draw calli | ✅ 39,2 tys. i 10 (lotnisko, port, latarnia, 4 grupy skał, 3 nakładki na grunt) |
+| Stanowisko AA ≤ 6 tys. / ≤ 800 trójkątów, plik ≤ 0,7 MB | ✅ 4 919 / 362, 0,50 MB; zniszczone 4 043 / 330 |
+| Budżet całej sceny (§4) | ✅ najgęstsze miejsce z 8 samolotami, preset wysoki: 545 tys. trójkątów, 63 draw calle; modele i tekstury 13,8 MB |
+| Lufy w kierunku ognia | ✅ sprawdzone w meczu z podmienionym krokiem serwera: kąty zgodne co do 0,001 rad, zniszczone zamienia się we wrak |
+| Brzeg bez migotania | ✅ 0–4 px na klatkę, jak w G0 |
+| Akceptacja zrzutów | ⏳ user |
+
+Czas klatki na Radeonie z procesora, 1080p, 1 bot, bez obiektów naziemnych → z nimi:
+
+| Ujęcie | niski | średni |
+| ------ | ----- | ------ |
+| całe lotnisko | 5,7 → 6,2 ms | 9,4 → 9,7 |
+| lotnisko z bliska | 5,9 → 7,4 ms | 9,5 → 10,7 |
+| port nisko nad wodą | 5,7 → 6,5 ms | 9,0 → 9,6 |
+| przy stanowisku AA | 4,4 → 4,7 ms | 5,4 → 5,9 |
+| najgęstsze miejsce lasu | 10,0 → 10,1 ms | 16,2 → 16,2 |
+
+Do pobrania dochodzi 2,0 MB.
+
+Jak powstają pliki (oba skrypty naraz ok. 30 s; `-- --preview <katalog>` zapisuje podglądy):
+- `tools/blender/aa_gun.py`: stanowisko. `tools/blender/ground.py`: ozdoby, ustawione na heightmapie z kodu gry.
+  Wspólne bryły, materiały i wypiek atlasu są w `groundkit.py`. Wszystko jest zbudowane od zera, bez cudzych modeli.
+- Klient: `ground-objects.ts`, `emplacement-mesh.ts`.
+
+Decyzje i pułapki:
+- **Stanowiska stoją na rysowanym terenie, a nie na `heightAt`.** Drugie było dotąd zakopane na 2,4 m. Serwer strzela z punktu
+  o tyle samo niższego; sfera trafień (5 m) nadal obejmuje działo.
+- **Na wysokości 2,6 m leży oś podniesienia luf, a nie wylot.** Dzięki temu smugacze lecą wzdłuż luf w każdym kierunku;
+  zaczynają się 1,3 m dalej, przy wylocie.
+- **Port stoi na kamiennym nabrzeżu**, bo brzeg zatoki jest wszędzie stromy. Domy na stoku mają podmurówki.
+- **Pas startowy, ścieżki i cienie to nakładki na grunt** wycięte z trójkątów terenu i przysunięte do kamery o 0,2 % odległości,
+  więc nie migoczą, a na ekranie stoją w miejscu.
+- **Światło rozproszone obiektów jest takie jak na gruncie**, nie z mapy nieba: ta ma od dołu morze i mury w cieniu były granatowe.
+- **Drzewa bliżej niż 14 m od stanowiska są wycięte**, bo zarastały trzecie z nich.
+- Po zmianie terenu trzeba puścić `ground.py`; pilnuje tego test skrótu w `scripts/ground-models.test.ts`.
 
 ### Kolejność
 
@@ -580,9 +621,9 @@ lotki i stery (podział siatki w G2 ma tego nie utrudnić), nowe samoloty, zmian
 
 ## 9. Definicja ukończenia
 
-- [ ] Budżety z §4 spełnione i zmierzone `tools/gfx-shots.mjs`
+- [x] Budżety z §4 spełnione i zmierzone `tools/gfx-shots.mjs`
 - [ ] 60 fps w 1080p na zintegrowanej grafice, preset niski (pomiar usera)
-- [ ] Zrzuty przed/po każdego etapu zaakceptowane przez usera (robi je `tools/gfx-shots.mjs`; nie trzymamy ich w repo)
-- [ ] `typecheck`, testy, `lint` i `build` zielone po każdym etapie
-- [ ] `assets/LICENSES.md` aktualny
-- [ ] Wynik każdego etapu dopisany w tym dokumencie, status w `CLAUDE.md`
+- [ ] Zrzuty przed/po każdego etapu zaakceptowane przez usera (zostały zrzuty G6; robi je `tools/gfx-shots.mjs`; nie trzymamy ich w repo)
+- [x] `typecheck`, testy, `lint` i `build` zielone po każdym etapie
+- [x] `assets/LICENSES.md` aktualny
+- [x] Wynik każdego etapu dopisany w tym dokumencie, status w `CLAUDE.md`

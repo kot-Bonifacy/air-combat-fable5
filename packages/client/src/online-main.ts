@@ -12,7 +12,6 @@ import {
   BULLET_POOL_CAPACITY,
   BulletPool,
   EMPLACEMENT_DISPERSION_MRAD,
-  EMPLACEMENT_MUZZLE_HEIGHT_M,
   EMPLACEMENT_POINTS,
   INPUT_HZ,
   MATCH_LIVES,
@@ -103,7 +102,8 @@ import { plantForest } from './forest-layout';
 import { fixReversedDepthSort } from './depth-sort';
 import { loadGraphicsQuality, pixelRatioFor, QUALITY_PRESETS } from './graphics-quality';
 import { createSkyEnvironment, createWorld } from './world';
-import { buildEmplacements, charEmplacement, restoreEmplacement } from './emplacement-mesh';
+import { BARREL_LENGTH_M, buildEmplacements, type EmplacementView } from './emplacement-mesh';
+import { addGroundObjects } from './ground-objects';
 import { AudioManager } from './audio/audio-manager';
 import type { EngineVoice, GunVoice, WindVoice } from './audio/voices';
 
@@ -294,16 +294,16 @@ let spectatedValid = false;
 const terrain = createTerrain();
 const world = createWorld(scene, terrain, QUALITY_PRESETS[graphicsQuality]);
 
-// Naziemne stanowiska ogniowe (Część 2): meshe statyczne (pozycje z seeda terenu, jak serwer).
-// Stan zniszczenia + dym + pozycyjny dźwięk serii MG trzymane równolegle do grup; tracery ognia
+// Ozdoby wyspy (etap G6): lotnisko, port, latarnia, skały — bez kolizji.
+addGroundObjects(scene);
+
+// Naziemne stanowiska ogniowe (Część 2): pozycje z seeda terenu, jak serwer; lufy obracają się za ogniem.
+// Stan zniszczenia + dym + pozycyjny dźwięk serii MG trzymane równolegle do stanowisk; tracery ognia
 // spawnują się z eventów AA_FIRE do `cosmeticPool`. Reset (odbudowa) przy nowym meczu/reconnect.
-const emplacementGroups = buildEmplacements(scene, terrain);
-const emplacementMuzzles = emplacementGroups.map((g) =>
-  g.position.clone().setY(g.position.y + EMPLACEMENT_MUZZLE_HEIGHT_M),
-);
-const emplacementDestroyed: boolean[] = emplacementGroups.map(() => false);
-const emplacementGuns: (GunVoice | null)[] = emplacementGroups.map(() => null);
-const emplacementSmokeAccum: number[] = emplacementGroups.map(() => 0);
+const emplacements = buildEmplacements(scene, terrain);
+const emplacementDestroyed: boolean[] = emplacements.map(() => false);
+const emplacementGuns: (GunVoice | null)[] = emplacements.map(() => null);
+const emplacementSmokeAccum: number[] = emplacements.map(() => 0);
 const scratchEmplacementSmoke = new Vector3();
 /** Klucz „właściciela" tracerów AA w `tracerCounter`/`cosmeticPool` — poza zakresem id samolotów. */
 const AA_TRACER_KEY_BASE = 1000;
@@ -780,6 +780,8 @@ if (import.meta.env.DEV) {
       /** Funkcja ustawiająca kadr co klatkę (nadpisuje kamerę i pozy); null oddaje kamerę grze. */
       direct: (fn: (() => void) | null) => void;
       localModel: () => PlaneModel | null;
+      emplacements: readonly EmplacementView[];
+      aaVolley: (index: number, dir: Vector3) => void;
       effects: () => { explosions: Explosions; sprites: EffectSprites; vapor: WingVapor };
       /** Czyści efekty i odgrywa kroki po 1/60 s, po czym zatrzymuje ich czas; null = znów gra. */
       stageEffects: (steps: (() => void)[] | null) => void;
@@ -913,6 +915,8 @@ if (import.meta.env.DEV) {
         gfxDirector = fn;
       },
       localModel: () => meshes.get(net?.localPlayerId ?? -1) ?? null,
+      emplacements,
+      aaVolley: (index, dir) => spawnAaCosmeticVolley(index, 1, 6, dir),
       effects: () => ({ explosions, sprites: effectSprites, vapor: wingVapor }),
       stageEffects: (steps) => {
         gfxEffectsStaged = steps !== null;
@@ -1190,8 +1194,8 @@ function resetGameState(): void {
   burningWreckIds.clear(); // nowy mecz/reconnect — żadnych zwęglonych wraków z poprzedniego (meshe i tak czyszczone)
   sinkingWrecks.clear(); // jw. — żadnych tonących wraków z poprzedniego meczu
   // odbuduj stanowiska ogniowe na nowy mecz (zdejmij zwęglenie, wyzeruj dym) — serwer też je resetuje
-  for (let i = 0; i < emplacementGroups.length; i++) {
-    if (emplacementDestroyed[i]) restoreEmplacement(emplacementGroups[i]!);
+  for (let i = 0; i < emplacements.length; i++) {
+    emplacements[i]!.setDestroyed(false);
     emplacementDestroyed[i] = false;
     emplacementSmokeAccum[i] = 0;
   }
@@ -1323,8 +1327,10 @@ function handleEvents(events: GameEvent[]): void {
  * Odtwarzane z pozy WYLOTU stanowiska (stała) + bazowy kierunek z eventu + rozrzut z seeda (jak MUZZLE).
  */
 function spawnAaCosmeticVolley(index: number, seed: number, shots: number, dir: Vector3): void {
-  const muzzle = emplacementMuzzles[index];
-  if (!muzzle) return;
+  const emplacement = emplacements[index];
+  if (!emplacement) return;
+  emplacement.aim(dir);
+  cosmMuzzle.copy(emplacement.pivot).addScaledVector(dir, BARREL_LENGTH_M);
   const rng = createRng(seed);
   const dispersionRad = EMPLACEMENT_DISPERSION_MRAD * MRAD_TO_RAD;
   const key = AA_TRACER_KEY_BASE + index;
@@ -1335,7 +1341,7 @@ function spawnAaCosmeticVolley(index: number, seed: number, shots: number, dir: 
     cosmVel.copy(cosmDir).multiplyScalar(AA_BALLISTICS.muzzleVelocityMs);
     const tracer = counter % 3 === 0;
     counter++;
-    cosmeticPool.spawn(muzzle, cosmVel, 0, key, tracer, AA_BALLISTICS.bulletDragK, AA_BALLISTICS.bulletLifetimeS);
+    cosmeticPool.spawn(cosmMuzzle, cosmVel, 0, key, tracer, AA_BALLISTICS.bulletDragK, AA_BALLISTICS.bulletLifetimeS);
   }
   tracerCounter.set(key, counter);
 }
@@ -1343,7 +1349,7 @@ function spawnAaCosmeticVolley(index: number, seed: number, shots: number, dir: 
 /** Pozycyjny grzechot serii MG ze stanowiska (ten sam sampel co Spitfire); pętla tworzona leniwie. */
 function noteAaGun(index: number): void {
   if (!audio.ready) return;
-  const group = emplacementGroups[index];
+  const group = emplacements[index]?.object;
   if (!group) return;
   let g = emplacementGuns[index];
   if (!g) {
@@ -1353,30 +1359,31 @@ function noteAaGun(index: number): void {
   g.note();
 }
 
-/** Ustawia stan zniszczenia stanowiska: zwęglenie + cisza broni (zniszczone) lub odbudowa. Idempotentne. */
+/** Ustawia stan zniszczenia stanowiska: wrak + cisza broni (zniszczone) lub odbudowa. Idempotentne. */
 function setEmplacementDestroyed(index: number, destroyed: boolean): void {
-  const group = emplacementGroups[index];
-  if (!group || emplacementDestroyed[index] === destroyed) return;
+  const emplacement = emplacements[index];
+  if (!emplacement || emplacementDestroyed[index] === destroyed) return;
   emplacementDestroyed[index] = destroyed;
+  emplacement.setDestroyed(destroyed);
   if (destroyed) {
-    charEmplacement(group);
     emplacementGuns[index]?.dispose();
     emplacementGuns[index] = null;
   } else {
-    restoreEmplacement(group);
     emplacementSmokeAccum[index] = 0;
   }
 }
 
 /** Pętla renderu: decay/pozycja głosów broni stanowisk + lekki dym zniszczonych (GROUND_FIRE_TIER). */
 function updateEmplacements(frameDtS: number): void {
-  for (let i = 0; i < emplacementGroups.length; i++) {
-    emplacementGuns[i]?.update(frameDtS, emplacementMuzzles[i]!);
+  for (let i = 0; i < emplacements.length; i++) {
+    const emplacement = emplacements[i]!;
+    emplacement.update(frameDtS);
+    emplacementGuns[i]?.update(frameDtS, emplacement.pivot);
     if (!emplacementDestroyed[i]) continue;
     let acc = (emplacementSmokeAccum[i] ?? 0) + frameDtS;
     while (acc >= GROUND_FIRE_TIER.intervalS) {
       acc -= GROUND_FIRE_TIER.intervalS;
-      scratchEmplacementSmoke.copy(emplacementGroups[i]!.position).y += 1.0; // dym znad szczątków
+      scratchEmplacementSmoke.copy(emplacement.object.position).y += 1.6; // dym znad szczątków
       emitPuff(effectSprites, scratchEmplacementSmoke, GROUND_FIRE_TIER.profile);
     }
     emplacementSmokeAccum[i] = acc;

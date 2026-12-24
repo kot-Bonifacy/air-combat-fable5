@@ -1,6 +1,7 @@
 # MEMORY.md — indeks pamięci projektu
 
 - [Grafika G4 — wyspa i chmury](project_grafika_g4_decisions.md) — render z góry zamiast wypieku UV, WebP psuje kanał B, krycie objętości bez odszumiania, wyścig zrzutów z zapisem tekstury
+- [Grafika G6 — obiekty na ziemi](project_grafika_g6_decisions.md) — wypiek scalonej siatki 7× szybszy, strona otwartych ścian z promieni, ciemne barwy a tone mapping, `kill` w Git Bash nie trafia w node
 - [Grafika G5 — uszkodzenia i efekty](project_grafika_g5_decisions.md) — `damage.py` po każdej zmianie modelu, wymuszanie zestrzeleń w teście, efekty a kamera zrzutu, Mantaflow
 - [Grafika G3 — cienie samolotów](project_grafika_g3_decisions.md) — bez przyciągania mapy do pikseli, znak `bias` przy odwróconej głębi, liczniki three pomijają mapę cienia, sprawdzanie czułości pomiaru
 - [Grafika G1 — las i teren](project_grafika_g1_decisions.md) — źródła drzew zniszczone → korony z kart gałęzi, dno morza i odczyty tekstur kosztowały więcej niż las, `textureGrad` w gałęziach, alfa w mipmapach, worktree wewnątrz repo do porównań

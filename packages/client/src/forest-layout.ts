@@ -1,4 +1,4 @@
-import { SEA_LEVEL_M, type Terrain } from '@air-combat/shared';
+import { emplacementBasePositions, SEA_LEVEL_M, type Terrain } from '@air-combat/shared';
 
 // Rozmieszczenie lasu i podział na poziomy szczegółów — czysta logika bez WebGL (rysuje `forest.ts`).
 // Drzewa są ozdobą po stronie klienta: bez kolizji i bez synchronizacji w sieci.
@@ -39,6 +39,8 @@ const MIN_SPACING_M = 6.5;
 const GROVE_TREES_MIN = 40;
 const GROVE_TREES_MAX = 420;
 const GROVE_AREA_PER_TREE_M2 = 130;
+/** Wokół stanowisk AA drzewa są wycięte [m], żeby nie zarastały luf. */
+const CLEARING_M = 14;
 const SEED = 0x0f0235;
 
 export interface Tree {
@@ -91,6 +93,7 @@ export function plantForest(terrain: Terrain, count: number): Tree[] {
   const rng = mulberry32(SEED);
   const trees: Tree[] = [];
   const cells = new Map<string, Tree[]>();
+  const guns = emplacementBasePositions(terrain);
   const cellKey = (cx: number, cz: number): string => `${String(cx)},${String(cz)}`;
   const crowded = (x: number, z: number): boolean => {
     const cx = Math.floor(x / MIN_SPACING_M);
@@ -127,6 +130,7 @@ export function plantForest(terrain: Terrain, count: number): Tree[] {
         ? CONIFER_COUNT + Math.floor(rng() * (TREE_NAMES.length - CONIFER_COUNT))
         : Math.floor(rng() * CONIFER_COUNT);
       if (!plantable(terrain, x, z) || crowded(x, z)) continue;
+      if (guns.some((g) => Math.hypot(g.x - x, g.z - z) < CLEARING_M)) continue;
       const tree = { x, y: terrain.heightAt(x, z), z, rotY, scale, tint, kind };
       trees.push(tree);
       const key = cellKey(Math.floor(x / MIN_SPACING_M), Math.floor(z / MIN_SPACING_M));

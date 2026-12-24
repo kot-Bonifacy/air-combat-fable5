@@ -83,7 +83,11 @@ cień góry, żłobienia na zboczach; test skrótu pilnuje zgodności z terenem 
 przy brzegu (`shore-map.ts`), chmury z atlasu renderowanego z 6 kierunków światła (`clouds.py`, `clouds.ts`, 130 → 2 draw calle;
 pozycje i krycie bez zmian). Czas klatki bez zmian, w chmurach krótszy. Zrzuty zaakceptowane przez usera („Wynik G4”);
 ⏳ user: ocena w locie (piana w ruchu).
-**NASTĘPNY ETAP: G6** (obiekty na ziemi), ostatni.
+**G6 (obiekty na ziemi, 2026-12-24, 908 testów zielonych, sam front):** stanowiska AA z obrotową lafetą, strzelcem i wrakiem
+(`aa_gun.py`, `emplacement-mesh.ts`), stoją na RYSOWANYM terenie (drugie było zakopane na 2,4 m); lotnisko polowe na plaży, port na nabrzeżu
+w zatoce, latarnia i skały (`ground.py`, `ground-objects.ts`; 39,2 tys. trójkątów, 10 draw calli, bez kolizji). Koszt do 1,5 ms na Radeonie
+z procesora. Po zmianie terenu puścić `ground.py` (pilnuje test skrótu). ⏳ user: akceptacja zrzutów G6, ocena w locie i 60 fps na laptopie.
+**To był ostatni etap grafiki v2.**
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym

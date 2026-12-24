@@ -341,6 +341,24 @@ const SHOTS = {
   chmuryslonce: { ...VIEW, world: true, cam: [-3000, 900, -6000], look: [-1000, 1200, -2500] },
   chmurygora: { ...VIEW, world: true, cam: [-5000, 2600, -5000], look: [0, 600, 0] },
   chmuryspod: { ...VIEW, world: true, cam: [5200, 250, -3000], look: [7000, 900, -5000] },
+  // --- G6: obiekty na ziemi. `aa` = [numer stanowiska, kierunek luf, zniszczone]; kadr względem osi luf
+  aa0: { ...VIEW, aa: [0, [0.5, 0.45, 0.6]], cam: [7, 3.5, 9], look: [0, -0.8, 0] },
+  aa1: { ...VIEW, aa: [1, [-0.7, 0.35, 0.3]], cam: [-9, 4, 8], look: [0, -0.8, 0] },
+  aa2: { ...VIEW, aa: [2, [-0.5, 0.2, -0.8]], cam: [-9, 3, -9], look: [0, -0.8, 0] },
+  aalufy: { ...VIEW, aa: [0, [0.5, 0.45, 0.6]], cam: [-2.4, 1.3, -1.6], look: [0.3, 0, 0.3], fire: true },
+  aawrak: { ...VIEW, aa: [0, [0.5, 0.45, 0.6], true], cam: [7, 5, 9], look: [0, -1, 0] },
+  aadaleko: { ...VIEW, aa: [0, [0.5, 0.45, 0.6]], cam: [170, 70, 190], look: [0, 0, 0] },
+  lotnisko: { ...VIEW, world: true, cam: [260, 95, -3640], look: [40, 0, -3400] },
+  pas: { ...VIEW, world: true, cam: [470, 40, -3495], look: [60, 0, -3470] },
+  hangary: { ...VIEW, world: true, cam: [70, 26, -3440], look: [112, 12, -3390] },
+  lotniskogora: { ...VIEW, world: true, cam: [-200, 520, -4100], look: [40, 0, -3430] },
+  port: { ...VIEW, world: true, cam: [560, 45, 2440], look: [655, 6, 2285] },
+  portnisko: { ...VIEW, world: true, cam: [720, 14, 2370], look: [640, 6, 2280] },
+  portgora: { ...VIEW, world: true, cam: [900, 260, 2620], look: [650, 0, 2270] },
+  portdaleko: { ...VIEW, world: true, cam: [1100, 200, 4300], look: [640, 40, 2270] },
+  latarnia: { ...VIEW, world: true, cam: [-2560, 28, 1935], look: [-2478, 13, 1890] },
+  latarniadaleko: { ...VIEW, world: true, cam: [-3300, 120, 2700], look: [-2470, 10, 1885] },
+  skaly: { ...VIEW, world: true, cam: [-2960, 22, -150], look: [-2800, 0, -240] },
   horyzont: {
     plane: [900, 420, -4600],
     noseYawDeg: 0,
@@ -366,8 +384,14 @@ async function applyShot(page, shot) {
       const n = Math.sin(yaw);
       return new V(v[0] * c + v[2] * n, v[1], -v[0] * n + v[2] * c).add(plane);
     };
-    let cam = s.world ? new V(...s.cam) : s.forest ? null : rot(s.cam);
-    let look = s.world ? new V(...s.look) : s.forest ? null : rot(s.look);
+    const gun = s.aa && gfx.emplacements[s.aa[0]];
+    if (gun) {
+      plane.copy(gun.pivot);
+      gun.aim(new V(...s.aa[1]).normalize());
+      gun.setDestroyed(s.aa[2] ?? false);
+    }
+    let cam = gun ? new V(...s.cam).add(gun.pivot) : s.world ? new V(...s.cam) : s.forest ? null : rot(s.cam);
+    let look = gun ? new V(...s.look).add(gun.pivot) : s.world ? new V(...s.look) : s.forest ? null : rot(s.look);
     if (s.aboveGroundM) {
       cam.y = gfx.groundHeightM(cam.x, cam.z) + s.aboveGroundM;
       look.y = cam.y - 100;
@@ -388,6 +412,7 @@ async function applyShot(page, shot) {
       const mesh = gfx.localMesh();
       if (mesh) {
         mesh.position.copy(plane);
+        mesh.visible = !gun; // stoi w tym samym punkcie co działo
         mesh.quaternion.setFromAxisAngle(new V(0, 1, 0), yaw);
         mesh.rotateZ(((s.bankDeg ?? 0) * Math.PI) / 180);
         model.setDamage(s.levels ?? null);
@@ -397,6 +422,7 @@ async function applyShot(page, shot) {
           mesh.quaternion.copy(pose.quaternion);
         }
       }
+      if (s.fire) gfx.aaVolley(s.aa[0], new V(...s.aa[1]).normalize()); // smugacze jak w grze: mają wychodzić z luf
       gfx.camera.position.copy(cam);
       gfx.camera.up.set(0, 1, 0);
       gfx.camera.lookAt(look);
@@ -497,7 +523,7 @@ const counters = (page) =>
  * Czas klatki [ms]: paczki po 8 renderów, każda domknięta odczytem piksela (GPU musi skończyć). Pojedynczy render
  * z odczytem zaokrąglał się w górę do odświeżania monitora (6,25 ms przy 160 Hz). Bez zdejmowania vsync —
  * zalana kolejka słabej karty zawieszała resztę skryptu. Kolejne wartości: cała scena, bez efektów (dym, wybuchy,
- * odłamki, para), bez drzew, bez drzew i chmur.
+ * odłamki, para), bez obiektów naziemnych, bez drzew, bez drzew i chmur.
  */
 const measureMs = (page) =>
   page.evaluate(() => {
@@ -527,6 +553,10 @@ const measureMs = (page) =>
     for (const o of effects) o.visible = false;
     const noEffects = effects.length ? median() : all;
     for (const o of effects) o.visible = true;
+    const ground = gfx.scene.children.filter((o) => /^(ground_objects|emplacement)$/.test(o.name));
+    for (const o of ground) o.visible = false;
+    const noGround = median();
+    for (const o of ground) o.visible = true;
     for (const o of trees) o.visible = false;
     const noForest = median();
     const clouds = [];
@@ -536,7 +566,7 @@ const measureMs = (page) =>
     for (const o of clouds) o.visible = false;
     const noClouds = median();
     for (const o of [...trees, ...clouds]) o.visible = true;
-    return { ms: all, msBezEfektow: noEffects, msBezLasu: noForest, msBezLasuIChmur: noClouds };
+    return { ms: all, msBezEfektow: noEffects, msBezObiektow: noGround, msBezLasu: noForest, msBezLasuIChmur: noClouds };
   });
 
 /**
@@ -776,6 +806,7 @@ try {
       if (!args['no-images']) {
         await screenshot(page, shot.world || shot.forest ? `${name}.jpg` : `${name}-${plane}.jpg`);
       }
+      if (shot.aa) await page.evaluate((i) => window.__acDebug.gfx.emplacements[i].setDestroyed(false), shot.aa[0]);
       console.log(plane, name, JSON.stringify(row));
     }
     if (args.linie) {
