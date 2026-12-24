@@ -1,5 +1,5 @@
 // Presety jakości grafiki (docs/grafika-v2-blender.md §4): wybór w poczekalni, zapis w localStorage,
-// czysto lokalny (bez protokołu). Cienie dojdą do tej samej tabeli w etapie G3.
+// czysto lokalny (bez protokołu).
 
 export const GRAPHICS_QUALITIES = ['low', 'medium', 'high'] as const;
 export type GraphicsQuality = (typeof GRAPHICS_QUALITIES)[number];
@@ -14,12 +14,14 @@ export interface QualityPreset {
   treeCount: number;
   /** Druga, oddalona skala tekstur terenu: rozbija powtarzalny wzór, ale podwaja odczyty tekstur. */
   terrainDetail: boolean;
+  /** Bok mapy cienia oglądanego samolotu [px]; 0 = bez cieni. */
+  shadowMapPx: number;
 }
 
 export const QUALITY_PRESETS: Record<GraphicsQuality, QualityPreset> = {
-  low: { maxPixelRatio: 1, treeCount: 5_000, terrainDetail: false },
-  medium: { maxPixelRatio: 1.5, treeCount: 12_000, terrainDetail: true },
-  high: { maxPixelRatio: 2, treeCount: 16_000, terrainDetail: true },
+  low: { maxPixelRatio: 1, treeCount: 5_000, terrainDetail: false, shadowMapPx: 0 },
+  medium: { maxPixelRatio: 1.5, treeCount: 12_000, terrainDetail: true, shadowMapPx: 1024 },
+  high: { maxPixelRatio: 2, treeCount: 16_000, terrainDetail: true, shadowMapPx: 2048 },
 };
 
 function isQuality(raw: string | null): raw is GraphicsQuality {

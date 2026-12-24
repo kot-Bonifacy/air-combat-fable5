@@ -1,6 +1,6 @@
 import { Group, LOD, Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
-import { buildLodPlane, LOD_DISTANCES_M } from './plane-lod';
+import { buildLodPlane, LOD_DISTANCES_M, prepareLodScene } from './plane-lod';
 import { charPlaneMesh, restorePlaneMesh } from './plane-mesh';
 
 const PARTS = [
@@ -46,6 +46,15 @@ describe('buildLodPlane', () => {
     prop.update(0, 0, 0.016);
     for (const m of meshes(root, 'prop_blades')) expect(m.visible).toBe(true);
     for (const m of meshes(root, 'prop_disc')) expect(m.visible).toBe(false);
+  });
+
+  it('cień rzuca i przyjmuje samo poszycie, bez szyb, łopat i tarczy śmigła', () => {
+    const scene = makeScene();
+    prepareLodScene(scene);
+    for (const m of meshes(buildLodPlane(scene).root, '')) {
+      const solid = /^(airframe|wing_[LR]_outer|prop_spinner)/.test(m.name);
+      expect([m.name, m.castShadow, m.receiveShadow]).toEqual([m.name, solid, solid]);
+    }
   });
 
   it('zwęgla i przywraca wszystkie LOD-y, tarczy śmigła nie rusza, a sąsiada zostawia w spokoju', () => {

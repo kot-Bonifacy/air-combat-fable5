@@ -115,6 +115,9 @@ export function prepareLodScene(scene: Object3D): void {
   scene.traverse((o) => {
     if (!(o instanceof Mesh) || !(o.material instanceof MeshStandardMaterial)) return;
     const m = o.material;
+    // cień rzuca i przyjmuje samo poszycie: szyba zaciemniłaby kabinę, a obracające się łopaty migałyby na skrzydłach
+    const solid = !/^(glass|prop_blades|prop_disc)/.test(o.name);
+    o.castShadow = o.receiveShadow = solid;
     for (const tex of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) {
       if (tex) tex.anisotropy = TEXTURE_ANISOTROPY;
     }

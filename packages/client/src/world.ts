@@ -28,6 +28,7 @@ import type { Terrain } from '@air-combat/shared';
 import { createForest, type ForestLight } from './forest';
 import { FOREST_SHADOW_HALF_M } from './forest-layout';
 import type { QualityPreset } from './graphics-quality';
+import { createPlaneShadow } from './plane-shadow';
 import { applyNeutralToneMapping } from './tone-mapping';
 
 // Świat fazy 4 → Faza 20 (teren v2): JEDEN mesh wyspy (vertex colors wg wysokości
@@ -613,8 +614,11 @@ function createCloudField(scene: Scene): CloudField {
 }
 
 export interface World {
-  /** Wołać co klatkę po ustawieniu kamery: niebo podąża za nią, a las dobiera szczegóły i kafle w kadrze. */
-  update(camera: PerspectiveCamera): void;
+  /**
+   * Wołać co klatkę po ustawieniu kamery i samolotów: niebo podąża za kamerą, las dobiera szczegóły i kafle
+   * w kadrze, a mapa cienia idzie za oglądanym samolotem (`viewedPlanePos`; null = brak).
+   */
+  update(camera: PerspectiveCamera, viewedPlanePos: Vector3 | null): void;
   /** Zmiana presetu grafiki (poczekalnia) — bez przeładowania strony. */
   setQuality(preset: QualityPreset): void;
   /** [0..1] jak bardzo punkt świata jest spowity chmurą — do przygaszania znacznika HUD. */
@@ -630,7 +634,8 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
   // rozproszone daje mapa otoczenia (`createSkyEnvironment`), więc bez AmbientLight.
   const sunLight = new DirectionalLight(SUN_LIGHT_COLOR, SUN_BRIGHTNESS * Math.PI);
   sunLight.position.copy(SUN_DIR).multiplyScalar(10_000);
-  scene.add(sunLight);
+  scene.add(sunLight, sunLight.target); // cel w scenie, bo przesuwa się razem z mapą cienia
+  const planeShadow = createPlaneShadow(sunLight, SUN_DIR, preset.shadowMapPx);
 
   // teren i las liczą światło we własnych shaderach z tych samych wartości
   const light: ForestLight = {
@@ -661,7 +666,7 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
   let lastT = performance.now();
   let elapsedS = 0;
   return {
-    update: (camera) => {
+    update: (camera, viewedPlanePos) => {
       const cameraPosition = camera.position;
       const now = performance.now();
       // cap dt: po uśpieniu karty / przełączeniu zakładki delta byłaby ogromna
@@ -674,10 +679,12 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
       clouds.update(dtS);
       water.update(elapsedS, cameraPosition);
       forest.update(camera, elapsedS);
+      planeShadow.follow(viewedPlanePos);
     },
     setQuality: (next) => {
       setTerrainDetail(next.terrainDetail);
       forest.setTreeCount(next.treeCount);
+      planeShadow.setMapSize(next.shadowMapPx);
     },
     cloudCoverAt: (point) => clouds.coverAt(point),
   };

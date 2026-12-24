@@ -227,6 +227,7 @@ try {
 }
 // Khronos PBR Neutral: ściska prześwietlenia, a barwy malowania samolotów zostawia prawie bez zmian
 renderer.toneMapping = NeutralToneMapping;
+renderer.shadowMap.enabled = true; // o cieniach decyduje preset (`shadowMapPx` = 0 → żadnego przebiegu)
 let graphicsQuality = loadGraphicsQuality();
 app.appendChild(renderer.domElement);
 renderer.domElement.addEventListener('webglcontextlost', (event) => {
@@ -2879,7 +2880,8 @@ renderer.setAnimationLoop(() => {
   }
 
   if (import.meta.env.DEV) gfxDirector?.();
-  world.update(camera);
+  const viewedId = (isSpectating() ? currentSpectateId() : null) ?? net?.localPlayerId ?? -1;
+  world.update(camera, meshes.get(viewedId)?.object.position ?? null);
   updateConnOverlay();
   if (net) {
     overlay.update({

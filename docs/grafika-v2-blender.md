@@ -1,8 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
-**Status: G0, G2a (Bf 109) i G2b (Zero) ukończone i zaakceptowane 2026-12-23; G2c (Spitfire) zrobione 2026-12-23,
-czeka na akceptację zrzutów przez usera. G1 (las) zrobione 2026-12-23, też czeka na akceptację. Następny etap: G3
-(cienie samolotów).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+**Status: G0, G2a–c (samoloty) i G1 (las) ukończone, zrzuty zaakceptowane przez usera (ostatnie 2026-12-24).
+G3 (cienie samolotów) zrobione 2026-12-24, czeka na akceptację zrzutów. Następny etap: G5 (uszkodzenia i efekty).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -324,7 +323,7 @@ Decyzje i pułapki:
 - Stara ścieżka w `plane-mesh.ts` obsługuje już tylko Spitfire'a; kod potrzebny wcześniej Zero (oś śmigła z geometrii,
   podwozie po materiale, naprawa `ior`) usunie G2c.
 
-### G2c — Spitfire: poprawki (zrobione, czeka na akceptację)
+### G2c — Spitfire: poprawki (ukończone)
 
 1. Kółko ogonowe zostaje (decyzja usera: w Mk IIa było stałe), zamknięte wnęki kół, lepsze śmigło z tarczą rozmycia, pilot.
 2. Scalenie 120 meshy, WebP + Draco, LOD-y. Widoczne z zewnątrz wnętrze kabiny zostaje, upraszczamy tylko
@@ -346,7 +345,7 @@ Decyzje i pułapki:
 
 | Kryterium | Wynik |
 | --------- | ----- |
-| Akceptacja zrzutów | ⏳ user |
+| Akceptacja zrzutów | ✅ user, 2026-12-24 |
 | Detal bez strat | ✅ mapy źródła przepieczone w tej samej gęstości (179 px/m, było 184); linie blach czytelniejsze, bo rowki są przyciemnione |
 | Oznaczenia, godło, numery | ✅ skrypt porównuje teksele ze źródłem: zachowane w 100 % |
 | Wnęki kół | ✅ zasklepione; na klapach osłona goleni i odsłonięta część opony |
@@ -388,7 +387,7 @@ Decyzje i pułapki:
   naprawa `ior` i stare śmigło. Wszystkie samoloty idą przez `plane-lod.ts`.
 - Próbne budowy Bf 109 i Zero po zmianach w `planekit.py` dają te same liczby trójkątów; ich pliki nie były ruszane.
 
-### G1 — Las (zrobione, czeka na akceptację)
+### G1 — Las (ukończone)
 
 1. Blender: z obecnych 7 sylwetek LOD0 i LOD1 oraz impostory (8 kierunków; kolor z alfą i normalne; jeden atlas).
 2. `forest.ts`: podział instancji na LOD-y wg odległości, przeliczany co ok. 0,5 s, i kafle z cullingiem.
@@ -412,7 +411,7 @@ Kadry „las” przed i po pokazują inne miejsca, bo zmieniło się rozmieszcze
 
 | Kryterium | Wynik |
 | --------- | ----- |
-| Akceptacja zrzutów | ⏳ user |
+| Akceptacja zrzutów | ✅ user, 2026-12-24 |
 | ≤ 600 tys. trójkątów w całej scenie | ✅ z 8 samolotami, w najgęstszym miejscu wyspy: 252 / 448 / 528 tys. (niski / średni / wysoki); typowo 50–250 tys. (było 9,2 mln) |
 | Draw calle ≤ 200 | ✅ 81–131 z 8 samolotami; las to najwyżej 15 |
 | Brak rażącego przeskoku LOD | ✅ na progu 220 m barwa ±1, powierzchnia drzew +5 %; na 900 m barwa ±3, powierzchnia −7 % (`--lod`). Na zrzutach; w locie ocenia user |
@@ -454,11 +453,54 @@ Decyzje i pułapki:
   przez to od 220 m, nie 300. Ujęcie `gestwina` w `gfx-shots` pilnuje najgorszego miejsca; po zmianie rozmieszczenia trzeba
   wyznaczyć je na nowo. Posadzenie 16 tys. drzew z mapą cieni trwa ok. 30 ms.
 
-### G3 — Cienie samolotów
+### G3 — Cienie samolotów (zrobione, czeka na akceptację)
 
 Cień dynamiczny wokół oglądanego samolotu (skrzydło na kadłubie), presety średni i wysoki.
 
 **Odbiór:** user akceptuje zrzuty trzech samolotów; samoloty rozpoznawalne z 300 m; na presecie niskim zero kosztu.
+
+#### Wynik G3 (2026-12-24)
+
+| bez cieni | po (preset średni) |
+| --------- | -- |
+| ![](img/grafika/g3-przed-cien-spitfire.jpg) | ![](img/grafika/g3-po-cien-spitfire.jpg) |
+| ![](img/grafika/g3-przed-przechyl-spitfire.jpg) | ![](img/grafika/g3-po-przechyl-spitfire.jpg) |
+| ![](img/grafika/g3-przed-cien-bf109.jpg) | ![](img/grafika/g3-po-cien-bf109.jpg) |
+| ![](img/grafika/g3-przed-przechyl-bf109.jpg) | ![](img/grafika/g3-po-przechyl-bf109.jpg) |
+| ![](img/grafika/g3-przed-cien-zero.jpg) | ![](img/grafika/g3-po-cien-zero.jpg) |
+| ![](img/grafika/g3-przed-przechyl-zero.jpg) | ![](img/grafika/g3-po-przechyl-zero.jpg) |
+
+Półcień w kabinie: ![](img/grafika/g3-po-kabina-zero.jpg)
+
+Z 300 m, środek kadru gry powiększony. Kolumny 1 i 3: preset niski, 2 i 4: średni (stąd inna liczba drzew):
+![](img/grafika/g3-300m.png)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów trzech samolotów | ⏳ user |
+| Rozpoznawalne z 300 m | ✅ typy da się odróżnić w słońcu i od strony cienia; najtrudniejszy jest Spitfire na tle lasu, tak samo bez cieni |
+| Zero kosztu na presecie niskim | ✅ brak przebiegu, mapy i kodu cienia w shaderach; te same trójkąty i draw calle co przed zmianą |
+| Cień nie drży w locie po prostej | ✅ 0 px na klatkę (`--linie`); mapa celowo oderwana od samolotu daje 169 |
+
+Koszt na presetach średnim i wysokim: +4 draw calle i +26–33 tys. trójkątów, gdy samolot jest blisko kamery. Najgęstsze
+miejsce wyspy z 8 samolotami: 449 / 529 tys. trójkątów (średni / wysoki), 135 draw calli.
+Czas klatki na Radeonie z procesora, 1080p, przed → po:
+
+| Ujęcie | niski | średni | wysoki |
+| ------ | ----- | ------ | ------ |
+| pościg | 6,6 → 6,3 ms | 9,0 → 9,0 | 9,7 → 9,3 |
+| z bliska | 4,4 → 4,7 ms | 4,7 → 5,0 | 4,6 → 5,1 |
+
+Różnice do ok. 0,4 ms to szum pomiaru (niski się nie zmienił), więc cienie kosztują najwyżej ok. 0,5 ms.
+
+Decyzje i pułapki:
+- **Cień ma tylko oglądany samolot** (własny albo obserwowany), kwadrat 14 × 14 m, czyli 1,4 cm na piksel mapy 1024².
+  Inny samolot rzuci na niego cień, jeśli przeleci od strony słońca bliżej niż 100 m. Cienia na ziemi i wodzie nie ma.
+- **Szyby nie rzucają cienia**, bo zaciemniłyby kabinę; łopaty śmigła też nie, bo migałyby na skrzydłach.
+- **Środek mapy idzie dokładnie za samolotem**, bez typowego przyciągania do pikseli mapy: to ono wywołałoby drżenie.
+- **`normalBias` zamiast `bias`**, bo znak `bias` w three zależy od odwróconej głębi. Zapasowy bufor logarytmiczny sprawdzony.
+- **Liczniki `gfx-shots` obejmują teraz mapę cienia.** Three zeruje je dopiero po jej narysowaniu.
+- Preset zmieniony w trakcie meczu działa od razu, a mapa jest zwalniana z pamięci karty.
 
 ### G4 — Wyspa i chmury
 

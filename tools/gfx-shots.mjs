@@ -236,7 +236,7 @@ async function startMatch(page, plane, bots) {
 
 /**
  * Ujęcia. `plane` = punkt świata samolotu gracza (nos w stronę `noseYawDeg`; 0 = +Z), `cam`/`look` =
- * przesunięcie względem samolotu, a przy `world: true` współrzędne świata. `forest` liczy punkt z instancji lasu.
+ * przesunięcie względem samolotu (`bankDeg` przechyla sam samolot), a przy `world: true` współrzędne świata. `forest` liczy punkt z instancji lasu.
  */
 const SHOTS = {
   poscig: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [3.4, 4.5, -15.6], look: [-12, 0, 60] },
@@ -246,6 +246,30 @@ const SHOTS = {
   gora: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [1.5, 8.5, -3], look: [0, 0, -0.2] },
   nos: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [2.7, 1.1, 5.2], look: [0.2, 0.15, 2.4] },
   kabina: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [1.9, 1.7, 2.3], look: [0, 0.6, 0.6] },
+  // słońce z boku: cień kadłuba na skrzydle; w przechyle skrzydło rzuca cień na kadłub
+  cien: { plane: [900, 420, -4600], noseYawDeg: -60, cam: [-7, 6, -6.5], look: [-0.6, 0, 0] },
+  przechyl: {
+    plane: [900, 420, -4600],
+    noseYawDeg: -60,
+    bankDeg: 35,
+    cam: [3.5, 3.5, -9.5],
+    look: [0, 0, 0.5],
+  },
+  // rozpoznawalność z 300 m, zwykły kadr z gry: w słońcu nad morzem i od strony cienia na tle lasu
+  z300: {
+    plane: [900, 420, -4600],
+    noseYawDeg: 120,
+    bankDeg: 50,
+    cam: [-190, 60, -224],
+    look: [0, 0, 0],
+  },
+  z300las: {
+    plane: [900, 420, -4600],
+    noseYawDeg: -60,
+    bankDeg: 50,
+    cam: [-190, 60, -224],
+    look: [0, 0, 0],
+  },
   // teleobiektyw z odległości, przy której wchodzi dany poziom szczegółów
   lod1: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [90, 40, 130], look: [0, 0, 0], fov: 4 },
   lod2: {
@@ -319,6 +343,7 @@ async function applyShot(page, shot) {
       if (mesh) {
         mesh.position.copy(plane);
         mesh.quaternion.setFromAxisAngle(new V(0, 1, 0), yaw);
+        mesh.rotateZ(((s.bankDeg ?? 0) * Math.PI) / 180);
       }
       gfx.camera.position.copy(cam);
       gfx.camera.up.set(0, 1, 0);
@@ -363,10 +388,16 @@ function measureHorizon(page) {
   });
 }
 
+/** Liczniki całej klatki. Three zeruje je PO narysowaniu mapy cienia, więc zerujemy sami przed renderem. */
 const counters = (page) =>
   page.evaluate(() => {
-    const { render } = window.__acDebug.gfx.renderer.info;
-    return { trojkaty: render.triangles, drawCalle: render.calls };
+    const { renderer, scene, camera } = window.__acDebug.gfx;
+    renderer.info.autoReset = false;
+    renderer.info.reset();
+    renderer.render(scene, camera);
+    renderer.info.autoReset = true;
+    const { triangles, calls } = renderer.info.render;
+    return { trojkaty: triangles, drawCalle: calls };
   });
 
 /**
@@ -471,7 +502,7 @@ const measureShore = (page) =>
 /**
  * Migotanie drobnych linii na samolocie: kamera przesuwa się w poprzek po ok. 0,3 px, a piksel, który w trzech
  * kolejnych klatkach skacze tam i z powrotem o ≥ 10/255, migocze. Bez pasa 2 px przy krawędzi sylwetki,
- * bo ta zmienia się przy każdym ruchu. Wynik w ‰ pikseli samolotu.
+ * bo ta zmienia się przy każdym ruchu. Wynik w ‰ pikseli samolotu; na końcu osobno drżenie w locie po prostej.
  */
 const measureLines = (page) =>
   page.evaluate(async () => {
@@ -484,7 +515,7 @@ const measureLines = (page) =>
     const fog = scene.fog;
     scene.fog = null;
     const V = camera.position.constructor;
-    mesh.position.set(0, 3000, 0);
+    const at = mesh.position.clone(); // miejsce z ostatniego ujęcia: tam stoi też mapa cienia
     mesh.traverse((o) => {
       if (/^prop_(blades|disc)/.test(o.name)) o.visible = false; // śmigło i tak się kręci
     });
@@ -501,8 +532,8 @@ const measureLines = (page) =>
       let b = null;
       for (let step = 0; step < 16; step++) {
         const shift = step * 0.0004 * distM;
-        camera.position.set(distM * 0.45 + shift, 3000 + distM * 0.35, -distM * 0.82);
-        camera.lookAt(new V(shift, 3000, 0));
+        camera.position.set(distM * 0.45 + shift, distM * 0.35, -distM * 0.82).add(at);
+        camera.lookAt(new V(shift, 0, 0).add(at));
         camera.fov = 60;
         camera.updateProjectionMatrix();
         camera.updateMatrixWorld();
@@ -528,6 +559,22 @@ const measureLines = (page) =>
       }
       result[`${distM} m`] = Number(((1000 * flicker) / Math.max(covered, 1)).toFixed(1));
     }
+    // lot po prostej: samolot, kamera i słońce z mapą cienia przesuwają się razem, więc obraz ma stać w miejscu
+    const sun = scene.children.find((o) => o.isDirectionalLight);
+    camera.position.set(-7, 6, -6.5).add(at);
+    camera.lookAt(at);
+    let prev = null;
+    let moved = 0;
+    for (let step = 0; step < 16; step++) {
+      renderer.render(scene, camera);
+      const px = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (prev) for (let i = 1; i < px.length; i += 4) if (Math.abs(px[i] - prev[i]) >= 10) moved++;
+      prev = px;
+      const d = new V(1.37, 0.11, 1.91);
+      for (const o of [mesh, camera, sun, sun.target]) o.position.add(d);
+    }
+    result['w locie [px/klatkę]'] = Math.round(moved / 15);
     for (const o of hidden) o.visible = true;
     scene.fog = fog;
     return result;
