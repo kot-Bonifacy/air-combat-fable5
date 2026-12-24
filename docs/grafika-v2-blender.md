@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
-**Status: wszystkie etapy G0–G6 wykonane. Zrzuty G0–G5 zaakceptowane przez usera (ostatnie 2026-12-24); zrzuty G6 czekają
-na ocenę, a pomiar na laptopie na usera (§9).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+**Status: wszystkie etapy G0–G6 ukończone, zrzuty zaakceptowane przez usera (ostatnie 2026-12-24). Zostaje pomiar usera
+na laptopie (§9).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -543,7 +543,7 @@ Decyzje i pułapki:
 - **Preset niski** ma o połowę mniej kłębów i odłamków (`effectDensity`).
 - Smugi pary pojawiają się od 3,6 G i gasną przy samej kamerze; próg do strojenia w `wing-vapor.ts`.
 
-### G6 — Obiekty na ziemi (wykonane, czeka na akceptację zrzutów)
+### G6 — Obiekty na ziemi (ukończone)
 
 1. Stanowisko AA z obracaną lafetą i lufami zwróconymi w kierunku ognia. **Wylot na 2,6 m**
    (`EMPLACEMENT_MUZZLE_HEIGHT_M`), żeby smugacze wychodziły z luf.
@@ -564,7 +564,7 @@ Decyzje i pułapki:
 | Budżet całej sceny (§4) | ✅ najgęstsze miejsce z 8 samolotami, preset wysoki: 545 tys. trójkątów, 63 draw calle; modele i tekstury 14,0 MB |
 | Lufy w kierunku ognia | ✅ sprawdzone w meczu z podmienionym krokiem serwera: kąty zgodne co do 0,001 rad, zniszczone zamienia się we wrak |
 | Brzeg bez migotania | ✅ 0–4 px na klatkę, jak w G0 |
-| Akceptacja zrzutów | ⏳ user |
+| Akceptacja zrzutów | ✅ user, 2026-12-24 |
 
 Czas klatki na Radeonie z procesora, 1080p, 1 bot, bez obiektów naziemnych → z nimi:
 
@@ -625,7 +625,7 @@ lotki i stery (podział siatki w G2 ma tego nie utrudnić), nowe samoloty, zmian
 
 - [x] Budżety z §4 spełnione i zmierzone `tools/gfx-shots.mjs`
 - [ ] 60 fps w 1080p na zintegrowanej grafice, preset niski (pomiar usera)
-- [ ] Zrzuty przed/po każdego etapu zaakceptowane przez usera (zostały zrzuty G6; robi je `tools/gfx-shots.mjs`; nie trzymamy ich w repo)
+- [x] Zrzuty przed/po każdego etapu zaakceptowane przez usera (robi je `tools/gfx-shots.mjs`; nie trzymamy ich w repo)
 - [x] `typecheck`, testy, `lint` i `build` zielone po każdym etapie
 - [x] `assets/LICENSES.md` aktualny
 - [x] Wynik każdego etapu dopisany w tym dokumencie, status w `CLAUDE.md`
