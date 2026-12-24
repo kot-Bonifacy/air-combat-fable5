@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Fizyka v3, L1 — zgodność klient–serwer](project_fizyka_v3_l1_decisions.md) — nowy akumulator = wpis w `HiddenPilotState`, zwał bez RNG, strona zwału a czas zawrotu (przed L4), nowe życie po snapshocie, IAS na spawnie
 - [Fizyka v3, L0 — testy błędów](project_fizyka_v3_l0_decisions.md) — losowy kierunek zwału a ziarna, test celności botów niczego nie odróżnia, 10 min lotu asem nie wykrywa rozbić, jeden plik testu na parę pojedynków
 - [Grafika G4 — wyspa i chmury](project_grafika_g4_decisions.md) — render z góry zamiast wypieku UV, WebP psuje kanał B, krycie objętości bez odszumiania, wyścig zrzutów z zapisem tekstury
 - [Grafika G6 — obiekty na ziemi](project_grafika_g6_decisions.md) — wypiek scalonej siatki 7× szybszy, strona otwartych ścian z promieni, ciemne barwy a tone mapping, `kill` w Git Bash nie trafia w node

@@ -150,8 +150,10 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
 - Próg: `n_demand > n_avail` (równoważnie `α_implied > α_stall`).
 - Skutki, narastająco: (1) buffet — drganie kamery + ostrzeżenie HUD ~10% przed progiem,
   (2) Cl obcięty do Cl_max → nośna nie utrzymuje toru: tor (a za nim nos) opada mimo
-  ciągnięcia, (3) sterowność lotek spada do ~30%, (4) wing drop: losowo-deterministyczny
-  (seeded) powolny przewrót, jeśli gracz trzyma przeciągnięcie > 1 s.
+  ciągnięcia, (3) sterowność lotek spada do ~30%, (4) wing drop: powolny przewrót, jeśli gracz
+  trzyma przeciągnięcie > 1 s. Strona wynika ze stanu w chwili wejścia (v3 L1): opada skrzydło
+  przeciwne do kierunku ślizgu, bez ślizgu niższe, a w locie symetrycznym decyduje moment śmigła.
+  Bez losowania, bo klient odtwarza przeciągnięcie przy każdym snapshocie i musi trafić w tę samą stronę.
 - **Brak wymuszonego (skryptowanego) opadania nosa i auto-wyprowadzenia** (decyzja 2026-06-14):
   samolot ma naturalnie tracić sterowność, a wyprowadzenie jest zadaniem gracza. Nos opada
   sam, bo obcięty Cl nie zakrzywia toru w górę — nie dokładamy do tego żadnego „autopilota"

@@ -5,15 +5,20 @@ import {
   RECONCILE_SMOOTH_TAU_S,
   RECONCILE_SNAP_DIST_M,
   airDensityKgM3,
+  createHiddenPilotState,
   createPilotDemands,
   createSimPlane,
-  engineHeatEquilibrium,
   nearestToroidalImage,
+  resetHiddenPilotState,
+  restoreHiddenPilotState,
+  saveHiddenPilotState,
   stepPilotedPlane,
   stepWreckPiloted,
   tasToIasMs,
   toroidalDistanceSqM,
   type EntitySnapshot,
+  type HiddenPilotState,
+  type LifePhase,
   type PilotCommand,
   type PilotDemands,
   type PlaneConfig,
@@ -29,9 +34,28 @@ import {
 // renderu (fizyka zostaje autorytatywna, „dogania" ją tylko obraz) — inaczej mikro-dryf
 // = wieczne drganie. Duży błąd (respawn, seria strat) = twardy snap.
 
+// Czego snapshot nie niesie (rezerwa G, przeciągnięcie, filtry instruktora, temperatura silnika), to klient
+// pamięta sam: po każdym kroku zapisuje ukryty stan pod numerem inputu i przed replayem cofa się do stanu
+// z chwili potwierdzonego inputu. Inaczej każdy snapshot przeliczałby te same ticki od nowa.
+
+/** Input czekający na potwierdzenie wraz z ukrytym stanem PO jego wykonaniu. */
 interface PendingInput {
   sequence: number;
   command: PilotCommand;
+  hiddenAfter: HiddenPilotState;
+}
+
+/** Pojemność bufora [inputy]: ponad 4 s przy 60 Hz, dalej predykcja i tak nie ma sensu. */
+const PENDING_CAPACITY = 256;
+
+function createPendingInput(): PendingInput {
+  return {
+    sequence: 0,
+    command: {
+      throttle: 0, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, aimX: 0, aimY: 0, aimZ: 1,
+    },
+    hiddenAfter: createHiddenPilotState(),
+  };
 }
 
 export interface ReconcileMetrics {
@@ -53,7 +77,7 @@ const INTERP_WRAP_SNAP_SQ_M = 300 * 300;
 
 export class Predictor {
   /** Autorytatywny (lokalnie predykowany) stan — fizyka, nie render. */
-  readonly sim: SimPlane = createSimPlane(1);
+  readonly sim: SimPlane = createSimPlane();
   /** Wygładzona pozycja do renderu = sim.position ⊕ zanikający offset. */
   readonly renderPosition = new Vector3();
   /** Wygładzona orientacja do renderu = offset ⊗ sim.orientation. */
@@ -61,7 +85,14 @@ export class Predictor {
 
   private readonly instructor = new Instructor();
   private readonly demands: PilotDemands = createPilotDemands();
-  private readonly pending: PendingInput[] = [];
+  /** Bufor pierścieniowy niepotwierdzonych inputów (bez alokacji per tick). */
+  private readonly ring: PendingInput[] = Array.from({ length: PENDING_CAPACITY }, createPendingInput);
+  private ringHead = 0;
+  private pendingCount = 0;
+  /** Ukryty stan po ostatnim potwierdzonym inpucie — punkt startu replayu. */
+  private ackedHidden: HiddenPilotState = createHiddenPilotState();
+  /** Faza życia z poprzedniego snapshotu: nowe życie poznajemy po serwerze, nie po własnej predykcji. */
+  private lastServerLife: LifePhase | null = null;
 
   // offset wygładzania: render = autorytet + (posError, quatError), oba zanikają do zera
   private readonly posError = new Vector3();
@@ -135,28 +166,38 @@ export class Predictor {
     } else {
       stepWreckPiloted(this.sim, this.plane, this.demands, command, this.terrain, FIXED_DT_S, 'predykcja-wrak');
     }
-    this.pending.push({ sequence, command: { ...command } });
+    if (this.pendingCount === PENDING_CAPACITY) this.dropOldestPending();
+    const slot = this.pendingAt(this.pendingCount++);
+    slot.sequence = sequence;
+    Object.assign(slot.command, command);
+    saveHiddenPilotState(this.sim, this.instructor, slot.hiddenAfter);
+  }
+
+  /** i-ty najstarszy niepotwierdzony input. */
+  private pendingAt(i: number): PendingInput {
+    return this.ring[(this.ringHead + i) % PENDING_CAPACITY]!;
+  }
+
+  /** Zdejmuje najstarszy input; jego ukryty stan staje się punktem startu replayu. Zamiana zamiast kopii. */
+  private dropOldestPending(): void {
+    const oldest = this.pendingAt(0);
+    const free = this.ackedHidden;
+    this.ackedHidden = oldest.hiddenAfter;
+    oldest.hiddenAfter = free;
+    this.ringHead = (this.ringHead + 1) % PENDING_CAPACITY;
+    this.pendingCount--;
   }
 
   /**
    * Reconciliation po snapshocie autorytetu dla LOKALNEJ encji. Przyjmuje stan
-   * serwera dla widocznych pól (ukryty stan maszyn zostaje — tolerowany mikro-dryf),
+   * serwera dla widocznych pól, cofa ukryty stan do chwili potwierdzonego inputu,
    * odtwarza inputy nowsze niż `ackSeq` i ustawia offset wygładzania renderu.
    */
   reconcile(server: EntitySnapshot, ackSeq: number): void {
     // odrzuć potwierdzone inputy (≤ ack) — reszta to bufor do replay
-    while (this.pending.length > 0) {
-      const head = this.pending[0];
-      if (head === undefined || head.sequence > ackSeq) break;
-      this.pending.shift();
-    }
+    while (this.pendingCount > 0 && this.pendingAt(0).sequence <= ackSeq) this.dropOldestPending();
 
     const state = this.sim.state;
-    // temperatura silnika NIE jest w snapshocie (jak stall/G-LOC): trzymamy ją sprzed reconcile, bo
-    // replay niepotwierdzonych inputów (niżej) „dopalałby" ją wielokrotnie co snapshot (błąd paliwa
-    // sprzed v7). predict() advances ją raz na tick = zegar ścienny; zmiana fazy → świeże życie startuje
-    // od temperatury równowagi gazu przelotowego (ciepły silnik, jak serwer w spawn()), nie od zera.
-    const heatBefore = state.engineHeatFrac;
     const firstState = !this.hasServer;
     // faza życia PRZED przyjęciem autorytetu (decyduje, czy predykcja ma ciągłość)
     const wasAlive = this.hasServer && state.life === 'alive';
@@ -175,7 +216,7 @@ export class Predictor {
     this.renderedQuat.copy(this.quatError).multiply(state.orientation);
     this.oldPos.copy(state.position);
 
-    // przyjmij autorytet dla pól widocznych (ukryty stan maszyn zostaje)
+    // przyjmij autorytet dla pól widocznych
     state.position.copy(server.position);
     state.orientation.copy(server.orientation);
     state.velocity.copy(server.velocity);
@@ -195,23 +236,23 @@ export class Predictor {
     // bo koperta (maxRollRate) czyta state.iasMs już w PIERWSZYM kroku replay
     state.iasMs = tasToIasMs(server.velocity.length(), airDensityKgM3(server.position.y));
 
-    if (!continues) {
-      // zmiana fazy życia (spawn/zestrzelenie/uderzenie wraku/respawn): brak ciągłości
-      // predykcji — czyść bufor i odśwież maszyny (mirror serwerowego spawn: instruktor
-      // + tolerancja G; stall machine self-corrects)
-      this.pending.length = 0;
-      this.instructor.reset();
-      this.sim.gLoadMachine.reset();
-      this.sim.gLoadEffects.reserve = 1;
-      this.sim.gLoadEffects.blackoutFactor = 0;
-      // paliwo przyjęte już wyżej z autorytetu (server.fuelFrac, v7) — przy świeżym spawnie serwer
-      // wysyła 1 (pełny bak), więc nie ma tu osobnego resetu.
+    // zmiana fazy życia (spawn/zestrzelenie/uderzenie wraku/respawn): brak ciągłości predykcji
+    if (!continues) this.pendingCount = 0;
+    if (serverAlive && this.lastServerLife !== 'alive') {
+      // nowe życie: to samo, co serwer robi w spawn()
+      resetHiddenPilotState(this.sim, this.instructor, this.plane);
+      saveHiddenPilotState(this.sim, this.instructor, this.ackedHidden);
+    } else {
+      // także przy zestrzeleniu: na serwerze wrak dziedziczy stan żywego samolotu
+      restoreHiddenPilotState(this.sim, this.instructor, this.ackedHidden);
     }
+    this.lastServerLife = server.life;
 
     // replay inputów nowszych niż ack TĄ SAMĄ ścieżką co predict: żywy → stepPilotedPlane,
     // wrak → stepWreckPiloted. Przerwij, gdy przewidziana zmiana fazy w trakcie replay.
     if (continuesAlive) {
-      for (const p of this.pending) {
+      for (let i = 0; i < this.pendingCount; i++) {
+        const p = this.pendingAt(i);
         stepPilotedPlane(
           this.sim,
           this.instructor,
@@ -222,26 +263,19 @@ export class Predictor {
           FIXED_DT_S,
           'predykcja-replay',
         );
+        saveHiddenPilotState(this.sim, this.instructor, p.hiddenAfter);
         if (state.life !== 'alive') break; // przewidziana kolizja/zestrzelenie w trakcie replay
       }
     } else if (continuesDying) {
-      for (const p of this.pending) {
+      for (let i = 0; i < this.pendingCount; i++) {
+        const p = this.pendingAt(i);
         stepWreckPiloted(this.sim, this.plane, this.demands, p.command, this.terrain, FIXED_DT_S, 'predykcja-replay-wrak');
+        saveHiddenPilotState(this.sim, this.instructor, p.hiddenAfter);
         if (state.life !== 'dying') break; // wrak uderzył w ziemię w trakcie replay
       }
     }
 
     this.hasServer = true;
-
-    // temperatura silnika: replay jej nie dotyka (patrz heatBefore) — przy ciągłości fazy zostaje
-    // sprzed reconcile; przy zmianie fazy świeże ŻYWE życie startuje od równowagi gazu przelotowego
-    // (ciepły silnik, mirror serwerowego spawn: SPAWN_THROTTLE odbity w server.throttle, IAS z prędkości),
-    // a przejście do wraku/śmierci (nie-żywe) → 0 (i tak niewidoczne — HUD pokazuje temp. tylko żywym).
-    state.engineHeatFrac = continues
-      ? heatBefore
-      : serverAlive
-        ? engineHeatEquilibrium(state.throttle, state.iasMs, this.plane)
-        : 0;
 
     // korekta = rozjazd predykcji: stary predykowany-najnowszy vs nowy (po acku + replay).
     // Mierzalna i wygładzana przy ciągłości fazy (żywy lub wrak); metryki Fazy 9 liczymy

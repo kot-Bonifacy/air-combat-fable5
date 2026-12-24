@@ -56,7 +56,7 @@ describe('selectNearestTarget — bramka zasięgu wykrycia', () => {
 // zrywa w którąś stronę, gdy go ostrzeliwują — niższe poziomy lecą prosto. Test mierzy zmianę
 // kursu bota lecącego prosto bez celu (patrol), z dala od ziemi: zryw = duża zmiana, brak = mała.
 function headingDeviationAfterHit(level: DifficultyLevel, withHit: boolean): number {
-  const sim = createSimPlane(0x51b);
+  const sim = createSimPlane();
   const dir = new Vector3(0, 0, 1);
   sim.state.position.set(0, 3000, 0); // wysoko → override unikania ziemi nieaktywny
   sim.state.velocity.copy(dir).multiplyScalar(150);

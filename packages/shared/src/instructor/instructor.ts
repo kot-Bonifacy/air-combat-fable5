@@ -72,6 +72,17 @@ export function createPilotDemands(): PilotDemands {
   return { nDemandG: 1, rollRateRadS: 0, yawRateRadS: 0 };
 }
 
+/** Stan filtrów instruktora do zapisu i przywrócenia (historia predyktora klienta). */
+export interface InstructorState {
+  pullG: number;
+  rollRateRadS: number;
+  yawRateRadS: number;
+}
+
+export function createInstructorState(): InstructorState {
+  return { pullG: 0, rollRateRadS: 0, yawRateRadS: 0 };
+}
+
 const scratchTargetBody = new Vector3();
 const scratchInvQ = new Quaternion();
 
@@ -85,6 +96,18 @@ export class Instructor {
     this.smoothedPullG = 0;
     this.smoothedRollRateRadS = 0;
     this.smoothedYawRateRadS = 0;
+  }
+
+  saveState(out: InstructorState): void {
+    out.pullG = this.smoothedPullG;
+    out.rollRateRadS = this.smoothedRollRateRadS;
+    out.yawRateRadS = this.smoothedYawRateRadS;
+  }
+
+  restoreState(from: InstructorState): void {
+    this.smoothedPullG = from.pullG;
+    this.smoothedRollRateRadS = from.rollRateRadS;
+    this.smoothedYawRateRadS = from.yawRateRadS;
   }
 
   /**

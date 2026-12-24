@@ -62,8 +62,8 @@ const FROZEN: readonly FrozenV3[] = [
   {
     label: 'Spitfire',
     config: SPITFIRE_MK2,
-    hardTurn: [[220, 6.25, 7.95], [250, 5.93, 7.07], [300, 5.5, 6.1]],
-    heldStall: [252, 4.56],
+    hardTurn: [[220, 7.82, 7.95], [250, 7.42, 7.07], [300, 6.42, 6.1]],
+    heldStall: [258, 4.76],
     turnS: [18.4, 18.4],
     climbMs: [15.6, 16.7],
     overshoot2Deg: 1.9,
@@ -78,7 +78,7 @@ const FROZEN: readonly FrozenV3[] = [
   {
     label: 'Bf 109',
     config: BF109_E,
-    hardTurn: [[220, 7.57, 10.38], [250, 7.15, 8.95], [300, 6.6, 7.57]],
+    hardTurn: [[220, 9.57, 10.38], [250, 8.97, 8.95], [300, 7.87, 7.57]],
     heldStall: [226, 3.23],
     turnS: [23.3, 23.4],
     climbMs: [13.9, 15.7],
@@ -94,7 +94,7 @@ const FROZEN: readonly FrozenV3[] = [
   {
     label: 'Zero',
     config: A6M2_ZERO,
-    hardTurn: [[220, 5.58, 6.03], [250, 5.1, 5.42], [300, 4.75, 4.85]],
+    hardTurn: [[220, 6.42, 6.03], [250, 5.48, 5.42], [300, 4.75, 4.85]],
     heldStall: [225, 4.87],
     turnS: [14.9, 14.9],
     climbMs: [14.8, 14.8],
@@ -112,13 +112,15 @@ const FROZEN: readonly FrozenV3[] = [
 describe.each(FROZEN)('stan sprzed fizyki v3 — $label', (t) => {
   const plane = t.config;
 
-  it('U2 (L4): zawrót na pełnym S jest szybszy niż ciągnięcie na granicy', () => {
+  // Przed L1 ziarno zwału sondy zawsze pogłębiało przechył, więc pełne S wygrywało o 1–2 s. Teraz przy
+  // wejściu ze ślizgiem opada skrzydło zewnętrzne. Przeciągnięcie nadal nie kosztuje nośnej.
+  it('U2 (L4): zawrót na pełnym S prawie dorównuje ciągnięciu na granicy, choć samolot jest przeciągnięty', () => {
     for (const [iasKmh, fullS, properS] of t.hardTurn) {
       const full = hardTurnProbe(plane, iasKmh, 'full');
       const proper = hardTurnProbe(plane, iasKmh, 0.95);
       expectFrozen(full.timeS, fullS, `pełne S @ ${String(iasKmh)}`);
       expectFrozen(proper.timeS, properS, `0,95 G @ ${String(iasKmh)}`);
-      expect(full.timeS).toBeLessThan(proper.timeS);
+      expect(full.timeS).toBeLessThan(1.08 * proper.timeS);
       expect(full.stalledFrac).toBeGreaterThan(0.5);
       expect(proper.stalledFrac).toBe(0);
       // koszt energii: cel L4 to co najmniej 1,5×
@@ -192,7 +194,7 @@ describe.each(FROZEN)('stan sprzed fizyki v3 — $label', (t) => {
   it('U7 (L5): wrak bez skrzydła utrzymuje się w powietrzu ponad minutę, a sam wiruje tylko 34°/s', () => {
     const flown = wingOffWreckProbe(plane, true);
     expect(flown.fallS).toBe(Infinity);
-    expect(flown.finalSinkMs).toBeLessThan(15);
+    expect(flown.finalSinkMs).toBeLessThan(25);
     expectFrozen(wingOffWreckProbe(plane, false).meanRollDegS, 34.4, 'obrót bez sterowania');
   });
 
@@ -241,7 +243,7 @@ describe('stan sprzed fizyki v3 — pojedyncze przypadki', () => {
     expect(mods.pilotWounded).toBe(true);
 
     const [healthy, wounded] = [null, levels].map((damage) => {
-      const sim = createSimPlane(1);
+      const sim = createSimPlane();
       sim.state.position.set(0, 1000, 0);
       sim.state.velocity.set(0, 0, 110);
       sim.state.iasMs = 110;

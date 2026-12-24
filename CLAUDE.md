@@ -93,7 +93,12 @@ z procesora. Po zmianie terenu puścić `ground.py` (pilnuje test skrótu). Zrzu
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,
 `server/duel-probe.ts`. Nazwa testu podaje etap, który ma go przestawić. Kryterium celności botów z L3 wymaga najpierw nowej miary
-(„Wynik L0”). Następny etap: **L1** (zgodność klient–serwer). ⏳ user: decyzje D1–D7 z §5, najpóźniej przed L2.
+(„Wynik L0”).
+**L1 (zgodność klient–serwer, 2026-12-24, 996 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** predyktor zapisuje ukryty stan
+(`HiddenPilotState`: rezerwa G, przeciągnięcie, filtry instruktora, temperatura) po każdym inpucie i cofa go do potwierdzonego przed replayem;
+strona zwału liczona ze stanu samolotu zamiast z RNG. Korekty bez strat poniżej 0,01°, zaciemnienie klienta równe serwerowemu. **Każdy nowy
+akumulator w fizyce trzeba dopisać do `HiddenPilotState`.** Następny etap: **L2** (ciąg, WEP, wysokość).
+⏳ user: decyzje D1–D7 z §5 przed L2 + playtest L1 (szarzenie obrazu, drganie w przeciągnięciu).
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym

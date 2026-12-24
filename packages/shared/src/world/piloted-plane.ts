@@ -1,9 +1,17 @@
 import { Vector3 } from 'three';
 import { WEP_MIN_THROTTLE } from '../constants';
 import { keyboardDemands, type ControlDeflections } from '../input/pilot-control';
-import { Instructor, type PilotDemands } from '../instructor/instructor';
+import {
+  Instructor,
+  createInstructorState,
+  type InstructorState,
+  type PilotDemands,
+} from '../instructor/instructor';
 import { validatePlaneState } from '../physics/nan-guard';
 import { pilotStep, stepWreck, type SimPlane } from '../physics/pilot-step';
+import { createStallEffects, createStallState, type StallState } from '../physics/stall';
+import { engineHeatEquilibrium } from '../physics/engine-heat';
+import { createGLoadEffects } from '../physics/g-load';
 import type { PlaneConfig } from '../planes/loader';
 import { wrapToArena } from './arena';
 import { updateLifecycle, type LifeEvent } from './lifecycle';
@@ -40,6 +48,57 @@ export interface PilotCommand {
   aimX: number;
   aimY: number;
   aimZ: number;
+}
+
+/**
+ * Ukryty stan sterowanego samolotu: wszystko, co przechodzi z ticku na tick, a czego NIE ma w snapshocie.
+ * Klient zapisuje go po każdym kroku i przed odtworzeniem niepotwierdzonych inputów przywraca stan z chwili
+ * potwierdzonego inputu. Bez tego każdy snapshot liczyłby te same ticki od nowa (szybsze zmęczenie pilota,
+ * dopalanie temperatury). **Każdy nowy akumulator w fizyce musi trafić także tutaj.**
+ */
+export interface HiddenPilotState {
+  gReserve: number;
+  engineHeatFrac: number;
+  stall: StallState;
+  instructor: InstructorState;
+}
+
+export function createHiddenPilotState(): HiddenPilotState {
+  return {
+    gReserve: 1,
+    engineHeatFrac: 0,
+    stall: createStallState(),
+    instructor: createInstructorState(),
+  };
+}
+
+/** Zapis ukrytego stanu do `out` (bez alokacji — wołane co tick predykcji). */
+export function saveHiddenPilotState(sim: SimPlane, instructor: Instructor, out: HiddenPilotState): void {
+  out.gReserve = sim.gLoadMachine.saveState();
+  out.engineHeatFrac = sim.state.engineHeatFrac;
+  sim.stallMachine.saveState(out.stall);
+  instructor.saveState(out.instructor);
+}
+
+export function restoreHiddenPilotState(sim: SimPlane, instructor: Instructor, from: HiddenPilotState): void {
+  sim.gLoadMachine.restoreState(from.gReserve);
+  sim.state.engineHeatFrac = from.engineHeatFrac;
+  sim.stallMachine.restoreState(from.stall);
+  instructor.restoreState(from.instructor);
+}
+
+/**
+ * Nowe życie: świeży pilot, przyklejony opływ, wyzerowane filtry i silnik w temperaturze ustalonej dla
+ * bieżącego gazu i prędkości (ciepły start). Wołane przy spawnie na serwerze i przy pierwszym stanie
+ * nowego życia u klienta, więc obie strony startują tak samo. Wymaga ustawionych `throttle` i `iasMs`.
+ */
+export function resetHiddenPilotState(sim: SimPlane, instructor: Instructor, plane: PlaneConfig): void {
+  sim.gLoadMachine.reset();
+  Object.assign(sim.gLoadEffects, createGLoadEffects());
+  sim.stallMachine.reset();
+  Object.assign(sim.stallEffects, createStallEffects());
+  sim.state.engineHeatFrac = engineHeatEquilibrium(sim.state.throttle, sim.state.iasMs, plane);
+  instructor.reset();
 }
 
 const scratchAim = new Vector3();

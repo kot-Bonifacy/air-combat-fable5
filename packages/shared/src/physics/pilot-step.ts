@@ -23,7 +23,7 @@ import {
 } from './envelope';
 import { GLoadMachine, createGLoadEffects, type GLoadEffects } from './g-load';
 import { pitchRateForLoadFactor, stepPlane, type PlaneTickResult } from './plane-step';
-import { StallMachine, createStallEffects, type StallEffects } from './stall';
+import { StallMachine, createStallEffects, wingDropDirection, type StallEffects } from './stall';
 import { createPlaneState, type AngularRates, type PlaneState } from './state';
 
 // Pełny tick "pilot → samolot" (fizyka-lotu.md rozdz. 6–8): żądania pilota
@@ -53,10 +53,10 @@ export interface SimPlane {
   damageMods: DamageModifiers;
 }
 
-export function createSimPlane(stallSeed: number): SimPlane {
+export function createSimPlane(): SimPlane {
   return {
     state: createPlaneState(),
-    stallMachine: new StallMachine(stallSeed),
+    stallMachine: new StallMachine(),
     stallEffects: createStallEffects(),
     gLoadMachine: new GLoadMachine(),
     gLoadEffects: createGLoadEffects(),
@@ -216,7 +216,7 @@ export function pilotStep(
   const nStructG = Math.min(effPlane.nMaxG, Math.max(effPlane.nMinG, nDemandCapped));
   const clRatio =
     nAvail > 0 ? nStructG / nAvail : nStructG === 0 ? 0 : Infinity * Math.sign(nStructG);
-  sim.stallMachine.update(clRatio, plane, dtS, sim.stallEffects);
+  sim.stallMachine.update(clRatio, wingDropDirection(state, plane), plane, dtS, sim.stallEffects);
   const stall = sim.stallEffects;
 
   // (3) kinematyczne prędkości kątowe; α_implied liczona z n PO kopercie

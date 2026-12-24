@@ -30,7 +30,7 @@ function runGunnery(level: DifficultyLevel): number {
   const omega = TARGET_SPEED_MS / TARGET_RADIUS_M;
 
   // cel: skryptowany lot po okręgu (środek w (−R,0,0), start w origin)
-  const targetSim = createSimPlane(0x7);
+  const targetSim = createSimPlane();
   const target = targetSim.state;
   const center = new Vector3(-TARGET_RADIUS_M, ALT_M, 0);
   const setTarget = (tS: number): void => {
@@ -44,7 +44,7 @@ function runGunnery(level: DifficultyLevel): number {
   setTarget(0);
 
   // atakujący: 250 m za celem na jego szóstej, lekko szybciej (domyka)
-  const atkSim = createSimPlane(0x9);
+  const atkSim = createSimPlane();
   const atk = atkSim.state;
   atk.position.copy(target.position).addScaledVector(scratchTan, -250);
   atk.position.y = ALT_M;

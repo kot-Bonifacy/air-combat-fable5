@@ -17,6 +17,7 @@ import {
   OVERHEAT_FAILURE_TIME_S,
   PositionHistory,
   SPAWN_PROTECTION_S,
+  airDensityKgM3,
   applyDamage,
   applyZoneHit,
   CANNON_DAMAGE_THRESHOLD,
@@ -43,7 +44,6 @@ import {
   firstZoneHit,
   flutterWingDamageHp,
   effectiveFlapIndex,
-  engineHeatEquilibrium,
   flapRipWingDamageHp,
   nearestZoneToPoint,
   getForward,
@@ -64,8 +64,10 @@ import {
   snapshotByteLength,
   SPOT_RANGE_M,
   stepFire,
+  resetHiddenPilotState,
   stepPilotedPlane,
   stepWreckPiloted,
+  tasToIasMs,
   TEAM_COUNT,
   totalAmmo,
   updateFire,
@@ -587,7 +589,7 @@ export class GameRoom {
       teamPref: null, // brak wyboru drużyny → auto-balans (drużynowy); ustawiany przez selectTeam
       planeType: initType,
       plane: initPlane,
-      sim: createSimPlane(id + 1),
+      sim: createSimPlane(),
       instructor: new Instructor(),
       demands: createPilotDemands(),
       health: createHealth(initPlane.hpPool),
@@ -2135,25 +2137,20 @@ export class GameRoom {
     state.angularRates.yaw = 0;
     state.throttle = SPAWN_THROTTLE;
     state.fuelFrac = 1; // nowe życie = pełny bak
-    // ciepły silnik na starcie (życzenie usera): stan ustalony gazu przelotowego zamiast zimnego (0) —
-    // start w temperaturze „po długim locie", bez fazy rozgrzewania. Klient liczy to samo w reconcile
-    // (świeże życie), więc wskaźnik HUD i model serwera startują z identycznej wartości.
-    state.engineHeatFrac = engineHeatEquilibrium(SPAWN_THROTTLE, player.plane.spawnSpeedMs, player.plane);
     state.wepActive = false; // dopalacz wyłączony na starcie (włącza go input pilota)
     state.flapIndex = 0; // klapy schowane na starcie (wysuwa je input pilota)
-    state.iasMs = player.plane.spawnSpeedMs;
+    // IAS z gęstości na wysokości spawnu, jak u klienta: z niej liczy się temperatura startowa silnika
+    state.iasMs = tasToIasMs(player.plane.spawnSpeedMs, airDensityKgM3(state.position.y));
     state.loadFactor = 1;
     state.stalled = false;
     state.life = 'alive';
     state.lifeTimerS = 0;
-    player.instructor.reset();
+    // świeży pilot i ciepły silnik; klient woła to samo w reconcile, więc obie strony startują identycznie
+    resetHiddenPilotState(player.sim, player.instructor, player.plane);
     // świeże życie: porzuć inputy sprzed śmierci (klient też czyści predykcję przy zmianie fazy) —
     // lot prosto neutralnymi żądaniami, aż przyjdzie pierwszy input nowego życia
     player.inputQueue.length = 0;
     player.lastInput = null;
-    player.sim.gLoadMachine.reset();
-    player.sim.gLoadEffects.reserve = 1;
-    player.sim.gLoadEffects.blackoutFactor = 0;
     player.demands.nDemandG = 1;
     player.demands.rollRateRadS = 0;
     player.demands.yawRateRadS = 0;

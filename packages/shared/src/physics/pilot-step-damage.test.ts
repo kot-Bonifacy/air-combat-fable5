@@ -13,7 +13,7 @@ const plane = createTestPlane();
 
 /** Sim w warunkach przelotowych (1000 m, 120 m/s wzdłuż +Z), z opcjonalnymi poziomami uszkodzeń. */
 function makeSim(levels: number[] | null) {
-  const sim = createSimPlane(123);
+  const sim = createSimPlane();
   sim.state.position.set(0, 1000, 0);
   sim.state.velocity.set(0, 0, 120);
   sim.state.orientation.copy(new Quaternion()); // forward = +Z

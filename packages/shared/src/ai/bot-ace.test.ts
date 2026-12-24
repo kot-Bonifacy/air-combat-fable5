@@ -69,7 +69,7 @@ describe('as — unik czołówki', () => {
   /** Czołówka idealnie kolinearna: obaj lecą na siebie 140 m/s. Cel skryptowany (prosto).
    *  Zwraca [minimalny dystans minięcia, czy padł strzał w fazie zbliżania]. */
   function headOnPass(level: DifficultyLevel): readonly [number, boolean] {
-    const sim = createSimPlane(0xace);
+    const sim = createSimPlane();
     const self = sim.state;
     Object.assign(self, {}); // stan modyfikowany przez referencję niżej
     self.position.set(0, 3000, 0);
@@ -115,7 +115,7 @@ describe('as — separacja antykolizyjna (sklejanie się skrzydłami)', () => {
   /** Sąsiad 40 m z boku na kursie ZBIEŻNYM (dryf 12 m/s w moją stronę), obaj bez celu.
    *  Zwraca minimalny dystans w 4 s — bez uniku sąsiad przechodzi przez moją pozycję. */
   function convergingPass(level: DifficultyLevel): number {
-    const sim = createSimPlane(0xace);
+    const sim = createSimPlane();
     const self = sim.state;
     self.position.set(0, 3000, 0);
     self.velocity.set(0, 0, 150);

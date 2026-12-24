@@ -13,7 +13,7 @@ const DEG = Math.PI / 180;
 
 /** Samolot w locie poziomym +Z na zadanej IAS≈TAS (niska wysokość). */
 function levelSim(speedMs = 120): ReturnType<typeof createSimPlane> {
-  const sim = createSimPlane(42);
+  const sim = createSimPlane();
   sim.state.position.set(0, 600, 0);
   sim.state.velocity.set(0, 0, speedMs);
   sim.state.iasMs = speedMs;

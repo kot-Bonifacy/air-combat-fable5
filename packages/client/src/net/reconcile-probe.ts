@@ -7,6 +7,11 @@ import {
   createPilotDemands,
   createRng,
   createSimPlane,
+  decodeInput,
+  decodeSnapshot,
+  encodeInputToBytes,
+  encodeSnapshot,
+  snapshotByteLength,
   stepPilotedPlane,
   type EntitySnapshot,
   type PilotCommand,
@@ -17,7 +22,8 @@ import { rollDelayMs, type NetConditionsConfig } from './net-conditions';
 import { Predictor } from './prediction';
 
 // Sonda zgodności klient–serwer (docs/fizyka-v3-poprawki.md, U1): prawdziwy `Predictor` i serwerowy
-// krok w jednym procesie, z opóźnieniem w obie strony. Bez kwantyzacji pakietu. Kolejka inputów
+// krok w jednym procesie, z opóźnieniem w obie strony. Z `overWire` pakiety przechodzą przez prawdziwe
+// kodowanie binarne; bez niego wynik pokazuje sam błąd odtwarzania, bez kwantyzacji. Kolejka inputów
 // odwzorowuje GameRoom.nextInput (klient nie może importować serwera): jeden input na tick, nadmiar
 // ponad cel przeskakiwany, pusta kolejka = powtórzenie ostatniego.
 
@@ -49,7 +55,7 @@ function commandAt(scenario: ProbeScenario, timeS: number, out: PilotCommand): P
     if (timeS <= 1) out.rollRight = 1;
     else out.pitchUp = 1;
   } else if (scenario === 'przeciągnięcie') {
-    // S trzymane 3 s, puszczone na 1 s: każde wejście w zwał losuje kierunek od nowa
+    // S trzymane 3 s, puszczone na 1 s: wiele wejść w zwał w jednym przebiegu
     out.pitchUp = timeS % 4 < 3 ? 1 : 0;
   } else {
     // skok celu co 1,5 s: bok, góra, drugi bok, dół
@@ -82,6 +88,30 @@ function snapshotOf(s: PlaneState): EntitySnapshot {
   };
 }
 
+function inputOverWire(command: PilotCommand): PilotCommand {
+  const bytes = encodeInputToBytes({ ...command, sequence: 0, ackServerTick: 0, fire: false });
+  return decodeInput(new DataView(bytes.buffer));
+}
+
+/** Snapshot po prawdziwym kodowaniu: orientacja i prędkość w i16, gaz i paliwo w u8. */
+function snapshotOverWire(s: PlaneState): EntitySnapshot {
+  const view = new DataView(new ArrayBuffer(snapshotByteLength(1)));
+  encodeSnapshot(view, 0, 0, 0, [
+    {
+      id: 0,
+      state: s,
+      health: { hp: 1, maxHp: 1 },
+      fire: { ammoRemaining: 1 },
+      ammoMax: 1,
+      fireSecondary: null,
+      ammoSecondaryMax: 0,
+      planeType: 'spitfire',
+      damage: { levels: [0, 0, 0, 0, 0, 0], fire: { onFire: false } },
+    },
+  ]);
+  return decodeSnapshot(view).entities[0]!;
+}
+
 interface InFlight<T> {
   atTick: number;
   payload: T;
@@ -99,10 +129,11 @@ export function reconcileProbe(
   net: NetConditionsConfig,
   terrain: Terrain,
   durationS = 12,
-  serverStallSeed = 2,
+  netSeed = 0x51ab,
+  overWire = false,
 ): ReconcileProbeResult {
   const plane = SPITFIRE_MK2;
-  const server = createSimPlane(serverStallSeed);
+  const server = createSimPlane();
   const s = server.state;
   s.position.set(8000, 3000, 0);
   // przeciągnięcie: wolny lot, z którego pełne S od razu wpada w zwał
@@ -115,7 +146,7 @@ export function reconcileProbe(
   const predictor = new Predictor(plane, terrain);
   predictor.reconcile(snapshotOf(s), 0);
 
-  const rng = createRng(0x51ab);
+  const rng = createRng(netSeed);
   const uplink: InFlight<{ seq: number; command: PilotCommand }>[] = [];
   const downlink: InFlight<{ ack: number; entity: EntitySnapshot }>[] = [];
   const send = <T>(link: InFlight<T>[], tick: number, payload: T): void => {
@@ -146,7 +177,7 @@ export function reconcileProbe(
   for (let tick = 1; tick <= durationS * PHYSICS_HZ; tick++) {
     const command = { ...commandAt(scenario, tick * FIXED_DT_S, scratch) };
     predictor.predict(command, tick);
-    send(uplink, tick, { seq: tick, command });
+    send(uplink, tick, { seq: tick, command: overWire ? inputOverWire(command) : command });
 
     queue.push(...takeArrived(uplink, tick));
     while (queue.length > INPUT_QUEUE_TARGET) queue.shift();
@@ -160,7 +191,9 @@ export function reconcileProbe(
       stepPilotedPlane(server, instructor, plane, demands, last, terrain, FIXED_DT_S, 'sonda-serwer');
       serverBlackout[ack] = server.gLoadEffects.blackoutFactor;
     }
-    if (tick % 2 === 0) send(downlink, tick, { ack, entity: snapshotOf(s) });
+    if (tick % 2 === 0) {
+      send(downlink, tick, { ack, entity: overWire ? snapshotOverWire(s) : snapshotOf(s) });
+    }
 
     for (const snap of takeArrived(downlink, tick)) {
       beforeQ.copy(predictor.sim.state.orientation);

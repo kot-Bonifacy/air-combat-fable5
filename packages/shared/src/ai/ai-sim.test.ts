@@ -23,7 +23,7 @@ interface Agent {
 const SPAWN_SPEED_MS = 145;
 
 function spawnAgent(level: DifficultyLevel, seed: number, pos: Vector3, headingDeg: number): Agent {
-  const sim = createSimPlane(seed);
+  const sim = createSimPlane();
   const dir = new Vector3(Math.sin((headingDeg * Math.PI) / 180), 0, Math.cos((headingDeg * Math.PI) / 180));
   sim.state.position.copy(pos);
   sim.state.velocity.copy(dir).multiplyScalar(SPAWN_SPEED_MS);

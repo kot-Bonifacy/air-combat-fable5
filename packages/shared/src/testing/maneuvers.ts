@@ -207,7 +207,7 @@ export interface DiveEnergyResult {
  */
 export function rollRateTest(plane: PlaneConfig, iasKmh: number, altitudeM = 100): number {
   const speedMs = iasKmh / MS_TO_KMH; // nisko: IAS ≈ TAS (rozjazd <1% na 100 m)
-  const sim = createSimPlane(7);
+  const sim = createSimPlane();
   const { state } = sim;
   state.position.set(0, altitudeM, 0);
   state.velocity.set(0, 0, speedMs);
@@ -300,7 +300,7 @@ export function sustainedTurnTest(
   const targetBankRad = Math.acos(1 / best.n);
 
   // --- symulacja w czasie ---
-  const sim = createSimPlane(11);
+  const sim = createSimPlane();
   const { state } = sim;
   state.position.set(0, altitudeM, 0);
   state.velocity.set(0, 0, best.tasMs);

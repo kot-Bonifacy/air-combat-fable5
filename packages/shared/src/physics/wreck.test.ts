@@ -28,7 +28,7 @@ describe('wrak: applyWreckControl', () => {
 
 describe('wrak: stepWreck', () => {
   function levelWreck() {
-    const sim = createSimPlane(1);
+    const sim = createSimPlane();
     sim.state.position.set(0, 2000, 0);
     sim.state.velocity.set(0, 0, 140); // nos +Z (orientacja identyczność), lot poziomy
     sim.state.iasMs = 140;

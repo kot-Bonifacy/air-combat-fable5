@@ -15,7 +15,7 @@ import { createSimPlane, pilotStep, type PilotTickResult } from './pilot-step';
 /** Jeden tick pełnego pipeline'u w locie poziomym @ zadanej IAS na poziomie morza (IAS=TAS). */
 function tickAtIas(plane: PlaneConfig, iasKmh: number, nDemandG: number): PilotTickResult {
   const iasMs = iasKmh / MS_TO_KMH;
-  const sim = createSimPlane(41);
+  const sim = createSimPlane();
   sim.state.position.set(0, 0, 0);
   sim.state.velocity.set(0, 0, iasMs); // y=0 → ρ=ρ0 → IAS = TAS
   sim.state.iasMs = iasMs;

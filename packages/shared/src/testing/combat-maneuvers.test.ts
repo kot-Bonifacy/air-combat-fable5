@@ -14,7 +14,7 @@ import {
 // To NIE są cele historyczne (te pilnuje golden.test.ts/maneuvers.test.ts) — to kotwice
 // stanu wyjściowego: każda zmiana fizyki w R1–R4 ma je poruszyć ŚWIADOMIE (aktualizacja
 // liczby w tym pliku z komentarzem etapu), nigdy przypadkiem. Tolerancja ±3% — ciasna,
-// bo symulacja jest deterministyczna (stały krok, stałe ziarna stallu); pasmo istnieje
+// bo symulacja jest deterministyczna (stały krok, bez losowania); pasmo istnieje
 // tylko po to, by nie zamrażać szumu ostatniej cyfry raportu.
 
 const TOL = 0.03;

@@ -1,6 +1,6 @@
 # Fizyka lotu v3: poprawki po weryfikacji
 
-**Status: L0 ukończony (2026-12-24); decyzje z §5 czekają na zatwierdzenie, najpóźniej przed L2.** Realizacja w etapach **L0–L6**,
+**Status: L0 i L1 ukończone (2026-12-24); decyzje z §5 czekają na zatwierdzenie, najpóźniej przed L2.** Realizacja w etapach **L0–L6**,
 jeden etap = jedna sesja. Dokument uzupełnia `docs/fizyka-lotu.md` (konwencje, wzory) i
 `docs/fizyka-v2-rekalibracja.md` (cele liczbowe §5, relacje §5.4). Bez zmiany protokołu: zostaje v10.
 
@@ -332,6 +332,35 @@ do sztuki: 6 rozbić, 19 nierozstrzygniętych. Różnice:
 - zaciemnienie klienta równe serwerowemu dla tego samego inputu,
 - przy stratach 2 % i jitterze 20 ms korekty nie większe niż dziś,
 - złote testy bez zmian.
+
+#### Wynik L1 (2026-12-24)
+Kryteria spełnione, protokół v10 bez zmian. **Deploy frontu i backendu razem**: stary klient z nowym serwerem inaczej wybiera stronę zwału.
+
+| Kryterium | Przed | Po |
+|---|---|---|
+| Największa korekta orientacji bez strat, trzy scenariusze, 50/100/150 ms | średnia 0,09–1,12° | **poniżej 0,01°**, także z kwantyzacją pakietów |
+| Zaciemnienie po 2 s przy 100 ms: klient / serwer | 0,55 / 0,09 | **0,09 / 0,09** |
+| Straty 2 %, jitter 20 ms, orientacja: zakręt / przeciągnięcie / mysz | 0,60 / 0,84 / 0,16° | **0,04 / 0,05 / 0,03°** |
+| To samo, pozycja | 0,122 / 0,057 / 0,145 m | 0,109 / 0,059 / 0,139 m |
+
+Wiersze ze stratami to średnie z 10 ziaren sieci. Pozycja w przeciągnięciu wzrosła o 2 mm, bo samolot leci po innym torze zwału; stary
+predyktor na tej samej nowej fizyce wypada gorzej (0,066 wobec 0,064 m, 20 ziaren). Reszta korekty pozycji to skutek samych strat: serwer
+powtarza albo pomija input. Kontrola na prawdziwym `GameRoom` (20 s, trzy samoloty, WEP, 200 ms): po pierwszej sekundzie najwyżej 0,055°.
+W pierwszych chwilach meczu zostaje jednorazowa korekta ok. 3°, bo serwer leci prosto, zanim dotrze do niego pierwszy input.
+
+**Co się zmieniło:**
+- `HiddenPilotState` (`shared/world/piloted-plane.ts`): rezerwa G, przeciągnięcie, filtry instruktora i temperatura silnika. Predyktor zapisuje go
+  po każdym kroku i cofa do potwierdzonego inputu. **Każdy nowy stan z L4 i L6 trzeba tam dopisać**; pominięty wyjdzie w `reconcile-probe.test.ts`.
+- Strona zwału (`wingDropDirection`): ślizg, potem przechył, a w locie symetrycznym moment śmigła z JSON-a (Spitfire i Zero w lewo, Bf 109 w prawo).
+  Losowa skala 0,75–1,25 zniknęła, tempo zwału jest równe `wingDropRateDegS`.
+- Spawn na serwerze i nowe życie u klienta używają jednej funkcji (`resetHiddenPilotState`).
+
+**Skutki uboczne w testach L0:**
+- **Zawrót na pełnym S (U2) stracił większość przewagi**: Spitfire z 250 km/h 7,4 s zamiast 5,9 s, Bf 109 9,0 zamiast 7,2 s; poprawnie 7,1 i 9,0 s.
+  Ziarno sondy zawsze pogłębiało przechył, a przy zwale w przeciwną stronę ten sam zawrót trwał 15–17 s. Teraz przy wejściu ze ślizgiem opada
+  skrzydło zewnętrzne. Nośna w przeciągnięciu nadal wynosi 100 %, więc L4 pozostaje potrzebne.
+- **Sterowany wrak bez skrzydła (U7)** opada 19–23 m/s (Spitfire, Bf 109), bo zwał idzie teraz w stronę urwanego skrzydła. Zero nadal 3 m/s.
+- **Pojedynki asów:** 5 rozbić i 20 nierozstrzygniętych (było 6 i 19), zmieniła się tylko para Bf 109–Zero.
 
 ### L2. Ciąg, WEP i wysokość (U3, U8)
 **Pliki:** `shared/aero/thrust.ts`, `shared/physics/pilot-step.ts` (`effectivePlaneConfig`), JSON-y samolotów, `loader.ts`.

@@ -42,6 +42,15 @@ export class GLoadMachine {
     this.reserve = 1;
   }
 
+  /** Cały stan maszyny to rezerwa — para zapis/przywrócenie dla historii predyktora klienta. */
+  saveState(): number {
+    return this.reserve;
+  }
+
+  restoreState(reserve: number): void {
+    this.reserve = reserve;
+  }
+
   /**
    * Jeden tick. `nClampedG` = przeciążenie po kopercie (struktura + n_avail),
    * PRZED limitem od pilota. Metoda liczy sufit z bieżącej rezerwy, obcina do

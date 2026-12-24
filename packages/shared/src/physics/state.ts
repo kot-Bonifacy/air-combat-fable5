@@ -47,7 +47,8 @@ export interface PlaneState {
    * 1 = próg przegrzania, >1 = przegrzany (silnik bierze obrażenia). Rośnie z gazem (∝ gaz²), spada z
    * opływem chłodnicy (∝ IAS) — patrz physics/engine-heat.ts. Ukryty stan fizyki jak `stalled`/G-LOC:
    * NIE jest w snapshocie (klient predykuje lokalnie pod wskaźnik HUD; realna konsekwencja — utrata mocy
-   * — idzie autorytatywnie przez poziomy uszkodzeń strefy 'silnik'). Reset do 0 przy (re)spawnie.
+   * — idzie autorytatywnie przez poziomy uszkodzeń strefy 'silnik'). Klient cofa ją do potwierdzonego inputu
+   * razem z resztą ukrytego stanu (HiddenPilotState); (re)spawn startuje od temperatury ustalonej.
    */
   engineHeatFrac: number;
   /**

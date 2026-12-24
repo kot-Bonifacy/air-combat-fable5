@@ -26,7 +26,7 @@ const clampUnit = (v: number): number => Math.min(1, Math.max(-1, v));
 
 /** Lot poziomy na +Z z zadaną IAS. */
 function levelSim(plane: PlaneConfig, iasKmh: number, altitudeM: number, throttle: number): SimPlane {
-  const sim = createSimPlane(13);
+  const sim = createSimPlane();
   const iasMs = iasKmh / MS_TO_KMH;
   sim.state.position.set(0, altitudeM, 0);
   sim.state.velocity.set(0, 0, tasForIasMs(iasMs, altitudeM));

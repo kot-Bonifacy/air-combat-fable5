@@ -50,11 +50,8 @@ export class VirtualPilot {
   /** Najdalsze wychylenie pitch celownika od horyzontu [rad] — dowód przejścia przez pion. */
   maxAimPitchAbsRad = 0;
 
-  constructor(
-    readonly plane: PlaneConfig,
-    stallSeed: number,
-  ) {
-    this.sim = createSimPlane(stallSeed);
+  constructor(readonly plane: PlaneConfig) {
+    this.sim = createSimPlane();
   }
 
   get state(): PlaneState {
