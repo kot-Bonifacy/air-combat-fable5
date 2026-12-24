@@ -77,7 +77,7 @@ Zrzuty zaakceptowane przez usera („Wynik G3").
 snapshotu, końcówka skrzydła odpada przy poziomie 3, złamany spalony wrak na gruncie, wybuch/dym/plusk z atlasu symulowanego w Blenderze
 (jeden draw call), odłamki, smugi pary przy dużym G. Skrypty `tools/blender/damage.py` i `effects.py`. 8 wybuchów naraz: 6,0 ms na
 Radeonie z procesora (preset niski). Przy okazji naprawione sortowanie obiektów przy odwróconej głębi (`depth-sort.ts`, błąd od G0).
-⏳ user: akceptacja zrzutów („Wynik G5”) i playtest.
+Zrzuty zaakceptowane przez usera („Wynik G5”); ⏳ user: playtest (próg smug pary 3,6 G, gęstość dymu wraku).
 **NASTĘPNE ETAPY: G4** (wyspa i chmury) i **G6** (obiekty na ziemi), kolejność dowolna.
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ

@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
-**Status: G0, G2a–c (samoloty), G1 (las) i G3 (cienie samolotów) ukończone, zrzuty zaakceptowane przez usera
-(ostatnie 2026-12-24). G5 (uszkodzenia i efekty) zrobione, czeka na akceptację zrzutów. Zostają G4 i G6.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+**Status: G0, G2a–c (samoloty), G1 (las), G3 (cienie samolotów) i G5 (uszkodzenia i efekty) ukończone, zrzuty
+zaakceptowane przez usera (ostatnie 2026-12-24). Zostają G4 i G6.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -514,7 +514,7 @@ Decyzje i pułapki:
 
 **Odbiór:** cień po stronie przeciwnej do słońca, `cloudCoverAt` bez zmian.
 
-### G5 — Uszkodzenia, wraki i efekty (zrobione, czeka na akceptację usera)
+### G5 — Uszkodzenia, wraki i efekty (ukończone)
 
 1. Maska uszkodzeń (przestrzeliny, sadza) wypieczona w Blenderze i nakładana wg poziomów 6 stref, które klient
    już dostaje w snapshocie. Strefa zapisana w atrybucie wierzchołków, więc bez dodatkowych draw calli.
@@ -551,7 +551,7 @@ Z 200 m, środek kadru powiększony; parami: cały samolot i lewe skrzydło na p
 | Uszkodzone skrzydło widać z 200 m | ✅ na wszystkich trzech samolotach (zrzut wyżej) |
 | 8 wybuchów naraz ≥ 60 fps na presecie niskim | ✅ 6,0 ms na klatkę na Radeonie z procesora w 1080p, z tego wybuchy 1,2 ms |
 | Po respawnie samolot czysty | ✅ test jednostkowy i nowy mecz po wraku w prawdziwej grze |
-| Akceptacja zrzutów | ⏳ user |
+| Akceptacja zrzutów | ✅ user, 2026-12-24 |
 
 Czas klatki na Radeonie z procesora, 1080p:
 
