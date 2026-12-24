@@ -1,0 +1,431 @@
+# Fizyka lotu v3: poprawki po weryfikacji
+
+**Status: L0 ukończony (2026-12-24); decyzje z §5 czekają na zatwierdzenie, najpóźniej przed L2.** Realizacja w etapach **L0–L6**,
+jeden etap = jedna sesja. Dokument uzupełnia `docs/fizyka-lotu.md` (konwencje, wzory) i
+`docs/fizyka-v2-rekalibracja.md` (cele liczbowe §5, relacje §5.4). Bez zmiany protokołu: zostaje v10.
+
+---
+
+## 1. Wynik weryfikacji w skrócie
+
+Weryfikacja objęła lekturę kodu fizyki, instruktora, botów i predykcji, komplet testów (908 zielonych) oraz
+osobne sondy pomiarowe puszczone na kodzie gry (§10).
+
+**Osiągi katalogowe są dobre, zawodzi zachowanie na skrajach.** Prędkość maksymalna, przeciągnięcie, zakręt
+i beczka mieszczą się w ±5–10 % celów, a relacje między samolotami są poprawne. Złote testy nie mierzą
+jednak tego, co dzieje się w walce: po przeciągnięciu, na WEP w wirażu, przy małej prędkości, przy
+celowaniu myszą i przy opóźnieniu sieci. Tam są realne błędy.
+
+Pięć najważniejszych:
+
+1. **Przeciągnięcie się opłaca.** Trzymanie S „do oporu” daje najszybszy zakręt w grze, bez utraty nośnej (U2).
+2. **WEP nie działa w zakręcie i prawie nie działa we wznoszeniu.** Zakręt ustalony z WEP i bez jest identyczny (U3).
+3. **Instruktor myszy kołysze samolotem wokół celu.** Cel 2° w bok daje 43° przechyłu i przestrzelenie o 1,9° (U4).
+4. **Klient męczy pilota szybciej niż serwer.** Przy opóźnieniu 100 ms obraz szarzeje, gdy na serwerze
+   pilot jest jeszcze sprawny, a w przeciągnięciu samolot drga od ciągłych korekt (U1).
+5. **As rozbija się o ziemię** w 6 na 60 pojedynków, prawie zawsze przy próbie wyprowadzenia z nurkowania (U5).
+
+## 2. Co sprawdzone i zostaje bez zmian
+
+| Obszar | Wynik |
+|---|---|
+| Vmax na ziemi (moc bojowa) | Spitfire 462, Bf 109 472, Zero 439 km/h; cele 467 / 467 / 440 |
+| Zakręt ustalony, 500 m | 18,4 / 23,3 / 14,9 s; cele 18,5 / 23,5 / 15 |
+| Stosunek zakrętu Bf 109 do Spitfire'a | w grze 1,27; RAE na 12 000 ft: 25 s do 19 s, czyli 1,32 |
+| Bilans energii | w nurkowaniu bez ciągu energia nie rośnie w żadnym ticku |
+| Vne i drżenie skrzydeł | działa: nurkowanie 40° z 5000 m niszczy skrzydła Zero (246 % ich HP), Spitfire traci 20 %, Bf 109 39 % |
+| Sztywnienie lotek i steru wysokości | działa: wyrwanie z −60° przy 550 km/h kosztuje Spitfire'a 327 m, Bf 109 443 m, Zero 1229 m |
+| Klapy | nie dają darmowej przewagi: zakręt ustalony z pełnymi klapami jest gorszy u wszystkich |
+
+**Opór ściśliwości (Mach) świadomie pomijamy.** Prototyp obniżył prędkość w nurkowaniu −60° tylko o 30–80 km/h,
+a rolę hamulca i tak pełni Vne. Koszt nowego członu nie jest wart tej różnicy.
+
+## 3. Ustalenia
+
+„Błąd” = kod nie robi tego, co opisuje dokumentacja. „Uproszczenie” = działa zgodnie z założeniem, ale
+daje nienaturalne zachowanie.
+
+| Nr | Ustalenie | Rodzaj | Waga | Etap |
+|---|---|---|---|---|
+| U1 | Predykcja klienta wielokrotnie zużywa rezerwę G i losuje inny kierunek zwału niż serwer | błąd | wysoka | L1 |
+| U2 | Przeciągnięcie bez utraty nośnej; człon `dragStallK` nigdy nie działa | błąd | wysoka | L4 |
+| U3 | Sztywny limit ciągu: WEP i górna połowa gazu bez skutku przy małej prędkości | błąd | wysoka | L2 |
+| U4 | Instruktor przestrzeliwuje małe cele w bok, a przy dużej prędkości dociąga nos bardzo wolno | błąd | wysoka | L3 |
+| U5 | Boty: as wbija się w ziemię z lotu odwróconego | błąd | średnia | L3 |
+| U6 | Przeciążenie i beczka pojawiają się w jednym ticku (1 → 8 G w 17 ms) | uproszczenie | średnia | L4 |
+| U7 | Uszkodzenia: zły punkt neutralny ogona, wrak bez skrzydła daje się pilotować | błąd | średnia | L5 |
+| U8 | WEP dodaje moc na każdej wysokości; powyżej wysokości krytycznej moc urywa się zbyt stromo | uproszczenie | średnia | L2 |
+| U9 | Stery działają przy zerowej prędkości; ster kierunku nie sztywnieje | błąd | niska | L5 |
+| U10 | Ujemne G bez żadnych skutków | uproszczenie | niska | L6 |
+| U11 | Zdjęcie gazu prawie nie hamuje | uproszczenie | niska | L6 |
+
+## 4. Szczegóły i proponowane rozwiązania
+
+### U1. Rezerwa G i przeciągnięcie rozjeżdżają się między klientem a serwerem
+
+**Pomiar** (Spitfire, 450 km/h, pełne ciągnięcie; prawdziwy `Predictor`, łącze bez strat):
+
+| Opóźnienie (RTT) | Zaciemnienie obrazu po 1,5 s: klient | serwer | po 2 s: klient | serwer |
+|---|---|---|---|---|
+| 0 ms | 0,00 | 0,00 | 0,10 | 0,10 |
+| 50 ms | 0,24 | 0,00 | 0,49 | 0,10 |
+| 100 ms | 0,33 | 0,00 | 0,56 | 0,10 |
+| 150 ms | 0,45 | 0,00 | 0,61 | 0,10 |
+
+W przeciągnięciu przy 150 ms orientacja jest korygowana średnio o 2,1–2,5° **przy każdym snapshocie**, czyli 30 razy na sekundę.
+
+**Przyczyna.** `reconcile` cofa stan do snapshotu i odtwarza niepotwierdzone inputy, ale ukryte maszyny
+(rezerwa G, przeciągnięcie, filtry instruktora) nie są cofane, więc każdy snapshot przelicza je od nowa.
+Ten sam błąd naprawiono już dla temperatury silnika (`heatBefore`, `prediction.ts:159`), dla pozostałych nie.
+Dodatkowo kierunek zwału losuje RNG (`stall.ts:62`), a klient ma inne ziarno (`prediction.ts:56`) niż serwer
+(`game-room.ts:590`).
+
+**Rozwiązanie:**
+- Predyktor zapisuje stan ukrytych maszyn po każdym kroku, pod numerem inputu, w buforze pierścieniowym bez alokacji.
+  Przed odtwarzaniem przywraca stan z chwili potwierdzonego inputu. Zastępuje to `heatBefore`.
+- `StallMachine`, `GLoadMachine` i `Instructor` dostają metody zapisu i przywrócenia stanu.
+- Kierunek zwału wynika ze stanu samolotu (znak ślizgu, potem przechyłu), nie z RNG.
+
+**Prototyp:** sama historia daje zero korekt przy celowaniu myszą, a historia razem z deterministycznym kierunkiem daje
+**zero korekt we wszystkich scenariuszach** przy 50, 100 i 150 ms. Sama historia bez zmiany kierunku pogarsza
+przeciągnięcie, bo każde odtworzenie losuje od nowa. Obie zmiany muszą wejść razem.
+
+Bufor jest też warunkiem etapów L4 i L6: każdy nowy stan w fizyce bez niego powtórzyłby ten błąd.
+
+### U2. Przeciągnięcie jest najlepszą techniką zakrętu
+
+**Pomiar** (zawrót 180°, 1000 m, pełny gaz):
+
+| Samolot, wejście | Pełne S (przeciągnięty przez 84–92 % czasu) | Poprawnie, 0,85 dostępnego G |
+|---|---|---|
+| Spitfire 250 km/h | **5,9 s**, wyjście 234 km/h | 7,6 s, wyjście 202 km/h |
+| Bf 109 250 km/h | **7,1 s**, wyjście 207 km/h | 9,5 s, wyjście 180 km/h |
+| Zero 250 km/h | **5,1 s**, wyjście 209 km/h | 5,9 s, wyjście 208 km/h |
+
+Część zysku bierze się z opadania w głąb zakrętu, a kara jest za mała: lotki słabną do 30 %, po sekundzie dochodzi powolny
+przewrót i strata energii jest większa (Spitfire 101 zamiast 55 m), ale nośna wynosi nadal dokładnie 100 % maksimum. Mysz ma limit 0,85 (`INSTRUCTOR_MAX_CLRATIO`), więc gracz na klawiaturze skręca wyraźnie
+ciaśniej niż gracz na myszy. Przy trzymanym S i zgaszonym silniku „przeciągnięty” Spitfire rozpędza się w 20 s
+ze 118 do 260 km/h i ciągnie 4,9 G. Wyjście z przeciągnięcia trwa jeden tick.
+
+**Przyczyna.** `pilotStep` najpierw obcina żądanie do dostępnego G (`pilot-step.ts:185`), a dopiero potem liczy siły.
+Do `dragForce` nigdy nie trafia nadwyżka ponad Clmax, więc człon oderwania z `drag.ts:38` jest martwy: lot
+z `dragStallK` równym 0, 0,8 i 5 daje identyczny wynik co do czwartego miejsca po przecinku.
+
+**Rozwiązanie.** Nowy stan `stallDepth` (0..1), liczony z żądania przed obcięciem:
+- narasta ze stałą ok. 0,3 s, zanika ok. 0,5 s, więc wyjście przestaje być natychmiastowe,
+- zmniejsza Clmax o `postStallClLossFrac` i dodaje opór `postStallCdAdd`; zastępuje martwy `dragStallK`,
+- wartości per samolot w JSON, start: spadek nośnej 25–35 %, dodatek Cd 0,15–0,30,
+- `buffetOnsetRatio` Spitfire'a z 0,9 na ok. 0,8. NACA podaje drgania ok. 10 mph przed prędkością minimalną.
+
+**Prototyp** (spadek 35 %, Cd +0,15, 1500 m): Spitfire z 300 km/h na pełnym S zawraca w 7,2 s wobec 6,7 s przy poprawnym
+pilotażu i traci 219 m wysokości energetycznej zamiast 123 m. Z 250 km/h czasy są prawie równe (7,5 i 7,8 s), ale strata energii jest
+2,4 raza większa. Samo +0,15 nie zatrzymuje rozpędzania w przeciągnięciu (nadal 3,2–3,8 G przy trzymanym S i zgaszonym
+silniku); przy +0,30 zostaje 2,4–2,6 G, stąd górna granica zakresu.
+
+**Charakter ma być łagodny.** W próbach NACA Spitfire VA ostrzegał drganiami, opuszczał nos i sam wychodził z przeciągnięcia
+po oddaniu drążka, a przy zaklejonych otworach karabinów dało się ciągnąć dalej bez przerwania zakrętu. Przy otwartych
+występował niekontrolowany przechył. Karą ma być utrata nośnej i energii, nie natychmiastowy korkociąg. Wielkości spadku
+nośnej raport nie podaje, więc to parametr do strojenia, nie cel historyczny.
+
+### U3. Limit ciągu wyłącza WEP i połowę zakresu gazu
+
+**Pomiar** (Spitfire, 100 m):
+
+| Prędkość | gaz 25 % | 50 % | 75 % | 100 % | WEP |
+|---|---|---|---|---|---|
+| 100 km/h | 5577 N | 7700 N | 7700 N | 7700 N | 7700 N |
+| 200 km/h | 2788 N | 5577 N | 7700 N | 7700 N | 7700 N |
+| 300 km/h | 1859 N | 3718 N | 5577 N | 7436 N | 7700 N |
+| 450 km/h | 1239 N | 2479 N | 3718 N | 4957 N | 6147 N |
+
+Skutki: zakręt ustalony z WEP i bez jest taki sam (18,4 i 18,4 s), wznoszenie rośnie tylko o 1,1 m/s, i to dopiero
+przy 351 km/h. Poniżej ok. 215 km/h zdjęcie gazu ze 100 na 75 % nic nie zmienia, a przy 10 km/h nawet gaz 5 % daje pełny ciąg.
+
+**Przyczyna.** `T = min(staticThrustN, η·P/V)` (`thrust.ts:40`), a `staticThrustN` nie zależy od mocy ani od gęstości powietrza.
+
+**Rozwiązanie.** Limit skaluje się jak ciąg śmigła w miejscu, wynikający z teorii strumienia:
+
+```
+T_limit = staticThrustN · (P / P_bojowa_SL)^(2/3) · (ρ / ρ0)^(1/3)
+```
+
+`P` zawiera gaz, WEP i uszkodzenia silnika. Trzeba usunąć osobne mnożenie `staticThrustN` w `effectivePlaneConfig`, żeby
+uszkodzenia nie liczyły się podwójnie. Przy pełnej mocy bojowej na poziomie morza wynik jest identyczny z dzisiejszym, więc kalibracja zostaje.
+
+**Prototyp** (analitycznie):
+
+| | Zakręt 500 m, bojowa | z WEP | Wznoszenie na ziemi, bojowa | z WEP |
+|---|---|---|---|---|
+| Spitfire dziś → po | 18,0 → 18,1 s | 18,0 → **16,5 s** | 15,6 → 15,6 m/s | 16,7 → **19,9 m/s** |
+| Bf 109 dziś → po | 24,2 → 24,3 s | 24,2 → **22,1 s** | 14,0 → 14,0 m/s | 15,7 → **17,9 m/s** |
+| Zero dziś → po | 13,9 → 14,0 s | brak WEP | 14,8 → 14,8 m/s | brak WEP |
+
+Zysk wznoszenia Spitfire'a na WEP (+4,3 m/s) przekracza cel z v2 (+2,5), bo `wepBoostFrac` podniesiono do 0,24 dla
+odczuwalnej prędkości. Do rozstrzygnięcia w strojeniu L2.
+
+### U4. Instruktor: kołysanie wokół celu i ospałość przy dużej prędkości
+
+**Pomiar** (skok celu, który potem stoi w miejscu; czas do trwałego zejścia błędu poniżej 0,5°):
+
+| Spitfire | Cel 2° w bok | Przestrzelenie | Największy przechył | Cel 3° w górę |
+|---|---|---|---|---|
+| 250 km/h | 5,5 s | 1,5° | 25° | 0,7 s |
+| 400 km/h | ponad 10 s | 1,9° | 43° | 3,2 s |
+| 550 km/h | ponad 10 s | 1,6° | 33° | 4,8 s |
+
+Bf 109 i Zero zachowują się podobnie. To bezpośrednio psuje strzelanie, także botom, bo używają tego samego instruktora.
+
+**Przyczyna.**
+- Regulator przechyla tak, by cel znalazł się dokładnie nad nosem (`instructor.ts:129`). Przy celu na wysokości nosa to
+  90° błędu przechyłu, niezależnie od tego, czy cel jest 2°, czy 60° w bok. Skrzydła wracają do poziomu dopiero po przestrzeleniu.
+- Wzmocnienie ciągnięcia jest stałe w G na radian (`instructor.ts:142`), więc czas reakcji nosa rośnie z prędkością:
+  1,4 s przy 250 km/h, 3,1 s przy 550 km/h.
+
+**Rozwiązanie:**
+- Bliski cel (do ok. 8°, płynne przejście do 16°): przechył proporcjonalny do błędu kursu, `φ = atan(V·ψ̇/g)`, czyli
+  zwykły skoordynowany zakręt, a resztę domyka ster kierunku (`yawGain` 0,5 → 1,5).
+- Daleki cel: strategia „przechyl i ciągnij” bez zmian.
+- Wzmocnienie ciągnięcia rośnie z prędkością, żeby czas reakcji był stały (`aimResponseTauS` ≈ 0,6 s), z limitem
+  3× dzisiejszej wartości. Limit chroni przed błędem z fazy 3 (7 G przy 2° błędu).
+- W locie stromym (nos ponad ok. 30° od horyzontu) „kurs” jest źle określony, więc obowiązuje strategia daleka.
+
+**Prototyp:**
+
+| Spitfire, dziś → po | Cel 2° w bok | Cel 5° w bok | Cel 15° w bok | Cel 3° w górę |
+|---|---|---|---|---|
+| 250 km/h | 5,5 → **0,8 s** | > 10 → **1,6 s** | 7,2 → **3,1 s** | 0,7 → **0,4 s** |
+| 400 km/h | > 10 → **0,8 s** | 6,8 → **1,7 s** | 9,4 → **3,8 s** | 3,2 → **1,2 s** |
+| 550 km/h | > 10 → **0,9 s** | 8,3 → **2,0 s** | > 10 → **5,0 s** | 4,8 → **1,8 s** |
+
+Przestrzelenie w bok spadło do zera. Wyjątek: Zero przy 550 km/h i celu 15° w bok (0,6°), bo tam ograniczają je sztywne lotki.
+
+### U5. As wbija się w ziemię
+
+**Pomiar.** 60 pojedynków asów: 6 rozbić o ziemię (Zero 3, Bf 109 2, Spitfire 1), 19 walk nierozstrzygniętych w 200 s.
+Przebieg w pięciu z sześciu przypadków jest ten sam: lot odwrócony lub w głębokim przechyle, tor ok. −30…−45°, prędkość 450–660 km/h,
+pełny gaz, przechył maleje o 5–20° na sekundę i samolot nie zdąża się odwrócić. Szósty przypadek to utrata prędkości tuż nad ziemią.
+
+**Przyczyna.**
+- Unikanie ziemi zakłada stały czas przewidywania 7 s i nie uwzględnia, ile potrwa obrót do pozycji, z której można ciągnąć.
+- W strefie alarmowej bot **dodaje** gazu do maksimum (`bot.ts:442–444`), a asowi włącza to WEP. Rośnie prędkość, sztywnieją lotki.
+- Test „10 minut bez rozbicia” (`ai-sim.test.ts`) obejmuje tylko Spitfire'a i trzy niższe poziomy, bez asa.
+
+**Rozwiązanie:** doliczyć do przewidywania czas obrotu (`przechył / dostępne tempo beczki`) i czas wyrwania; w nurkowaniu przy
+sztywnych lotkach zdjąć gaz zamiast dodawać. Rozszerzyć test o asa i trzy samoloty.
+
+### U6. Przeciążenie i beczka bez bezwładności
+
+**Pomiar** (400 km/h, klawiatura): 1 → 8 G w jednym ticku, 8 → −4 G w następnym. Beczka zmienia się z +58 na −58°/s w jednym ticku.
+
+Dla porównania NACA zmierzyło w Spitfire VA ok. 0,7 s od wychylenia lotek do największej prędkości obrotu. To wartość
+przy przeciągnięciu w szybowaniu, więc wyznacza górną granicę, nie cel dla prędkości bojowej.
+
+**Rozwiązanie, dwie warstwy:**
+- `shared`: narastanie n i tempa beczki ze stałą czasową per samolot (`pitchResponseTauS` ≈ 0,15 s, `rollResponseTauS` ≈ 0,12–0,20 s).
+  Stan trafia do bufora z U1.
+- Klient: klawisz wychyla ster stopniowo (ok. 0,8 s do pełna, natychmiastowy powrót po puszczeniu). Ramka INPUT już przenosi
+  wartości pośrednie (i16), więc protokół zostaje. Krótkie naciśnięcia S trzymają samolot na granicy, a trzymanie do oporu przeciąga.
+
+Wpływ przy τ = 0,15 s: 4 G po 0,08 s, a tor po pół sekundy odchyla się o 11,8° zamiast 15,4°. Wyczuwalne, ale nie ospałe.
+
+### U7. Uszkodzenia i wraki
+
+| Problem | Pomiar | Miejsce | Poprawka |
+|---|---|---|---|
+| Uszkodzony ogon liczy osłabienie od 1 G zamiast od lotu po prostej | Lot odwrócony bez dotykania sterów: potrzeba −1,00 G, samolot dostaje +0,30 G i tor odchyla się o 19° w 3 s | `pilot-step.ts:149` | Punkt neutralny = `nDemandForPitchRate(state, 0)` |
+| Wrak bez skrzydła ma pełne lotki | Kontrą i S utrzymuje się w powietrzu ponad 60 s, opadając ok. 12–14 m/s (Spitfire, Bf 109) | `pilot-step.ts:279` | Lotki wraku bez skrzydła prawie martwe, autorotacja 90–180°/s |
+| Znaczniki `spin` i `pilotWounded` są liczone, ale nikt ich nie czyta | brak skutku w grze | `damage-model.ts:181, 194` | `spin` włącza autorotację wraku; `pilotWounded` usunąć |
+| Ściąganie od uszkodzonego skrzydła jest stałe, niezależnie od prędkości | 22,9°/s przy poziomie 2; Zero przy 450 km/h ma tylko 12°/s lotek, więc nie do opanowania | `damage-model.ts:180` | Skalować z prędkością i ograniczyć do części dostępnych lotek |
+
+### U8. Moc na wysokości
+
+**WEP** daje +37 km/h na ziemi i +46 km/h na 5500 m. Historyczne +12 lb działało tylko nisko: na poziomie morza
+Spitfire I osiągał 283 mph bez niego i 314 mph z nim (+50 km/h, dwie różne próby). Zysk sięgał ok. 15 000 stóp, a na wysokości
+pełnej mocy i wyżej był znikomy.
+
+**Moc powyżej wysokości krytycznej** urywa się zbyt stromo. Najlepszy punkt porównania to zdobyczne Zero (Akutan):
+
+| Zero | 0 m | 3 km | ok. 4,9 km | 7,6 km |
+|---|---|---|---|---|
+| Próby amerykańskie [km/h] | 435 | 491 | 525 | 507 |
+| Gra dziś | 439 | 499 | 515 | **429** |
+| Gra przy spadku mocy ∝ gęstość | 439 | 499 | 533 | 527 |
+
+Bf 109 traci między 4500 a 6000 m 63 km/h (557 → 494), a przy fizycznym spadku mocy byłoby to 9 km/h.
+
+**Rozwiązanie:** WEP zanika liniowo między `wepFullHeightM` (3500 m) a `wepZeroHeightM` (ok. 5000 m). Powyżej wysokości
+krytycznej moc spada proporcjonalnie do gęstości.
+
+**Koszt:** czas wznoszenia Bf 109 do 6000 m skróci się z 433 do ok. 417 s (cel 465). Stroma krzywa powstała w R4 właśnie po to,
+by go wydłużyć. Proponuję prędkość na wysokości postawić wyżej niż czas wznoszenia. Walki toczą się zwykle na 800–3000 m, stąd waga średnia.
+
+### U9. Stery przy skrajnych prędkościach
+
+- Przy prędkości bliskiej zera lotki dają 32 / 38 / 50°/s (Spitfire / Bf 109 / Zero), a ster kierunku 10°/s. Krzywa trzyma wartość
+  z 120 km/h aż do zera. Poprawka: skuteczność zanika z ciśnieniem dynamicznym poniżej ok. 100 km/h; ster kierunku zachowuje część siły przy dużym gazie.
+- Ster kierunku daje 10°/s także przy 600 km/h. Sztywnienie zapisano w v2 (§6.2), ale nie trafiło do kodu. Poprawka: mnożnik z `pitchAuthorityCurve`.
+
+### U10. Ujemne przeciążenie
+
+Spitfire może pchać −4 G przez 10 s bez żadnego skutku. Propozycja:
+- **Zaczerwienienie obrazu** i malejący limit ujemnego G, lustrzanie do istniejącego modelu.
+- **Przerywanie silnika** w Spitfire Mk IIa i Zero po ok. 0,5–1 s ujemnego G (gaźnik pływakowy). Bf 109 z wtryskiem leci normalnie i zyskuje
+  swoją historyczną ucieczkę nurkowaniem. Czasu przerwania nie znalazłem w źródłach, to parametr do strojenia.
+
+### U11. Hamowanie zdjętym gazem
+
+Od 450 do 250 km/h w locie poziomym ze zdjętym gazem mija 50–56 s. Śmigło na małym gazie w rzeczywistości hamuje, w grze ciąg po prostu
+znika. Propozycja: dodatek `idlePropCd` przy gazie poniżej ok. 15 %. Nie mam źródła na wielkość, więc cel (np. 35–40 s) ustali playtest.
+
+## 5. Decyzje do zatwierdzenia
+
+| # | Pytanie | Propozycja | Konsekwencja |
+|---|---|---|---|
+| D1 | Zakres | Całość L0–L6; minimum sensowne to L0–L3 | L0–L3 usuwa błędy prawie bez zmiany charakteru samolotów |
+| D2 | Klawisz wychyla ster stopniowo? | Tak | Zmienia odstępstwo nr 4 z v2 („pełne wychylenia natychmiast”); trzymanie S do oporu przestaje być najlepszą techniką |
+| D3 | Surowość przeciągnięcia | Łagodna: utrata nośnej i energii, nos w dół, zwał dopiero po przetrzymaniu | Zgodne z próbami NACA; pełny korkociąg zostaje w backlogu |
+| D4 | Przerywanie silnika przy ujemnym G (Spitfire, Zero) | Tak, także u botów | Nowa asymetria na korzyść Bf 109; początkujących może zaskoczyć |
+| D5 | Wrak bez skrzydła | Niesterowny korkociąg | Gracz traci możliwość „doprowadzenia” takiego wraku; inne wraki bez zmian |
+| D6 | WEP tylko nisko (do 3,5–5 km) | Tak | Na dużej wysokości WEP przestaje pomagać |
+| D7 | Prędkość na wysokości ważniejsza niż czas wznoszenia | Tak | Bf 109 do 6000 m ok. 16 s szybciej niż dziś |
+
+## 6. Etapy
+
+Każdy etap kończy się zielonym `npm run typecheck && npm test && npm run lint`, sekcją „Wynik” w tym pliku i wpisem w `memory/`.
+Od L1 zmienia się wspólny kod fizyki, więc **deploy frontu i backendu zawsze razem**, mimo że protokół zostaje v10.
+
+### L0. Testy, które widzą te błędy
+**Zakres:** przenieść sondy z §10 do harnessu (`shared/testing/`, `client/net/`): zawrót na pełnym S, ciąg w funkcji gazu i WEP, odpowiedź
+instruktora na skok celu, zgodność klient–serwer przy 50/100/150 ms, pojedynki asów, lot z uszkodzonym ogonem, wrak bez skrzydła. Zamrozić dzisiejsze wartości.
+**Kryterium:** każde ustalenie U1–U11 ma test pokazujący stan sprzed poprawki. Bez zmian fizyki.
+
+#### Wynik L0 (2026-12-24)
+Kryterium spełnione: 66 nowych testów (908 → 974), fizyka bez zmian, protokół v10, nic do wdrożenia.
+
+| Ustalenia | Sonda | Zamrożone wartości |
+|---|---|---|
+| U2–U4, U6–U11 | `shared/src/testing/v3-probes.ts` | `v3-probes.test.ts`, trzy samoloty |
+| U1 | `client/src/net/reconcile-probe.ts` | `reconcile-probe.test.ts`, także straty 2 % i jitter 20 ms |
+| U5 | `server/src/duel-probe.ts` | `ace-duels-*.test.ts`, osobny plik na parę (vitest liczy je równolegle) |
+
+Nazwa każdego testu podaje etap, który ma go przestawić na swoje kryterium. `sustainedTurnTest`, `topSpeedTest`
+i `bestSteadyClimbPoint` przyjmują teraz `wep` (domyślnie moc bojowa, więc złote testy mierzą to samo).
+
+**Zgodność z §4.** Tabele zaciemnienia (U1), zawrotów, ciągu, WEP, instruktora i wysokości odtworzyły się, a pojedynki asów co
+do sztuki: 6 rozbić, 19 nierozstrzygniętych. Różnice:
+- **Trzymane przeciągnięcie (U2):** Spitfire dochodzi do 252 km/h i 4,6 G (w §4: 260 i 4,9). Bf 109 ma tylko 3,2 G, Zero 4,9 G.
+- **Sterowany wrak (U7):** przy płynnej kontrze lotkami opada 5–10 m/s, nie 12–14. Problem jest więc większy, niż zapisano.
+- **Korekty w przeciągnięciu (U1):** średnio 0,9–1,1° na snapshot, bo scenariusz obejmuje też przerwy w ciągnięciu, a wynik uśredniono
+  po 7 ziarnach serwera. Wartości 2,1–2,5° z §4 występują wtedy, gdy klient i serwer wylosują przeciwne kierunki zwału.
+
+**Wnioski dla następnych etapów:**
+- **L2 zmieni przebieg pojedynków asów.** Ich liczby trzeba wtedy zaktualizować, a zero rozbić obowiązuje dopiero od L3.
+- **10 minut lotu asem nie wykrywa U5:** już dziś daje zero rozbić na wszystkich trzech samolotach, z WEP i bez. Błąd widać tylko w pojedynkach.
+- **Celność botów (kryterium L3) nie ma jeszcze miary.** W scenariuszu z `ai-gunnery.test.ts` każdy poziom trafia ok. 120 razy (średnia z 20 ziaren),
+  a odsetek trafień łatwego bota jest nawet wyższy niż trudnego (45 % i 28 %). Istniejący test „łatwy trafia rzadziej niż trudny” przechodzi dzięki
+  wybranemu ziarnu. Cel wijący się sinusoidą też nie pomógł: liczą się tylko pierwsze strzały. L3 trzeba zacząć od miary, np. trafień w pojedynkach `GameRoom`.
+
+### L1. Zgodność klienta z serwerem (U1)
+**Pliki:** `client/net/prediction.ts`, `shared/physics/{stall,g-load,pilot-step}.ts`, `shared/instructor/instructor.ts`.
+**Kryteria:**
+- na łączu bez strat korekta orientacji < 0,05° w trzech scenariuszach (maksymalny zakręt, przeciągnięcie, skoki myszy) przy 50/100/150 ms,
+- zaciemnienie klienta równe serwerowemu dla tego samego inputu,
+- przy stratach 2 % i jitterze 20 ms korekty nie większe niż dziś,
+- złote testy bez zmian.
+
+### L2. Ciąg, WEP i wysokość (U3, U8)
+**Pliki:** `shared/aero/thrust.ts`, `shared/physics/pilot-step.ts` (`effectivePlaneConfig`), JSON-y samolotów, `loader.ts`.
+**Kryteria:**
+- złote na mocy bojowej ±5 % bez przestrajania płatowców,
+- WEP skraca zakręt ustalony o 1–2,5 s (Spitfire, Bf 109) i dodaje 2,5–4,5 m/s wznoszenia na ziemi,
+- ciąg ściśle rośnie z gazem przy każdej prędkości powyżej zera,
+- Zero na 7,6 km: 500–535 km/h; zysk WEP na 5500 m równy zeru.
+
+**Uwaga:** zamrożone czasy do 6000 m zmienią się świadomie (Spitfire ok. 354, Bf 109 ok. 417, Zero ok. 378 s).
+
+### L3. Instruktor i boty (U4, U5)
+**Pliki:** `shared/instructor/instructor.ts`, `shared/ai/bot.ts`, sekcja `instructor` w JSON-ach.
+**Kryteria:**
+- cel 2–5° w bok przy 250–550 km/h: ustalenie ≤ 2 s (Zero przy 550 km/h ≤ 3 s), przestrzelenie ≤ 0,3°,
+- cel 3° w górę: ≤ 2 s w całym zakresie,
+- pętla, split-S, immelmann i nurkowanie z `player-maneuvers` bez regresji,
+- 60 pojedynków asów i 10 minut lotu asem na trzech samolotach: zero rozbić o ziemię,
+- celność botów łatwych i normalnych nie rośnie o więcej niż 20 %; jeśli rośnie, zwiększyć ich `aimErrorDeg`
+  (najpierw trzeba zbudować miarę i zmierzyć stan sprzed zmian, patrz „Wynik L0”).
+
+### L4. Przeciągnięcie i bezwładność (U2, U6)
+**Pliki:** `shared/physics/{stall,pilot-step}.ts`, `shared/aero/drag.ts`, `client/input.ts`, JSON-y.
+**Kryteria:**
+- pełne S w zawrocie 180° z 220–300 km/h nie jest szybsze niż ciągnięcie na 0,95 dostępnego G i kosztuje co najmniej 1,5× więcej energii,
+- wyjście z przeciągnięcia 0,3–0,8 s po oddaniu steru,
+- przy zgaszonym silniku i trzymanym S przeciążenie nie przekracza 3 G (dziś 4,9 G),
+- 1 → 4 G w 0,05–0,2 s,
+- kryteria L1 i L3 nadal spełnione; w razie kołysania ponownie dostroić instruktora.
+
+### L5. Uszkodzenia, wraki i stery na skrajach (U7, U9)
+**Pliki:** `shared/combat/damage-model.ts`, `shared/physics/{pilot-step,envelope}.ts`, JSON-y.
+**Kryteria:**
+- lot odwrócony z uszkodzonym ogonem trzyma tor (odchylenie < 2° w 3 s),
+- wrak bez skrzydła wiruje co najmniej 90°/s i spada z 2000 m w czasie krótszym niż 25 s niezależnie od sterów,
+- samolot z uszkodzeniem skrzydła poziomu 2 da się utrzymać w poziomie w całym zakresie do Vne,
+- skuteczność sterów przy zerowej prędkości równa zeru (ster kierunku: tylko strumień śmigła).
+
+### L6. Ujemne G, hamowanie śmigłem, zamknięcie (U10, U11)
+**Zakres:** redout, przerywanie silnika, `idlePropCd`, HUD (komunikat o przerywaniu), dźwięk silnika przy przerwie; pełny raport przed/po
+(jak `fizyka-v2-baseline.md`), pomiary w przeglądarce, aktualizacja `fizyka-lotu.md`.
+**Kryteria:** Bf 109 zachowuje ciąg przy −2 G, Spitfire i Zero tracą go po ustawionym czasie; wszystkie testy L1–L5 zielone.
+
+## 7. Playtest po etapach
+
+| Po etapie | Na co patrzeć |
+|---|---|
+| L1 | Czy obraz szarzeje później i płynniej? Czy w przeciągnięciu zniknęło drganie? |
+| L2 | Czy WEP czuć w wirażu i wznoszeniu? Czy zdjęcie gazu działa przy małej prędkości? |
+| L3 | Czy nos staje na celu bez kołysania? Czy celowanie nie jest zbyt łatwe? Czy boty nie zrobiły się zbyt celne? |
+| L4 | Czy granicę zakrętu czuć po drganiach? Czy klawiatura nadal daje przyjemnie walczyć? |
+| L5 | Czy strata skrzydła wygląda jak strata skrzydła? Czy uszkodzonym samolotem da się wrócić do walki? |
+| L6 | Czy przerywanie silnika jest zrozumiałe? Czy ucieczka Bf 109 nurkowaniem nie jest zbyt skuteczna? |
+
+## 8. Czego nie zmieniamy
+
+- **Architektura** (siły fizyczne + obroty kinematyczne) zostaje. Wszystkie poprawki mieszczą się w tym modelu.
+- **`clMax`** zostaje, choć jest hojny: Spitfire ma 1,85, a NACA zmierzyło w zakrętach z klapami schowanymi 1,23. Wartość pilnuje prędkości
+  przeciągnięcia 117 km/h i zakrętów wszystkich trzech samolotów. Zmiana przestroiłaby całą grę. To świadome odstępstwo, do dopisania w §3 dokumentu v2.
+- **Vne, krzywe lotek i steru wysokości, klapy, uzbrojenie i odporność** zostają.
+- **Zakręt Zero 15 s** zostaje, jak ustalono w R4.
+
+## 9. Ryzyka
+
+1. **Straty pakietów.** Serwer powtarza lub pomija input, gdy kolejka jest pusta albo za długa, więc ukryte stany mogą się chwilowo rozjechać.
+   Rezerwa G sama wraca do zgodności, a przeciągnięcie jest krótkie, ale L1 trzeba sprawdzić także na łączu ze stratami.
+2. **Bezwładność a kołysanie.** Opóźnienie beczki z L4 może przywrócić przestrzeliwanie naprawione w L3. Dlatego testy L3 wchodzą do kryteriów L4.
+3. **Boty korzystają z każdej poprawki.** Lepszy instruktor to celniejsze boty na wszystkich poziomach. Kryterium celności w L3 jest obowiązkowe.
+4. **Balans.** WEP w wirażu wzmacnia Spitfire'a i Bf 109, a Zero go nie ma. Po L2 sprawdzić pojedynki Zero z pozostałymi.
+5. **Prototypy to nie implementacja.** Liczby „po” pochodzą z uproszczonych sond, a tabele ciągu z rachunku analitycznego. Ostateczne wartości poda dopiero harness w danym etapie.
+
+## 10. Jak mierzono
+
+Sondy uruchamiały kod gry bez modyfikacji repozytorium: `pilotStep`, `Instructor`, `stepWreckPiloted`, prawdziwy `Predictor` i `GameRoom`. Krok 1/60 s.
+
+- **U1:** serwer i klient w jednym procesie, stałe opóźnienie, snapshoty 30 Hz, bez strat, jitteru i kwantyzacji pakietu; Spitfire na 3000 m.
+- **U2:** zawrót 180° na 1000 m, przechył jak w `turn180Test`; pełne S włączane po osiągnięciu 80 % docelowego przechyłu.
+- **U4:** 2 s lotu na wprost, potem skok celu; cel nieruchomy, gaz 0,8, 2500 m. Człowiek z myszą częściowo koryguje kołysanie, więc w grze bywa ono mniejsze.
+- **U5:** `GameRoom`, dwa asy, ziarna 1–10, trzy pary samolotów w obu ustawieniach, limit 200 s.
+
+**Nie sprawdzono w przeglądarce:** odczuć z gry, dźwięku i drgań kamery. Zgodność przeglądarki z harnessem potwierdzały etapy R0–R4.
+
+## 11. Źródła
+
+- NACA WR L-353, Vensel i Phillips, *Stalling Characteristics of the Supermarine Spitfire VA Airplane*, 1942:
+  <https://ntrs.nasa.gov/citations/19930092581>. Ostrzeganie drganiami, przebieg przeciągnięcia, Clmax w zakręcie, opóźnienie lotek.
+- Zestawienie prób Spitfire I i Bf 109 E (RAE, A&AEE, Messerschmitt): <https://www.rafjever.org/spitfire.htm>.
+  Zysk z +12 lb i jego zakres wysokości, zakręty 19 i 25 s, limity nurkowania 450 i 466 mph, ujemne G.
+- Próby zdobycznego A6M2, prędkości na wysokościach: <https://www.pearlharboraviationmuseum.org/?p=21477>.
+  Źródło wtórne; autorzy zaznaczają, że samolot nie był w idealnym stanie.
+- Gaźnik pływakowy Zero i sztywne lotki powyżej 200 węzłów: <https://migflug.com/afterburner/akutan-zero-koga-captured-a6m-zero-1942-test-flights/>.
+- Przerywanie Merlina i ogranicznik RAE (w jednostkach do marca 1941): <https://en.wikipedia.org/wiki/Miss_Shilling%27s_orifice>.
+
+Raport NACA przeczytałem w oryginale (rozdziały o przeciągnięciu); pozostałe pozycje znam z wyciągów i streszczeń, nie z pierwotnych raportów.
+
+**Nie udało się potwierdzić:** prędkości Bf 109 E na 6000 m, tabeli prędkości Spitfire'a P7280 na wysokościach, zakresu wysokości Notleistung
+w Bf 109 ani czasu, po którym Merlin przerywał przy ujemnym G. Przed L2 i L6 warto do nich wrócić.

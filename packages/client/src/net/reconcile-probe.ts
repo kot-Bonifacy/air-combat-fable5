@@ -1,0 +1,188 @@
+import { Quaternion, Vector3 } from 'three';
+import {
+  FIXED_DT_S,
+  Instructor,
+  PHYSICS_HZ,
+  SPITFIRE_MK2,
+  createPilotDemands,
+  createRng,
+  createSimPlane,
+  stepPilotedPlane,
+  type EntitySnapshot,
+  type PilotCommand,
+  type PlaneState,
+  type Terrain,
+} from '@air-combat/shared';
+import { rollDelayMs, type NetConditionsConfig } from './net-conditions';
+import { Predictor } from './prediction';
+
+// Sonda zgodności klient–serwer (docs/fizyka-v3-poprawki.md, U1): prawdziwy `Predictor` i serwerowy
+// krok w jednym procesie, z opóźnieniem w obie strony. Bez kwantyzacji pakietu. Kolejka inputów
+// odwzorowuje GameRoom.nextInput (klient nie może importować serwera): jeden input na tick, nadmiar
+// ponad cel przeskakiwany, pusta kolejka = powtórzenie ostatniego.
+
+/** Jak INPUT_QUEUE_TARGET w server/game-room.ts. */
+const INPUT_QUEUE_TARGET = 3;
+
+export type ProbeScenario = 'zakręt' | 'przeciągnięcie' | 'mysz';
+
+export interface ReconcileProbeResult {
+  /** Korekta orientacji na snapshot [°]: rozjazd starej predykcji z odtworzoną, ten sam input. */
+  meanOrientationDeg: number;
+  maxOrientationDeg: number;
+  meanPositionM: number;
+  maxPositionM: number;
+  /** Zaciemnienie obrazu po zadanym czasie u klienta i na serwerze DLA TEGO SAMEGO inputu. */
+  clientBlackoutAt: (timeS: number) => number;
+  serverBlackoutAt: (timeS: number) => number;
+}
+
+function commandAt(scenario: ProbeScenario, timeS: number, out: PilotCommand): PilotCommand {
+  out.throttle = 1;
+  out.pitchUp = 0;
+  out.rollRight = 0;
+  out.aimX = 0;
+  out.aimY = 0;
+  out.aimZ = 1;
+  if (scenario === 'zakręt') {
+    // sekunda pełnych lotek, potem S do oporu
+    if (timeS <= 1) out.rollRight = 1;
+    else out.pitchUp = 1;
+  } else if (scenario === 'przeciągnięcie') {
+    // S trzymane 3 s, puszczone na 1 s: każde wejście w zwał losuje kierunek od nowa
+    out.pitchUp = timeS % 4 < 3 ? 1 : 0;
+  } else {
+    // skok celu co 1,5 s: bok, góra, drugi bok, dół
+    const step = Math.floor(timeS / 1.5) % 4;
+    const yaw = step === 0 ? 0.35 : step === 2 ? -0.35 : 0;
+    const pitch = step === 1 ? 0.25 : step === 3 ? -0.15 : 0;
+    out.aimX = Math.sin(yaw) * Math.cos(pitch);
+    out.aimY = Math.sin(pitch);
+    out.aimZ = Math.cos(yaw) * Math.cos(pitch);
+  }
+  return out;
+}
+
+function snapshotOf(s: PlaneState): EntitySnapshot {
+  return {
+    id: 0,
+    life: s.life,
+    stalled: s.stalled,
+    isLocal: true,
+    position: s.position.clone(),
+    orientation: s.orientation.clone(),
+    velocity: s.velocity.clone(),
+    throttle: s.throttle,
+    healthFrac: 1,
+    ammoFrac: 1,
+    ammoSecondaryFrac: 1,
+    fuelFrac: s.fuelFrac,
+    planeType: 'spitfire',
+    damage: { levels: [0, 0, 0, 0, 0, 0], onFire: false },
+  };
+}
+
+interface InFlight<T> {
+  atTick: number;
+  payload: T;
+}
+
+/** Zdejmuje z łącza to, co dotarło do ticku `tick` (porządek nadania = porządek dostarczenia, jak WS). */
+function takeArrived<T>(link: InFlight<T>[], tick: number): T[] {
+  const out: T[] = [];
+  while (link.length > 0 && link[0]!.atTick <= tick) out.push(link.shift()!.payload);
+  return out;
+}
+
+export function reconcileProbe(
+  scenario: ProbeScenario,
+  net: NetConditionsConfig,
+  terrain: Terrain,
+  durationS = 12,
+  serverStallSeed = 2,
+): ReconcileProbeResult {
+  const plane = SPITFIRE_MK2;
+  const server = createSimPlane(serverStallSeed);
+  const s = server.state;
+  s.position.set(8000, 3000, 0);
+  // przeciągnięcie: wolny lot, z którego pełne S od razu wpada w zwał
+  const speedMs = (scenario === 'przeciągnięcie' ? 230 : 450) / 3.6 / 0.861; // IAS → TAS na 3000 m
+  s.velocity.set(0, 0, speedMs);
+  s.iasMs = speedMs * 0.861;
+  s.throttle = 1;
+  const instructor = new Instructor();
+  const demands = createPilotDemands();
+  const predictor = new Predictor(plane, terrain);
+  predictor.reconcile(snapshotOf(s), 0);
+
+  const rng = createRng(0x51ab);
+  const uplink: InFlight<{ seq: number; command: PilotCommand }>[] = [];
+  const downlink: InFlight<{ ack: number; entity: EntitySnapshot }>[] = [];
+  const send = <T>(link: InFlight<T>[], tick: number, payload: T): void => {
+    const delayMs = rollDelayMs(net, rng);
+    if (delayMs !== null) {
+      const atTick = tick + Math.round((delayMs * PHYSICS_HZ) / 1000);
+      // WS nie zamienia kolejności: pakiet nie wyprzedzi wcześniejszego
+      link.push({ atTick: Math.max(atTick, link.at(-1)?.atTick ?? 0), payload });
+    }
+  };
+
+  const queue: { seq: number; command: PilotCommand }[] = [];
+  let last: PilotCommand | null = null;
+  let ack = 0;
+  const clientBlackout: number[] = [0];
+  const serverBlackout: number[] = [0];
+  const beforeQ = new Quaternion();
+  const beforeP = new Vector3();
+  let sumDeg = 0;
+  let maxDeg = 0;
+  let sumM = 0;
+  let maxM = 0;
+  let count = 0;
+
+  const scratch: PilotCommand = {
+    throttle: 1, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, aimX: 0, aimY: 0, aimZ: 1,
+  };
+  for (let tick = 1; tick <= durationS * PHYSICS_HZ; tick++) {
+    const command = { ...commandAt(scenario, tick * FIXED_DT_S, scratch) };
+    predictor.predict(command, tick);
+    send(uplink, tick, { seq: tick, command });
+
+    queue.push(...takeArrived(uplink, tick));
+    while (queue.length > INPUT_QUEUE_TARGET) queue.shift();
+    const next = queue.shift();
+    if (next) {
+      last = next.command;
+      ack = next.seq;
+    }
+    // przed pierwszym inputem serwer czeka: sonda porównuje ten sam przebieg, nie różne starty
+    if (last) {
+      stepPilotedPlane(server, instructor, plane, demands, last, terrain, FIXED_DT_S, 'sonda-serwer');
+      serverBlackout[ack] = server.gLoadEffects.blackoutFactor;
+    }
+    if (tick % 2 === 0) send(downlink, tick, { ack, entity: snapshotOf(s) });
+
+    for (const snap of takeArrived(downlink, tick)) {
+      beforeQ.copy(predictor.sim.state.orientation);
+      beforeP.copy(predictor.sim.state.position);
+      predictor.reconcile(snap.entity, snap.ack);
+      const deg = (beforeQ.angleTo(predictor.sim.state.orientation) * 180) / Math.PI;
+      const m = beforeP.distanceTo(predictor.sim.state.position);
+      sumDeg += deg;
+      sumM += m;
+      maxDeg = Math.max(maxDeg, deg);
+      maxM = Math.max(maxM, m);
+      count++;
+    }
+    clientBlackout[tick] = predictor.sim.gLoadEffects.blackoutFactor;
+  }
+  const at = (log: number[], timeS: number): number => log[Math.round(timeS * PHYSICS_HZ)] ?? NaN;
+  return {
+    meanOrientationDeg: sumDeg / count,
+    maxOrientationDeg: maxDeg,
+    meanPositionM: sumM / count,
+    maxPositionM: maxM,
+    clientBlackoutAt: (t) => at(clientBlackout, t),
+    serverBlackoutAt: (t) => at(serverBlackout, t),
+  };
+}

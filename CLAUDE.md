@@ -90,6 +90,11 @@ z procesora. Po zmianie terenu puścić `ground.py` (pilnuje test skrótu). Zrzu
 ⏳ user: ocena w locie i 60 fps na laptopie.
 **To był ostatni etap grafiki v2.**
 
+**Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
+nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,
+`server/duel-probe.ts`. Nazwa testu podaje etap, który ma go przestawić. Kryterium celności botów z L3 wymaga najpierw nowej miary
+(„Wynik L0”). Następny etap: **L1** (zgodność klient–serwer). ⏳ user: decyzje D1–D7 z §5, najpóźniej przed L2.
+
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym
 wrogiem nie mają już „utrudniać sobie ataków" — jeden atakuje (lider), reszta trzyma dystans i ubezpiecza

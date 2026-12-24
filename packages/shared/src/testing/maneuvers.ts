@@ -28,13 +28,14 @@ function alignNoseToVelocity(state: PlaneState): void {
 /**
  * Rozpędzanie w locie poziomym z pełnym gazem do ustalenia → V_max (TAS, m/s).
  * n=1 zeruje pionową wypadkową w każdym ticku, więc tor pozostaje poziomy
- * bez regulatora wysokości.
+ * bez regulatora wysokości. `wep` mierzy z dopalaczem (domyślnie moc bojowa — złote testy).
  */
-export function topSpeedTest(plane: PlaneConfig, altitudeM: number): number {
+export function topSpeedTest(plane: PlaneConfig, altitudeM: number, wep = false): number {
   const state = createPlaneState();
   state.position.set(0, altitudeM, 0);
   state.velocity.set(0, 0, 60);
   state.throttle = 1;
+  state.wepActive = wep;
 
   const maxTicks = 600 * PHYSICS_HZ;
   const checkEveryTicks = 5 * PHYSICS_HZ;
@@ -95,13 +96,19 @@ interface SteadyClimbPoint {
  * sinγ = (T − D)/(m·g) z n = cosγ (zakręt zerowy, tor prosty).
  * Liczone wprost z modułów sił — bez całkowania.
  */
-function steadyClimbAt(plane: PlaneConfig, tasMs: number, altitudeM: number): SteadyClimbPoint {
+function steadyClimbAt(
+  plane: PlaneConfig,
+  tasMs: number,
+  altitudeM: number,
+  wep: boolean,
+): SteadyClimbPoint {
   const weightN = plane.massKg * GRAVITY_MS2;
   const rho = airDensityKgM3(altitudeM);
   const qPa = dynamicPressurePa(rho, tasMs);
   const state = createPlaneState();
   state.position.set(0, altitudeM, 0);
   state.throttle = 1;
+  state.wepActive = wep;
 
   let gammaRad = 0;
   for (let iter = 0; iter < 50; iter++) {
@@ -142,10 +149,14 @@ export interface BestClimbPoint {
  * wynik climbTest bez zmian). Reużywane przez timeToAltitudeTest
  * (combat-maneuvers.ts) do quasi-statycznego profilu wznoszenia.
  */
-export function bestSteadyClimbPoint(plane: PlaneConfig, altitudeM: number): BestClimbPoint {
+export function bestSteadyClimbPoint(
+  plane: PlaneConfig,
+  altitudeM: number,
+  wep = false,
+): BestClimbPoint {
   let best: BestClimbPoint = { gammaRad: 0, rocMs: -Infinity, tasMs: 0 };
   for (let tasMs = 50; tasMs <= 130; tasMs += 2) {
-    const point = steadyClimbAt(plane, tasMs, altitudeM);
+    const point = steadyClimbAt(plane, tasMs, altitudeM, wep);
     if (point.rocMs > best.rocMs) best = { gammaRad: point.gammaRad, rocMs: point.rocMs, tasMs };
   }
   return best;
@@ -244,9 +255,13 @@ export interface SustainedTurnResult {
  * idzie w opór indukowany zakrętu; ω = g·√(n²−1)/V. Potem symulacja w czasie:
  * regulator trzymania przechylenia (P na kącie — bez oscylacji, bo roll jest
  * kinematyczny) + n = 1/cosφ z tłumieniem prędkości pionowej (rate feedback,
- * nie pozycyjny — pozycyjny fugoiduje, memory fazy 2).
+ * nie pozycyjny — pozycyjny fugoiduje, memory fazy 2). `wep` mierzy z dopalaczem.
  */
-export function sustainedTurnTest(plane: PlaneConfig, altitudeM = 500): SustainedTurnResult {
+export function sustainedTurnTest(
+  plane: PlaneConfig,
+  altitudeM = 500,
+  wep = false,
+): SustainedTurnResult {
   const weightN = plane.massKg * GRAVITY_MS2;
   const kInduced = inducedDragFactor(plane);
   const rho = airDensityKgM3(altitudeM);
@@ -260,6 +275,7 @@ export function sustainedTurnTest(plane: PlaneConfig, altitudeM = 500): Sustaine
     state.position.set(0, altitudeM, 0);
     state.velocity.set(0, 0, tasMs);
     state.throttle = 1;
+    state.wepActive = wep;
     const thrustN = thrustForce(state, plane).force.length();
     const excessN = thrustN - qS * plane.cd0;
     if (excessN <= 0) continue;
@@ -290,6 +306,7 @@ export function sustainedTurnTest(plane: PlaneConfig, altitudeM = 500): Sustaine
   state.velocity.set(0, 0, best.tasMs);
   state.iasMs = best.tasMs;
   state.throttle = 1;
+  state.wepActive = wep;
 
   const demands = createPilotDemands();
   const liftDir = new Vector3();
