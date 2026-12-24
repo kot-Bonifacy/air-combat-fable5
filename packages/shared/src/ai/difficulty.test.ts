@@ -99,6 +99,11 @@ describe('loadBotConfig', () => {
       // niższe poziomy NIE kompensują grawitacji (pociski padają pod cel na dalekim dystansie)
       expect(BOT_CONFIG.levels[lvl].leadGravityFrac).toBe(0);
     }
+    // nowy instruktor (fizyka v3, L3) tylko u trudnego i asa: słabsze poziomy nie mają strzelać celniej
+    expect(BOT_CONFIG.levels.latwy.steadyAimFrac).toBe(0);
+    expect(BOT_CONFIG.levels.normalny.steadyAimFrac).toBe(0);
+    expect(BOT_CONFIG.levels.trudny.steadyAimFrac).toBe(1);
+    expect(BOT_CONFIG.levels.as.steadyAimFrac).toBe(1);
     const as = BOT_CONFIG.levels.as;
     expect(as.separationRangeM).toBeGreaterThan(0);
     expect(as.headOnAvoidRangeM).toBeGreaterThan(0);

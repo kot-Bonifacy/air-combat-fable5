@@ -107,6 +107,11 @@ function validRaw(): Record<string, unknown> {
       aimExpo: 1.0,
       aimExpoRefDeg: 60,
       aimRollDeadzoneDeg: 0.6,
+      aimNearDeg: 8,
+      aimFarDeg: 24,
+      aimResponseTauS: 0.6,
+      aimPullGainMaxFactor: 3,
+      aimNearYawGain: 1.5,
     },
     wreck: {
       baseLoadG: 0.35,

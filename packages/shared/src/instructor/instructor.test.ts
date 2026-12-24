@@ -1,11 +1,11 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FIXED_DT_S, MS_TO_KMH, PHYSICS_HZ } from '../constants';
-import { getForward } from '../math/frame';
+import { getForward, getRight } from '../math/frame';
 import { maxRollRateRadS } from '../physics/envelope';
 import { createSimPlane, pilotStep } from '../physics/pilot-step';
 import { validatePlaneState } from '../physics/nan-guard';
-import { SPITFIRE_MK2 } from '../planes/loader';
+import { A6M2_ZERO, SPITFIRE_MK2 } from '../planes/loader';
 import { Instructor, createPilotDemands } from './instructor';
 
 const plane = SPITFIRE_MK2;
@@ -89,7 +89,7 @@ describe('instruktor — pojedynczy tick (regulator P)', () => {
     expect(demands.nDemandG).toBeLessThan(1); // pcha
   });
 
-  it('krzywa wykładnicza: duże oddalenie kursora ciągnie superliniowo, małe ~bez zmian', () => {
+  it('krzywa wykładnicza: duże oddalenie kursora ciągnie superliniowo, małe z ograniczonym wzmocnieniem', () => {
     // cel w płaszczyźnie symetrii (lateral=0 → czyste ciągnięcie, roll≈0);
     // tylko instructor.update (bez fizyki) → filtr zbiega do surowego żądania.
     // Duża prędkość → spory zapas koperty, więc klamp clRatio≈0.85 NIE obcina
@@ -107,15 +107,16 @@ describe('instruktor — pojedynczy tick (regulator P)', () => {
     };
 
     const base = pullAtElevation(0); // cel przed nosem → tylko baza lotu
-    const pullSmall = pullAtElevation(10) - base;
+    const pullMid = pullAtElevation(30) - base;
     const pullLarge = pullAtElevation(60) - base;
 
-    // liniowo stosunek = 60/10 = 6; krzywa (aimExpo=1, ref=60°) daje wyraźnie więcej
-    expect(pullLarge / pullSmall).toBeGreaterThan(7);
-    // ale małe oddalenie prawie nietknięte: mnożnik gainu ~1.17, < +25%
-    const linearSmall = plane.instructor.aggressivenessPitch * (10 * DEG);
-    expect(pullSmall / linearSmall).toBeGreaterThan(1.0);
-    expect(pullSmall / linearSmall).toBeLessThan(1.25);
+    // liniowo stosunek = 2; krzywa (aimExpo=1, ref=60°) daje wyraźnie więcej
+    expect(pullLarge / pullMid).toBeGreaterThan(2.4);
+    // mały błąd: wzmocnienie większe (fizyka v3, L3), ale z limitem
+    const linear = plane.instructor.aggressivenessPitch * (3 * DEG);
+    const pullSmall = pullAtElevation(3) - base;
+    expect(pullSmall / linear).toBeGreaterThan(2);
+    expect(pullSmall / linear).toBeLessThanOrEqual(plane.instructor.aimPullGainMaxFactor * 1.02);
   });
 
   it('cel za ogonem z boku → najpierw roll (pull wygaszone)', () => {
@@ -131,6 +132,58 @@ describe('instruktor — pojedynczy tick (regulator P)', () => {
     expect(demands.rollRateRadS).toBeCloseTo(maxRoll, 2); // pełna beczka w prawo
     // ciągnięcie wygaszone: n blisko bazy lotu po prostej (≈1 w poziomie)
     expect(demands.nDemandG).toBeLessThan(1.6);
+  });
+});
+
+describe('instruktor — fizyka v3, etap L3', () => {
+  it('bez strategii bliskiej (słabsze boty) cel 3° w bok daje pełny przechył, z nią łagodny', () => {
+    const target = new Vector3(-Math.sin(3 * DEG), 0, Math.cos(3 * DEG));
+    const maxBankDeg = (instructor: Instructor): number => {
+      const sim = levelSim();
+      const demands = createPilotDemands();
+      let maxBank = 0;
+      for (let i = 0; i < 4 * PHYSICS_HZ; i++) {
+        instructor.update(sim.state, plane, target, FIXED_DT_S, demands);
+        pilotStep(sim, plane, demands, FIXED_DT_S);
+        maxBank = Math.max(maxBank, Math.abs(Math.asin(getRight(sim.state.orientation, new Vector3()).y)) / DEG);
+      }
+      return maxBank;
+    };
+    expect(maxBankDeg(new Instructor())).toBeLessThan(32);
+    expect(maxBankDeg(new Instructor(0))).toBeGreaterThan(45);
+  });
+
+  it('cel pod brzuchem po obu stronach ±180°: trwająca beczka nie zmienia kierunku', () => {
+    const sim = levelSim();
+    const instructor = new Instructor();
+    const demands = createPilotDemands();
+    // 60° od nosa, dokładnie w dół, z drobną odchyłką w bok raz w prawo, raz w lewo
+    const targetAt = (side: number): Vector3 =>
+      new Vector3(-side * 0.05, -Math.sin(60 * DEG), Math.cos(60 * DEG)).normalize();
+    for (let i = 0; i < 60; i++) instructor.update(sim.state, plane, targetAt(1), FIXED_DT_S, demands);
+    const direction = Math.sign(demands.rollRateRadS);
+    for (let i = 0; i < 60; i++) {
+      instructor.update(sim.state, plane, targetAt(i % 2 === 0 ? -1 : 1), FIXED_DT_S, demands);
+      expect(Math.sign(demands.rollRateRadS)).toBe(direction);
+    }
+  });
+
+  it('sztywne lotki: Zero przy 600 km/h ciągnie już w trakcie obrotu, a przy 250 km/h najpierw się obraca', () => {
+    const pullG = (iasKmh: number): number => {
+      const sim = levelSim(iasKmh / MS_TO_KMH);
+      const instructor = new Instructor();
+      const demands = createPilotDemands();
+      // cel 60° od nosa, 60° w bok od płaszczyzny symetrii
+      const target = new Vector3(
+        -Math.sin(60 * DEG) * Math.sin(60 * DEG),
+        Math.sin(60 * DEG) * Math.cos(60 * DEG),
+        Math.cos(60 * DEG),
+      );
+      for (let i = 0; i < 60; i++) instructor.update(sim.state, A6M2_ZERO, target, FIXED_DT_S, demands);
+      return demands.nDemandG;
+    };
+    expect(pullG(600)).toBeGreaterThan(3);
+    expect(pullG(250)).toBeLessThan(1.2);
   });
 });
 

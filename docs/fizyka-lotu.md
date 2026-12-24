@@ -199,6 +199,8 @@ instruktor zamienia to na `n_demand`, `rollRate_demand`, `yaw_demand`:
    do błędu w płaszczyźnie, ograniczone 6.1).
 3. Regulator P z nasyceniem wystarcza (rates są kinematyczne — nie ma oscylacji typowych
    dla PID nad fizyką momentową). Parametry: `aggressiveness`, `bankThreshold`, `smoothing`.
+   Od fizyki v3 (L3) punkty wyżej dotyczą celu dalekiego (od `aimFarDeg`). Blisko nosa (do `aimNearDeg`) instruktor robi skoordynowany
+   zakręt, `φ = atan(V·ψ̇/g)`, a wzmocnienie ciągnięcia rośnie z prędkością; opis w `docs/fizyka-v3-poprawki.md`, „Wynik L3”.
 4. Klawiatura (WSAD/QE) omija instruktora: bezpośrednie żądania rate'ów (nadal przez kopertę).
 5. **Boty używają dokładnie tego interfejsu** (cel + throttle) — nie umieją złamać koperty.
 

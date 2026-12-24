@@ -42,10 +42,6 @@ interface FrozenV3 {
   /** U3: zakręt ustalony 500 m [s] i wznoszenie 100 m [m/s]: [moc bojowa, WEP]. */
   turnS: readonly [number, number];
   climbMs: readonly [number, number];
-  /** U4: największe przestrzelenie przy celu 2° w bok, 400 km/h [°]. */
-  overshoot2Deg: number;
-  /** U4: czas ustalenia na celu 3° w górę, 550 km/h [s]. */
-  aimUp550S: number;
   /** U6: G w pierwszym ticku S, G w pierwszym ticku po przerzuceniu na W, tempo beczki [°/s]. */
   onset: readonly [firstG: number, reversalG: number, rollDegS: number];
   /** U8: Vmax na mocy bojowej [km/h TAS] na 5500 i 7600 m. */
@@ -66,8 +62,6 @@ const FROZEN: readonly FrozenV3[] = [
     heldStall: [258, 4.76],
     turnS: [18.4, 17.3],
     climbMs: [15.6, 19.9],
-    overshoot2Deg: 1.9,
-    aimUp550S: 4.83,
     onset: [8, -4, 57.5],
     vMaxHighKmh: [572, 563],
     rollAtZeroDegS: 32,
@@ -81,8 +75,6 @@ const FROZEN: readonly FrozenV3[] = [
     heldStall: [226, 3.23],
     turnS: [23.4, 21.9],
     climbMs: [13.9, 17.9],
-    overshoot2Deg: 1.99,
-    aimUp550S: 4.55,
     onset: [8, -4, 69.6],
     vMaxHighKmh: [552, 543],
     rollAtZeroDegS: 38,
@@ -96,8 +88,6 @@ const FROZEN: readonly FrozenV3[] = [
     heldStall: [225, 4.87],
     turnS: [14.9, 14.9],
     climbMs: [14.8, 14.8],
-    overshoot2Deg: 1.34,
-    aimUp550S: 4.92,
     onset: [7, -3.5, 24],
     vMaxHighKmh: [532, 527],
     rollAtZeroDegS: 50,
@@ -175,18 +165,29 @@ describe.each(FROZEN)('fizyka v3 — $label', (t) => {
     expect(thrustProbe(plane, 450, 0.75)).toBeCloseTo(0.75 * thrustProbe(plane, 450, 1), 6);
   });
 
-  it('U4 (L3): cel 2° w bok — kołysanie, brak ustalenia w 10 s przy 400 km/h', () => {
-    const r = aimStepProbe(plane, 400, 'bok', 2);
-    expect(r.settleS).toBe(Infinity);
-    expectFrozen(r.overshootDeg, t.overshoot2Deg, 'przestrzelenie');
-    expect(r.maxBankDeg).toBeGreaterThan(20);
+  it('U4 (L3, kryterium): cel 2–5° w bok ustala się w 2 s bez przestrzelenia', () => {
+    for (const iasKmh of [250, 400, 550]) {
+      // Zero przy 550 km/h ma lotki ok. 6°/s, stąd dłuższy limit
+      const limitS = plane === A6M2_ZERO && iasKmh === 550 ? 3 : 2;
+      for (const offsetDeg of [2, 3.5, 5]) {
+        const r = aimStepProbe(plane, iasKmh, 'bok', offsetDeg);
+        const label = `${String(offsetDeg)}° @ ${String(iasKmh)}`;
+        expect(r.settleS, label).toBeLessThanOrEqual(limitS);
+        expect(r.overshootDeg, label).toBeLessThanOrEqual(0.3);
+      }
+    }
   });
 
-  it('U4 (L3): cel 3° w górę — nos dociąga tym wolniej, im szybciej leci samolot', () => {
-    const slow = aimStepProbe(plane, 250, 'góra', 3).settleS;
-    const fast = aimStepProbe(plane, 550, 'góra', 3).settleS;
-    expectFrozen(fast, t.aimUp550S, 'ustalenie @ 550');
-    expect(fast).toBeGreaterThan(3 * slow);
+  it('U4 (L3, kryterium): cel 3° w górę ustala się w 2 s przy każdej prędkości', () => {
+    for (const iasKmh of [250, 400, 550]) {
+      expect(aimStepProbe(plane, iasKmh, 'góra', 3).settleS).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('U4 (L3): skok celu o 60° w bok kończy się bez dużego przestrzelenia', () => {
+    for (const iasKmh of [250, 400, 550]) {
+      expect(aimStepProbe(plane, iasKmh, 'bok', 60).overshootDeg).toBeLessThan(1.6);
+    }
   });
 
   it('U6 (L4): przeciążenie i beczka osiągają pełną wartość w jednym ticku', () => {

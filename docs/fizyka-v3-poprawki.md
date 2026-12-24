@@ -1,6 +1,6 @@
 # Fizyka lotu v3: poprawki po weryfikacji
 
-**Status: L0–L2 ukończone, decyzje z §5 zatwierdzone (2026-12-24). Następny etap: L3.** Realizacja w etapach **L0–L6**,
+**Status: L0–L3 ukończone, decyzje z §5 zatwierdzone (2026-12-24). Następny etap: L4.** Realizacja w etapach **L0–L6**,
 jeden etap = jedna sesja. Dokument uzupełnia `docs/fizyka-lotu.md` (konwencje, wzory) i
 `docs/fizyka-v2-rekalibracja.md` (cele liczbowe §5, relacje §5.4). Bez zmiany protokołu: zostaje v10.
 
@@ -428,6 +428,59 @@ Złote testy na mocy bojowej przeszły bez zmian. Zysk WEP na ziemi (+37 i +36 k
 - 60 pojedynków asów i 10 minut lotu asem na trzech samolotach: zero rozbić o ziemię (pojedynki sprawdzić na 40 ziarnach, patrz „Wynik L2”),
 - celność botów łatwych i normalnych nie rośnie o więcej niż 20 %; jeśli rośnie, zwiększyć ich `aimErrorDeg`
   (najpierw trzeba zbudować miarę i zmierzyć stan sprzed zmian, patrz „Wynik L0”).
+
+#### Wynik L3 (2026-12-24)
+Kryteria spełnione, protokół v10 bez zmian. **Deploy frontu i backendu razem.**
+
+**Instruktor** (skok nieruchomego celu; czas do trwałego zejścia błędu poniżej 0,5°, przed → po):
+
+| | Cel 2° w bok | Cel 5° w bok | Cel 15° w bok | Cel 3° w górę |
+|---|---|---|---|---|
+| Spitfire 250 km/h | 6,7 → **1,0 s** | > 10 → **1,3 s** | 7,2 → 2,5 s | 0,7 → 0,4 s |
+| Spitfire 400 km/h | > 10 → **0,6 s** | 6,8 → **1,1 s** | 9,4 → 2,7 s | 3,2 → 1,2 s |
+| Spitfire 550 km/h | > 10 → **0,8 s** | 8,3 → **1,8 s** | > 10 → 3,8 s | 4,8 → 1,8 s |
+| Bf 109, najgorszy wynik | > 10 → **1,1 s** | > 10 → **1,8 s** | > 10 → 3,7 s | 4,5 → 1,8 s |
+| Zero do 400 km/h | > 10 → **1,0 s** | > 10 → **1,6 s** | 10,0 → 3,7 s | 3,4 → 1,3 s |
+| Zero 550 km/h | 8,4 → **1,3 s** | > 10 → **2,9 s** | > 10 → 6,8 s | 4,9 → 1,9 s |
+
+Przestrzelenie przy celach do 15° jest zerowe (było do 3,9°). Przy skoku o 60° zostaje najwyżej 1,4° (Zero, 400 km/h).
+
+**Rozbicia asów o ziemię:** 33 na 240 walk po L2 → **0 na 480** (ziarna 1–80, trzy pary). 10 minut lotu asem: zero na każdym z trzech samolotów.
+
+**Celność** (nowa sonda: bot startuje za ogonem celu, który leci z klawiatury, więc zmiany instruktora go nie dotyczą).
+Trafienia na minutę, Spitfire, 30 starć na pole:
+
+| Poziom | Cel leci prosto, przed → po | Cel leci esami, przed → po | Zestrzelenia esującego, przed → po |
+|---|---|---|---|
+| łatwy | 71 → 71 | 5 → 5 | 0 → 0 z 30 |
+| normalny | 255 → 255 | 8 → 8 | 1 → 1 z 30 |
+| trudny | 397 → **589** | 18 → **534** | 2 → **30** z 30 |
+| as | 382 → **601** | 21 → **544** | 5 → **30** z 30 |
+
+Dla Bf 109 łatwy i normalny też bez zmian, dla Zero o 7–16 % mniej trafień.
+
+**Co się zmieniło:**
+- Cel do 8° od nosa: skoordynowany zakręt z przechyłem proporcjonalnym do błędu kursu i mocniejszy ster kierunku; od 24° dawne „przechyl i ciągnij”
+  (plan mówił o 16°, ale przy 24° duży skok kończy się prawie bez przestrzelenia). Przechył jest ograniczony tak, żeby lotki zdążyły go
+  wycofać. Strategia bliska wygasa, gdy nos jest ponad 30–45° od horyzontu albo samolot leci na plecach.
+- Cel prawie dokładnie pod brzuchem: trwająca beczka idzie dalej w tę samą stronę. Dotąd kierunek migał i samolot kołysał się na plecach.
+- Sztywne lotki: instruktor ciągnie już w trakcie obrotu. Dotąd Zero w nurkowaniu czekało ok. 10 s przy 0,5 G.
+- Bot przewiduje stratę wysokości krokami w przód (`pull-out.ts`), z coraz sztywniejszymi lotkami. W zagrożeniu ucieka tam, dokąd już skierowana
+  jest nośna, a przy sztywnych lotkach zdejmuje gaz.
+
+**Odstępstwo od planu: słabszych botów nie da się zrównoważyć samym `aimErrorDeg`.** Nawet błąd 5° zostawiał normalnemu 195 trafień na minutę do celu
+lecącego esami (było 8), a na wirażu większy rozrzut wręcz pomagał. Nie wystarczyła też dłuższa reakcja. Doszło pokrętło `steadyAimFrac`: łatwy i
+normalny mają 0, czyli dawne kołysanie wokół celu, trudny i as mają 1.
+
+**Do decyzji usera:** trudny i as strzelają teraz dużo celniej, a przepaść między normalnym a trudnym urosła. Plan tego nie ograniczał.
+Złagodzenie to jedna liczba w `difficulty.json`: u normalnego 0,15 dawało ok. połowę zestrzeleń esującego celu, a 0,3 już ok. 90 %.
+
+**Pozostałe wnioski:**
+- **WEP u asa zostaje bez przerwy.** Po L3 bez WEP Spitfire wypada z Zero gorzej (11 : 58 zamiast 19 : 48).
+- **Asy lecące Zero nadal wygrywają** z Bf 109 (52 : 3) i ze Spitfire'em (48 : 19). O balansie między ludźmi to nie mówi.
+- Walk Spitfire–Bf 109 nierozstrzygniętych w 200 s jest 34 z 80.
+- Rzadki przypadek poza kryterium: przy wyłączonym WEP jeden Bf 109 na 240 walk wszedł w zbocze góry powolnym wznoszeniem na granicy przeciągnięcia.
+- Nie sprawdzono w przeglądarce. Do playtestu: po puszczeniu klawisza beczki mysz sama wyrównuje skrzydła, gdy cel jest blisko nosa.
 
 ### L4. Przeciągnięcie i bezwładność (U2, U6)
 **Pliki:** `shared/physics/{stall,pilot-step}.ts`, `shared/aero/drag.ts`, JSON-y (klawiatura bez zmian, D2).

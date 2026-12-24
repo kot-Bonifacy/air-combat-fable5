@@ -101,9 +101,14 @@ akumulator w fizyce trzeba dopisać do `HiddenPilotState`.**
 **L2 (ciąg, WEP i wysokość, 2026-12-24, 1003 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** limit ciągu skaluje się jak P^(2/3)·ρ^(1/3)
 (`thrust.ts`), więc gaz i WEP działają też przy małej prędkości: WEP skraca zakręt o 1,1–1,6 s i dodaje ok. 4 m/s wznoszenia. WEP zanika między
 3500 a 5000 m, a moc powyżej wysokości krytycznej (ostatni punkt `powerCurve`) spada z gęstością. Asy przez to częściej się rozbijają w parze Spitfire–Bf 109,
-a Spitfire-as przegrywa z Zero 14:50 (było 44:11): do naprawy w L3, liczby w „Wynik L2”. Następny etap: **L3** (instruktor i boty).
+a Spitfire-as przegrywa z Zero 14:50 (było 44:11), liczby w „Wynik L2”.
+**L3 (instruktor i boty, 2026-12-24, 1018 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** cel do 8° od nosa instruktor dochodzi
+skoordynowanym zakrętem (bez kołysania: 2–5° w bok w 0,6–1,8 s, Zero przy 550 km/h do 2,9 s), sztywne lotki nie blokują już ciągnięcia, boty przewidują stratę wysokości
+(`ai/pull-out.ts`): rozbicia asów 33 na 240 walk → 0 na 480. Łatwy i normalny celują po staremu (`steadyAimFrac` 0 w `difficulty.json`), trudny i as
+dużo celniej. Miara celności: `server/gunnery-probe.ts`. Następny etap: **L4** (przeciągnięcie i bezwładność).
 Decyzje D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
-⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości).
+⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),
+L3 (nos staje na celu bez kołysania? trudny i as nie za celni?).
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym

@@ -4,7 +4,7 @@ import { ARENA_SIZE_M, FIXED_DT_S } from '../constants';
 import { createSimPlane, pilotStep, type SimPlane } from '../physics/pilot-step';
 import { createPilotDemands } from '../instructor/instructor';
 import { validatePlaneState } from '../physics/nan-guard';
-import { SPITFIRE_MK2 } from '../planes/loader';
+import { A6M2_ZERO, BF109_E, SPITFIRE_MK2 } from '../planes/loader';
 import { wrapToArena } from '../world/arena';
 import { createTerrain, type Terrain } from '../world/terrain';
 import { lookaheadSurfaceM, surfaceHeightM, updateLifecycle } from '../world/lifecycle';
@@ -50,15 +50,20 @@ function surfaceAhead(terrain: Terrain, state: { position: Vector3; velocity: Ve
 }
 
 describe('symulacja 4 botów (flight safety)', () => {
-  it('10 min lotu: zero rozbić o teren i brak ucieczki poza arenę', () => {
+  it.each([
+    { label: 'poziomy łatwy–trudny, Spitfire', plane: SPITFIRE_MK2, levels: ['latwy', 'normalny', 'trudny', 'normalny'] },
+    { label: 'asy, Spitfire', plane: SPITFIRE_MK2, levels: ['as', 'as', 'as', 'as'] },
+    { label: 'asy, Bf 109', plane: BF109_E, levels: ['as', 'as', 'as', 'as'] },
+    { label: 'asy, Zero', plane: A6M2_ZERO, levels: ['as', 'as', 'as', 'as'] },
+  ] as const)('10 min lotu bez rozbicia o teren: $label', ({ plane, levels }) => {
     const terrain = createTerrain();
     const demands = createPilotDemands();
     // mieszanka trudności; pozycje rozrzucone (w tym jeden nad wysokim rdzeniem wyspy)
     const agents: Agent[] = [
-      spawnAgent('latwy', 0xa11, new Vector3(-2500, 1100, -2500), 45),
-      spawnAgent('normalny', 0xb22, new Vector3(2500, 1000, -2500), -45),
-      spawnAgent('trudny', 0xc33, new Vector3(2500, 1200, 2500), -135),
-      spawnAgent('normalny', 0xd44, new Vector3(400, 1350, 400), 200),
+      spawnAgent(levels[0], 0xa11, new Vector3(-2500, 1100, -2500), 45),
+      spawnAgent(levels[1], 0xb22, new Vector3(2500, 1000, -2500), -45),
+      spawnAgent(levels[2], 0xc33, new Vector3(2500, 1200, 2500), -135),
+      spawnAgent(levels[3], 0xd44, new Vector3(400, 1350, 400), 200),
     ];
 
     const others: typeof agents = [];
@@ -75,9 +80,12 @@ describe('symulacja 4 botów (flight safety)', () => {
         const target = selectNearestTarget(a.sim.state.position, others.map((o) => o.sim.state));
 
         const env = { surfaceHeightM: surfaceAhead(terrain, a.sim.state) };
-        const out = a.bot.update(a.sim.state, SPITFIRE_MK2, target, env, FIXED_DT_S, demands);
+        const states = others.map((o) => o.sim.state);
+        const situation = { enemies: states, traffic: states };
+        const out = a.bot.update(a.sim.state, plane, target, env, FIXED_DT_S, demands, false, situation);
         a.sim.state.throttle = out.throttle;
-        pilotStep(a.sim, SPITFIRE_MK2, demands, FIXED_DT_S);
+        a.sim.state.wepActive = out.wep && plane.wepBoostFrac > 0;
+        pilotStep(a.sim, plane, demands, FIXED_DT_S);
         wrapToArena(a.sim.state.position, wrapDelta); // świat-torus jak po stronie klienta
         validatePlaneState(a.sim.state, `bot tick ${String(tick)}`);
 

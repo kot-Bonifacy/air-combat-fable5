@@ -15,6 +15,7 @@ import {
   type AirCombatGeometry,
 } from './geometry';
 import { createLeadSolution, solveLead, type LeadSolution } from './lead';
+import { aileronsStiffened, pullOutLossM } from './pull-out';
 import { effectiveTuning, type BotDifficulty, type BotTuning } from './difficulty';
 import { isThreatened, nextBotState, type BotPerception, type BotStateName } from './fsm';
 
@@ -121,6 +122,10 @@ const SEPARATION_ENGAGED_BUBBLE_FRAC = 0.6;
  *  dystansie. Cykl liczony w tempie decyzji (10 Hz), więc granularność ~0,1 s wystarcza. */
 const BURST_ON_S = 0.6;
 const BURST_OFF_S = 0.9;
+/** Sinus kąta opadania, od którego ratowanie się przed ziemią liczy się jako nurkowanie (zdjęcie gazu). */
+const PULL_OUT_DIVE_SIN = 0.12;
+/** Ułamek zapasu wysokości (0 = podłoga, 1 = pełna swoboda), poniżej którego kurs ucieczki wypiera kurs na cel. */
+const ESCAPE_HEADING_FRAC = 0.4;
 // bufory koordynacji skrzydłowego (2026-07-19): pozycja/nos lidera i punkt trzymania standoff
 const scratchLeaderPos = new Vector3();
 const scratchLeaderFwd = new Vector3();
@@ -133,6 +138,7 @@ const scratchTargetFwd = new Vector3();
 const scratchTargetPos = new Vector3();
 const scratchLos = new Vector3();
 const scratchHoriz = new Vector3();
+const scratchEscape = new Vector3();
 const scratchRotAxis = new Vector3();
 const scratchQuat = new Quaternion();
 // bufory asa: skan zagrożeń (pozycja utrzymywana przez CAŁY tick — patrz steerEvade) i separacja
@@ -174,7 +180,7 @@ export function selectNearestTarget(
 }
 
 export class Bot {
-  private readonly instructor = new Instructor();
+  private readonly instructor: Instructor;
   private readonly geom: AirCombatGeometry = createGeometry();
   private readonly lead: LeadSolution = createLeadSolution();
   private readonly perception: BotPerception = {
@@ -231,6 +237,7 @@ export class Bot {
   ) {
     this.rng = createRng(rngSeed);
     this.tuning = effectiveTuning(tuning, difficulty);
+    this.instructor = new Instructor(difficulty.steadyAimFrac);
   }
 
   /** Po (re)spawnie: zeruje filtry, stan i celownik na bieżący nos. */
@@ -439,9 +446,9 @@ export class Bot {
 
     // (3) override bezpieczeństwa (nadrzędny, precyzyjny). Granicy areny NIE ma
     // co pilnować — świat jest torusem, wyjście poza krawędź zawija na drugą stronę.
-    const climbed = this.applyGroundAvoidance(self, env, aimDir);
+    const climbed = this.applyGroundAvoidance(self, plane, env, aimDir);
     if (climbed) {
-      throttle = this.difficulty.throttle;
+      throttle = this.pullOutThrottle(self, plane);
       fire = false;
     }
 
@@ -907,10 +914,24 @@ export class Bot {
    * długo. AGL "skracane" prędkością zniżania (predykcja) — szybki nur ograniczany
    * wcześniej. Zwraca true gdy wymusił podniesienie nosa w strefie alarmowej.
    */
-  private applyGroundAvoidance(self: PlaneState, env: BotEnvironment, aim: Vector3): boolean {
+  private applyGroundAvoidance(
+    self: PlaneState,
+    plane: PlaneConfig,
+    env: BotEnvironment,
+    aim: Vector3,
+  ): boolean {
     const aglM = self.position.y - env.surfaceHeightM;
     // tylko zniżanie skraca prognozę (wznoszenie nie zawyża pułapu)
-    const effAglM = aglM + Math.min(0, self.velocity.y) * this.tuning.groundLookAheadS;
+    const plannedLossM = Math.max(0, -self.velocity.y) * this.tuning.groundLookAheadS;
+    const bankRad = Math.atan2(Math.abs(scratchSelfRight.y), scratchSelfUp.y);
+    const lossM = pullOutLossM(
+      plane,
+      self.position.y,
+      self.velocity.length(),
+      self.velocity.y,
+      bankRad,
+    );
+    const effAglM = aglM - Math.max(plannedLossM, lossM);
     const lo = this.tuning.groundHardFloorM;
     const hi = this.tuning.groundSafetyMarginM * 2;
     // frac ujemne (poniżej podłogi / poniżej grani z przodu) → wznoszenie tym
@@ -928,8 +949,27 @@ export class Bot {
     if (scratchHoriz.lengthSq() < 1e-6) scratchHoriz.set(scratchSelfFwd.x, 0, scratchSelfFwd.z);
     if (scratchHoriz.lengthSq() < 1e-6) scratchHoriz.set(0, 0, 1);
     scratchHoriz.normalize();
+    // im bliżej podłogi, tym mniej liczy się cel, a bardziej najkrótsza droga do poziomu: przed nos, a w stromym
+    // nurkowaniu tam, dokąd już ciągnie nośna (obrót ku celowi trwałby dłużej niż samo wyrwanie)
+    const escape = clamp((ESCAPE_HEADING_FRAC - frac) / ESCAPE_HEADING_FRAC, 0, 1);
+    if (escape > 0) {
+      const diveSin = Math.max(0, -scratchSelfFwd.y);
+      scratchEscape
+        .set(scratchSelfFwd.x + diveSin * scratchSelfUp.x, 0, scratchSelfFwd.z + diveSin * scratchSelfUp.z);
+      if (scratchEscape.lengthSq() > 1e-6) {
+        scratchHoriz.lerp(scratchEscape.normalize(), escape);
+        if (scratchHoriz.lengthSq() < 1e-6) scratchHoriz.copy(scratchEscape);
+        scratchHoriz.normalize();
+      }
+    }
     const horizLen = Math.sqrt(Math.max(0, 1 - minAimY * minAimY));
     aim.set(scratchHoriz.x * horizLen, minAimY, scratchHoriz.z * horizLen).normalize();
-    return aglM < this.tuning.groundSafetyMarginM;
+    return aglM < this.tuning.groundSafetyMarginM || effAglM < lo;
+  }
+
+  /** Gaz przy ratowaniu się przed ziemią: w nurkowaniu przy sztywnych lotkach zdjęty, bo prędkość usztywnia je dalej. */
+  private pullOutThrottle(self: PlaneState, plane: PlaneConfig): number {
+    const diving = -self.velocity.y > PULL_OUT_DIVE_SIN * self.velocity.length();
+    return diving && aileronsStiffened(self.iasMs, plane) ? 0 : this.difficulty.throttle;
   }
 }

@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Fizyka v3, L3 — instruktor i boty](project_fizyka_v3_l3_decisions.md) — kołysanie jako ukryty poziom trudności, prognoza wyrwania krokami, ziarna spoza strojenia, `ROLL_OUT_MARGIN` przed L4
 - [Fizyka v3, L2 — ciąg, WEP, wysokość](project_fizyka_v3_l2_decisions.md) — uszkodzenia a limit ciągu, koniec `powerCurve` = wysokość krytyczna, 10 ziaren pojedynków to za mało, porównanie wersji przez worktree z aliasem
 - [Fizyka v3, L1 — zgodność klient–serwer](project_fizyka_v3_l1_decisions.md) — nowy akumulator = wpis w `HiddenPilotState`, zwał bez RNG, strona zwału a czas zawrotu (przed L4), nowe życie po snapshocie, IAS na spawnie
 - [Fizyka v3, L0 — testy błędów](project_fizyka_v3_l0_decisions.md) — losowy kierunek zwału a ziarna, test celności botów niczego nie odróżnia, 10 min lotu asem nie wykrywa rozbić, jeden plik testu na parę pojedynków

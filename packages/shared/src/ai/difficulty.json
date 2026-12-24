@@ -48,7 +48,8 @@
       "throttle": 1.0,
       "fireRangeM": 550,
       "fireConeDeg": 4.0,
-      "hitReactionDelayS": 0.5
+      "hitReactionDelayS": 0.5,
+      "steadyAimFrac": 1.0
     },
     "as": {
       "reactionTimeS": 0.1,
@@ -67,6 +68,7 @@
       "evadeVariety01": 1.0,
       "burstFireRangeM": 400,
       "leadGravityFrac": 1.0,
+      "steadyAimFrac": 1.0,
       "wingmanRangeM": 1000,
       "detectRangeM": 1000,
       "disengageRangeM": 1400,

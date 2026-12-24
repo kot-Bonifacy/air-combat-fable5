@@ -381,6 +381,18 @@ export interface InstructorConfig {
    * Pełny autorytet rolla wraca przy 2× tej wartości. 0 = wyłączone (jak dawniej).
    */
   aimRollDeadzoneDeg: number;
+  /**
+   * Strategia bliska [°]: do `aimNearDeg` błędu instruktor robi skoordynowany zakręt (przechył
+   * proporcjonalny do błędu kursu), od `aimFarDeg` „przechyl i ciągnij”, pomiędzy płynne przejście.
+   */
+  aimNearDeg: number;
+  aimFarDeg: number;
+  /** Stała czasowa domykania błędu w strategii bliskiej [s], w bok i w pionie, niezależna od prędkości. */
+  aimResponseTauS: number;
+  /** Limit wzmocnienia ciągnięcia w strategii bliskiej, jako krotność `aggressivenessPitch`. */
+  aimPullGainMaxFactor: number;
+  /** Wzmocnienie steru kierunku w strategii bliskiej [1/s]; poza nią obowiązuje `yawGain`. */
+  aimNearYawGain: number;
 }
 
 type NumericKey = Exclude<
@@ -546,6 +558,11 @@ const INSTRUCTOR_RANGES: Record<keyof InstructorConfig, readonly [min: number, m
   aimExpo: [0, 4],
   aimExpoRefDeg: [5, 120],
   aimRollDeadzoneDeg: [0, 5],
+  aimNearDeg: [0, 60],
+  aimFarDeg: [0, 90],
+  aimResponseTauS: [0.1, 5],
+  aimPullGainMaxFactor: [1, 10],
+  aimNearYawGain: [0, 10],
   yawGain: [0, 10],
   maxYawRateDegS: [0, 45],
 };

@@ -117,6 +117,10 @@ export interface BotDifficulty {
    *  cel na dalekim dystansie, bo convergenceRise przystrzeliwuje tylko do ~200 m); 1 = pełna
    *  (as celuje z uwzględnieniem grawitacji, jak działka AA). Tylko as — decyzja usera 2026-07-19. */
   leadGravityFrac: number;
+  /** Udział nowego sterowania na bliski cel 0..1 (fizyka v3 L3): 1 = nos staje na celu bez kołysania, jak u gracza;
+   *  0 = dawny instruktor, który przestrzeliwuje małe cele w bok. Słabsze poziomy mają 0, żeby poprawka
+   *  instruktora nie zrobiła z nich strzelców. */
+  steadyAimFrac: number;
   /** Dystans [m], na jaki SKRZYDŁOWY (koordynacja asów, 2026-07-19) trzyma się od wspólnego
    *  wroga, ORAZ włącznik całej koordynacji lider/skrzydłowy. Gdy dwa sojusznicze asy mają tego
    *  samego wroga za cel, jeden atakuje (lider), reszta trzyma ten dystans i ubezpiecza. 0 = brak
@@ -210,6 +214,7 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   evadeVariety01: [0, 1],
   burstFireRangeM: [0, 1000],
   leadGravityFrac: [0, 1],
+  steadyAimFrac: [0, 1],
   wingmanRangeM: [0, 3000],
   detectRangeM: [0, 10000],
   disengageRangeM: [0, 12000],
@@ -326,6 +331,7 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       evadeVariety01: optNum(l, 'evadeVariety01', prefix, problems, 0),
       burstFireRangeM: optNum(l, 'burstFireRangeM', prefix, problems, 0),
       leadGravityFrac: optNum(l, 'leadGravityFrac', prefix, problems, 0),
+      steadyAimFrac: optNum(l, 'steadyAimFrac', prefix, problems, 0),
       wingmanRangeM: optNum(l, 'wingmanRangeM', prefix, problems, 0),
       detectRangeM: optNum(l, 'detectRangeM', prefix, problems, 0),
       disengageRangeM: optNum(l, 'disengageRangeM', prefix, problems, 0),

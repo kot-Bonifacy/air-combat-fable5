@@ -1,11 +1,8 @@
 import { expect, it } from 'vitest';
 import { ACE_DUEL_SEEDS, aceDuels } from './duel-probe';
 
-// U5, stan sprzed poprawki; etap L3 ma tu wpisać zero rozbić (opis w duel-probe.ts).
-it('U5 (L3): asy spitfire i bf109 rozbijają się o ziemię', () => {
-  expect(aceDuels('spitfire', 'bf109', ACE_DUEL_SEEDS)).toEqual({
-    duels: 20,
-    groundCrashes: { spitfire: 5, bf109: 2 },
-    unresolved: 9,
-  });
+it('U5 (L3, kryterium): asy spitfire i bf109 nie rozbijają się o ziemię', () => {
+  const stats = aceDuels('spitfire', 'bf109', ACE_DUEL_SEEDS);
+  expect(stats.duels).toBe(2 * ACE_DUEL_SEEDS.length);
+  expect(stats.groundCrashes).toEqual({});
 }, 60_000);

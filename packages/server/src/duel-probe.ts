@@ -2,11 +2,11 @@ import { FIXED_DT_S, type PlaneType } from '@air-combat/shared';
 import { GameRoom } from './game-room';
 
 // Sonda pojedynków asów (docs/fizyka-v3-poprawki.md, U5): pełny GameRoom, dwa boty „as", liczymy
-// rozbicia o ziemię. Deterministyczna (boty i pokój seedowane), więc wynik zamraża się co do sztuki.
-// Zmiana fizyki przed L3 zmieni przebieg walk: liczby w ace-duels-*.test.ts aktualizuj wtedy świadomie.
+// rozbicia o ziemię. Deterministyczna (boty i pokój seedowane). Rozbicia są rzadkie, więc po zmianie fizyki
+// albo AI sprawdź jednorazowo także ziarna 21–80: w L3 dały zero, a przed poprawką 10 ziaren bywało czystych przypadkiem.
 // Każda para ma osobny plik testu, bo vitest równolegli pliki, a nie testy w pliku.
 
-export const ACE_DUEL_SEEDS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+export const ACE_DUEL_SEEDS: readonly number[] = Array.from({ length: 20 }, (_, i) => i + 1);
 
 const MAX_TICKS = Math.round(200 / FIXED_DT_S);
 

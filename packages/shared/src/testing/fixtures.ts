@@ -115,6 +115,11 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
       aimExpo: 0, // fizyka liczona ręcznie → liniowy instruktor jak dawniej
       aimExpoRefDeg: 60,
       aimRollDeadzoneDeg: 0, // martwa strefa wyłączona w harnessie (testy używają dużych kątów)
+      aimNearDeg: 8,
+      aimFarDeg: 24,
+      aimResponseTauS: 0.6,
+      aimPullGainMaxFactor: 3,
+      aimNearYawGain: 1.5,
     },
     wreck: {
       baseLoadG: 0.35,
