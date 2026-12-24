@@ -1,6 +1,6 @@
 # Fizyka lotu v3: poprawki po weryfikacji
 
-**Status: L0 i L1 ukończone (2026-12-24); decyzje z §5 czekają na zatwierdzenie, najpóźniej przed L2.** Realizacja w etapach **L0–L6**,
+**Status: L0 i L1 ukończone, decyzje z §5 zatwierdzone (2026-12-24). Następny etap: L2.** Realizacja w etapach **L0–L6**,
 jeden etap = jedna sesja. Dokument uzupełnia `docs/fizyka-lotu.md` (konwencje, wzory) i
 `docs/fizyka-v2-rekalibracja.md` (cele liczbowe §5, relacje §5.4). Bez zmiany protokołu: zostaje v10.
 
@@ -114,7 +114,7 @@ z `dragStallK` równym 0, 0,8 i 5 daje identyczny wynik co do czwartego miejsca 
 **Rozwiązanie.** Nowy stan `stallDepth` (0..1), liczony z żądania przed obcięciem:
 - narasta ze stałą ok. 0,3 s, zanika ok. 0,5 s, więc wyjście przestaje być natychmiastowe,
 - zmniejsza Clmax o `postStallClLossFrac` i dodaje opór `postStallCdAdd`; zastępuje martwy `dragStallK`,
-- wartości per samolot w JSON, start: spadek nośnej 25–35 %, dodatek Cd 0,15–0,30,
+- wartości per samolot w JSON; po decyzji D2 start od małego spadku nośnej (0–10 %) i dodatku Cd 0,15–0,30 (pierwotnie proponowane 25–35 % wydłużało zawrót),
 - `buffetOnsetRatio` Spitfire'a z 0,9 na ok. 0,8. NACA podaje drgania ok. 10 mph przed prędkością minimalną.
 
 **Prototyp** (spadek 35 %, Cd +0,15, 1500 m): Spitfire z 300 km/h na pełnym S zawraca w 7,2 s wobec 6,7 s przy poprawnym
@@ -223,7 +223,7 @@ przy przeciągnięciu w szybowaniu, więc wyznacza górną granicę, nie cel dla
 **Rozwiązanie, dwie warstwy:**
 - `shared`: narastanie n i tempa beczki ze stałą czasową per samolot (`pitchResponseTauS` ≈ 0,15 s, `rollResponseTauS` ≈ 0,12–0,20 s).
   Stan trafia do bufora z U1.
-- Klient: klawisz wychyla ster stopniowo (ok. 0,8 s do pełna, natychmiastowy powrót po puszczeniu). Ramka INPUT już przenosi
+- **Odrzucone (D2).** Klient: klawisz wychyla ster stopniowo (ok. 0,8 s do pełna, natychmiastowy powrót po puszczeniu). Ramka INPUT już przenosi
   wartości pośrednie (i16), więc protokół zostaje. Krótkie naciśnięcia S trzymają samolot na granicy, a trzymanie do oporu przeciąga.
 
 Wpływ przy τ = 0,15 s: 4 G po 0,08 s, a tor po pół sekundy odchyla się o 11,8° zamiast 15,4°. Wyczuwalne, ale nie ospałe.
@@ -277,17 +277,21 @@ Spitfire może pchać −4 G przez 10 s bez żadnego skutku. Propozycja:
 Od 450 do 250 km/h w locie poziomym ze zdjętym gazem mija 50–56 s. Śmigło na małym gazie w rzeczywistości hamuje, w grze ciąg po prostu
 znika. Propozycja: dodatek `idlePropCd` przy gazie poniżej ok. 15 %. Nie mam źródła na wielkość, więc cel (np. 35–40 s) ustali playtest.
 
-## 5. Decyzje do zatwierdzenia
+## 5. Decyzje (zatwierdzone przez usera 2026-12-24)
 
-| # | Pytanie | Propozycja | Konsekwencja |
+| # | Pytanie | Decyzja | Konsekwencja |
 |---|---|---|---|
-| D1 | Zakres | Całość L0–L6; minimum sensowne to L0–L3 | L0–L3 usuwa błędy prawie bez zmiany charakteru samolotów |
-| D2 | Klawisz wychyla ster stopniowo? | Tak | Zmienia odstępstwo nr 4 z v2 („pełne wychylenia natychmiast”); trzymanie S do oporu przestaje być najlepszą techniką |
-| D3 | Surowość przeciągnięcia | Łagodna: utrata nośnej i energii, nos w dół, zwał dopiero po przetrzymaniu | Zgodne z próbami NACA; pełny korkociąg zostaje w backlogu |
-| D4 | Przerywanie silnika przy ujemnym G (Spitfire, Zero) | Tak, także u botów | Nowa asymetria na korzyść Bf 109; początkujących może zaskoczyć |
-| D5 | Wrak bez skrzydła | Niesterowny korkociąg | Gracz traci możliwość „doprowadzenia” takiego wraku; inne wraki bez zmian |
-| D6 | WEP tylko nisko (do 3,5–5 km) | Tak | Na dużej wysokości WEP przestaje pomagać |
-| D7 | Prędkość na wysokości ważniejsza niż czas wznoszenia | Tak | Bf 109 do 6000 m ok. 16 s szybciej niż dziś |
+| D1 | Zakres | **Całość L0–L6** | |
+| D2 | Klawisz wychyla ster stopniowo? | **Nie, zostaje jak było.** Trzymanie S do oporu pozostaje najlepszą techniką | Odstępstwo nr 4 z v2 („pełne wychylenia natychmiast”) obowiązuje dalej; `client/input.ts` bez zmian; kryteria L4 zmienione |
+| D3 | Surowość przeciągnięcia | User zostawił wybór, z prośbą o realizm. **Łagodna:** drgania, strata energii, nos w dół, zwał dopiero po przetrzymaniu | Zgodne z próbami NACA; pełny korkociąg zostaje w backlogu |
+| D4 | Przerywanie silnika przy ujemnym G (Spitfire, Zero) | **Tak, także u botów** | Nowa asymetria na korzyść Bf 109 |
+| D5 | Wrak bez skrzydła | **Niesterowny korkociąg**, bez możliwości doprowadzenia | Inne wraki bez zmian |
+| D6 | WEP tylko nisko (do 3,5–5 km) | **Tak** | Na dużej wysokości WEP przestaje pomagać |
+| D7 | Prędkość na wysokości ważniejsza niż czas wznoszenia | **Tak** | Bf 109 do 6000 m ok. 16 s szybciej niż dziś |
+
+**Jak pogodzić D2 z D3.** Pełne S ma dawać najszybszy zakręt, ale płaci się za nie energią, a nie czasem zawrotu. Jest to zgodne z próbami NACA:
+Spitfire z zaklejonymi otworami karabinów dał się ciągnąć w przeciągnięciu bez przerwania zakrętu. Główną karą jest więc opór, a spadek
+nośnej ma być na tyle mały, żeby zawrót się nie wydłużył. To interpretacja do potwierdzenia w playteście L4.
 
 ## 6. Etapy
 
@@ -383,11 +387,12 @@ W pierwszych chwilach meczu zostaje jednorazowa korekta ok. 3°, bo serwer leci 
   (najpierw trzeba zbudować miarę i zmierzyć stan sprzed zmian, patrz „Wynik L0”).
 
 ### L4. Przeciągnięcie i bezwładność (U2, U6)
-**Pliki:** `shared/physics/{stall,pilot-step}.ts`, `shared/aero/drag.ts`, `client/input.ts`, JSON-y.
+**Pliki:** `shared/physics/{stall,pilot-step}.ts`, `shared/aero/drag.ts`, JSON-y (klawiatura bez zmian, D2).
 **Kryteria:**
-- pełne S w zawrocie 180° z 220–300 km/h nie jest szybsze niż ciągnięcie na 0,95 dostępnego G i kosztuje co najmniej 1,5× więcej energii,
+- pełne S w zawrocie 180° z 220–300 km/h jest co najmniej tak szybkie jak ciągnięcie na 0,95 dostępnego G (D2), ale kosztuje co najmniej 1,5× więcej energii.
+  Po L1 pełne S bywa o ok. 5 % wolniejsze (Spitfire z 250 km/h: 7,4 i 7,1 s), bo zwał wyprowadza z zakrętu, więc trzeba dostroić także zwał,
 - wyjście z przeciągnięcia 0,3–0,8 s po oddaniu steru,
-- przy zgaszonym silniku i trzymanym S przeciążenie nie przekracza 3 G (dziś 4,9 G),
+- przy zgaszonym silniku i trzymanym S przeciążenie nie przekracza 3 G (dziś 4,9 G); przy małym spadku nośnej musi to dać sam opór, więc próg do sprawdzenia pomiarem,
 - 1 → 4 G w 0,05–0,2 s,
 - kryteria L1 i L3 nadal spełnione; w razie kołysania ponownie dostroić instruktora.
 
@@ -400,7 +405,7 @@ W pierwszych chwilach meczu zostaje jednorazowa korekta ok. 3°, bo serwer leci 
 - skuteczność sterów przy zerowej prędkości równa zeru (ster kierunku: tylko strumień śmigła).
 
 ### L6. Ujemne G, hamowanie śmigłem, zamknięcie (U10, U11)
-**Zakres:** redout, przerywanie silnika, `idlePropCd`, HUD (komunikat o przerywaniu), dźwięk silnika przy przerwie; pełny raport przed/po
+**Zakres:** redout, przerywanie silnika (także u botów, D4), `idlePropCd`, HUD (komunikat o przerywaniu), dźwięk silnika przy przerwie; pełny raport przed/po
 (jak `fizyka-v2-baseline.md`), pomiary w przeglądarce, aktualizacja `fizyka-lotu.md`.
 **Kryteria:** Bf 109 zachowuje ciąg przy −2 G, Spitfire i Zero tracą go po ustawionym czasie; wszystkie testy L1–L5 zielone.
 

@@ -98,7 +98,8 @@ nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawe
 (`HiddenPilotState`: rezerwa G, przeciągnięcie, filtry instruktora, temperatura) po każdym inpucie i cofa go do potwierdzonego przed replayem;
 strona zwału liczona ze stanu samolotu zamiast z RNG. Korekty bez strat poniżej 0,01°, zaciemnienie klienta równe serwerowemu. **Każdy nowy
 akumulator w fizyce trzeba dopisać do `HiddenPilotState`.** Następny etap: **L2** (ciąg, WEP, wysokość).
-⏳ user: decyzje D1–D7 z §5 przed L2 + playtest L1 (szarzenie obrazu, drganie w przeciągnięciu).
+Decyzje D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
+⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu).
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym
