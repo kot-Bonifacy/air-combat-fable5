@@ -1,6 +1,6 @@
 # Menu v2 — hangar zamiast strony WWW
 
-**Status: M1 i M2 gotowe (2026-12-25), następny M3.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
+**Status: M1–M3 gotowe (2026-12-25), następny M4.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
 Etapy M1–M4 to Blender, M5–M8 to kod klienta. Całość jest czysto kliencka: bez protokołu (zostaje v11), bez serwera
 i bez `packages/shared`. Deploy samego frontu.
 
@@ -214,6 +214,31 @@ Najtrudniejsze, dlatego osobno. Przeczytać: `zero.py` do końca budowy bryły.
 3. Policzyć pochylenie od nowa na kółku. Rozstaw kół ze źródła to 4,0 m, a w A6M2 było ok. 3,5 m: sprawdzić i w razie potrzeby zsunąć golenie razem z wnękami.
 
 **Odbiór:** jak M1; hak nie dotyka ziemi.
+
+#### Wynik M3 (2026-12-25)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów | ⏳ user |
+| Stoi na trzech punktach | ✅ oba koła i kółko ogonowe na 0 ± 1 cm; pochylenie 11,81°, środek 1,684 m nad ziemią (w §3.1 mierzone na haku) |
+| Hak nie dotyka ziemi | ✅ wisi 17 cm nad nią i jest najniższym punktem modelu z gry |
+| Golenie bez szpar | ✅ goleń i osłona zawiasu wchodzą w skrzydło |
+| Klapy nie widać | ✅ wnęka zasłania ją od dołu i odstaje mniej niż 1 cm; namalowanego koła w Zero nie ma, jest tylko obrys klapy |
+| Budżet §5 | ✅ 9549 trójkątów, 0,32 MB, 2 draw calle |
+| Three.js | ✅ jak w M1, na próbnej stronie ze światłem i mapą otoczenia z gry |
+
+Plik: `zero-gear-v1.glb`, ta sama komenda co w M1 z `--plane zero`. Plików Spitfire'a i Bf 109 nie ruszano, próbne budowy dają te same liczby
+trójkątów i to samo ustawienie co w M1 i M2.
+
+Decyzje i pułapki:
+- **Rozstaw kół został 4,0 m, choć w A6M2 było ok. 3,5 m.** Obrys wnęk jest namalowany na modelu do lotu, którego nie ruszamy (§5), a po przesunięciu
+  o 25 cm okrągłe wnęki prawie zeszłyby się na osi kadłuba (dziś zaczynają się 27 cm od niej). Zsunięte same golenie nie trafiałyby w koniec wnęki.
+- **Kółko ogonowe wyszło z siatki kadłuba bez budowania od zera**, razem z widelcem i wnęką, podziałem na gładkie płaty.
+- **W 74 % trójkąty goleni to była sama opona.** Po zbudowaniu jej od nowa reszty prawie nie trzeba było upraszczać.
+- **Doszły dwie osłony z siatki kadłuba:** przy zawiasie goleni i otwarta klapa koła przy kadłubie.
+- **Malowanie całe od nowa**, bez tekstur źródła: osłony w barwie spodu skrzydła, golenie czarne, tłok amortyzatora chromowany, nity na osłonach.
+- **Prawa goleń stała w źródle 13 mm dalej od osi niż lewa**; skrypt ustawia obie symetrycznie.
+- **Dla M4:** Zero stoi najwyżej z trójki, a otwarte klapy kół rzucają własny cień.
 
 ### M4 — Stanowisko postojowe i cienie (Blender)
 

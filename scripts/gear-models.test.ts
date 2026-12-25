@@ -127,6 +127,13 @@ const PLANES = [
     tailZ: -3,
     tailInGear: true,
   },
+  {
+    type: 'zero',
+    // w grze nie ma tu namalowanego koła, tylko obrys klapy: okrągła część wnęki
+    painted: { x: 0.6, z: 2.43, r: 0.3 },
+    tailZ: -4.1, // przed tym jest hak
+    tailInGear: true,
+  },
 ] as const;
 
 describe.each(PLANES)('$type-gear-v1.glb', (plane) => {
@@ -179,6 +186,7 @@ describe.each(PLANES)('$type-gear-v1.glb', (plane) => {
     expect(Math.abs(lowest(vertices(gear, (v) => front(v) && v.x < 0)))).toBeLessThan(0.01);
     expect(Math.abs(lowest(tail))).toBeLessThan(0.01);
     expect(lowest(vertices(body))).toBeGreaterThan(-0.01); // nic innego nie wchodzi w ziemię
+    if (plane.type === 'zero') expect(lowest(vertices(body))).toBeGreaterThan(0.1); // hak wisi nad ziemią
   });
 
   it('golenie wchodzą w skrzydło', () => {

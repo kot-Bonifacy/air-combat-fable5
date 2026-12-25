@@ -100,6 +100,9 @@ oraz węzeł `stance`, który stawia samolot na trzech punktach. 7,8 tys. trójk
 **M2 (podwozie Bf 109, 2026-12-25, 1084 testy zielone, BEZ protokołu — v11, w grze jeszcze nieużywane, nic do wdrożenia):** `bf109-gear-v1.glb` z tego samego
 skryptu, razem z kółkiem ogonowym; golenie w barwie spodu samolotu, piasty RLM 02. 9 tys. trójkątów (limit podwozia podniesiony przez usera do 10 tys.), 0,33 MB.
 ⏳ user: akceptacja zrzutów.
+**M3 (podwozie Zero, 2026-12-25, 1089 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane, nic do wdrożenia):** `zero-gear-v1.glb` z tego samego
+skryptu: czarne golenie, osłony w barwie spodu, kółko ogonowe wycięte z siatki kadłuba, otwarte klapy kół. Rozstaw kół 4,0 m jak w źródle (wnęki są namalowane
+na modelu do lotu). 9,5 tys. trójkątów, 0,32 MB. ⏳ user: akceptacja zrzutów.
 
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,

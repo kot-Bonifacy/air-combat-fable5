@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Menu v2 M3 — decyzje](project_menu_m3_decisions.md) — podział zlanej siatki Zero, płaskie blachy pękają przy decimate, próbna scena three.js przez Vite i CDP
 - [Menu v2 M2 — decyzje](project_menu_m2_decisions.md) — podwozie Bf 109: limit 10 tys. trójkątów (user), prawą wnękę oglądać osobno, promień obręczy a prześwit przy piaście, `--shots` do prób
 - [Menu v2 M1 — podwozie Spitfire'a](project_menu_m1_decisions.md) — test widoczności ścian przy rogach, co spowalnia budowę, gdzie oceniać barwy, zrzuty z headless Chrome
 - [Grafika v2 G7 — strzelanie](project_grafika_g7_decisions.md) — dlaczego smugacz musi dziedziczyć prędkość, płomień z dwóch ujęć, częściowe krycie światła na niebie, klatkowanie zrzutów błysku
