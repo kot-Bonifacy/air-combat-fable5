@@ -25,6 +25,7 @@ To świadoma zmiana wcześniejszej decyzji: `PLAN.md` wymienia brak startu i lą
 | D7 | Hamulce | Założenie: działają same, gdy gaz jest na zerze. Bez osobnego klawisza |
 | D8 | Broń na ziemi | Założenie: zablokowana. Inaczej stojący gracz strzelałby do botów, które go nie atakują |
 | D9 | Początek meczu | Założenie: bez zmian, w powietrzu |
+| D10 | Warunki lądowania | **User (2026-12-26):** na razie w miarę realistyczne, bez łagodzenia. Limit nosa zostaje +20°, ocena po pierwszej grze (N2) |
 
 **Skutek D1, przyjęty świadomie:** mecz jest na jedno życie, więc pełna naprawa działa prawie jak drugie, a mają ją tylko ludzie.
 Ceną są ok. 2 minuty poza strefą (§3). Gdyby gra z botami zrobiła się za łatwa, wydłużyć postój albo naprawiać samolot tylko częściowo.
@@ -192,7 +193,7 @@ danych z instrukcji. Limit 260 km/h jest w grze nie do użycia: z 350 km/h podwo
 
 **Do sprawdzenia w N2:**
 - **Limit nosa +20° karze za zbyt wolne lądowanie.** Z pełnymi klapami nos przekracza 20° w locie poziomym poniżej ok. 122 km/h (Spitfire), 139 km/h (Bf 109) i 110 km/h (Zero), czyli
-  17–28 km/h nad przeciągnięciem. Podręcznikowe lądowanie na trzech punktach może się więc skończyć rozbiciem. Jeśli to przeszkadza, podnieść `LANDING_MAX_PITCH_DEG` do 28.
+  17–28 km/h nad przeciągnięciem. Podręcznikowe lądowanie na trzech punktach może się więc skończyć rozbiciem. Na razie zostaje (D10); jeśli w grze będzie przeszkadzać, podnieść `LANDING_MAX_PITCH_DEG` do 28.
 - **Nisko trzymany celownik wydłuża rozbieg.** Celownik 8° nad horyzontem: Bf 109 odrywa się po 1200 m, czyli na samym końcu pasa; przy 5° wyjeżdża poza lotnisko i się rozbija.
   Przy 17° wystarcza 470 m. Podpowiedź „celownik wyżej” albo S przydałaby się już w N2.
 - Autopilot rozłączonego gracza chowa podwozie i daje gaz (`autopilotCommand`), dopóki N2 tego nie zmieni.
