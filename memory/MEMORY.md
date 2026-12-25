@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Bot „as” v2 A1 — decyzje](project_bot_as_a1_decisions.md) — cel zrywu względem świata, typ napastnika zmienia wynik pościgu, unik w dół a ziemia, porównanie wersji przez alias vitest
 - [Menu v2 M8 — decyzje](project_menu_m8_decisions.md) — kolejność słuchaczy klawiatury, ekrany meczu bez meczu, test zerwania sieci, pomiar z vsync
 - [Menu v2 M7 — decyzje](project_menu_m7_decisions.md) — test dwóch graczy w jednym Chrome, fokus pól przy odświeżaniu ekranu, porzucanie czekającej akcji sieciowej
 - [Menu v2 M6 — decyzje](project_menu_m6_decisions.md) — menu główne i pełny ekran: testowanie Esc klawiszem z Windows, `e.repeat` w przełącznikach, kolejność pełny ekran/pointer lock

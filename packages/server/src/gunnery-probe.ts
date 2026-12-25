@@ -5,6 +5,7 @@ import {
   MSG_EVENT,
   decodeEvents,
   getRight,
+  getUp,
   type DifficultyLevel,
   type InputFrame,
   type PlaneState,
@@ -16,7 +17,7 @@ import { GameRoom, type RoomMember } from './game-room';
 // GameRoom. Cel leci z KLAWIATURY, a więc z pominięciem instruktora: jego tor nie zależy od zmian w instruktorze
 // ani w AI, dzięki czemu różnica wyniku należy w całości do strzelca.
 
-export type TargetManeuver = 'prosto' | 'esy' | 'wiraż';
+export type TargetManeuver = 'prosto' | 'esy' | 'wiraż' | 'ostry wiraż' | 'nożyce' | 'beczka' | 'nurkowanie';
 
 export interface GunneryStats {
   engagements: number;
@@ -34,12 +35,15 @@ export function hitsPerMinute(s: GunneryStats): number {
 
 const MAX_TICKS = Math.round(40 / FIXED_DT_S);
 const TARGET_SPEED_MS = 110;
-const START_ALTITUDE_M = 3000;
+export const START_ALTITUDE_M = 3000;
+/** Nurkujący cel wyrównuje na tej wysokości, żeby starcia nie kończyła ziemia. */
+const DIVE_FLOOR_M = 1300;
 
-const scratchRight = new Vector3();
+const scratchAxis = new Vector3();
 const packet = new Uint8Array(4096);
 
-function placeFlying(s: PlaneState, x: number, y: number, z: number, speedMs: number): void {
+/** Ustawia samolot w locie poziomym nosem na +Z, z wyzerowaną bezwładnością. */
+export function placeFlying(s: PlaneState, x: number, y: number, z: number, speedMs: number): void {
   s.position.set(x, y, z);
   s.velocity.set(0, 0, speedMs);
   s.orientation.identity();
@@ -50,17 +54,49 @@ function placeFlying(s: PlaneState, x: number, y: number, z: number, speedMs: nu
   s.rollResponseRadS = 0;
 }
 
+function targetBankRad(maneuver: TargetManeuver, timeS: number): number {
+  switch (maneuver) {
+    case 'wiraż':
+      return 1.05;
+    case 'ostry wiraż':
+      return 1.31;
+    case 'esy':
+      return Math.floor(timeS / 4) % 2 === 0 ? 0.9 : -0.9;
+    case 'nożyce':
+      return Math.floor(timeS / 2.5) % 2 === 0 ? 1.26 : -1.26;
+    default:
+      return 0;
+  }
+}
+
 /** Klawisze celu: przechył wg manewru, wysokość trzymana sterem wysokości. */
 function steerTarget(s: PlaneState, maneuver: TargetManeuver, timeS: number, out: InputFrame): void {
-  const bankRad = Math.asin(Math.min(1, Math.max(-1, -getRight(s.orientation, scratchRight).y)));
-  const wanted =
-    maneuver === 'prosto' ? 0 : maneuver === 'wiraż' ? 1.05 : Math.floor(timeS / 4) % 2 === 0 ? 0.9 : -0.9;
+  // nigdy same zera: zerowe klawisze oddałyby cel instruktorowi
+  out.yawRight = 0.001;
+  if (maneuver === 'beczka') {
+    // beczka sterowana: stałe lotki i lekko ściągnięty drążek, tor kręci się wokół kierunku lotu
+    out.rollRight = 0.6;
+    // mocniej, gdy brzuch jest na dole: beczka nie traci wysokości
+    out.pitchUp = 0.5 + 0.1 * getUp(s.orientation, scratchAxis).y - 0.01 * s.velocity.y;
+    return;
+  }
+  const bankRad = Math.asin(Math.min(1, Math.max(-1, -getRight(s.orientation, scratchAxis).y)));
+  const wanted = targetBankRad(maneuver, timeS);
   out.rollRight = Math.min(1, Math.max(-1, 2 * (wanted - bankRad)));
+  if (maneuver === 'ostry wiraż' || maneuver === 'nożyce') {
+    // stałe wychylenie, w nożycach także przy przekładaniu
+    out.pitchUp = maneuver === 'nożyce' ? 0.45 : 0.55;
+    return;
+  }
+  if (maneuver === 'nurkowanie') {
+    const pathRad = Math.asin(Math.min(1, Math.max(-1, s.velocity.y / Math.max(1, s.velocity.length()))));
+    const wantedPathRad = s.position.y > DIVE_FLOOR_M ? -0.84 : 0;
+    out.pitchUp = Math.min(0.6, Math.max(-0.3, 0.8 * (wantedPathRad - pathRad)));
+    return;
+  }
   // 1/cos(φ) utrzymuje wysokość w przechyle; wychylenie 1 = pełne ciągnięcie, więc dawka jest mała
   const levelG = 1 / Math.max(0.3, Math.cos(bankRad));
   out.pitchUp = Math.min(1, Math.max(-1, 0.12 * (levelG - 1) - 0.01 * s.velocity.y));
-  // nigdy same zera: zerowe klawisze oddałyby cel instruktorowi
-  out.yawRight = 0.001;
 }
 
 /** Seria starć: strzelec na poziomie `level` startuje 350–700 m za celem, z odchyłką w bok i w pionie. */

@@ -152,7 +152,13 @@ Sztywność lotek liczy `aileronStiffnessFrac`. Ok. ¼ walk asów Spitfire–Zer
 i Zero gaśnie po 1 s (`engine-feed.ts`, sekcja `carburettor`), Bf 109 z wtryskiem leci dalej; obraz czerwienieje, a trzymane pchnięcie słabnie do ok. −2,2 G.
 Śmigło bez mocy hamuje (`idlePropCd`): 450 → 250 km/h w 37–40 s zamiast 50–56. **Zwykła beczka też gasi silnik** (−1 G na plecach): trzy beczki
 z 400 km/h kosztują Spitfire'a 124 zamiast 59 km/h. Raport całej v3: `docs/fizyka-v3-raport.md`. **To był ostatni etap fizyki v3.**
-Decyzje D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
+**Bot „as” v2 (`docs/bot-as-v2.md`, etapy A1–A4), A1 (działający zryw, 2026-12-25, 1186 testów zielonych, BEZ protokołu — v11, deploy samego backendu,
+najlepiej razem z A2 i A3):** as widzi każdego wroga do 800 m z każdej strony (`ai/threat.ts`) i zrywa zakrętem w jego stronę liczonym względem świata
+(`ai/defense.ts`): 111–140° w 5 s zamiast 1–26°. Z trudnym na ogonie ginie 1–3 razy na 30 zamiast 30 (Zero ścigane przez działka: 10–13).
+W czołówce wyższy idzie w górę, niższy w dół: zero zderzeń przy pierwszym spotkaniu. Walki asów częściej kończą się remisem, atak poprawia dopiero A3.
+Pozostałe poziomy bez zmian co do bitu. ⏳ user: czy reakcja na wejście na ogon wygląda jak zryw.
+
+**Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),
 L3 (nos staje na celu bez kołysania? trudny i as nie za celni?), L4 (czuć granicę zakrętu po drganiach? klawiatura nadal przyjemna?),
 L5 (korkociąg bez skrzydła i kołysanie kamery, lot z uszkodzonym skrzydłem), L6 (przerywanie silnika i jego dźwięk; czy utrata mocy w beczce nie

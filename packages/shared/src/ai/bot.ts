@@ -16,8 +16,10 @@ import {
 } from './geometry';
 import { createLeadSolution, solveLead, type LeadSolution } from './lead';
 import { aileronsStiffened, pullOutLossM } from './pull-out';
+import { breakTurnAim, breakTurnSide, headOnAim, type TurnSide } from './defense';
 import { effectiveTuning, type BotDifficulty, type BotTuning } from './difficulty';
-import { isThreatened, nextBotState, type BotPerception, type BotStateName } from './fsm';
+import { nextBotState, type BotPerception, type BotStateName } from './fsm';
+import { assessThreat, createThreat } from './threat';
 
 // Bot (faza-06.md): steruje samolotem WYŁĄCZNIE przez interfejs instruktora
 // (kierunek nosa + throttle + spust) — fizycznie nie umie więcej niż gracz
@@ -41,7 +43,7 @@ export interface BotEnvironment {
  *  zagrożeń i separacji. Opcjonalne — bez niego (stare testy, niższe poziomy z knobami 0)
  *  bot zachowuje się jak dotąd. */
 export interface BotSituation {
-  /** Żywe stany WSZYSTKICH wrogów — check-six skanuje pełną listę, nie tylko najbliższego. */
+  /** Żywe stany WSZYSTKICH wrogów — ocena zagrożeń przegląda pełną listę, nie tylko najbliższego. */
   enemies: readonly PlaneState[];
   /** Żywe stany wszystkich INNYCH samolotów, TAKŻE sojuszników (separacja antykolizyjna). */
   traffic: readonly PlaneState[];
@@ -54,7 +56,7 @@ export interface BotWingOrders {
   /** 'leader' = atakuje wspólnego wroga normalnie (bez zmiany zachowania — obecny tu tylko po to,
    *  by bot wiedział, że NIE jest skrzydłowym); 'wingman' = ubezpiecza lidera i trzyma dystans. */
   role: 'leader' | 'wingman';
-  /** Żywy stan lidera (referencja serwera) — dla skrzydłowego: skan jego ogona (check-six na jego
+  /** Żywy stan lidera (referencja serwera) — dla skrzydłowego: skan jego ogona (na jego
    *  rzecz) i punkt trzymania za nim. null dla lidera. */
   leader: PlaneState | null;
 }
@@ -91,16 +93,12 @@ const SEPARATION_HOLD_FIRE_U = 0.45;
 /** Czołówka: oba nosy w tym stożku [rad] (~26°) i zbliżanie szybsze niż próg [m/s]. */
 const HEAD_ON_CONE_RAD = 0.45;
 const HEAD_ON_MIN_CLOSURE_MS = 120;
-/** Zamierzony dystans minięcia się w czołówce [m] (kąt offsetu = atan2(MISS, range) —
- *  hojny, bo samolot dolatuje do offsetu z opóźnieniem regulatora i budowy G). */
-const HEAD_ON_MISS_M = 280;
+/** Niższy samolot unika czołówki w dół tylko z takim zapasem do ziemi [m]; bez niego też idzie w górę. */
+const HEAD_ON_DOWN_MIN_AGL_M = 400;
 /** Kąt do celu, powyżej którego engage to walka MANEWROWA (redukcja gazu przy słabych lotkach). */
 const MANEUVER_ANGLE_RAD = 0.45;
 /** Gaz asa w ciasnej walce przy zdrewniałych lotkach (powrót do reżimu sterowności). */
 const MANEUVER_THROTTLE = 0.62;
-/** Nożyce (evade z variety): rewers breaku, gdy zagrożenie tuż za nami wciąż szybko się zbliża. */
-const SCISSORS_RANGE_M = 220;
-const SCISSORS_CLOSURE_MS = 40;
 /** Kontrola przestrzelenia (overshootGuardClosureMs>0): działa tylko w tej strefie dystansu
  *  [m] — bliski/średni ogień, gdzie wyprzedzenie wolnego celu boli. Daleki pościg (poza nią)
  *  = pełny gaz, bo tam nadmiar prędkości to dobór dystansu i przewaga energetyczna. */
@@ -141,8 +139,7 @@ const scratchHoriz = new Vector3();
 const scratchEscape = new Vector3();
 const scratchRotAxis = new Vector3();
 const scratchQuat = new Quaternion();
-// bufory asa: skan zagrożeń (pozycja utrzymywana przez CAŁY tick — patrz steerEvade) i separacja
-const scratchThreatPos = new Vector3();
+// bufory asa: skan ogona lidera i separacja
 const scratchEnemyPos = new Vector3();
 const scratchEnemyFwd = new Vector3();
 const scratchSepPos = new Vector3();
@@ -192,6 +189,7 @@ export class Bot {
     iasMs: 0,
     criticalDamage: false,
     rearThreat: false,
+    sideThreat: false,
   };
   private readonly rng: () => number;
   /** Tuning z per-poziomowymi override'ami (as: progi wykrycia/energii) — patrz effectiveTuning. */
@@ -215,17 +213,13 @@ export class Bot {
   private hitBreakRemainingS = 0;
   private hitBreakSign: 1 | -1 = 1;
   // --- stan asa ---
-  /** Skan check-six znalazł zagrożenie (pozycja w scratchThreatPos, metryki niżej). */
-  private hasScanThreat = false;
-  private scanThreatRangeM = 0;
-  private scanThreatClosureMs = 0;
-  /** Trwający unik czołówki: strona minięcia wylosowana raz na zbliżenie (bez dygotania). */
+  /** Najgroźniejszy wróg z ostatniej decyzji (awarenessRangeM>0). */
+  private readonly threat = createThreat();
+  /** Trwający zryw: strona wybrana raz na napastnika i trzymana do końca. null = nie ma zrywu. */
+  private breakTurn: { side: TurnSide; from: PlaneState } | null = null;
+  /** Trwający unik czołówki: w górę czy w dół, wybrane raz na zbliżenie (bez dygotania). */
   private headOnActive = false;
-  private headOnSide: 1 | -1 = 1;
-  /** Nieregularny jink asa (evadeVariety01>0): losowany okres/amplituda per cykl. */
-  private jinkPeriodS = 1;
-  private jinkAmpScale = 1;
-  private jinkResampleAtS = 0;
+  private headOnUp = true;
   /** Zegar cyklu krótkich serii (burstFireRangeM>0) — rośnie w tempie decyzji, faza on/off. */
   private burstTimerS = 0;
 
@@ -254,9 +248,9 @@ export class Bot {
     this.waypointIndex = 0;
     this.hitDelayRemainingS = 0;
     this.hitBreakRemainingS = 0;
-    this.hasScanThreat = false;
+    this.threat.enemy = null;
+    this.breakTurn = null;
     this.headOnActive = false;
-    this.jinkResampleAtS = 0;
     this.burstTimerS = 0;
   }
 
@@ -277,7 +271,7 @@ export class Bot {
    * {state, throttle, fire, wep}. `target` = null albo martwy → patrol.
    * `criticalDamage` (faza 22 cz.3): serwer sygnalizuje krytyczne uszkodzenia — bot przerywa walkę
    * i ucieka (FSM → extend). Domyślnie false (sprawny / wywołania testów bez uszkodzeń).
-   * `situation` (poziom „as", 2026-07-12): pełne listy wrogów (check-six) i ruchu (separacja);
+   * `situation` (poziom „as", 2026-07-12): pełne listy wrogów (ocena zagrożeń) i ruchu (separacja);
    * bez niej lub przy knobach 0 zachowanie jak dotąd.
    * `wing` (koordynacja asów, 2026-07-19): rola lider/skrzydłowy z serwera. Skrzydłowy trzyma
    * dystans od wspólnego wroga i broni ogona lidera (podmiana celu na napastnika lidera).
@@ -300,6 +294,10 @@ export class Bot {
     getUp(self.orientation, scratchSelfUp);
     getRight(self.orientation, scratchSelfRight);
 
+    // Obrona asa (docs/bot-as-v2.md, A1): zagrożenie ma pierwszeństwo przed celem i rozkazem skrzydłowego
+    const defending = this.isDefending(self, target, situation);
+    if (defending) target = this.threat.enemy;
+
     // Koordynacja skrzydłowego (as, wingmanRangeM>0): domyślnie trzyma dystans od WSPÓLNEGO wroga
     // (standoff — nie odbiera liderowi strzału), ale gdy wróg wchodzi LIDEROWI na ogon, przełącza
     // cel na tego napastnika i atakuje go normalnie (aktywne ubezpieczanie). Podmiana `target` musi
@@ -307,6 +305,7 @@ export class Bot {
     // zmian — atakuje wspólnego wroga jak zwykły engage.
     let wingStandoff = false;
     if (
+      !defending &&
       wing?.role === 'wingman' &&
       wing.leader?.life === 'alive' &&
       this.difficulty.wingmanRangeM > 0 &&
@@ -357,14 +356,14 @@ export class Bot {
     // niezależne od celu — krytycznie uszkodzony bot ucieka także w patrolu (często trafiany bez
     // wypatrzenia napastnika); FSM bez celu i tak zwróci patrol, więc zaszkodzić nie może
     this.perception.criticalDamage = criticalDamage;
-    // check-six (as): najbliższy zagrażający wróg z PEŁNEJ listy (nie tylko bieżący cel) —
-    // domyka ślepą plamę „ktoś wchodzi mi na ogon, gdy gonię kogoś innego"
-    this.perception.rearThreat = this.scanRearThreat(self, situation);
+    this.perception.rearThreat = defending && this.threat.sector === 'rear';
+    this.perception.sideThreat = defending && this.threat.sector !== 'rear';
 
     this.state = nextBotState(this.state, this.perception, this.tuning);
     // unik czołówki żyje wyłącznie w engage — po zmianie stanu zaczynamy od czysta
     // (stale true po powrocie do engage aplikowałoby offset w zwykłym pościgu)
     if (this.state !== 'engage') this.headOnActive = false;
+    if (this.state !== 'evade') this.breakTurn = null;
 
     // (1) sterowanie per stan → surowy kierunek nosa + throttle + zamiar ognia
     const aimDir = this.aimScratch;
@@ -385,7 +384,7 @@ export class Bot {
             fire = false;
             break;
           }
-          this.steerEngage(self, aimDir);
+          this.steerEngage(self, env, aimDir);
           throttle =
             this.geom.rangeM < this.tuning.minRangeM
               ? this.difficulty.throttle * ENGAGE_CLOSE_THROTTLE
@@ -401,13 +400,8 @@ export class Bot {
           break;
         }
         case 'evade': {
-          // zryw od NAJGROŹNIEJSZEGO: skan check-six mógł znaleźć bliższego/faktycznego
-          // napastnika, podczas gdy scratchTargetPos to tylko najbliższy wróg (cel)
-          if (this.hasScanThreat && (!isThreatened(this.perception, this.tuning) || this.scanThreatRangeM < this.geom.rangeM)) {
-            this.steerEvade(self, scratchThreatPos, this.scanThreatRangeM, this.scanThreatClosureMs, aimDir);
-          } else {
-            this.steerEvade(self, scratchTargetPos, this.geom.rangeM, this.geom.closureMs, aimDir);
-          }
+          if (this.difficulty.breakTurnRad > 0) this.steerBreakTurn(self, target, aimDir);
+          else this.steerEvade(self, scratchTargetPos, aimDir);
           throttle = this.applyManeuverThrottle(self, plane, this.difficulty.throttle);
           break;
         }
@@ -476,14 +470,14 @@ export class Bot {
     aim.normalize();
   }
 
-  private steerEngage(self: PlaneState, aim: Vector3): void {
+  private steerEngage(self: PlaneState, env: BotEnvironment, aim: Vector3): void {
     // wyprzedzenie (lead.aimDir fallbackuje do LOS gdy cel ucieka szybciej niż pocisk)
     aim.copy(this.lead.aimDir);
 
     // unik czołówki (as, headOnAvoidRangeM>0): oba nosy na siebie + szybkie zbliżanie =
-    // zamiast grać w cykora, celuj OBOK celu (minięcie się bokiem ~HEAD_ON_MISS_M) i po
-    // minięciu wracaj do pościgu. Strona wybierana raz na zbliżenie (bez dygotania);
-    // offset psuje rozwiązanie ognia → shouldFire sam wygasza strzał czołowy.
+    // zamiast grać w cykora, celuj OBOK celu i po minięciu wracaj do pościgu. Wyższy idzie w górę,
+    // niższy w dół: dwa asy robiące ten sam unik w górę wpadały na siebie (O6). Offset psuje
+    // rozwiązanie ognia → shouldFire sam wygasza strzał czołowy.
     const hoRange = this.difficulty.headOnAvoidRangeM;
     if (hoRange <= 0) return;
     const g = this.geom;
@@ -494,11 +488,10 @@ export class Bot {
       g.targetOffBoresightRad < HEAD_ON_CONE_RAD;
     if (!this.headOnActive && headOnNow) {
       this.headOnActive = true;
-      // minięcie po stronie, po której cel JUŻ jest względem nosa (pogłębiaj istniejący
-      // offset); idealnie na wprost → w prawo (lotnicze „prawo drogi", symetryczne dla obu)
-      scratchLos.subVectors(scratchTargetPos, self.position).normalize();
-      const lateral = scratchLos.dot(scratchSelfRight);
-      this.headOnSide = lateral > 0.05 ? -1 : 1;
+      // równa wysokość: rozstrzyga położenie, tak samo widziane przez oba samoloty
+      const aboveM = self.position.y - scratchTargetPos.y;
+      const higher = aboveM !== 0 ? aboveM > 0 : self.position.x > scratchTargetPos.x;
+      this.headOnUp = higher || self.position.y - env.surfaceHeightM < HEAD_ON_DOWN_MIN_AGL_M;
     } else if (this.headOnActive) {
       // koniec uniku: minęliśmy się (dystans rośnie), zbliżenie zerwane albo cel odwrócił nos
       // (przestał być czołowy → zwykły pościg); warunek celowo NIE używa attackerOffBoresight,
@@ -508,54 +501,29 @@ export class Bot {
       }
     }
     if (!this.headOnActive) return;
-    const offRad = clamp(Math.atan2(HEAD_ON_MISS_M, Math.max(g.rangeM, 50)), 0.2, 0.9);
-    scratchLos.subVectors(scratchTargetPos, self.position).normalize();
-    // offset PIONOWY (w górę) dominuje: pull działa od razu (cel nad nosem = zero błędu
-    // przechylenia → instruktor ciągnie pełne G), podczas gdy czysto boczny offset wymaga
-    // ~90° beczki, która przy IAS czołówki (450+ km/h) trwa sekundy. Bias boczny w SWOJE
-    // prawo dekoreluje dwa asy naprzeciw siebie (przeciwne strony świata — „prawo drogi").
-    const off = Math.tan(offRad);
-    aim
-      .copy(scratchLos)
-      .addScaledVector(scratchSelfUp, off)
-      .addScaledVector(scratchSelfRight, this.headOnSide * 0.5 * off)
-      .normalize();
+    headOnAim(self.position, scratchTargetPos, this.headOnUp, aim);
   }
 
-  private steerEvade(
-    self: PlaneState,
-    threatPos: Vector3,
-    threatRangeM: number,
-    threatClosureMs: number,
-    aim: Vector3,
-  ): void {
+  /** Zryw asa: ostry zakręt w stronę napastnika, w poziomie (docs/bot-as-v2.md, O1 i O2). */
+  private steerBreakTurn(self: PlaneState, threat: PlaneState, aim: Vector3): void {
+    if (this.breakTurn?.from !== threat) {
+      const side = breakTurnSide(self.position, self.velocity, scratchSelfFwd, scratchTargetPos, this.rng);
+      this.breakTurn = { side, from: threat };
+    }
+    breakTurnAim(self.velocity, scratchSelfFwd, this.breakTurn.side, this.difficulty.breakTurnRad, aim);
+  }
+
+  /** Unik słabszych poziomów. Cel jest przywiązany do nosa, więc samolot prawie nie skręca (O1); decyzją usera
+   *  (D2) te poziomy latają jak dotąd. */
+  private steerEvade(self: PlaneState, threatPos: Vector3, aim: Vector3): void {
     scratchLos.subVectors(threatPos, self.position);
     if (scratchLos.lengthSq() < 1e-6) scratchLos.copy(scratchSelfFwd);
     scratchLos.normalize();
-    // zrywaj W STRONĘ przeciwną do zagrożenia (wymuszony overshoot przeciwnika)
     const lateral = scratchLos.dot(scratchSelfRight);
-    let breakSign = lateral >= 0 ? -1 : 1;
-    const variety = this.difficulty.evadeVariety01;
-    let jinkPhase = (2 * Math.PI * this.jinkTimeS) / this.tuning.evadeJinkPeriodS;
-    let jinkAmp = this.tuning.evadeJinkRad;
-    if (variety > 0) {
-      // nożyce: napastnik tuż za nami wciąż szybko się zbliża = zaraz przestrzeli —
-      // rewers W JEGO stronę wymusza overshoot zamiast uciekania po przewidywalnym łuku
-      if (threatRangeM < SCISSORS_RANGE_M && threatClosureMs > SCISSORS_CLOSURE_MS) {
-        breakSign = -breakSign;
-      }
-      // nieprzewidywalny jink: okres i amplituda losowane co cykl (przeciwnik nie może
-      // „nastroić się" na stały sinus); zegar jinkTimeS wspólny, resample po okresie
-      if (this.jinkTimeS >= this.jinkResampleAtS) {
-        this.jinkPeriodS = 0.7 + this.rng() * 1.3;
-        this.jinkAmpScale = 1 + (this.rng() * 2 - 1) * 0.5 * variety;
-        this.jinkResampleAtS = this.jinkTimeS + this.jinkPeriodS;
-      }
-      jinkPhase = (2 * Math.PI * this.jinkTimeS) / this.jinkPeriodS;
-      jinkAmp *= this.jinkAmpScale;
-    }
+    const breakSign = lateral >= 0 ? -1 : 1;
+    const jinkPhase = (2 * Math.PI * this.jinkTimeS) / this.tuning.evadeJinkPeriodS;
+    const jink = this.tuning.evadeJinkRad * Math.sin(jinkPhase);
     const a = this.tuning.evadeBreakRad;
-    const jink = jinkAmp * Math.sin(jinkPhase);
     aim.copy(scratchSelfFwd).multiplyScalar(Math.cos(a));
     aim.addScaledVector(scratchSelfRight, breakSign * Math.sin(a));
     aim.addScaledVector(scratchSelfUp, Math.sin(jink));
@@ -608,34 +576,28 @@ export class Bot {
   // --- zachowania asa (knoby difficulty > 0; 2026-07-12) ---
 
   /**
-   * Check-six: skan WSZYSTKICH wrogów pod kątem zagrożenia z tylnej półsfery — te same
-   * warunki kątowe co isThreatened (celuje we mnie + za moją linią 3-9), ale po pełnej
-   * liście i z własnym zasięgiem (checkSixRangeM). Wynik: pozycja NAJBLIŻSZEGO
-   * zagrażającego w scratchThreatPos + metryki do steerEvade/nożyc. Zwraca flagę do FSM.
+   * Ocenia zagrożenia (`this.threat`) i mówi, czy as ma się bronić: przed wrogiem z tyłu albo z boku zawsze, a przed
+   * innym niż cel wrogiem z przodu tylko wtedy, gdy sam nie ma właśnie dobrej pozycji do strzału.
    */
-  private scanRearThreat(self: PlaneState, situation?: BotSituation): boolean {
-    this.hasScanThreat = false;
-    const rangeLimit = this.difficulty.checkSixRangeM;
-    if (rangeLimit <= 0 || !situation) return false;
-    const threat = this.findTailThreat(self.position, scratchSelfFwd, situation.enemies, rangeLimit);
-    if (!threat) return false;
-    const pos = nearestToroidalImage(threat.position, self.position, scratchThreatPos);
-    scratchSepRel.subVectors(pos, self.position);
-    const d = scratchSepRel.length();
-    scratchSepRel.divideScalar(Math.max(d, 1e-6)); // LOS ja→wróg, jednostkowy
-    scratchSepVel.subVectors(threat.velocity, self.velocity);
-    this.hasScanThreat = true;
-    this.scanThreatRangeM = d;
-    // zbliżanie (+ = dystans maleje): −d|rel|/dt = −LOS·(v_wróg − v_ja)
-    this.scanThreatClosureMs = -scratchSepRel.dot(scratchSepVel);
-    return true;
+  private isDefending(self: PlaneState, target: PlaneState | null, situation?: BotSituation): boolean {
+    const rangeM = this.difficulty.awarenessRangeM;
+    if (rangeM <= 0) return false;
+    const enemies = situation ? situation.enemies : target ? [target] : [];
+    const { enemy, sector } = assessThreat(self, scratchSelfFwd, enemies, rangeM, this.threat);
+    if (!enemy) return false;
+    if (sector !== 'front') return true;
+    if (enemy === target || !target) return false;
+    scratchLos.subVectors(nearestToroidalImage(target.position, self.position, scratchTargetPos), self.position);
+    return (
+      scratchLos.length() > this.tuning.offensiveRangeM ||
+      angleBetweenRad(scratchSelfFwd, scratchLos) > this.tuning.offensiveConeRad
+    );
   }
 
   /**
    * Najbliższy żywy wróg zagrażający pozycji `refPos` z TYLNEJ półsfery: leci za linią 3-9 obrońcy
    * (kąt(refFwd, LOS) > threatBehind) i celuje w niego (jego nos ~ −LOS, w stożku threatCone).
-   * Zwraca referencję wroga (bez zapisu do pól) albo null. Wspólny rdzeń check-six (skan własnego
-   * ogona) i obrony lidera przez skrzydłowego (skan ogona LIDERA).
+   * Zwraca referencję wroga (bez zapisu do pól) albo null. Służy obronie lidera przez skrzydłowego.
    */
   private findTailThreat(
     refPos: Vector3,
@@ -664,7 +626,7 @@ export class Bot {
 
   /**
    * Skrzydłowy (koordynacja asów, 2026-07-19): najbliższy wróg wchodzący LIDEROWI na ogon (skan
-   * tylnej półsfery lidera w zasięgu check-six). Zwraca napastnika do przełączenia celu (obrona
+   * tylnej półsfery lidera w zasięgu `awarenessRangeM`). Zwraca napastnika do przełączenia celu (obrona
    * lidera) albo null (lider czysty → skrzydłowy trzyma dystans). Bez listy wrogów — null.
    */
   private findLeaderThreat(
@@ -672,7 +634,7 @@ export class Bot {
     leader: PlaneState,
     situation?: BotSituation,
   ): PlaneState | null {
-    const rangeLimit = this.difficulty.checkSixRangeM;
+    const rangeLimit = this.difficulty.awarenessRangeM;
     if (rangeLimit <= 0 || !situation) return null;
     const leaderPos = nearestToroidalImage(leader.position, self.position, scratchLeaderPos);
     getForward(leader.orientation, scratchLeaderFwd);

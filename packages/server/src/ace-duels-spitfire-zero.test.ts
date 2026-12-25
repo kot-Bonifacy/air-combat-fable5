@@ -5,4 +5,6 @@ it('U5 (L3, kryterium): asy spitfire i zero nie rozbijają się o ziemię', () =
   const stats = aceDuels('spitfire', 'zero', ACE_DUEL_SEEDS);
   expect(stats.duels).toBe(2 * ACE_DUEL_SEEDS.length);
   expect(stats.groundCrashes).toEqual({});
+  // docs/bot-as-v2.md, A1: dwa asy robiące ten sam unik czołówki wpadały na siebie
+  expect(stats.firstMergeCollisions).toBe(0);
 }, 60_000);

@@ -84,7 +84,7 @@ describe('loadBotConfig', () => {
   it('poziom bez knobów asa dostaje 0 (wyłączone) — zgodność wstecz', () => {
     const cfg = loadBotConfig(validRaw());
     expect(cfg.levels.normalny.separationRangeM).toBe(0);
-    expect(cfg.levels.normalny.checkSixRangeM).toBe(0);
+    expect(cfg.levels.normalny.awarenessRangeM).toBe(0);
     expect(cfg.levels.normalny.useWep).toBe(0);
     expect(cfg.levels.normalny.detectRangeM).toBe(0);
   });
@@ -93,9 +93,9 @@ describe('loadBotConfig', () => {
     for (const lvl of ['latwy', 'normalny', 'trudny'] as const) {
       expect(BOT_CONFIG.levels[lvl].separationRangeM).toBe(0);
       expect(BOT_CONFIG.levels[lvl].headOnAvoidRangeM).toBe(0);
-      expect(BOT_CONFIG.levels[lvl].checkSixRangeM).toBe(0);
+      expect(BOT_CONFIG.levels[lvl].awarenessRangeM).toBe(0);
+      expect(BOT_CONFIG.levels[lvl].breakTurnRad).toBe(0);
       expect(BOT_CONFIG.levels[lvl].useWep).toBe(0);
-      expect(BOT_CONFIG.levels[lvl].evadeVariety01).toBe(0);
       // niższe poziomy NIE kompensują grawitacji (pociski padają pod cel na dalekim dystansie)
       expect(BOT_CONFIG.levels[lvl].leadGravityFrac).toBe(0);
     }
@@ -107,7 +107,8 @@ describe('loadBotConfig', () => {
     const as = BOT_CONFIG.levels.as;
     expect(as.separationRangeM).toBeGreaterThan(0);
     expect(as.headOnAvoidRangeM).toBeGreaterThan(0);
-    expect(as.checkSixRangeM).toBeGreaterThan(0);
+    expect(as.awarenessRangeM).toBe(800); // decyzja usera: nie do zaskoczenia poniżej 800 m
+    expect(as.breakTurnRad).toBeGreaterThan(0);
     expect(as.useWep).toBeGreaterThan(0);
     expect(as.rollAuthorityMinFrac).toBeGreaterThan(0);
     expect(as.leadGravityFrac).toBeGreaterThan(0); // as celuje z uwzględnieniem grawitacji
@@ -137,7 +138,7 @@ describe('effectiveTuning', () => {
     expect(eff.disengageRangeM).toBe(BOT_CONFIG.levels.as.disengageRangeM);
     expect(eff.lowEnergyIasMs).toBeCloseTo(BOT_CONFIG.levels.as.lowEnergyIasMs, 9);
     expect(eff.recoveredEnergyIasMs).toBeCloseTo(BOT_CONFIG.levels.as.recoveredEnergyIasMs, 9);
-    expect(eff.threatRangeM).toBe(BOT_CONFIG.tuning.threatRangeM);
+    expect(eff.threatRangeM).toBe(0); // zagrożenia ocenia threat.ts
     expect(eff.cruiseThrottle).toBe(BOT_CONFIG.tuning.cruiseThrottle);
   });
 });

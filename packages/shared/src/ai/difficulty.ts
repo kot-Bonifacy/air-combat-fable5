@@ -87,9 +87,12 @@ export interface BotDifficulty {
   /** Dystans, poniżej którego przy geometrii czołowej bot robi boczny offset zamiast celować
    *  w przeciwnika [m]; 0 = gra w cykora jak dotąd (unikanie czołówek — tylko as). */
   headOnAvoidRangeM: number;
-  /** Zasięg skanu zagrożeń z tylnej półsfery po WSZYSTKICH wrogach (nie tylko bieżącym celu)
-   *  [m]; 0 = bot widzi zagrożenie wyłącznie od swojego celu (jak dotąd). */
-  checkSixRangeM: number;
+  /** Zasięg, w którym bot widzi zagrożenie od KAŻDEGO wroga i z każdej strony, także z boku, góry i dołu [m]
+   *  (docs/bot-as-v2.md, D1); 0 = zagrożenie tylko od bieżącego celu i tylko z tyłu. */
+  awarenessRangeM: number;
+  /** Zryw obronny: o tyle od poziomego kierunku lotu bot wystawia cel nosa, w stronę napastnika [rad];
+   *  0 = dawny unik, który prawie nie skręca (O1). */
+  breakTurnRad: number;
   /** WEP bota: >0 = dopalacz ZAWSZE przy pełnym gazie (decyzja usera 2026-07-12 — as lata
    *  na WEP bez limitu; boty są immune na obrażenia z przegrzania, decyzja 2026-06-30);
    *  0 = bot nigdy nie włącza WEP. */
@@ -105,9 +108,6 @@ export interface BotDifficulty {
    *  przewaga (dynamiczna sytuacja), więc guard się wyłącza. 0 = bez kontroli przestrzelenia
    *  (niższe poziomy: pełny gaz aż do minRangeM). Poza strefą strzału pełny gaz (energia). */
   overshootGuardClosureMs: number;
-  /** Nieprzewidywalność obrony 0..1: losowe okresy/amplitudy jinku + rewers (nożyce) przy
-   *  przestrzeleniu wroga; 0 = stary regularny sinus. */
-  evadeVariety01: number;
   /** Powyżej tego dystansu do celu [m] bot strzela KRÓTKIMI SERIAMI (przerywany ogień —
    *  nie wystrzeliwuje całej amunicji na dalekim, mniej celnym dystansie); 0 = ogień ciągły
    *  jak niższe poziomy. Bliżej progu (pewny strzał) ogień jest ciągły. */
@@ -148,6 +148,7 @@ export const DIFFICULTY_LEVELS: readonly DifficultyLevel[] = ['latwy', 'normalny
  */
 export function effectiveTuning(tuning: BotTuning, d: BotDifficulty): BotTuning {
   if (
+    d.awarenessRangeM <= 0 &&
     d.detectRangeM <= 0 &&
     d.disengageRangeM <= 0 &&
     d.lowEnergyIasMs <= 0 &&
@@ -157,6 +158,8 @@ export function effectiveTuning(tuning: BotTuning, d: BotDifficulty): BotTuning 
   }
   return {
     ...tuning,
+    // pełna ocena zagrożeń zastępuje dawny test „cel na moim ogonie”
+    threatRangeM: d.awarenessRangeM > 0 ? 0 : tuning.threatRangeM,
     detectRangeM: d.detectRangeM > 0 ? d.detectRangeM : tuning.detectRangeM,
     disengageRangeM: d.disengageRangeM > 0 ? d.disengageRangeM : tuning.disengageRangeM,
     lowEnergyIasMs: d.lowEnergyIasMs > 0 ? d.lowEnergyIasMs : tuning.lowEnergyIasMs,
@@ -207,11 +210,11 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   // knoby „asa" — wszystkie z konwencją 0 = wyłączone / użyj tuning
   separationRangeM: [0, 500],
   headOnAvoidRangeM: [0, 2000],
-  checkSixRangeM: [0, 3000],
+  awarenessRangeM: [0, 3000],
+  breakTurnDeg: [0, 110],
   useWep: [0, 1],
   rollAuthorityMinFrac: [0, 1],
   overshootGuardClosureMs: [0, 200],
-  evadeVariety01: [0, 1],
   burstFireRangeM: [0, 1000],
   leadGravityFrac: [0, 1],
   steadyAimFrac: [0, 1],
@@ -324,11 +327,11 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       hitReactionDelayS: optNum(l, 'hitReactionDelayS', prefix, problems, 0),
       separationRangeM: optNum(l, 'separationRangeM', prefix, problems, 0),
       headOnAvoidRangeM: optNum(l, 'headOnAvoidRangeM', prefix, problems, 0),
-      checkSixRangeM: optNum(l, 'checkSixRangeM', prefix, problems, 0),
+      awarenessRangeM: optNum(l, 'awarenessRangeM', prefix, problems, 0),
+      breakTurnRad: optNum(l, 'breakTurnDeg', prefix, problems, 0) * DEG_TO_RAD,
       useWep: optNum(l, 'useWep', prefix, problems, 0),
       rollAuthorityMinFrac: optNum(l, 'rollAuthorityMinFrac', prefix, problems, 0),
       overshootGuardClosureMs: optNum(l, 'overshootGuardClosureMs', prefix, problems, 0),
-      evadeVariety01: optNum(l, 'evadeVariety01', prefix, problems, 0),
       burstFireRangeM: optNum(l, 'burstFireRangeM', prefix, problems, 0),
       leadGravityFrac: optNum(l, 'leadGravityFrac', prefix, problems, 0),
       steadyAimFrac: optNum(l, 'steadyAimFrac', prefix, problems, 0),

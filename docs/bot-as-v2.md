@@ -1,0 +1,288 @@
+# Bot „as” v2: obrona, atak i walka manewrowa
+
+**Status: A1 ✅ (2026-12-25), następny A2.** Realizacja w etapach **A1–A4**, jeden etap = jedna sesja od `/clear`.
+Zmiany dotyczą tylko poziomu „as”. Bez zmiany protokołu (zostaje v11) i bez zmian w kliencie: **deploy samego backendu**.
+
+---
+
+## 1. Cel
+
+As ma walczyć jak dobry pilot: nie dać się zaskoczyć, utrudniać strzał, wychodzić z niedogodnej pozycji i sam umieć trafić przeciwnika,
+który się broni. Dziś nie robi żadnej z tych rzeczy, choć kod sugeruje co innego.
+
+**Dwa najważniejsze ustalenia:**
+
+1. **Obrona asa nie działa.** Bot przechodzi w stan `evade` i dalej leci prawie prosto. Z trudnym botem na ogonie ginie w 88 z 90 prób,
+   zwykle w 3–4 s. Łatwy bot wypada tak samo.
+2. **As trafia tylko cele, które się nie bronią.** Do przeciwnika w zwykłym wirażu, w nożycach albo w beczce ma na Spitfirze 0–1 zestrzeleń na 20 prób.
+
+Obie rzeczy mają konkretne przyczyny i w prototypach dały się w większości naprawić (§3, §4).
+
+## 2. Decyzje
+
+| #  | Temat | Decyzja |
+| -- | ----- | ------- |
+| D1 | Zaskoczenie | **User:** asa nie da się zaskoczyć z odległości poniżej 800 m. Widzi każdego wroga dookoła, bez martwego pola i bez opóźnienia |
+| D2 | Poziomy | **User:** tylko as. Łatwy, normalny i trudny latają dokładnie tak jak dziś, choć mają ten sam błąd uniku |
+| D3 | Zakres | **User:** nie tylko obrona, także manewry ataku i ogólne umiejętności |
+| D4 | Po obronie | Założenie: gdy as wyjdzie z niedogodnej pozycji, wraca do walki. Ucieka tylko bez amunicji albo ciężko uszkodzony |
+| D5 | Uczciwość | Założenie: as dalej steruje przez instruktora, więc obowiązują go te same G, omdlenia i lotki co gracza. Nie dostaje lepszej fizyki |
+| D6 | Czołówki | Bez zmian: as nie strzela w czołówce i jej unika (ustalone 2026-07-12) |
+
+## 3. Obrona: co jest źle
+
+### O1. Zryw nie skręca
+`steerEvade` (`shared/src/ai/bot.ts`) liczy cel nosa względem samolotu: 70° w bok od nosa, z małą składową w górę.
+Instruktor przechyla samolot tak, żeby cel znalazł się nad nosem, i ciągnie dopiero, gdy błąd przechylenia spadnie poniżej 40°
+(`bankThresholdDeg` 20, zanik przy dwukrotności). Cel obraca się jednak razem z samolotem, więc błąd stale wynosi ok. 90° i ciągnięcia nie ma.
+Gdy napastnik jest dokładnie z tyłu, przy każdym drgnięciu zmienia się też strona zrywu i samolot kołysze się w miejscu.
+
+Napastnik 400 m od asa, stale w niego celuje, prędkość 350 km/h, 5 s:
+
+| Napastnik (kąt od nosa asa) | Stan | Zmiana kierunku lotu: Spitfire / Bf 109 / Zero | Średnie G |
+|---|---|---|---|
+| 180° (szósta) | evade | 2° / 2° / 1° | 1,0 |
+| 160° | evade | 19° / 19° / 19° | 0,5–0,6 |
+| 135° | evade | 21° / 22° / 21° | 0,3–0,4 |
+| 95–110° | evade | 23–24° / 23–25° / 23–26° | 0,4–0,7 |
+| 80° | engage | **128° / 121° / 109°** | 4,4–4,9 |
+
+Ostatni wiersz pokazuje, że samolot umie skręcić: as, który jeszcze nie „ucieka”, tylko atakuje, robi to 5 razy lepiej.
+
+### O2. Zryw idzie w złą stronę
+Kod zrywa od napastnika. Poprawny zryw idzie **w jego stronę**: szybko rośnie kąt, pod jakim musi strzelać, i łatwiej o jego przestrzelenie.
+W prototypie (napastnik trudny) zryw w stronę napastnika dał 16 trafień w asa w ciągu 10 s, a zryw od niego 27. Różnica w liczbie
+strąceń jest mała (4 i 7 na 30), więc za kierunkiem przemawia głównie taktyka i liczba trafień.
+
+### O3. Reakcja na trafienie przeszkadza w obronie
+Trafiony as przez 2,2 s ciągnie w górę względem swojej kabiny (`steerHitBreak`), co wypiera zryw. Ponad połowa trafień (1259 z 2237) pada właśnie wtedy.
+
+### O4. Przy małej prędkości as pokazuje ogon
+Poniżej 230 km/h bot przechodzi w `extend`: odwraca się tyłem do wroga i odlatuje prosto, lekko w dół. Bf 109 spędza tak ok. połowy walki z Zero.
+Po wyłączeniu tego u samego Bf 109 (reszta prototypów włączona u obu stron) wynik z Zero zmienił się z 0 : 27 na **20 : 1**.
+Wyłączenie u obu stron dało jednak 5 rozbić o ziemię na 120 walk (z nim: 1), więc nie wystarczy zmienić liczby: potrzebne jest inne odzyskiwanie prędkości.
+
+### O5. As nie widzi wrogów z boku
+Skan otoczenia (`findTailThreat`) uznaje za zagrożenie tylko wroga za linią 90°. Kto wchodzi na dziewiątą lub trzecią, gdy as goni kogoś innego,
+jest niewidoczny. To sprzeczne z D1.
+
+### O6. Unik czołówki kończy się zderzeniem
+W 9 z 40 walk Spitfire–Zero oba samoloty giną w zderzeniu, zawsze przy pierwszym spotkaniu. Oba asy wykonują ten sam unik w górę i wpadają na siebie.
+To jedna sytuacja powtórzona w wielu ziarnach, ale psuje każdy pomiar pojedynków, dlatego naprawiamy ją na początku.
+
+## 4. Atak: co jest źle
+
+As startuje 400–700 m za Spitfire'em sterowanym z klawiatury, 40 s, 20 prób na pole. Zestrzelenia:
+
+| Cel | Spitfire dziś → prototyp | Bf 109 dziś → prototyp | Zero dziś → prototyp |
+|---|---|---|---|
+| leci prosto | 20 → 20 | 20 → 20 | 17 → 17 |
+| wiraż (60° przechyłu) | 1 → **18** | 0 → **19** | 1 → 1 |
+| nożyce | 0 → **20** | 0 → **7** | 0 → **7** |
+| beczka | 1 → **18** | 5 → **14** | 0 → **10** |
+| ostry wiraż | 0 → 2 | 0 → 7 | 0 → 0 |
+| nurkowanie | 20 (po 38 s) | 20 (po 32 s) | 0 |
+
+Prototyp to jedna zmiana (T1).
+
+- **T1. Nos stale zostaje za celem.** Instruktor ciągnie proporcjonalnie do błędu, więc żeby skręcać, musi mieć błąd. W wirażu nos jest średnio 6–11°
+  za punktem wyprzedzenia, a stożek ognia ma 4,5°, więc spust się nie włącza. Gracz robi to odruchowo, prowadząc kursor przed celem. Prototyp: do punktu
+  celowania dodać jego prędkość kątową × 0,7 s, z wygaszaniem, gdy nos jest daleko od celu (powyżej ok. 35°).
+- **T2. Ostry wiraż.** Oba samoloty krążą naprzeciw siebie, nos 43–58° od celu. **Proste yo-yo (w górę przy dużym zbliżaniu, w dół przy małym)
+  nic nie dało.** To jedyny punkt bez sprawdzonego rozwiązania.
+- **T3. As nie wie, ile ma amunicji.** Bez nabojów dalej siada na ogonie i naciska spust. Amunicję zna dziś tylko serwer, przy podziale ról lider–skrzydłowy.
+- **T4. Cel to zawsze najbliższy wróg**, przeliczany co decyzję i bez pamięci. W większej walce as może przeskakiwać między celami.
+- **T5. As nie nurkuje stromiej niż 28°** (`maxDiveDeg`), więc nurkującemu celowi odpuszcza na ponad 1,5 km. Limit pochodzi sprzed prognozy
+  wyrwania (`pull-out.ts`), która dziś pilnuje ziemi lepiej.
+- **T6. Wszystkie samoloty walczą tak samo.** Bf 109 wdaje się w wiraże z Zero, w których nie ma szans.
+
+## 5. Etapy
+
+Miarą obrony jest **trudny bot jako napastnik**: ten poziom się nie zmienia, więc wyniki kolejnych etapów da się porównywać.
+Zachowania sprawdzamy torem lotu i wynikiem walki, nie nazwą stanu. Dotychczasowy test pytał tylko, czy stan to `evade`, i przepuścił O1.
+
+Nowy kod trafia do osobnych modułów w `shared/src/ai/` (`threat.ts`, `defense.ts`, `attack.ts`), bo `bot.ts` ma już 972 linie.
+Każde zachowanie dostaje pokrętło w `difficulty.json`, gdzie 0 = wyłączone, i tylko as ma wartość większą od zera.
+
+**Warunki każdego etapu:**
+- walki łatwego, normalnego i trudnego przebiegają identycznie jak przed etapem (jednorazowe porównanie ze starym kodem, jak w L6),
+- asy nie rozbijają się o ziemię: ziarna 1–20 w testach, 21–80 sprawdzone raz na koniec etapu,
+- krok pokoju z 7 asami jest najwyżej o 10 % dłuższy,
+- typecheck, testy i lint zielone, „Wynik An” w tym pliku.
+
+### A1. Pomiar i działający zryw (O1, O2, O5, O6)
+**Zakres:**
+- Sondy do repo (`server/src/ace-probe.ts`): pościg za obrońcą, atak na cel z klawiatury, pełny pojedynek z podziałem na zestrzelenia, zderzenia i ziemię.
+  Manewry celu dopisać obok istniejących w `gunnery-probe.ts`.
+- `threat.ts`: ocena każdego wroga do 800 m, z każdej strony, także z góry i z dołu. Zagrożenie to ktoś, kto w ciągu ok. 3 s może mieć pozycję do strzału
+  (dystans, zbliżanie, kąt jego nosa). Groźniejszy wygrywa z bliższym.
+- Zagrożenie z boku (60–120° od nosa): as bierze je na cel i skręca w jego stronę. Z tyłu: zryw.
+- Zryw liczony **względem świata**, od poziomego kierunku lotu: ok. 80° w stronę napastnika, w poziomie. Strona wybrana raz i trzymana do końca zrywu;
+  dokładnie z tyłu losowana.
+- Unik czołówki: wyższy idzie w górę, niższy w dół (gdy ma zapas do ziemi), oba w swoje prawo.
+
+**Kryteria:**
+- napastnik 95–180° od nosa: zmiana kierunku lotu po 5 s co najmniej 90° i średnio co najmniej 3 G, na trzech samolotach (dziś 1–26° i do 1 G),
+- decyzja o obronie najwyżej 0,2 s po wejściu wroga w 800 m z każdego kierunku; co najmniej 3 G w ciągu 1,5 s (Zero: do 350 km/h),
+- trudny 350–600 m za ogonem, 60 s: as ginie najwyżej 6 razy na 30 na każdym samolocie (dziś 28–30),
+- zero zderzeń przy pierwszym spotkaniu w 40 walkach Spitfire–Zero (dziś 9).
+
+#### Wynik A1 (2026-12-25)
+
+1186 testów zielonych, bez zmiany protokołu (v11), deploy samego backendu. **Najlepiej wdrożyć razem z A2 i A3** (niżej: remisy).
+
+| Kryterium | Przed | Po |
+|---|---|---|
+| Zwrot w 5 s, napastnik 95–180° od nosa | 1–26° | Spitfire 123–126°, Bf 109 111–112°, Zero 134–140° |
+| Średnie przeciążenie w tym czasie | do 1 G | 4,3 / 3,6–3,7 / 4,9 G |
+| Decyzja po wejściu wroga w 800 m (bok, tył, góra, dół) | boku nie widział | najwyżej 0,2 s |
+| 3 G od wejścia wroga w zasięg | – | najwyżej 1,3 s (Zero do 350 km/h: 1,1 s; przy 400 km/h 1,4 s) |
+| Trudny (Spitfire) za ogonem, as ginie na 30 prób | 30 / 30 / 30 | **1 / 1 / 3** |
+| Zderzenia przy pierwszym spotkaniu, Spitfire–Zero, 40 walk | 9 | **0** |
+| Rozbicia asów o ziemię, ziarna 1–80, trzy pary (480 walk) | – | 0 (zderzeń 2, żadne przy pierwszym spotkaniu) |
+| Krok pokoju z 7 asami | 25,8 µs | 25,6 µs |
+| Łatwy, normalny, trudny | – | tory lotu identyczne co do bitu (96 walk, 2–6 botów, FFA i drużynowo) |
+
+**Kryterium pościgu zależy od samolotu napastnika**, a plan go nie podawał. Test w repo używa Spitfire'a. Z działkami jest trudniej:
+
+| As (ginie na 30, przed: 29–30) | napastnik Bf 109 | napastnik Zero |
+|---|---|---|
+| Spitfire | 4 | 6 |
+| Bf 109 | 4 | 6 |
+| Zero | **10** | **13** |
+
+Wszystkie straty Zero w tej próbie przypadają na 1,6–2,7 s od startu, czyli na pierwszą serię: napastnik ma cel w celowniku od pierwszej chwili,
+a Zero jest najkruchsze. Kto ją przeżyje, tego trudny już nie trafia. Zmiana kąta zrywu (60–90°) ani wyłączenie reakcji na trafienie nic tu nie dają.
+
+**Co zrobiono:**
+- `threat.ts`: ocena każdego wroga do 800 m (`awarenessRangeM`). Zagraża ten, kto obróci na asa nos w ok. 3 s. Bok i przód: skręt na niego; tył oraz wróg wyraźnie
+  niżej: zryw. Trwające zagrożenie kończy się później, niż się zaczyna, więc as nie przeskakuje między napastnikami.
+- `defense.ts`: zryw 80° od poziomego kierunku lotu (`breakTurnDeg`), w stronę napastnika, strona trzymana do końca. Unik czołówki: wyższy w górę, niższy w dół.
+- Usunięte: `checkSixRangeM` (zastąpiony) i `evadeVariety01` (losowe zwody i „nożyce” należały do uniku, który nie skręcał; prawdziwy rewers robi A2).
+- Sondy: `ace-probe.ts` (pościg), a podział wyników pojedynku i nowe manewry celu dopisane do istniejących `duel-probe.ts` i `gunnery-probe.ts`.
+
+**Odstępstwo od planu:** unik czołówki zaczyna się od 1000 m, nie 800 (`headOnAvoidRangeM`). Z 800 m Zero idące niżej mijało lecącego prosto
+przeciwnika o 8–13 m, bo przy tej prędkości długo się obraca. Teraz najmniej 39 m.
+
+**Remisy, zgodnie z ryzykiem 3:** as się broni, ale jeszcze nie umie trafić broniącego się. Bez rozstrzygnięcia w 200 s (ziarna 1–80, 160 walk na parę):
+Spitfire–Bf 109 154, Bf 109–Zero 109, Spitfire–Zero 77. W walkach sześciu asów ginie 17 samolotów na 120 zamiast 62 (FFA) i 2 zamiast 54 (drużynowo).
+
+**Punkt wyjścia dla A3.** Cele z sondy w repo latają trochę inaczej niż w pomiarach z §4, więc porównywać z tą tabelą (zestrzelenia na 20, as po A1 = przed A1):
+
+| Cel | Spitfire | Bf 109 | Zero |
+|---|---|---|---|
+| prosto | 20 | 20 | 20 |
+| wiraż | 6 | 17 | 2 |
+| nożyce | 0 | 1 | 0 |
+| beczka | 3 | 3 | 3 |
+| ostry wiraż | 2 | 6 | 2 |
+| nurkowanie | 11 | 14 | 1 |
+
+Nie sprawdzono w przeglądarce ani z człowiekiem.
+
+### A2. Obrona przed strzałem i wyjście z defensywy (O3, O4)
+**Zakres:**
+- Gdy napastnik jest bliżej niż 550 m i prawie ma asa na celowniku: co 0,8–1,6 s inna płaszczyzna zrywu (w górę, w dół, w poziomie), losowo.
+- Trafienie od znanego napastnika zmienia płaszczyznę zrywu od razu. Dotychczasowe ciągnięcie w górę zostaje tylko dla ostrzału spoza 800 m i z ziemi.
+- Rewers, gdy napastnik przestrzeli tor asa. Dzisiejsze „nożyce” odwracają stronę po samej odległości i prędkości zbliżania, więc bywają za wcześnie.
+- Zamiast `extend` przy wrogu w pobliżu: odzyskiwanie prędkości w łagodnym zakręcie z nosem lekko w dół, bez pokazywania ogona. Nisko nad ziemią bez zniżania.
+- Zapas G: as nie wie, kiedy zaraz straci przytomność (`GLoadMachine`). Najpierw zmierzyć, jak często to się zdarza w zrywie. Jeśli często, przekazać mu rezerwę.
+- Kontratak: gdy napastnik traci pozycję, as przechodzi od razu do ataku.
+
+**Kryteria:**
+- trudny za ogonem: as ginie najwyżej 3 razy na 30 na każdym samolocie,
+- w co najmniej połowie tych prób as w ciągu 60 s sam wychodzi na ogon napastnika (do 500 m, nos do 30° od celu),
+- najwyżej 5 % czasu tyłem do wroga bliższego niż 1000 m przy małej prędkości,
+- zero rozbić o ziemię mimo zmiany O4 (prototyp: 5 na 120).
+
+### A3. Atak na cel, który się broni (T1–T5)
+**Zakres:**
+- Prowadzenie nosa przed celem (T1) **w kodzie bota, nie w instruktorze**: instruktor jest wspólny z graczem i innymi poziomami. Punkt startowy 0,7 s;
+  Zero prawdopodobnie potrzebuje więcej (przy 1,0 s nożyce 16/20 zamiast 7/20).
+- Osobno sprawdzić, czemu Zero nie trafia w zwykłym wirażu nawet z T1 (1–2 na 20).
+- Ostry wiraż (T2), limit pracy: połowa sesji. Do sprawdzenia: gaz trzymający prędkość najciaśniejszego zakrętu, pościg za punktem za ogonem celu,
+  yo-yo podzielone na fazy. Jeśli nic nie zadziała, as po ok. 15 s krążenia przerywa i odchodzi po prędkość.
+- Strome nurkowanie za celem, ograniczone prognozą wyrwania i Vne (T5).
+- Amunicja przekazana botowi (T3): bez nabojów nie atakuje, broni się i trzyma strefę. Skrzydłowy przejmuje cel tak jak dziś.
+- Wybór celu (T4): dystans, kąt, zagrożenie i uszkodzenia, z trzymaniem celu ok. 2 s.
+
+**Kryteria** (Spitfire jako cel, 40 s, 20 prób):
+
+| Cel | Spitfire | Bf 109 | Zero |
+|---|---|---|---|
+| wiraż | ≥ 15 | ≥ 15 | ≥ 8 |
+| nożyce | ≥ 15 | ≥ 10 | ≥ 10 |
+| beczka | ≥ 15 | ≥ 12 | ≥ 10 |
+| ostry wiraż, w 60 s | ≥ 8 albo świadome przerwanie walki | jak obok | jak obok |
+| nurkowanie, mediana | ≤ 20 s | ≤ 20 s | przerywa pościg |
+
+Trafienia w cel lecący prosto nie spadają o więcej niż 10 %. Kryteria A1 i A2 nadal spełnione.
+
+### A4. Styl walki, balans i domknięcie (T6)
+**Zakres:**
+- Styl w JSON samolotu (jedna liczba: jak chętnie wchodzi w walkę kołową). Decyduje różnica między asem a celem, więc Bf 109 inaczej walczy z Zero
+  niż ze Spitfire'em. Serwer przekazuje botowi typ celu.
+- Samolot gorszy w zakręcie: atak z prędkością, przejście obok, odejście w górę lub na dystans, nawrót. Lepszy w zakręcie: wciąganie w wiraż.
+- Sprawdzić skrzydłowych w trybie drużynowym: czy nowa obrona nie wyciąga lidera z walki i czy ktoś broni także skrzydłowego (dziś chroniony jest tylko lider).
+- Balans na 40 walkach każdej pary, raport przed/po.
+
+**Kryteria:**
+- najwyżej 10 z 40 walk bez rozstrzygnięcia w 200 s (dziś 8–20) i najwyżej 2 zderzenia,
+- słabsza strona każdej pary wygrywa co najmniej 8 z 40. Jeśli się nie da bez psucia zachowania, decyduje user.
+
+## 6. Dokąd to prowadzi
+
+Wszystkie prototypy naraz (zryw, zmiany płaszczyzny, prowadzenie nosa, bez ucieczki przy małej prędkości):
+
+| Trudny za ogonem asa, 60 s | As ginie, dziś → prototyp | Napastnik ginie, dziś → prototyp |
+|---|---|---|
+| Spitfire | 30/30 → **1/30** | 0 → 5 |
+| Bf 109 | 28/30 → **2/30** | 0 → 4 |
+| Zero | 30/30 → **2/30** | 0 → 0 |
+
+| As kontra as, 40 walk | Dziś | Prototyp |
+|---|---|---|
+| Spitfire : Bf 109 | 10 : 9, bez rozstrzygnięcia 20 | 3 : 20, bez rozstrzygnięcia 15 |
+| Spitfire : Zero | 2 : 21, zderzenia 9 | 0 : 24, zderzenia 10 |
+| Bf 109 : Zero | 2 : 23, bez rozstrzygnięcia 15 | 1 : 14, bez rozstrzygnięcia 18, zderzenia 7 |
+
+Pojedynczy samolot wyraźnie zyskuje, ale balans między typami i długie remisy same się nie naprawią. Stąd A2 (odzyskiwanie prędkości) i A4.
+
+## 7. Czego nie zmieniamy
+
+- Łatwy, normalny i trudny (D2), choć mają O1. Gdyby po playteście trudny wydawał się za słaby, wystarczy dać mu pokrętło zrywu.
+- Instruktor, fizyka i parametry lotu samolotów.
+- WEP asa bez ograniczeń i brak uszkodzeń od przegrzania.
+- Zasada, że as leci do strefy, gdy najbliższy wróg jest dalej niż 1000 m.
+
+## 8. Ryzyka
+
+1. **As może być za trudny dla człowieka.** Po A3 trafia także cele w wirażu. Najprostsze złagodzenie to `aimErrorDeg` i `reactionTimeS`; obrona zostaje bez zmian.
+   Po A1 i A3 potrzebny playtest usera.
+2. **Pomiary to bot przeciw botowi albo skryptowi.** Człowiek lata inaczej, więc kryteria nie zastąpią gry.
+3. **Remisy.** Dobra obrona bez dobrego ataku wydłuża walki: z samym zrywem Spitfire–Bf 109 nie rozstrzyga się 40 razy na 40.
+   Dlatego A1–A3 najlepiej wdrożyć razem.
+4. **Pojedynki słabo zależą od ziarna.** Wynik 23 : 2 bywa jedną powtórzoną sytuacją. Wnioski o balansie opierać też na starciach z losowym ustawieniem.
+5. **Wybór celu istnieje w dwóch miejscach:** `selectNearestTarget` u bota i `nearestEnemyOf` w `game-room.ts` (role lider–skrzydłowy).
+   Zmiana w A3 musi objąć oba, inaczej role rozjadą się z celami.
+6. **Decyzje 10 razy na sekundę.** Jeśli śledzenie ostrych manewrów utknie, sprawdzić częstsze decyzje tylko dla asa i ich koszt.
+
+## 9. Playtest
+
+- **Po A1:** czy as reaguje, gdy wchodzisz mu na ogon, i czy wygląda to jak zryw, a nie jak szarpanie?
+- **Po A2:** czy musisz się napracować, żeby go trafić, i czy po obronie wraca do walki?
+- **Po A3:** czy zwykły skręt już nie wystarcza, żeby mu uciec, i czy da się go w ogóle pokonać?
+- **Po A4:** czy Bf 109 i Zero walczą wyraźnie inaczej?
+
+## 10. Jak mierzono
+
+Skrypty poza repo, na kodzie z `feat/menu-v2` (`2b497f1`), krok 1/60 s, decyzje bota co 6 ticków. Prototypy podmieniały metody `Bot` w pamięci, kod gry pozostał bez zmian.
+
+- **O1:** sam `Bot` i `pilotStep`, napastnik trzyma stały kąt i 400 m, 10 ziaren na pole.
+- **Pościg:** pełny `GameRoom`, wysokość 3000 m, start po wygaśnięciu ochrony po spawnie, obrońca 414 km/h, napastnik 450 km/h, start 350–600 m z tyłu
+  z odchyłką do 10°, 30 ziaren, limit 60 s.
+- **Atak:** pełny `GameRoom`, cel steruje klawiaturą, więc jego tor nie zależy od instruktora ani od AI. Wiraż: 60° przechyłu z utrzymaniem wysokości;
+  ostry wiraż: ok. 75° i 55 % steru; nożyce: ±72° co 2,5 s; nurkowanie: ok. 48° do 1300 m.
+- **Pojedynki:** od spawnu, ziarna 1–20 w obu ustawieniach miejsc, limit 200 s.
+
+Nie sprawdzono w przeglądarce ani z człowiekiem. Dokładne wartości poda dopiero implementacja.

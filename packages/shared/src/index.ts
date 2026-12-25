@@ -48,5 +48,7 @@ export * from './ai/geometry';
 export * from './ai/lead';
 export * from './ai/difficulty';
 export * from './ai/fsm';
+export * from './ai/threat';
+export * from './ai/defense';
 export * from './ai/bot';
 export * from './net/protocol';

@@ -34,7 +34,7 @@ function makeBot(level: DifficultyLevel, seed = 0xace): Bot {
 const FWD = new Vector3(0, 0, 1);
 const BACK = new Vector3(0, 0, -1);
 
-describe('as — check-six (wróg wchodzi na ogon, gdy gonię kogoś innego)', () => {
+describe('as — wróg z tyłu, który nie jest celem (wróg wchodzi na ogon, gdy gonię kogoś innego)', () => {
   /** Cel 500 m z przodu (ucieka), a INNY wróg 750 m za ogonem celuje we mnie. */
   function stateWithRearThreat(level: DifficultyLevel): string {
     const self = flyingState(0, 3000, 0, FWD, 130);
@@ -48,8 +48,8 @@ describe('as — check-six (wróg wchodzi na ogon, gdy gonię kogoś innego)', (
   }
 
   it('as zrywa (evade) — trudny ślepy na wroga z tyłu, bo patrzy tylko na CEL (engage)', () => {
-    // wróg z tyłu (750 m < checkSixRangeM 800) NIE jest bieżącym celem (cel = bliższy,
-    // 500 m z przodu), więc stara percepcja w ogóle go nie ocenia — niezależnie od dystansu;
+    // wróg z tyłu (750 m < awarenessRangeM 800) NIE jest bieżącym celem (cel = bliższy,
+    // 500 m z przodu), więc percepcja „trudnego” w ogóle go nie ocenia — niezależnie od dystansu;
     // dopiero skan asa przegląda pełną listę wrogów
     expect(stateWithRearThreat('as')).toBe('evade');
     expect(stateWithRearThreat('trudny')).toBe('engage');
@@ -78,14 +78,15 @@ describe('as — unik czołówki', () => {
     self.iasMs = 140;
     self.throttle = 1;
     self.life = 'alive';
-    const target = flyingState(0, 3000, 700, BACK, 140);
+    // spoza strefy uniku (headOnAvoidRangeM), żeby test obejmował całe spotkanie
+    const target = flyingState(0, 3000, 1100, BACK, 140);
     const bot = makeBot(level);
     bot.reset(self);
     const demands = createPilotDemands();
     const situation: BotSituation = { enemies: [target], traffic: [target] };
     let minDist = Infinity;
     let firedWhileClosing = false;
-    const ticks = Math.round(3.5 / FIXED_DT_S);
+    const ticks = Math.round(5 / FIXED_DT_S);
     for (let t = 0; t < ticks; t++) {
       const out = bot.update(self, SPITFIRE_MK2, target, ENV, FIXED_DT_S, demands, false, situation);
       self.throttle = out.throttle;
