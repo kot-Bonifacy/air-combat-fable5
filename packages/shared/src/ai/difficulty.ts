@@ -157,10 +157,26 @@ export interface BotDifficulty {
   detectRangeM: number;
   /** Override tuning.disengageRangeM [m]; 0 = wspólny (histereza > detect). */
   disengageRangeM: number;
-  /** Override tuning.lowEnergyIasMs [m/s]; 0 = wspólny (as wyżej ceni energię). */
-  lowEnergyIasMs: number;
-  /** Override tuning.recoveredEnergyIasMs [m/s]; 0 = wspólny. */
-  recoveredEnergyIasMs: number;
+  /** Mała i odbudowana energia jako część prędkości zakrętu danego samolotu (`turnSpeedMs`), zamiast wspólnych progów
+   *  `tuning` w km/h; 0 = wspólne. */
+  lowEnergyFrac: number;
+  recoveredEnergyFrac: number;
+  /** W drodze do strefy bot leci na pełnym gazie i wznosi się tylko tak stromo, żeby trzymać tę część prędkości zakrętu;
+   *  0 = gaz przelotowy i prosto do celu, więc do walki dolatuje bez prędkości. */
+  patrolSpeedFrac: number;
+  /** Ile razy dalej wystawiony jest cel nosa, gdy zakręt nie nadąża za skręcającym wrogiem: samolot ciągnie wtedy na
+   *  granicy skrzydła zamiast proporcjonalnie do błędu; 0 = bez wzmocnienia. */
+  pullGain: number;
+  /** Stożek ognia rośnie z bliska o kąt, pod jakim widać cel o takim promieniu [m]; 0 = stały stożek. */
+  fireTargetRadiusM: number;
+  /** Styl walki: szybszy, ale gorszy w zakręcie samolot po minięciu odchodzi od wroga na tyle [m], a zwrotniejszy nie
+   *  przerywa koła; 0 = wszystkie samoloty walczą tak samo (T6). */
+  breakawayRangeM: number;
+  /** O tyle większą prędkość trzyma w ostrym zakręcie samolot gorszy w zakręcie, na jednostkę różnicy `turnFighting`. */
+  styleSpeedGain: number;
+  /** Osłona w drużynie: as, który sam nie ma pozycji do strzału, atakuje wroga siedzącego na ogonie sojusznika, jeśli ma do
+   *  tego wroga najwyżej tyle [m]; 0 = skrzydłowy osłania tylko lidera, a pozostali nikogo. */
+  coverRangeM: number;
 }
 
 export type DifficultyLevel = 'latwy' | 'normalny' | 'trudny' | 'as';
@@ -177,8 +193,8 @@ export function effectiveTuning(tuning: BotTuning, d: BotDifficulty): BotTuning 
     d.awarenessRangeM <= 0 &&
     d.detectRangeM <= 0 &&
     d.disengageRangeM <= 0 &&
-    d.lowEnergyIasMs <= 0 &&
-    d.recoveredEnergyIasMs <= 0
+    d.lowEnergyFrac <= 0 &&
+    d.breakawayRangeM <= 0
   ) {
     return tuning;
   }
@@ -188,8 +204,6 @@ export function effectiveTuning(tuning: BotTuning, d: BotDifficulty): BotTuning 
     threatRangeM: d.awarenessRangeM > 0 ? 0 : tuning.threatRangeM,
     detectRangeM: d.detectRangeM > 0 ? d.detectRangeM : tuning.detectRangeM,
     disengageRangeM: d.disengageRangeM > 0 ? d.disengageRangeM : tuning.disengageRangeM,
-    lowEnergyIasMs: d.lowEnergyIasMs > 0 ? d.lowEnergyIasMs : tuning.lowEnergyIasMs,
-    recoveredEnergyIasMs: d.recoveredEnergyIasMs > 0 ? d.recoveredEnergyIasMs : tuning.recoveredEnergyIasMs,
   };
 }
 
@@ -258,8 +272,14 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   wingmanRangeM: [0, 3000],
   detectRangeM: [0, 10000],
   disengageRangeM: [0, 12000],
-  lowEnergyIasKmh: [0, 500],
-  recoveredEnergyIasKmh: [0, 700],
+  lowEnergyFrac: [0, 2],
+  recoveredEnergyFrac: [0, 3],
+  patrolSpeedFrac: [0, 3],
+  pullGain: [0, 10],
+  fireTargetRadiusM: [0, 30],
+  breakawayRangeM: [0, 5000],
+  styleSpeedGain: [0, 1],
+  coverRangeM: [0, 3000],
 };
 
 function num(obj: Record<string, unknown>, key: string, prefix: string, problems: string[]): number {
@@ -386,8 +406,14 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       wingmanRangeM: optNum(l, 'wingmanRangeM', prefix, problems, 0),
       detectRangeM: optNum(l, 'detectRangeM', prefix, problems, 0),
       disengageRangeM: optNum(l, 'disengageRangeM', prefix, problems, 0),
-      lowEnergyIasMs: optNum(l, 'lowEnergyIasKmh', prefix, problems, 0) * KMH_TO_MS,
-      recoveredEnergyIasMs: optNum(l, 'recoveredEnergyIasKmh', prefix, problems, 0) * KMH_TO_MS,
+      lowEnergyFrac: optNum(l, 'lowEnergyFrac', prefix, problems, 0),
+      recoveredEnergyFrac: optNum(l, 'recoveredEnergyFrac', prefix, problems, 0),
+      patrolSpeedFrac: optNum(l, 'patrolSpeedFrac', prefix, problems, 0),
+      pullGain: optNum(l, 'pullGain', prefix, problems, 0),
+      fireTargetRadiusM: optNum(l, 'fireTargetRadiusM', prefix, problems, 0),
+      breakawayRangeM: optNum(l, 'breakawayRangeM', prefix, problems, 0),
+      styleSpeedGain: optNum(l, 'styleSpeedGain', prefix, problems, 0),
+      coverRangeM: optNum(l, 'coverRangeM', prefix, problems, 0),
     };
   }
 

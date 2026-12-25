@@ -1,6 +1,6 @@
 # Bot „as” v2: obrona, atak i walka manewrowa
 
-**Status: A1 ✅, A2 ✅, A3 ✅ (2026-12-25), następny A4.** Realizacja w etapach **A1–A4**, jeden etap = jedna sesja od `/clear`.
+**Status: A1 ✅, A2 ✅, A3 ✅, A4 ✅ (2026-12-25), plan zamknięty po stronie kodu.** Realizacja w etapach **A1–A4**, jeden etap = jedna sesja od `/clear`.
 Zmiany dotyczą tylko poziomu „as”. Bez zmiany protokołu (zostaje v11) i bez zmian w kliencie: **deploy samego backendu**.
 
 ---
@@ -28,6 +28,7 @@ Obie rzeczy mają konkretne przyczyny i w prototypach dały się w większości 
 | D4 | Po obronie | Założenie: gdy as wyjdzie z niedogodnej pozycji, wraca do walki. Ucieka tylko bez amunicji albo ciężko uszkodzony |
 | D5 | Uczciwość | Założenie: as dalej steruje przez instruktora, więc obowiązują go te same G, omdlenia i lotki co gracza. Nie dostaje lepszej fizyki |
 | D6 | Czołówki | Bez zmian: as nie strzela w czołówce i jej unika (ustalone 2026-07-12) |
+| D7 | Styl | **User (A4):** szybsze samoloty odchodzą dalej (ok. 2000 m), a zwrotniejsze starają się bardziej kręcić |
 
 ## 3. Obrona: co jest źle
 
@@ -344,6 +345,49 @@ Nie sprawdzono w przeglądarce ani z człowiekiem.
 **Kryteria:**
 - najwyżej 10 z 40 walk bez rozstrzygnięcia w 200 s (dziś 8–20) i najwyżej 2 zderzenia,
 - słabsza strona każdej pary wygrywa co najmniej 8 z 40. Jeśli się nie da bez psucia zachowania, decyduje user.
+
+#### Wynik A4 (2026-12-25)
+
+1257 testów zielonych, bez zmiany protokołu (v11), **deploy samego backendu, razem z A1–A3**. To był ostatni etap planu.
+
+Pojedynki asów. Wygrane pierwszego : drugiego, w nawiasie walki bez rozstrzygnięcia w 200 s:
+
+| Para | po A3, 40 walk | po A4, 40 walk (kryterium) | po A3, 160 walk | po A4, 160 walk |
+|---|---|---|---|---|
+| Spitfire : Bf 109 | 15 : 2 (22) | **17 : 13 (10)** | 60 : 11 (87) | 70 : 40 (49) |
+| Bf 109 : Zero | 0 : 22 (18) | **8 : 27 (5)** | 0 : 83 (77) | 36 : 104 (19) |
+| Spitfire : Zero | 0 : 29 (11) | **8 : 26 (6)** | 0 : 116 (44) | 18 : 120 (22) |
+
+Kryteria (słabsza strona co najmniej 8 na 40, najwyżej 10 bez rozstrzygnięcia, najwyżej 2 zderzenia) są spełnione na ziarnach 1–20 i pilnują ich testy.
+**Na większej próbie nie wszystko się mieści:** Spitfire wygrywa z Zero 11 % walk zamiast 20 %, a para Spitfire–Bf 109 ma 31 % remisów zamiast 25 %.
+Z losowego ustawienia (80 walk na parę) jest za to prawie równo: 36 : 34, 30 : 22 i 22 : 32. Przewaga Zero bierze się więc głównie z tego, jak asy spotykają się po spawnie.
+
+| Pozostałe warunki | Wynik |
+|---|---|
+| Rozbicia sprawnych asów | 0 na 480 pojedynków i 0 na 80 walk sześciu asów (po A3 było 5 na 80) |
+| Zderzenia | 1 na 480 pojedynków |
+| Trudny za ogonem (A2, najwyżej 3 na 30) | 0–3 w każdej parze; ze Spitfire'em na ogonie as sam wychodzi na ogon w 18 / 27 / 21 próbach |
+| Atak na cele z A3 | 19–20 na 20, nurkowanie 20 / 15 / 10 (Zero po A3: 13) |
+| Straty w walkach sześciu asów, na 240 | FFA 151 (było 100), drużynowo 114 (było 83); Bf 109 ginie już tak często jak inni |
+| Koszt jednej decyzji podczas walki | 3,1–3,2 µs, po A3 3,3–3,9 µs |
+| Łatwy, normalny, trudny | tory lotu identyczne co do bitu (96 walk) |
+
+**Co zrobiono:**
+- **Lot do strefy z prędkością** (`patrolSpeedFrac`). As wspinał się prosto do punktu nad strefą i zaczynał walkę przy ok. 250 km/h. Teraz leci na pełnym gazie i wznosi się tylko
+  tak stromo, żeby trzymać prędkość. To samo usunęło rozbicia Bf 109 o górę.
+- **Dociąganie nosa** (`pullGain`). W kole as wisiał 20–40° za celem przy 3 G, choć skrzydło dawało 4,5. To główna przyczyna dawnych remisów.
+- **Styl** (`turnFighting` w JSON samolotu: Zero 1, Spitfire 0,4, Bf 109 0; moduł `style.ts`). **Pomysł usera:** szybszy po minięciu odchodzi na ok. 1850 m i dopiero stamtąd wraca, a zwrotniejszy
+  nie przerywa koła. 2000 m to granica, za którą as nie widzi wroga. Bf 109 i Spitfire walczą tak z Zero (1–2 odejścia na walkę), między sobą prawie nigdy, bo są podobnie szybkie.
+- Odejście kończy się wcześniej, gdy wróg ma asa na celowniku bliżej niż 600 m albo gdy po 12 s dystans nie rośnie.
+- **Progi małej prędkości** liczone z prędkości zakrętu samolotu, a nie wspólne w km/h; z bliska szerszy stożek ognia; unik zderzenia w ciasnym kole.
+- **Skrzydłowi.** Obrona nie wyciąga lidera z walki (ok. 8 % czasu w zrywie, jak przed A4). Dotąd osłaniany był tylko lider. Teraz as, który sam nie ma pozycji do strzału, atakuje wroga na ogonie
+  każdego sojusznika do 1000 m, także człowieka (`coverRangeM`). Między drużynami asów nie dało to mierzalnej różnicy (straty 232 : 227, wygrane 50 : 46).
+
+**Co warto wiedzieć:**
+- **Spitfire i Bf 109 ścigane przez Zero** rzadziej wychodzą mu na ogon (18 i 21 na 60, po A3 24 i 39), bo wolą odejść. Giną 1 i 0 razy na 60.
+- **Drobne zmiany parametrów przesuwają wynik o 3–4 próby na 30–40.** Oceniać na 160 walkach, nie na 40.
+
+Nie sprawdzono w przeglądarce ani z człowiekiem.
 
 ## 6. Dokąd to prowadzi
 

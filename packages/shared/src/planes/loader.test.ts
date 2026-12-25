@@ -27,6 +27,7 @@ function validRaw(): Record<string, unknown> {
     flutterWarnFrac: 0.95,
     fuelEnduranceFullThrottleS: 900,
     spawnSpeedMs: 120,
+    turnFighting: 0.5,
     engineThermal: {
       wepTimeToRedlineS: 300,
       coolTimeS: 200,

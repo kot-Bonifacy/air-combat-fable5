@@ -427,6 +427,8 @@ export class GameRoom {
   private readonly botTargetScratch: PlaneState[] = [];
   /** Część wytrzymałości kolejnych wrogów z `botTargetScratch`. */
   private readonly botTargetHealthScratch: number[] = [];
+  private readonly botTargetPlaneScratch: PlaneConfig[] = [];
+  private readonly botAllyScratch: PlaneState[] = [];
   /** Ruch dla separacji asa: wszyscy INNI żywi, TAKŻE sojusznicy (osobny bufor, bo
    *  botTargetScratch filtruje frakcję). */
   private readonly botTrafficScratch: PlaneState[] = [];
@@ -1498,7 +1500,12 @@ export class GameRoom {
           critical,
           this.collectBotTraffic(player),
           this.wingOrdersFor(player),
-          { ammo: player.fire.groups, enemyHealthFracs: this.botTargetHealthScratch },
+          {
+            ammo: player.fire.groups,
+            enemyHealthFracs: this.botTargetHealthScratch,
+            enemyPlanes: this.botTargetPlaneScratch,
+            allies: this.botAllyScratch,
+          },
         );
       }
       const control = this.botManager.controlOf(player.id);
@@ -1536,11 +1543,17 @@ export class GameRoom {
   private collectBotTargets(self: ServerPlayer): readonly PlaneState[] {
     this.botTargetScratch.length = 0;
     this.botTargetHealthScratch.length = 0;
+    this.botTargetPlaneScratch.length = 0;
+    this.botAllyScratch.length = 0;
     for (const p of this.players.values()) {
       if (p === self || p.sim.state.life !== 'alive') continue;
-      if (this.mode === 'team' && p.faction === self.faction) continue;
+      if (this.mode === 'team' && p.faction === self.faction) {
+        this.botAllyScratch.push(p.sim.state);
+        continue;
+      }
       this.botTargetScratch.push(p.sim.state);
       this.botTargetHealthScratch.push(p.health.hp / p.health.maxHp);
+      this.botTargetPlaneScratch.push(p.plane);
     }
     return this.botTargetScratch;
   }

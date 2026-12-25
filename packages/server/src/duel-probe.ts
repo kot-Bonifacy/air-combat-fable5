@@ -1,5 +1,6 @@
 import {
   FIXED_DT_S,
+  PLANE_TYPES,
   ZONE_ROLES,
   angleBetweenRad,
   getForward,
@@ -77,6 +78,39 @@ export interface AceDuelStats {
   firstMergeCollisions: number;
   /** Walki bez rozstrzygnięcia w 200 s. */
   unresolved: number;
+}
+
+/** Kryteria balansu z docs/bot-as-v2.md (A4), na 40 walk: ile wygrywa słabsza strona pary, bez rozstrzygnięcia, zderzenia. */
+export const DUEL_BALANCE = { minWins: 8, maxUnresolved: 10, maxCollisions: 2 };
+
+export interface AceMeleeStats {
+  planes: number;
+  lost: number;
+  /** Rozbicia o ziemię samolotów, którym działał silnik. */
+  healthyCrashes: number;
+}
+
+/** Walki sześciu asów, po dwa z każdego typu: w pojedynkach nie widać rozbić o górę. */
+export function aceMelee(teams: boolean, seeds: readonly number[]): AceMeleeStats {
+  const stats: AceMeleeStats = { planes: 0, lost: 0, healthyCrashes: 0 };
+  for (const seed of seeds) {
+    const room = new GameRoom('SZEŚĆ', seed);
+    if (teams) room.applyRoomSettings({ mode: 'team' });
+    for (let i = 0; i < 6; i++) room.addBot('as', PLANE_TYPES[i % 3], teams ? Math.floor(i / 3) : undefined);
+    room.start();
+    const alive = new Set(room.snapshotEntities());
+    stats.planes += alive.size;
+    for (let t = 0; t < MAX_TICKS && room.state === 'playing'; t++) {
+      room.step(FIXED_DT_S);
+      for (const p of alive) {
+        if (p.state.life === 'alive') continue;
+        alive.delete(p);
+        stats.lost++;
+        if (p.state.life === 'dead' && p.damage.levels[ENGINE_ZONE] !== DEAD_ZONE_LEVEL) stats.healthyCrashes++;
+      }
+    }
+  }
+  return stats;
 }
 
 /** Pojedynki asów dla jednej pary typów: każde ziarno w obu ustawieniach miejsc startowych. */

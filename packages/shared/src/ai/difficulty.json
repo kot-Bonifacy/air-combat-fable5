@@ -83,8 +83,14 @@
       "wingmanRangeM": 1000,
       "detectRangeM": 1000,
       "disengageRangeM": 1400,
-      "lowEnergyIasKmh": 230,
-      "recoveredEnergyIasKmh": 360
+      "lowEnergyFrac": 0.75,
+      "recoveredEnergyFrac": 1.0,
+      "patrolSpeedFrac": 1.4,
+      "pullGain": 3,
+      "fireTargetRadiusM": 8,
+      "breakawayRangeM": 1850,
+      "styleSpeedGain": 0.3,
+      "coverRangeM": 1000
     }
   }
 }

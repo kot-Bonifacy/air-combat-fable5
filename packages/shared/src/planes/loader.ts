@@ -72,6 +72,9 @@ export interface PlaneConfig {
    * (rollRateCurve ~15°/s) od pierwszej sekundy meczu; typ o niskiej Vmax spawnuje wolniej.
    */
   spawnSpeedMs: number;
+  /** Styl walki asa (docs/bot-as-v2.md, A4): jak chętnie wchodzi w walkę kołową, 0 = szybki myśliwiec, 1 = mistrz zakrętu.
+   *  Liczy się różnica względem celu. Nie wpływa na lot. */
+  turnFighting: number;
   /** Limit strukturalny przeciążenia dodatniego [G]. */
   nMaxG: number;
   /** Limit strukturalny przeciążenia ujemnego [G] (liczba ujemna). */
@@ -480,6 +483,7 @@ const NUMERIC_RANGES: Record<NumericKey, readonly [min: number, max: number]> = 
   flutterWarnFrac: [0.5, 1], // od tego ułamka Vne HUD ostrzega
   fuelEnduranceFullThrottleS: [60, 36_000],
   spawnSpeedMs: [40, 250],
+  turnFighting: [0, 1],
   nMaxG: [1, 20],
   nMinG: [-10, 0],
   controlFadeKmh: [20, 300],

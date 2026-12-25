@@ -5,9 +5,10 @@ import { GRAVITY_MS2 } from '../constants';
 import { createPilotDemands } from '../instructor/instructor';
 import { createPlaneState, type PlaneState } from '../physics/state';
 import { A6M2_ZERO, BF109_E, SPITFIRE_MK2, type WeaponGroup } from '../planes/loader';
-import { AttackAim, TargetPicker, attackDiveLimitRad, chaseThrottle, mainGun } from './attack';
+import { AttackAim, TargetPicker, attackDiveLimitRad, avoidCrossing, chaseThrottle, mainGun } from './attack';
 import { Bot } from './bot';
 import { BOT_CONFIG } from './difficulty';
+import { angleBetweenRad } from './geometry';
 import { createLeadSolution, solveLead } from './lead';
 
 const DT_S = 0.1;
@@ -30,6 +31,60 @@ describe('mainGun', () => {
     expect(mainGun(BF109_E.armament, [{ ammoRemaining: 5 }, { ammoRemaining: 0 }])?.name).toBe('MG 17');
     expect(mainGun(BF109_E.armament, [{ ammoRemaining: 0 }, { ammoRemaining: 0 }])).toBeNull();
     expect(mainGun(SPITFIRE_MK2.armament)).toBe(SPITFIRE_MK2.armament.groups[0]);
+  });
+});
+
+describe('AttackAim.pullThrough — dociąganie nosa w kole (A4)', () => {
+  const FORWARD = new Vector3(0, 0, 1);
+
+  /** Kąt celu nosa [rad] po dociągnięciu, gdy punkt celowania jest `offRad` w bok; cel skręca albo leci prosto. */
+  function pulledRad(offRad: number, rangeM = 300, turning = true): number {
+    const attack = new AttackAim();
+    const target = flying(0, 3000, rangeM);
+    const gun = BF109_E.armament.groups[1] as WeaponGroup;
+    for (let i = 0; i < 3; i++) {
+      attack.solve(flying(0, 3000, 0), target, target.position, gun, 0, DT_S, createLeadSolution());
+      if (turning) target.velocity.x += 2;
+    }
+    const aim = new Vector3(Math.sin(offRad), 0, Math.cos(offRad));
+    attack.pullThrough(aim, FORWARD, rangeM, ACE.pullGain);
+    expect(aim.length()).toBeCloseTo(1, 6);
+    expect(aim.x).toBeGreaterThan(0);
+    return angleBetweenRad(FORWARD, aim);
+  }
+
+  it('odsuwa cel nosa, gdy zakręt nie nadąża, a przy samym celu go nie rusza', () => {
+    expect(pulledRad(0.4)).toBeCloseTo(0.4 * ACE.pullGain, 5);
+    expect(pulledRad(0.1)).toBeCloseTo(0.1, 5);
+  });
+
+  it('nie działa z daleka ani za celem, który leci prosto', () => {
+    expect(pulledRad(0.4, 900)).toBeCloseTo(0.4, 5);
+    expect(pulledRad(0.4, 300, false)).toBeCloseTo(0.4, 5);
+  });
+});
+
+describe('avoidCrossing — krzyżujące się tory z bliska (A4)', () => {
+  /** Cel 80 m z boku i z przodu; `towards` = leci w poprzek prosto w punkt, do którego zmierza as. */
+  function crossing(towards: boolean): { avoided: boolean; aim: Vector3 } {
+    const self = flying(0, 3000, 0, 100);
+    const target = flying(57, 3000, 57, 100);
+    target.velocity.set(towards ? -100 : 100, 0, 0);
+    const aim = new Vector3(1, 0, 0);
+    const avoided = avoidCrossing(self, target, target.position, towards ? 140 : 0, new Vector3(0, 0, 1), aim);
+    return { avoided, aim };
+  }
+
+  it('przestaje ciągnąć ku celowi, gdy tory się przecinają', () => {
+    const { avoided, aim } = crossing(true);
+    expect(avoided).toBe(true);
+    expect(aim.z).toBeGreaterThan(0.8);
+  });
+
+  it('nie przeszkadza, gdy cel się oddala', () => {
+    const { avoided, aim } = crossing(false);
+    expect(avoided).toBe(false);
+    expect(aim.x).toBe(1);
   });
 });
 

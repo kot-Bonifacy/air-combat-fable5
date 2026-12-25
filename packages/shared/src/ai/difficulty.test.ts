@@ -45,6 +45,12 @@ const ACE_ATTACK_KNOBS = [
   'fullGunSolution', 'noseLeadS', 'presentTimeHits', 'attackDiveRad', 'chaseRangeM', 'slopeEscape', 'knowsAmmo', 'targetHoldS',
 ] as const;
 
+/** Pokrętła stylu i tempa walki z A4: też tylko as. */
+const ACE_STYLE_KNOBS = [
+  'lowEnergyFrac', 'recoveredEnergyFrac', 'patrolSpeedFrac', 'pullGain', 'fireTargetRadiusM', 'breakawayRangeM', 'styleSpeedGain',
+  'coverRangeM',
+] as const;
+
 describe('loadBotConfig', () => {
   it('BOT_CONFIG ładuje się i ma wszystkie poziomy', () => {
     for (const lvl of DIFFICULTY_LEVELS) {
@@ -106,7 +112,7 @@ describe('loadBotConfig', () => {
       expect(BOT_CONFIG.levels[lvl].useWep).toBe(0);
       // niższe poziomy NIE kompensują grawitacji (pociski padają pod cel na dalekim dystansie)
       expect(BOT_CONFIG.levels[lvl].leadGravityFrac).toBe(0);
-      for (const key of ACE_ATTACK_KNOBS) expect(BOT_CONFIG.levels[lvl][key]).toBe(0);
+      for (const key of [...ACE_ATTACK_KNOBS, ...ACE_STYLE_KNOBS]) expect(BOT_CONFIG.levels[lvl][key]).toBe(0);
     }
     // nowy instruktor (fizyka v3, L3) tylko u trudnego i asa: słabsze poziomy nie mają strzelać celniej
     expect(BOT_CONFIG.levels.latwy.steadyAimFrac).toBe(0);
@@ -123,7 +129,7 @@ describe('loadBotConfig', () => {
     expect(as.regainTurnRad).toBeGreaterThan(0);
     expect(as.useWep).toBeGreaterThan(0);
     expect(as.rollAuthorityMinFrac).toBeGreaterThan(0);
-    for (const key of ACE_ATTACK_KNOBS) expect(as[key]).toBeGreaterThan(0);
+    for (const key of [...ACE_ATTACK_KNOBS, ...ACE_STYLE_KNOBS]) expect(as[key]).toBeGreaterThan(0);
     expect(as.leadGravityFrac).toBeGreaterThan(0); // as celuje z uwzględnieniem grawitacji
     expect(as.aimErrorRad).toBeLessThan(BOT_CONFIG.levels.trudny.aimErrorRad);
     expect(as.reactionTimeS).toBeLessThan(BOT_CONFIG.levels.trudny.reactionTimeS);
@@ -144,13 +150,11 @@ describe('effectiveTuning', () => {
     expect(effectiveTuning(BOT_CONFIG.tuning, BOT_CONFIG.levels.trudny)).toBe(BOT_CONFIG.tuning);
   });
 
-  it('as nadpisuje progi wykrycia i energii, resztę tuning zostawia', () => {
+  it('as nadpisuje progi wykrycia, resztę tuning zostawia', () => {
     const eff = effectiveTuning(BOT_CONFIG.tuning, BOT_CONFIG.levels.as);
     expect(eff).not.toBe(BOT_CONFIG.tuning);
     expect(eff.detectRangeM).toBe(BOT_CONFIG.levels.as.detectRangeM);
     expect(eff.disengageRangeM).toBe(BOT_CONFIG.levels.as.disengageRangeM);
-    expect(eff.lowEnergyIasMs).toBeCloseTo(BOT_CONFIG.levels.as.lowEnergyIasMs, 9);
-    expect(eff.recoveredEnergyIasMs).toBeCloseTo(BOT_CONFIG.levels.as.recoveredEnergyIasMs, 9);
     expect(eff.threatRangeM).toBe(0); // zagrożenia ocenia threat.ts
     expect(eff.cruiseThrottle).toBe(BOT_CONFIG.tuning.cruiseThrottle);
   });

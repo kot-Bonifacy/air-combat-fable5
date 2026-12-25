@@ -26,6 +26,13 @@ const TRIM_WITHIN_RAD = 0.08;
 const TRIM_TAU_S = 1;
 const TRIM_MAX_RAD = 0.06;
 const TRIM_FADE_S = 0.5;
+/** Dociąganie działa bliżej niż to [m], zaczyna się przy pierwszym kącie do punktu celowania i jest pełne przy drugim
+ *  [rad]; dalej niż trzeci nos i tak ciągnie na granicy, a cel nosa nie wychodzi poza czwarty. */
+const PULL_RANGE_M = 700;
+const PULL_FROM_RAD = 0.15;
+const PULL_FULL_RAD = 0.3;
+const PULL_UNTIL_RAD = 1.6;
+const PULL_MAX_RAD = 1.7;
 
 /** Dochodzenie do ogona: nadwyżka odległości ma zniknąć w tym czasie [s]. Szybsze zbliżanie zmniejsza gaz do pierwszej
  *  wartości, a przekroczone o drugą [m/s] zdejmuje go całkiem. */
@@ -50,12 +57,20 @@ const AIMS_AT_ME_RAD = 0.6;
 /** Po czasie trzymania nowy cel musi być wyraźnie lepszy [m]. */
 const SWITCH_MARGIN_M = 100;
 
+/** Tory krzyżują się: bliżej niż tyle [m], zbliżanie szybsze niż tyle [m/s], przewidywane minięcie ciaśniejsze niż tyle [m]. */
+const CROSSING_RANGE_M = 130;
+const CROSSING_CLOSURE_MS = 25;
+const CROSSING_MISS_M = 30;
+const CROSSING_AWAY = 0.6;
+
 const scratchPath = new Vector3();
 const scratchShot = new Vector3();
 const scratchChange = new Vector3();
 const scratchPos = new Vector3();
 const scratchFwd = new Vector3();
 const scratchSelfFwd = new Vector3();
+const scratchAxis = new Vector3();
+const scratchVelocity = new Vector3();
 
 function clamp(x: number, lo: number, hi: number): number {
   return x < lo ? lo : x > hi ? hi : x;
@@ -177,6 +192,47 @@ export class AttackAim {
     scratchChange.copy(this.aimRate).multiplyScalar(leadS * fade).clampLength(0, NOSE_LEAD_MAX_RAD);
     aim.add(scratchChange).add(this.trim).normalize();
   }
+
+  /**
+   * Dociąganie: odsuwa cel nosa do `gain` razy dalej od nosa. Instruktor ciągnie proporcjonalnie do błędu, więc w kole as
+   * wisiał 20–40° za celem przy 3 G, choć skrzydło dawało 4,5, i walki kończyły się remisem.
+   */
+  pullThrough(aim: Vector3, forward: Vector3, rangeM: number, gain: number): void {
+    // pierwsza decyzja na nowy cel: ruch jeszcze niezmierzony, nie wiadomo, czy w ogóle skręca
+    if (gain <= 0 || rangeM >= PULL_RANGE_M || this.targetAccel.lengthSq() === 0) return;
+    const offRad = angleBetweenRad(forward, aim);
+    if (offRad <= PULL_FROM_RAD || offRad >= PULL_UNTIL_RAD) return;
+    scratchAxis.crossVectors(forward, aim).normalize();
+    const share = clamp((offRad - PULL_FROM_RAD) / (PULL_FULL_RAD - PULL_FROM_RAD), 0, 1);
+    aim.copy(forward).applyAxisAngle(scratchAxis, Math.min(PULL_MAX_RAD, offRad * (1 + (gain - 1) * share)));
+  }
+}
+
+/**
+ * Tory asa i celu zaraz się przetną: as przestaje ciągnąć i odchyla nos (`aim`) od przewidywanego punktu minięcia. W ciasnym
+ * kole oba samoloty ciągną ku sobie i żaden sam nie zauważa, że tor się zamyka. Zwraca false, gdy nic nie grozi.
+ */
+export function avoidCrossing(
+  self: PlaneState,
+  target: PlaneState,
+  targetPos: Vector3,
+  closureMs: number,
+  forward: Vector3,
+  aim: Vector3,
+): boolean {
+  scratchPos.subVectors(targetPos, self.position);
+  if (scratchPos.length() >= CROSSING_RANGE_M || closureMs <= CROSSING_CLOSURE_MS) return false;
+  scratchVelocity.subVectors(target.velocity, self.velocity);
+  const closestS = -scratchPos.dot(scratchVelocity) / Math.max(scratchVelocity.lengthSq(), 1);
+  const missM = scratchPos.addScaledVector(scratchVelocity, closestS).length();
+  if (missM >= CROSSING_MISS_M) return false;
+  // zderzenie dokładnie na wprost: rozdziela wysokość, a przy równej położenie, tak samo widziane przez oba samoloty
+  if (missM < 1) {
+    const aboveM = self.position.y - targetPos.y;
+    scratchPos.set(0, (aboveM !== 0 ? aboveM > 0 : self.position.x > targetPos.x) ? -1 : 1, 0);
+  }
+  aim.copy(forward).addScaledVector(scratchPos.normalize(), -CROSSING_AWAY).normalize();
+  return true;
 }
 
 /** Największy gaz przy dochodzeniu celu od tyłu: zbliżanie ma zgasnąć na `keepM`, inaczej as taranuje cel. */

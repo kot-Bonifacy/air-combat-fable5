@@ -165,6 +165,10 @@ kończą się remisem (437 z 480). ⏳ user: czy trzeba się napracować, żeby 
 nożycach, beczce i ostrym wirażu w 17–20 próbach na 20 (było 0–17): wyprzedzenie dla działka z oporem i zakrętem celu, nos prowadzony przed celem, strome nurkowanie, wyrównanie
 prędkości za ogonem, amunicja i wybór celu (`ai/attack.ts`). **Serwer rozliczał trafienia botów z pozycji celu sprzed 250 ms** (bot nie potwierdza ticków, więc dostawał największe cofnięcie
 lag-comp); naprawione tylko dla asa (`presentTimeHits`). Pozostałe poziomy bez zmian co do bitu. Decyzja usera: słabszym botom tego nie naprawiać. ⏳ user: czy asa da się pokonać.
+**A4 (styl walki i balans, 2026-12-25, 1257 testów zielonych, BEZ protokołu — v11, deploy samego backendu razem z A1–A3; to był ostatni etap bota „as” v2):** szybszy samolot po minięciu odchodzi
+na ok. 1850 m i stamtąd wraca, zwrotniejszy nie przerywa koła (pomysł usera; `turnFighting` w JSON samolotu, `ai/style.ts`). As dolatuje do walki z prędkością, dociąga nos w kole i osłania ogon każdego
+sojusznika, także człowieka. Remisy w pojedynkach 11–22 → 5–10 na 40, słabsza strona wygrywa 8–13 zamiast 0–2; na 160 walkach Spitfire z Zero nadal tylko 18 : 120. Rozbicia sprawnych asów o górę zniknęły.
+Pozostałe poziomy bez zmian co do bitu. ⏳ user: czy Bf 109 i Zero walczą wyraźnie inaczej.
 
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),

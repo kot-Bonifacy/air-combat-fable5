@@ -5,8 +5,8 @@ import { createPilotDemands } from '../instructor/instructor';
 import { createPlaneState, type PlaneState } from '../physics/state';
 import { createSimPlane, pilotStep } from '../physics/pilot-step';
 import { validatePlaneState } from '../physics/nan-guard';
-import { A6M2_ZERO, SPITFIRE_MK2 } from '../planes/loader';
-import { Bot, type BotSituation, type BotWingOrders } from './bot';
+import { A6M2_ZERO, BF109_E, SPITFIRE_MK2 } from '../planes/loader';
+import { Bot, type BotOutput, type BotSituation, type BotWingOrders } from './bot';
 import { BOT_CONFIG, type DifficultyLevel } from './difficulty';
 
 // Poziom „as" (2026-07-12): świadomość sytuacyjna i antykolizja TYLKO na b.trudnym
@@ -172,13 +172,15 @@ describe('as — WEP bez limitu (user 2026-07-12: boty-asy nie przegrzewają sil
     expect(wepAt('latwy', 0.2)).toBe(false);
   });
 
-  it('as w patrolu (gaz przelotowy < 1) nie zgłasza WEP', () => {
-    const self = flyingState(0, 3000, 0, FWD, 130);
-    self.engineHeatFrac = 0.3;
-    const bot = makeBot('as');
-    bot.reset(self);
-    const demands = createPilotDemands();
-    expect(bot.update(self, SPITFIRE_MK2, null, ENV, FIXED_DT_S, demands).wep).toBe(false);
+  it('as także do strefy leci na pełnym gazie i WEP (A4), trudny na gazie przelotowym', () => {
+    const patrol = (level: DifficultyLevel): BotOutput => {
+      const self = flyingState(0, 3000, 0, FWD, 130);
+      const bot = makeBot(level);
+      bot.reset(self);
+      return bot.update(self, SPITFIRE_MK2, null, ENV, FIXED_DT_S, createPilotDemands());
+    };
+    expect(patrol('as')).toMatchObject({ state: 'patrol', throttle: 1, wep: true });
+    expect(patrol('trudny')).toMatchObject({ state: 'patrol', throttle: BOT_CONFIG.tuning.cruiseThrottle, wep: false });
   });
 });
 
@@ -344,6 +346,56 @@ describe('as — koordynacja skrzydłowego (lider atakuje, skrzydłowy ubezpiecz
     const out = bot.update(self, SPITFIRE_MK2, commonEnemy, ENV, FIXED_DT_S, createPilotDemands(), false, situation, wing);
     expect(out.state).toBe('engage'); // broni: podejmuje walkę z napastnikiem lidera
     expect(out.fire).toBe(true); // strzela do napastnika (200 m na wprost), nie trzyma ognia
+  });
+});
+
+describe('as — lot do strefy z prędkością (A4)', () => {
+  /** IAS [km/h] po 30 s wspinania się do punktu 4 km dalej i 1200 m wyżej, start 420 km/h. */
+  function arrivalKmh(level: DifficultyLevel): number {
+    const sim = createSimPlane();
+    Object.assign(sim.state, { iasMs: 117, throttle: 1, life: 'alive' });
+    sim.state.position.set(0, 800, 0);
+    sim.state.velocity.set(0, 0, 117);
+    const bot = new Bot(BOT_CONFIG.tuning, BOT_CONFIG.levels[level], 1, [new Vector3(0, 2000, 4000)]);
+    bot.reset(sim.state);
+    const demands = createPilotDemands();
+    for (let t = 0; t < 30 / FIXED_DT_S; t++) {
+      const out = bot.update(sim.state, BF109_E, null, ENV, FIXED_DT_S, demands);
+      sim.state.throttle = out.throttle;
+      pilotStep(sim, BF109_E, demands, FIXED_DT_S);
+    }
+    return sim.state.iasMs * 3.6;
+  }
+
+  it('Bf 109 dolatuje z prędkością bojową, a trudny wytraca ją na wznoszeniu', () => {
+    expect(arrivalKmh('as')).toBeGreaterThan(360);
+    expect(arrivalKmh('trudny')).toBeLessThan(330);
+  });
+});
+
+describe('as — osłona sojuszników (A4)', () => {
+  /** As z własnym celem; 500 m obok sojusznik z wrogiem na ogonie. Zwraca, czy as strzela do tego napastnika (ma go
+   *  na wprost, a własny cel z boku). */
+  function helps(ownTargetAhead: boolean, withAllies: boolean): boolean {
+    const self = flyingState(0, 3000, 0, FWD, 130);
+    const ally = flyingState(0, 3000, 600, FWD, 130);
+    const attacker = flyingState(0, 3000, 300, FWD, 130);
+    const own = ownTargetAhead ? flyingState(60, 3000, 450, FWD, 130) : flyingState(600, 3000, 0, FWD, 130);
+    const bot = makeBot('as');
+    bot.reset(self);
+    const situation: BotSituation = {
+      enemies: [own, attacker], traffic: [own, attacker, ally], allies: withAllies ? [ally] : [],
+    };
+    return bot.update(self, SPITFIRE_MK2, own, ENV, FIXED_DT_S, createPilotDemands(), false, situation).fire;
+  }
+
+  it('bez pozycji do strzału bierze na cel wroga na ogonie sojusznika', () => {
+    expect(helps(false, true)).toBe(true);
+    expect(helps(false, false)).toBe(false); // FFA: nie ma kogo osłaniać
+  });
+
+  it('nie porzuca własnego strzału', () => {
+    expect(helps(true, true)).toBe(helps(true, false));
   });
 });
 

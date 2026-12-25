@@ -131,9 +131,10 @@ export function breakTurnAim(
     .addScaledVector(WORLD_UP, Math.sin(elevationRad));
 }
 
-/** Wzniesienie toru [rad], które oddaje nadmiar prędkości na wysokość, a brak odbiera z wysokości. */
-export function energyPathRad(iasMs: number, plane: PlaneConfig): number {
-  return clamp((iasMs / turnSpeedMs(plane) - 1) * ENERGY_PATH_GAIN, -MAX_DESCENT_RAD, MAX_CLIMB_RAD);
+/** Wzniesienie toru [rad], które oddaje nadmiar prędkości na wysokość, a brak odbiera z wysokości. `speedFrac` = jaka
+ *  część prędkości zakrętu ma być trzymana. */
+export function energyPathRad(iasMs: number, plane: PlaneConfig, speedFrac = 1): number {
+  return clamp((iasMs / (speedFrac * turnSpeedMs(plane)) - 1) * ENERGY_PATH_GAIN, -MAX_DESCENT_RAD, MAX_CLIMB_RAD);
 }
 
 /** Zniżanie [rad] dozwolone na tej wysokości nad terenem: nisko as nie wymienia wysokości na prędkość. */
@@ -164,6 +165,8 @@ export class BreakTurn {
   private planeTimerS = 0;
   private sideHeldS = 0;
   private pullUpS = 0;
+  /** Część prędkości zakrętu trzymana w zrywie; gorszy w zakręcie leci szybciej (styl, A4). */
+  speedFrac = 1;
   private readonly lead = createLeadSolution();
 
   constructor(
@@ -207,7 +210,7 @@ export class BreakTurn {
       if (rangeM < this.difficulty.jinkRangeM && aimErrorRad < AIMED_CONE_RAD) this.changePlane();
       else this.low = false;
     }
-    let pathRad = energyPathRad(self.iasMs, plane);
+    let pathRad = energyPathRad(self.iasMs, plane, this.speedFrac);
     // wznoszenie zwalnia samolot i ułatwia celowanie, więc tylko gdy napastnik nie może strzelać
     if (aimErrorRad < CLIMB_AIM_ERROR_RAD) pathRad = Math.min(0, pathRad);
     if (this.low) pathRad -= LOW_PLANE_DROP_RAD;

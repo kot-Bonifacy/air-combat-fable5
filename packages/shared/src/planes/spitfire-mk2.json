@@ -33,6 +33,7 @@
   "flutterWarnFrac": 0.95,
   "fuelEnduranceFullThrottleS": 900,
   "spawnSpeedMs": 120,
+  "turnFighting": 0.4,
   "engineThermal": {
     "wepTimeToRedlineS": 300,
     "coolTimeS": 200,

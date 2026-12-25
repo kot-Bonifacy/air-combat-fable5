@@ -87,6 +87,10 @@ export interface BotCombatInfo {
   ammo: readonly GroupAmmo[];
   /** Część wytrzymałości kolejnych kandydatów na cel (0..1). */
   enemyHealthFracs: readonly number[];
+  /** Samoloty kolejnych kandydatów na cel (styl walki, A4). */
+  enemyPlanes: readonly PlaneConfig[];
+  /** Żywi sojusznicy bota; w FFA pusta lista. */
+  allies: readonly PlaneState[];
 }
 
 interface BotRuntime {
@@ -194,7 +198,7 @@ export class BotManager {
    * czasowe (reakcja, szum, jink) szły zgodnie z realnym tempem decyzji. `criticalDamage` (faza 22
    * cz.3) sygnalizuje krytyczne uszkodzenia — bot przerywa walkę i ucieka. `wing` (koordynacja asów
    * 2026-07-19) = rola lider/skrzydłowy wyliczona przez pokój; undefined = brak koordynacji. `combat` = amunicja
-   * bota i uszkodzenia wrogów.
+   * bota oraz uszkodzenia i typy wrogów.
    */
   think(
     id: number,
@@ -234,7 +238,9 @@ export class BotManager {
       dtS,
       demands,
       criticalDamage,
-      combat ? { enemies: candidates, traffic, ammo: combat.ammo } : { enemies: candidates, traffic },
+      combat
+        ? { enemies: candidates, enemyPlanes: combat.enemyPlanes, traffic, allies: combat.allies, ammo: combat.ammo }
+        : { enemies: candidates, traffic },
       wing,
     );
     rt.control.throttle = out.throttle;
