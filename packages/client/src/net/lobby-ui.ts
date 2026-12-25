@@ -7,14 +7,11 @@ import {
 import {
   DIFFICULTY_LEVELS,
   MAX_CHAT_LENGTH,
-  MAX_NICK_LENGTH,
   MAX_PLAYERS_PER_ROOM,
   PLANE_TYPES,
   TEAM_COUNT,
-  ZONE_CAPTURE_SECONDS,
   planeCardInfoOf,
   planeLabelOf,
-  sanitizeNick,
   type ChatMessage,
   type DifficultyLevel,
   type MatchMode,
@@ -23,7 +20,8 @@ import {
   type RoomState,
   type RoomSummary,
 } from '@air-combat/shared';
-import { getLang, onLangChange, setLang, t, type MessageKey } from '../i18n';
+import { onLangChange, t, type MessageKey } from '../i18n';
+import { loadOffscreenArrows, saveOffscreenArrows } from '../player-settings';
 
 /** Klucz i18n etykiety poziomu trudności (klucze JSON są bez polskich znaków). */
 const DIFFICULTY_KEY: Record<DifficultyLevel, MessageKey> = {
@@ -80,34 +78,17 @@ const PLANE_BLURB_KEY: Record<PlaneType, MessageKey> = {
   zero: 'plane.zero.blurb',
 };
 
-// Sterowanie w wersji ONLINE (onboarding, parytet z ekranem „JAK GRAĆ" w menu.ts SP).
-// Źródło prawdy = input.ts + obsługa klawiszy w online-main.ts. Różnice względem SP: BEZ
-// „Respawn (R)" (w MP nie ma respawnu graczem), dochodzi „Panel sieci (N)". WEP (L.Shift przy 100%
-// gazu) i klapy (F) dodane w fizyce v2 (R2/R3) — instrukcja klawiszy żyje TU (HUD jej nie dubluje).
-const ONLINE_CONTROL_ROWS: readonly (readonly [MessageKey, MessageKey])[] = [
-  ['help.act.aim', 'help.key.aim'],
-  ['help.act.fire', 'help.key.fire'],
-  ['help.act.pitch', 'help.key.pitch'],
-  ['help.act.roll', 'help.key.roll'],
-  ['help.act.yaw', 'help.key.yaw'],
-  ['help.act.throttle', 'help.key.throttle'],
-  ['help.act.wep', 'help.key.wep'],
-  ['help.act.flaps', 'help.key.flaps'],
-  ['help.act.look', 'help.key.look'],
-  ['help.act.scoreboard', 'help.key.scoreboard'],
-  ['help.act.netpanel', 'help.key.netpanel'],
-];
-
 // Ekrany lobby (faza 10) jako vanilla DOM nad canvasem (decyzja PLAN.md — Preact dopiero,
-// gdy vanilla zaboli). Dwa widoki: 'entry' (JEDEN prosty ekran: nick + auto-wykryta otwarta
-// gra → „Dołącz" albo „Załóż własną grę" + przycisk „Jak grać") i 'waiting' (poczekalnia: kod
-// pokoju, lista graczy, ustawienia hosta — tryb/boty/poziom/samolot — Start dla hosta) na tle
-// grafiki dogfight. Konfiguracja gry żyje WYŁĄCZNIE w poczekalni, żeby wejście było jednym
-// ekranem. Nicki innych graczy trafiają do DOM → ZAWSZE przez textContent / escape (XSS).
+// gdy vanilla zaboli). Dwa widoki: 'entry' (auto-wykryta otwarta gra → „Dołącz" albo „Załóż własną
+// grę") i 'waiting' (poczekalnia: kod pokoju, lista graczy, ustawienia hosta, Start). Do M7 (docs/menu-v2.md)
+// leżą za pozycjami „Walka z botami" i „Gra wieloosobowa" nowego menu; pseudonim, język, sterowanie i atrybucje
+// są już w menu. Nicki innych graczy trafiają do DOM → ZAWSZE przez textContent / escape (XSS).
 // Moduł nie zna sieci: woła callbacki, a online-main spina go z NetClient (lista pokoi do
 // auto-wykrycia otwartej gry jest odświeżana cyklicznie przez online-main).
 
 export interface LobbyCallbacks {
+  /** Powrót z ekranu gry wieloosobowej do menu. */
+  onBack(): void;
   /** Załóż własną grę — domyślne ustawienia, host konfiguruje resztę w poczekalni. */
   onCreateRoom(): void;
   onJoinRoom(code: string): void;
@@ -154,13 +135,6 @@ export interface WaitingView {
   youId: number;
 }
 
-const NICK_STORAGE_KEY = 'air-combat:nick';
-/** Domyślny nick nowego gracza — pole jest nim WSTĘPNIE WYPEŁNIONE (nie tylko placeholder), żeby
- *  zawsze startować z czytelną nazwą. Zgodny z serwerowym NICK_FALLBACK ('Pilot'). */
-const DEFAULT_NICK = 'Pilot';
-/** Przełącznik strzałek off-screen wskazujących inne samoloty (pomoc dla początkujących, domyślnie
- *  WYŁĄCZONA — 2026-07-18). Czysto klienckie (per gracz), zapis w localStorage, bez wpływu na protokół. */
-const OFFSCREEN_ARROWS_STORAGE_KEY = 'air-combat:offscreen-arrows';
 const QUALITY_KEY: Record<GraphicsQuality, MessageKey> = {
   low: 'quality.low',
   medium: 'quality.medium',
@@ -171,8 +145,6 @@ export class LobbyUI {
   private readonly root: HTMLDivElement;
   private readonly entry: HTMLDivElement;
   private readonly waiting: HTMLDivElement;
-  private readonly help: HTMLDivElement;
-  private readonly nickInput: HTMLInputElement;
   // auto-wykryta otwarta gra (jedyna poczekalnia z wolnym miejscem) — ramka + przycisk „Dołącz"
   private readonly openGameBox: HTMLDivElement;
   private readonly openGameTitle: HTMLDivElement;
@@ -219,9 +191,7 @@ export class LobbyUI {
   // osobista pomoc HUD (per gracz, localStorage — bez protokołu): strzałki off-screen do innych samolotów
   private readonly hudOptionsRow: HTMLDivElement;
   private readonly offscreenArrowsCheckbox: HTMLInputElement;
-  // --- lokalizacja (i18n): przełącznik PL/EN + odświeżanie statycznych tekstów przy zmianie języka ---
-  private readonly langPlBtn: HTMLButtonElement;
-  private readonly langEnBtn: HTMLButtonElement;
+  private readonly qualitySelect: HTMLSelectElement;
   /** Closures odświeżające statyczne teksty (etykiety/przyciski/opcje selectów) — wołane przy zmianie
    *  języka. Element „śledzimy" przez track(); dynamiczne teksty (updateWaiting) i tak wołają t() na bieżąco. */
   private readonly langUpdaters: (() => void)[] = [];
@@ -244,44 +214,19 @@ export class LobbyUI {
     this.langUpdaters.push(upd);
   }
 
-  /** Odświeża wszystkie statyczne teksty (po zmianie języka). Podświetlenie przycisku PL/EN też tutaj. */
+  /** Odświeża wszystkie statyczne teksty (po zmianie języka). */
   private applyStaticTexts(): void {
     for (const upd of this.langUpdaters) upd();
-    const lang = getLang();
-    this.langPlBtn.classList.toggle('is-active', lang === 'pl');
-    this.langEnBtn.classList.toggle('is-active', lang === 'en');
   }
 
   constructor(private readonly cb: LobbyCallbacks) {
     injectStyles();
     this.root = el('div', 'lobby-root');
 
-    // --- ekran wejściowy (JEDEN ekran: nick + auto-wykryta otwarta gra / załóż własną grę) ---
+    // --- ekran gry wieloosobowej: auto-wykryta otwarta gra / załóż własną grę ---
     this.entry = el('div', 'lobby-screen lobby-entry');
     const title = el('div', 'lobby-title');
-    title.textContent = 'AIR COMBAT — DOGFIGHT';
-
-    const nickRow = el('div', 'lobby-row');
-    const nickLabel = el('label', 'lobby-label');
-    this.track(nickLabel, 'entry.nick');
-    this.nickInput = document.createElement('input');
-    this.nickInput.className = 'lobby-input';
-    this.nickInput.maxLength = MAX_NICK_LENGTH;
-    this.nickInput.placeholder = DEFAULT_NICK;
-    this.nickInput.value = loadNick();
-    this.nickInput.addEventListener('change', () => saveNick(this.nickInput.value));
-    nickRow.append(nickLabel, this.nickInput);
-
-    // --- przełącznik języka (PL/EN): dwa przyciski obok nicku, aktywny podświetlony (decyzja usera
-    // 2026-07-22). Zmiana zapisuje wybór (localStorage) i odświeża CAŁE UI klienta przez onLangChange. ---
-    const langRow = el('div', 'lobby-row');
-    const langLabel = el('label', 'lobby-label');
-    this.track(langLabel, 'lang.label');
-    this.langPlBtn = button('PL', 'lobby-btn lobby-btn-small lobby-lang-btn', () => setLang('pl'));
-    this.langEnBtn = button('EN', 'lobby-btn lobby-btn-small lobby-lang-btn', () => setLang('en'));
-    const langBtns = el('div', 'lobby-lang-btns');
-    langBtns.append(this.langPlBtn, this.langEnBtn);
-    langRow.append(langLabel, langBtns);
+    this.track(title, 'menu.multiplayer');
 
     // auto-wykryta otwarta gra: jedyna poczekalnia z wolnym miejscem (setRoomList wybiera ją z
     // listy pokoi odświeżanej cyklicznie przez online-main). Widoczna TYLKO, gdy taka istnieje;
@@ -291,7 +236,7 @@ export class LobbyUI {
     this.openGameDetail = el('div', 'lobby-open-detail');
     const openJoinBtn = button('', 'lobby-btn lobby-btn-primary', () => {
       if (this.openGameCode === null) return;
-      this.beforeAction();
+      this.clearError();
       this.cb.onJoinRoom(this.openGameCode);
     });
     this.track(openJoinBtn, 'entry.join');
@@ -300,31 +245,17 @@ export class LobbyUI {
     // „Załóż własną grę": tworzy pokój z domyślnymi ustawieniami — tryb/boty/poziom i samolot
     // host konfiguruje już w poczekalni (settingsRow), żeby wejście było jednym prostym ekranem.
     const createBtn = button('', 'lobby-btn', () => {
-      this.beforeAction();
+      this.clearError();
       this.cb.onCreateRoom();
     });
     this.track(createBtn, 'entry.create');
 
     this.errorEl = el('div', 'lobby-error');
 
-    const helpBtn = button('', 'lobby-btn lobby-btn-small', () => this.showHelp());
-    this.track(helpBtn, 'entry.help');
+    const backBtn = button('', 'lobby-btn lobby-btn-small', () => this.cb.onBack());
+    this.track(backBtn, 'entry.back');
 
-    // atrybucja CC — spójniki lokalizowane (nazwy/autorzy/licencje zostają); przebudowa przy zmianie języka
-    const attribution = el('div', 'lobby-attribution');
-    fillAttribution(attribution);
-    this.langUpdaters.push(() => fillAttribution(attribution));
-
-    this.entry.append(
-      title,
-      nickRow,
-      langRow,
-      this.openGameBox,
-      createBtn,
-      this.errorEl,
-      helpBtn,
-      attribution,
-    );
+    this.entry.append(title, this.openGameBox, createBtn, this.errorEl, backBtn);
 
     // --- poczekalnia ---
     this.waiting = el('div', 'lobby-screen lobby-waiting');
@@ -389,23 +320,23 @@ export class LobbyUI {
     const qualityLabel = el('label', 'lobby-checkbox');
     const qualityText = el('span', 'lobby-checkbox-text');
     this.track(qualityText, 'waiting.quality');
-    const qualitySelect = selectEl(
+    this.qualitySelect = selectEl(
       'lobby-select',
       GRAPHICS_QUALITIES.map((q) => ({ value: q, label: t(QUALITY_KEY[q]) })),
       loadGraphicsQuality(),
     );
-    qualitySelect.addEventListener('change', () => {
-      const quality = qualitySelect.value as GraphicsQuality;
+    this.qualitySelect.addEventListener('change', () => {
+      const quality = this.qualitySelect.value as GraphicsQuality;
       saveGraphicsQuality(quality);
       this.cb.onSelectQuality(quality);
     });
     this.langUpdaters.push(() => {
       GRAPHICS_QUALITIES.forEach((q, i) => {
-        const opt = qualitySelect.options[i];
+        const opt = this.qualitySelect.options[i];
         if (opt) opt.textContent = t(QUALITY_KEY[q]);
       });
     });
-    qualityLabel.append(qualityText, qualitySelect);
+    qualityLabel.append(qualityText, this.qualitySelect);
     this.hudOptionsRow.append(arrowsLabel, qualityLabel);
 
     // gotowość (system „Gotów" 2026-06-26): przycisk dla nie-hosta — trafia do paska akcji obok „Wyjdź"
@@ -503,35 +434,7 @@ export class LobbyUI {
     );
     this.waiting.append(panel);
 
-    // --- nakładka „jak grać" (onboarding, parytet z menu.ts SP) ---
-    this.help = el('div', 'lobby-help');
-    const helpPanel = el('div', 'lobby-help-panel');
-    const hTitle = el('div', 'lobby-title');
-    this.track(hTitle, 'help.title');
-    // BEZ podtytułu z nazwą samolotu — sterowanie jest OGÓLNE (te same klawisze dla wszystkich
-    // maszyn); nazwa „Spitfire Mk IIa" sugerowała błędnie, że klawiszologia dotyczy tylko jego (zgł. usera).
-    const helpTable = el('table', 'lobby-help-table');
-    for (const [actionKey, keysKey] of ONLINE_CONTROL_ROWS) {
-      const tr = document.createElement('tr');
-      const actionCell = el('td', 'lobby-help-action');
-      this.track(actionCell, actionKey);
-      const keysCell = el('td', 'lobby-help-keys');
-      this.track(keysCell, keysKey);
-      tr.append(actionCell, keysCell);
-      helpTable.append(tr);
-    }
-    const goal = el('div', 'lobby-help-goal');
-    const zoneMin = Math.round(ZONE_CAPTURE_SECONDS / 60);
-    this.langUpdaters.push(() => {
-      goal.textContent = t('help.goal', { min: zoneMin });
-    });
-    goal.textContent = t('help.goal', { min: zoneMin });
-    const helpClose = button('', 'lobby-btn lobby-btn-primary', () => this.hideHelp());
-    this.track(helpClose, 'help.start');
-    helpPanel.append(hTitle, helpTable, goal, helpClose);
-    this.help.append(helpPanel);
-
-    this.root.append(this.entry, this.waiting, this.help);
+    this.root.append(this.entry, this.waiting);
     document.body.appendChild(this.root);
     // odśwież całe UI klienta przy przełączeniu języka (dynamiczne teksty i tak wołają t() na bieżąco)
     onLangChange(() => this.applyStaticTexts());
@@ -539,28 +442,10 @@ export class LobbyUI {
     this.hide();
   }
 
-  get nick(): string {
-    return sanitizeNick(this.nickInput.value);
-  }
-
-  private beforeAction(): void {
-    saveNick(this.nickInput.value);
-    this.clearError();
-  }
-
   showEntry(): void {
     this.root.classList.add('show');
     this.entry.classList.add('show');
     this.waiting.classList.remove('show');
-  }
-
-  /** Nakładka sterowania/celu — wyłącznie pod przyciskiem „Jak grać" (bez auto-pokazu). */
-  showHelp(): void {
-    this.help.classList.add('show');
-  }
-
-  private hideHelp(): void {
-    this.help.classList.remove('show');
   }
 
   /**
@@ -601,6 +486,9 @@ export class LobbyUI {
     this.root.classList.add('show');
     this.waiting.classList.add('show');
     this.entry.classList.remove('show');
+    // te same ustawienia zmienia się też w menu
+    this.offscreenArrowsCheckbox.checked = loadOffscreenArrows();
+    this.qualitySelect.value = loadGraphicsQuality();
     this.updateWaiting(view);
   }
 
@@ -915,42 +803,6 @@ export class LobbyUI {
     this.root.classList.remove('show');
     this.entry.classList.remove('show');
     this.waiting.classList.remove('show');
-    this.help.classList.remove('show');
-  }
-}
-
-function loadNick(): string {
-  try {
-    return localStorage.getItem(NICK_STORAGE_KEY) || DEFAULT_NICK;
-  } catch {
-    return DEFAULT_NICK;
-  }
-}
-
-function saveNick(raw: string): void {
-  try {
-    localStorage.setItem(NICK_STORAGE_KEY, sanitizeNick(raw));
-  } catch {
-    /* localStorage niedostępny (tryb prywatny) — pomiń */
-  }
-}
-
-/** Odczyt osobistego przełącznika strzałek off-screen (pomoc dla początkujących). Domyślnie FALSE —
- *  funkcja ma być domyślnie wyłączona (życzenie usera 2026-07-18). Eksport: `online-main` czyta wartość
- *  startową do pętli renderu (przełącznik żyje po stronie klienta, bez protokołu). */
-export function loadOffscreenArrows(): boolean {
-  try {
-    return localStorage.getItem(OFFSCREEN_ARROWS_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function saveOffscreenArrows(enabled: boolean): void {
-  try {
-    localStorage.setItem(OFFSCREEN_ARROWS_STORAGE_KEY, enabled ? '1' : '0');
-  } catch {
-    /* localStorage niedostępny (tryb prywatny) — pomiń */
   }
 }
 
@@ -966,43 +818,6 @@ function button(label: string, className: string, onClick: () => void): HTMLButt
   b.textContent = label;
   b.addEventListener('click', onClick);
   return b;
-}
-
-/**
- * Atrybucja modelu 3D na ekranie wejściowym lobby. CC-BY 4.0 wymaga widocznego uznania
- * autorstwa w KAŻDYM wydaniu używającym assetu — publiczny deploy online ładuje ten sam GLB
- * co SP (plane-mesh.ts), więc kredyt jest wymagany licencją (parytet z modelAttribution() w
- * menu.ts). Tekst przez textContent + kontrolowany link (bez innerHTML — bezpieczeństwo).
- */
-function fillAttribution(wrap: HTMLDivElement): void {
-  wrap.replaceChildren();
-  const link = (label: string, href: string): HTMLAnchorElement => {
-    const a = document.createElement('a');
-    a.textContent = label;
-    a.href = href;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    return a;
-  };
-  // CC-BY 4.0 wymaga widocznego uznania autorstwa KAŻDEGO użytego modelu (publiczny deploy
-  // ładuje wszystkie GLB — Spitfire, Bf 109 i Zero); CC-BY audio analogicznie (freesound,
-  // pełne formuły w assets/LICENSES.md). Lokalizujemy tylko SPÓJNIKI — nazwy własne, autorzy,
-  // identyfikatory licencji zostają (wymóg CC).
-  wrap.append(document.createTextNode(t('attr.models')));
-  wrap.append(link('barking_dogo', 'https://sketchfab.com/barking_dogo'));
-  wrap.append(document.createTextNode('; „Messerschmitt BF 109" — '));
-  wrap.append(link('Jankenstein', 'https://sketchfab.com/Jankenstein'));
-  wrap.append(document.createTextNode('; „Mitsubishi A6M2 ZERO - zeke" — '));
-  wrap.append(link('Savinien B.', 'https://sketchfab.com/SavinienBerault'));
-  wrap.append(document.createTextNode(t('attr.license')));
-  wrap.append(link('stereostereo', 'https://freesound.org/people/stereostereo/'));
-  wrap.append(document.createTextNode(', '));
-  wrap.append(link('Fight2FlyPhoto', 'https://freesound.org/people/Fight2FlyPhoto/'));
-  wrap.append(document.createTextNode(', '));
-  wrap.append(link('juskiddink', 'https://freesound.org/people/juskiddink/'));
-  wrap.append(document.createTextNode(t('attr.horizon')));
-  wrap.append(link('Flappiefh', 'https://commons.wikimedia.org/wiki/File:Sperry_F3_artificial_horizon.svg'));
-  wrap.append(document.createTextNode(t('attr.modified')));
 }
 
 function selectEl(
@@ -1043,7 +858,7 @@ const LOBBY_CSS = `
 .lobby-screen.show { display: flex; }
 /* tłem jest scena menu (menu-scene.ts): ekrany stoją z lewej, a mysz poza kontrolkami obraca kamerę */
 .lobby-root, .lobby-screen { pointer-events: none; }
-.lobby-screen > *, .lobby-help { pointer-events: auto; }
+.lobby-screen > * { pointer-events: auto; }
 .lobby-screen { right: auto; width: 50vw; min-width: 640px; }
 .lobby-entry { background: linear-gradient(90deg, rgba(7,13,21,0.8), rgba(7,13,21,0.7) 60%, transparent); }
 .lobby-waiting {
@@ -1080,11 +895,6 @@ const LOBBY_CSS = `
 .lobby-btn-primary { background: #c8581f; border-color: #e2772f; color: #fff; }
 .lobby-btn-primary:hover { background: #db6322; }
 .lobby-btn-small { min-width: auto; padding: 8px 14px; font-size: 13px; }
-/* przełącznik języka (PL/EN): dwa małe przyciski obok siebie, aktywny podświetlony (akcent primary) */
-.lobby-lang-btns { display: inline-flex; gap: 6px; }
-.lobby-lang-btn { min-width: 46px; padding: 8px 12px; font-weight: 700; }
-.lobby-lang-btn.is-active { background: #c8581f; border-color: #e2772f; color: #fff; }
-.lobby-lang-btn.is-active:hover { background: #db6322; }
 .lobby-error { color: #ff8a6a; min-height: 20px; text-align: center; max-width: 460px; }
 .lobby-error.show { margin: 2px 0; }
 /* ramka auto-wykrytej otwartej gry — widoczna tylko, gdy jest do czego dołączyć (.show) */
@@ -1213,21 +1023,4 @@ const LOBBY_CSS = `
 .lobby-chat-system { color: #7fae7f; font-style: italic; }
 .lobby-chat-row { width: 100%; max-width: 380px; gap: 8px; }
 .lobby-chat-input { flex: 1; min-width: 0; }
-.lobby-attribution { margin-top: 16px; font: 11px/1.4 monospace; color: #5f7488; max-width: 34em; text-align: center; }
-.lobby-attribution a { color: #6a93b8; }
-.lobby-help {
-  position: absolute; inset: 0; z-index: 2; display: none;
-  align-items: center; justify-content: center; padding: 24px; box-sizing: border-box;
-  background: rgba(4,8,14,0.82);
-}
-.lobby-help.show { display: flex; }
-.lobby-help-panel {
-  display: flex; flex-direction: column; align-items: center; gap: 8px;
-  padding: 26px 34px; border-radius: 12px; max-width: 90vw; max-height: 90vh; overflow-y: auto;
-  background: rgba(8,16,26,0.96); border: 1px solid #2a3f54; box-shadow: 0 10px 40px rgba(0,0,0,0.6);
-}
-.lobby-help-table { border-collapse: collapse; font: 14px monospace; color: #cde; margin: 8px 0; }
-.lobby-help-action { text-align: right; padding: 4px 16px; color: #9ab; }
-.lobby-help-keys { text-align: left; padding: 4px 16px; color: #eaf3ff; font-weight: 600; }
-.lobby-help-goal { font: 12px/1.5 monospace; color: #9ab; margin: 12px 0 4px; max-width: 34em; text-align: center; }
 `;

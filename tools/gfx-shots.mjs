@@ -169,7 +169,11 @@ async function screenshot(page, file) {
   writeFileSync(join(outDir, file), Buffer.from(data, 'base64'));
 }
 
-/** Wczytuje grę od nowa i czeka na ekran wejściowy. */
+/** Klika pozycję menu (`data-item` z menu-ui.ts). */
+const clickItem = (page, id) =>
+  page.evaluate((item) => document.querySelector(`.menu [data-item="${item}"]`).click(), id);
+
+/** Wczytuje grę od nowa i przechodzi przez ekran tytułowy do menu głównego. */
 async function openLobby(page) {
   // czysty zapis przeglądarki PRZED wczytaniem strony: stary token wznowiłby poprzedni mecz
   const origin = `http://localhost:${CLIENT_PORT}`;
@@ -183,9 +187,10 @@ async function openLobby(page) {
     );
     if (broken) throw new Error(broken);
     return page.evaluate(
-      () => !!document.querySelector('.lobby-entry.show') && !!window.__acDebug?.gfx,
+      () => !!document.querySelector('.menu.show') && !!window.__acDebug?.gfx,
     );
   });
+  await page.evaluate(() => document.fonts.ready.then(() => window.dispatchEvent(new Event('pointerdown'))));
   await sleep(300);
 }
 
@@ -209,11 +214,7 @@ const hideUi = (page) =>
 /** Mecz FFA danym samolotem z `bots` łatwymi botami; czeka na modele i las. */
 async function startMatch(page, plane, bots) {
   await openLobby(page);
-  await page.evaluate(() =>
-    [...document.querySelectorAll('.lobby-entry > .lobby-btn')]
-      .find((b) => /załóż/i.test(b.textContent))
-      .click(),
-  );
+  await clickItem(page, 'solo');
   await until('poczekalnia', () =>
     page.evaluate(() => !!document.querySelector('.lobby-waiting.show .lobby-plane-card')),
   );
@@ -247,10 +248,15 @@ async function startMatch(page, plane, bots) {
 
 /**
  * Ujęcia menu (docs/menu-v2.md, M5): `view` = ujęcie z menu-camera.ts, `turn` = obrót i pochylenie [°], `zoom` = ząbki
- * kółka, `ui` = z ekranem wejściowym.
+ * kółka, `ui` = ekran menu (MenuScreen) widoczny na zrzucie; bez niego sama scena.
  */
 const MENU_SHOTS = {
-  menuekran: { view: 'main', ui: true },
+  ekrantytul: { view: 'main', ui: 'title' },
+  ekranglowny: { view: 'main', ui: 'main' },
+  ekransamoloty: { view: 'planes', ui: 'planes' },
+  ekranustawienia: { view: 'main', ui: 'settings' },
+  ekransterowanie: { view: 'main', ui: 'controls' },
+  ekranautorzy: { view: 'main', ui: 'credits' },
   menu: { view: 'main' },
   menusamoloty: { view: 'planes' },
   menublisko: { view: 'main', zoom: -20 },
@@ -262,6 +268,7 @@ const MENU_SHOTS = {
 
 /** Ustawia samolot i kamerę menu bez wolnego ruchu. */
 async function applyMenuShot(page, plane, shot) {
+  if (shot.ui) await page.evaluate((s, p) => window.__acDebug.gfx.menuUi(s, p), shot.ui, plane);
   await page.evaluate((type) => window.__acDebug.gfx.menu.show(type), plane);
   await until(`samolot ${plane} w menu`, () =>
     page.evaluate((type) => window.__acDebug.gfx.menu.shown === type, plane),
@@ -903,7 +910,7 @@ try {
     await until('las', () => page.evaluate(forestPlanted), 60_000);
     await sleep(1000); // tekstury terenu i wody
     // najpierw ujęcia z ekranem: `hideUi` działa do końca strony
-    menuNames.sort((a, b) => (MENU_SHOTS[b].ui ?? 0) - (MENU_SHOTS[a].ui ?? 0));
+    menuNames.sort((a, b) => Number(!!MENU_SHOTS[b].ui) - Number(!!MENU_SHOTS[a].ui));
     let uiShown = true;
     for (const name of menuNames) {
       const shot = MENU_SHOTS[name];

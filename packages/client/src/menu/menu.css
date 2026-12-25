@@ -1,0 +1,400 @@
+/* Menu gry (docs/menu-v2.md §4): tekst wprost na scenie, bez kart i ramek. Wymiary w rem, a rem w index.html
+   zależy od okna, więc układ jest ten sam od 1280×720 do 4K. Bez backdrop-filter: na zintegrowanej grafice kosztuje. */
+
+@font-face {
+  font-family: 'League Gothic';
+  src: url('/fonts/league-gothic-latin-ext.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0;
+}
+@font-face {
+  font-family: 'League Gothic';
+  src: url('/fonts/league-gothic-latin.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122;
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 400;
+  src: url('/fonts/barlow-semi-condensed-latin-ext-400.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0;
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 400;
+  src: url('/fonts/barlow-semi-condensed-latin-400.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122;
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 600;
+  src: url('/fonts/barlow-semi-condensed-latin-ext-600.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0;
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 600;
+  src: url('/fonts/barlow-semi-condensed-latin-600.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122;
+}
+
+.menu {
+  --ink: #12140f;
+  --paper: #ece3cd;
+  --dim: #b9b09a;
+  --display: 'League Gothic', 'Arial Narrow', Impact, sans-serif;
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: none;
+  color: var(--paper);
+  font: 400 1.35rem/1.4 'Barlow Semi Condensed', 'Arial Narrow', Arial, sans-serif;
+  /* mysz poza kontrolkami obraca kamerę sceny */
+  pointer-events: none;
+  user-select: none;
+  --shade: 72rem;
+  /* stopnie jak w funkcji wygładzonej: przy dwóch na gładkim niebie widać krawędź */
+  background:
+    linear-gradient(0deg, rgb(18 20 15 / 0.85), rgb(18 20 15 / 0.4) 7rem, rgb(18 20 15 / 0) 17rem),
+    linear-gradient(
+      90deg,
+      rgb(18 20 15 / 0.86),
+      rgb(18 20 15 / 0.82) calc(0.25 * var(--shade)),
+      rgb(18 20 15 / 0.68) calc(0.45 * var(--shade)),
+      rgb(18 20 15 / 0.4) calc(0.65 * var(--shade)),
+      rgb(18 20 15 / 0.14) calc(0.83 * var(--shade)),
+      rgb(18 20 15 / 0.03) calc(0.94 * var(--shade)),
+      rgb(18 20 15 / 0) var(--shade)
+    );
+}
+.menu.show {
+  display: block;
+}
+.menu[data-screen='title'] {
+  background: linear-gradient(0deg, rgb(18 20 15 / 0.85), rgb(18 20 15 / 0) 30rem);
+}
+.menu[data-screen='credits'] {
+  --shade: 100rem;
+}
+.menu :is(h1, h2, h3, p, dl, dd) {
+  margin: 0;
+}
+.menu :is(button, a, input, .menu-row, .menu-tabs, .menu-credit) {
+  pointer-events: auto;
+  outline: none;
+}
+.menu button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.menu-body {
+  position: absolute;
+  top: 4.5rem;
+  left: 5.5rem;
+  width: 45rem;
+}
+.menu-enter {
+  animation: menu-enter 0.18s ease-out;
+}
+@keyframes menu-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-1rem);
+  }
+}
+
+.menu-wordmark,
+.menu-heading,
+.menu-action {
+  font-family: var(--display);
+  font-weight: 400;
+  text-transform: uppercase;
+}
+.menu-wordmark {
+  font-size: 9.5rem;
+  line-height: 0.9;
+  letter-spacing: 0.01em;
+}
+.menu-heading {
+  margin-bottom: 1.6rem !important;
+  font-size: 5rem;
+  line-height: 1;
+}
+
+/* --- tytuł --- */
+.menu[data-screen='title'] .menu-body {
+  top: auto;
+  bottom: 5rem;
+  width: auto;
+}
+.menu[data-screen='title'] .menu-wordmark {
+  font-size: 17rem;
+}
+.menu-press {
+  margin-top: 1.2rem !important;
+  font-size: 1.9rem;
+  animation: menu-press 2.4s ease-in-out infinite;
+}
+@keyframes menu-press {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* --- menu główne --- */
+.menu-list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 25rem;
+  margin-top: 3rem;
+}
+.menu .menu-action {
+  padding: 0.35rem 1rem 0.25rem;
+  margin-left: -1rem;
+  font: 400 3.1rem/1.1 var(--display);
+  letter-spacing: 0.02em;
+  text-align: left;
+}
+.menu .is-selected {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* --- wiersze ustawień --- */
+.menu-rows {
+  width: 41rem;
+}
+.menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.6rem;
+  padding: 0 0.6rem 0 1rem;
+  margin-left: -1rem;
+  font-size: 1.55rem;
+}
+.menu-picker {
+  display: flex;
+  align-items: center;
+  width: 17rem;
+  font-weight: 600;
+}
+.menu-value {
+  flex: 1;
+  text-align: center;
+}
+.menu .menu-step {
+  display: grid;
+  place-items: center;
+  width: 2.8rem;
+  height: 3rem;
+}
+.menu-step:hover {
+  opacity: 0.6;
+}
+.menu-input {
+  box-sizing: border-box;
+  width: 17rem;
+  padding: 0.2rem 0.5rem;
+  border: 0;
+  border-bottom: 2px solid var(--dim);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  user-select: text;
+}
+.is-selected .menu-input {
+  border-color: var(--ink);
+}
+
+.menu-arrow {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.75em;
+  background: currentcolor;
+}
+.menu-arrow-left {
+  clip-path: polygon(100% 0, 100% 100%, 0 50%);
+}
+.menu-arrow-right {
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.menu-arrow-up,
+.menu-arrow-down {
+  width: 0.75em;
+  height: 0.6em;
+}
+.menu-arrow-up {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.menu-arrow-down {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.menu-arrow + .menu-arrow {
+  margin-left: 0.3em;
+}
+
+/* --- samoloty --- */
+.menu-tabs {
+  display: flex;
+  align-items: center;
+  margin-left: -2.8rem;
+}
+/* pozycja jest jedna, więc zaznaczenie widać na samej zakładce */
+.menu .menu-tabs.is-selected {
+  background: none;
+  color: inherit;
+}
+.menu .menu-tab {
+  padding: 0.3rem 1.2rem 0.2rem;
+  color: var(--dim);
+  font: 400 2.5rem/1.1 var(--display);
+}
+.menu .menu-tab:hover {
+  color: var(--paper);
+}
+.menu .menu-tab.is-current {
+  background: var(--paper);
+  color: var(--ink);
+}
+.menu-plane-name {
+  margin-top: 1.8rem !important;
+  font: 400 3.2rem/1.1 var(--display);
+}
+.menu-facts {
+  display: grid;
+  grid-template-columns: 13rem 1fr;
+  row-gap: 0.55rem;
+  width: 38rem;
+  margin: 1rem 0 1.5rem !important;
+}
+.menu-facts dt {
+  color: var(--dim);
+}
+.menu-facts dd {
+  display: flex;
+  align-items: center;
+}
+.menu-bar-track {
+  width: 15rem;
+  height: 0.55rem;
+  background: rgb(236 227 205 / 0.2);
+}
+.menu-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--paper);
+}
+.menu-fact-value {
+  margin-left: 1.2rem;
+}
+.menu-fact-value,
+.menu-weapons {
+  font-weight: 600;
+}
+.menu-text {
+  width: 34rem;
+}
+
+/* --- sterowanie i autorzy --- */
+.menu-controls {
+  display: grid;
+  grid-template-columns: 17rem 1fr;
+  row-gap: 0.32rem;
+}
+.menu-controls dt {
+  color: var(--dim);
+}
+.menu-controls dd {
+  font-weight: 600;
+}
+.menu-note {
+  width: 40rem;
+  margin-top: 1.3rem !important;
+}
+.menu-credits {
+  width: 50rem;
+}
+.menu-credit {
+  display: grid;
+  grid-template-columns: 11.5rem 1fr 7.5rem;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 1rem;
+  margin-left: -1rem;
+}
+.menu-credit a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+.menu-credit a:hover {
+  text-decoration: underline;
+}
+.menu-credit-what {
+  color: var(--dim);
+}
+.menu-credit.is-selected .menu-credit-what {
+  color: inherit;
+}
+.menu-credits ~ .menu-note + .menu-note {
+  margin-top: 0.4rem !important;
+}
+
+/* --- dolny pasek --- */
+.menu-notice {
+  position: absolute;
+  bottom: 5rem;
+  left: 5.5rem;
+  font-weight: 600;
+}
+.menu-bar {
+  position: absolute;
+  right: 5.5rem;
+  bottom: 1.6rem;
+  left: 5.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 1.2rem;
+}
+.menu-hints {
+  display: flex;
+  gap: 2rem;
+}
+.menu-hint kbd {
+  margin-right: 0.55rem;
+  color: var(--paper);
+  font: inherit;
+  font-weight: 600;
+}
+.menu-hint,
+.menu-status {
+  color: var(--dim);
+}
+.menu button.menu-hint {
+  color: var(--dim);
+}
+.menu button.menu-hint:hover {
+  color: var(--paper);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-enter,
+  .menu-press {
+    animation: none;
+  }
+}

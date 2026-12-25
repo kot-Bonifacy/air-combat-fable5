@@ -58,6 +58,7 @@ import { Debris } from './debris';
 import { EffectSprites, loadEffectAtlas } from './effect-sprites';
 import { Explosions } from './explosion';
 import { OrbitCamera } from './orbit-camera';
+import { Fullscreen } from './fullscreen';
 import { GreyoutOverlay } from './greyout-overlay';
 import { Hud, hudRow, fpsHudLine } from './hud';
 import { getLang, onLangChange, t, type MessageKey } from './i18n';
@@ -67,7 +68,7 @@ import { NetClient, defaultServerUrl } from './net/net-client';
 import { SnapshotInterpolator, createInterpolatedState } from './net/interpolation';
 import { NetDebugOverlay } from './net/net-debug-overlay';
 import { Predictor } from './net/prediction';
-import { LobbyUI, difficultyLabelOf, loadOffscreenArrows, type WaitingView } from './net/lobby-ui';
+import { LobbyUI, difficultyLabelOf, type WaitingView } from './net/lobby-ui';
 import { ResultsOverlay, ScoreboardOverlay, type StandingExtra } from './net/match-ui';
 import type { NetConditionsPanel } from './net/net-conditions-panel';
 import { RosterOverlay, type RosterRow } from './roster-overlay';
@@ -89,12 +90,30 @@ import { LoadFactorEstimate, vaporStrength, WingVapor } from './wing-vapor';
 import { DamageHud, criticalZoneLabel } from './damage-hud';
 import { plantForest } from './forest-layout';
 import { fixReversedDepthSort } from './depth-sort';
-import { loadGraphicsQuality, pixelRatioFor, QUALITY_PRESETS } from './graphics-quality';
+import {
+  loadGraphicsQuality,
+  pixelRatioFor,
+  QUALITY_PRESETS,
+  saveGraphicsQuality,
+  type GraphicsQuality,
+} from './graphics-quality';
 import { createSkyEnvironment, createWorld } from './world';
 import { Gunfire, type Shooter } from './gunfire';
 import { buildEmplacements, type EmplacementView } from './emplacement-mesh';
 import { addGroundObjects } from './ground-objects';
 import { createMenuScene, type MenuScene } from './menu-scene';
+import { MenuUI } from './menu/menu-ui';
+import type { MenuScreen } from './menu/menu-nav';
+import {
+  loadFullscreen,
+  loadNick,
+  loadOffscreenArrows,
+  loadPlane,
+  saveFullscreen,
+  saveNick,
+  saveOffscreenArrows,
+  savePlane,
+} from './player-settings';
 import { AudioManager } from './audio/audio-manager';
 import type { EngineVoice, GunVoice, WindVoice } from './audio/voices';
 
@@ -307,9 +326,9 @@ void audio.load();
 const unlockAudio = (): void => audio.unlock();
 window.addEventListener('pointerdown', unlockAudio);
 window.addEventListener('keydown', unlockAudio);
-// delikatny klik UI przy przyciskach lobby (faza 21 „dźwięki UI lobby") — generycznie, bez edycji lobby-ui
+// delikatny klik przy przyciskach starego lobby; menu (`menu-ui.ts`) klika samo
 window.addEventListener('pointerdown', (e) => {
-  if (phase === 'lobby' && e.target instanceof HTMLButtonElement) audio.uiClick();
+  if (phase === 'lobby' && !menu.visible && e.target instanceof HTMLButtonElement) audio.uiClick();
 });
 // Pętle silnika/broni per encja (cleanup przy śmierci/usunięciu — pułapka: wiszące źródła = wyciek);
 // świst+buffet (proceduralne) tworzony leniwie po załadowaniu sampli/odblokowaniu kontekstu.
@@ -490,6 +509,7 @@ window.addEventListener('blur', () => {
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || phase !== 'playing' || isEditingText()) return;
   e.preventDefault();
+  if (e.repeat) return; // przytrzymany Esc zamyka pełny ekran, a menu ma zostać otwarte
   togglePauseMenu();
 });
 
@@ -501,12 +521,20 @@ function togglePauseMenu(): void {
     pauseMenuOpen = false;
     pauseMenu.hide();
     updateMouseAimEnabled();
-  } else {
-    pauseMenuOpen = true;
-    pauseMenu.show(otherHumansPresent());
-    mouseAim.enabled = false;
-    if (document.pointerLockElement) document.exitPointerLock();
-  }
+  } else openPauseMenu();
+}
+
+function openPauseMenu(): void {
+  pauseMenuOpen = true;
+  pauseMenu.show(otherHumansPresent());
+  mouseAim.enabled = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+/** Zmiana pełnego ekranu; `lost` = zamknęła go przeglądarka (Esc w Firefoksie), a nie gra. */
+function onFullscreenChange(lost: boolean): void {
+  menu.refresh();
+  if (lost && phase === 'playing' && !pauseMenuOpen && !matchResultsShown) openPauseMenu();
 }
 
 /** Czy w pokoju jest co najmniej JEDEN inny człowiek (poza nami) — decyduje o trybie zakończenia:
@@ -778,6 +806,8 @@ if (import.meta.env.DEV) {
       /** Funkcja ustawiająca kadr co klatkę (nadpisuje kamerę i pozy); null oddaje kamerę grze. */
       direct: (fn: (() => void) | null) => void;
       menu: MenuScene;
+      /** Otwiera ekran menu z wybranym samolotem. */
+      menuUi: (screen: MenuScreen, plane: PlaneType) => void;
       localModel: () => PlaneModel | null;
       emplacements: readonly EmplacementView[];
       aaVolley: (index: number, dir: Vector3) => void;
@@ -914,6 +944,10 @@ if (import.meta.env.DEV) {
         gfxDirector = fn;
       },
       menu: menuScene,
+      menuUi: (screen, plane) => {
+        savePlane(plane);
+        menu.open(screen);
+      },
       localModel: () => meshes.get(net?.localPlayerId ?? -1) ?? null,
       emplacements,
       aaVolley: (index, dir) => spawnAaVolley(index, 1, 6, dir),
@@ -1234,6 +1268,7 @@ function clearEffects(): void {
 /** Scena menu pod ekranami lobby. Wołać po ustawieniu `phase`. */
 function openMenuScene(): void {
   clearEffects(); // poza meczem czas efektów stoi, więc dym wisiałby nad lotniskiem
+  menuScene.show(loadPlane());
   menuScene.enter();
   chaseCamera.enabled = false;
   document.body.classList.add('in-menu');
@@ -1514,6 +1549,7 @@ function localizeLobbyError(code: string, serverMessage: string): string {
 /** Ustawia teksty statycznych elementów z index.html (ekran ładowania, błąd WebGL) wg języka.
  *  Wołane raz przy starcie i przy każdej zmianie języka (elementy nie są przebudowywane). */
 function applyStaticDomTexts(): void {
+  document.documentElement.lang = getLang();
   const loadingStatus = document.getElementById('loading-status');
   // ustawiamy tylko, gdy nadal wisi domyślny „łączenie" (nie nadpisuj postępu ładowania modeli)
   if (loadingStatus && modelsTotal === 0) loadingStatus.textContent = t('loading.connecting');
@@ -1614,18 +1650,114 @@ function deathLabel(cause: KillCause | null, module: string | null = null): stri
   return showModule ? t('death.withModule', { base, module }) : base;
 }
 
+// --- menu (docs/menu-v2.md, M6) ---
+const fullscreen = new Fullscreen(loadFullscreen(), onFullscreenChange);
+
+function setGraphicsQuality(quality: GraphicsQuality): void {
+  graphicsQuality = quality;
+  world.setQuality(QUALITY_PRESETS[quality]);
+  explosions.density = QUALITY_PRESETS[quality].effectDensity;
+  resize();
+}
+
+function setOffscreenArrows(enabled: boolean): void {
+  showOffscreenArrows = enabled;
+  net?.setOffscreenArrows(enabled); // rozgłoś do pokoju → tabela wyników pokazuje, kto lata z pomocą
+}
+
+/** Nowy pokój: serwer wykonuje wiadomości po kolei, więc samolot z menu jest wybrany, zanim widać poczekalnię. */
+function createRoom(): void {
+  // domyślnie FFA (życzenie usera 2026-07-12); tryb, boty i samolot host zmienia w poczekalni
+  withConnection((c) => {
+    c.createRoom(0, undefined, 'ffa');
+    c.selectPlane(loadPlane());
+  });
+}
+
+const menu = new MenuUI({
+  onSolo: createRoom,
+  onMultiplayer: () => {
+    menu.hide();
+    lobby.showEntry();
+  },
+  onScreen: (screen) => {
+    menuScene.setView(screen === 'planes' ? 'planes' : 'main');
+    menuScene.show(loadPlane());
+  },
+  onClick: () => audio.uiClick(),
+  get nick() {
+    return loadNick();
+  },
+  set nick(raw) {
+    saveNick(raw);
+  },
+  get plane() {
+    return loadPlane();
+  },
+  set plane(type) {
+    savePlane(type);
+    menuScene.show(type);
+  },
+  get quality() {
+    return graphicsQuality;
+  },
+  set quality(quality) {
+    saveGraphicsQuality(quality);
+    setGraphicsQuality(quality);
+  },
+  get offscreenArrows() {
+    return showOffscreenArrows;
+  },
+  set offscreenArrows(enabled) {
+    saveOffscreenArrows(enabled);
+    setOffscreenArrows(enabled);
+  },
+  get fullscreen() {
+    return fullscreen.active;
+  },
+  set fullscreen(on) {
+    saveFullscreen(on);
+    fullscreen.set(on);
+  },
+  get volume() {
+    return audio.isMuted ? 0 : audio.masterVolume;
+  },
+  set volume(v) {
+    audio.setVolume(v);
+  },
+});
+
+/** Stan połączenia na dolnym pasku menu. Ping mierzy odpytywanie listy pokoi. */
+function updateMenuStatus(): void {
+  if (!menu.visible) return;
+  const parts = [loadNick()];
+  if (!net || net.status === 'error' || net.status === 'closed') parts.push(t('menu.offline'));
+  else if (net.status !== 'connected') parts.push(t('menu.connecting'));
+  else parts.push(t('menu.connected'), ...(net.rttMs > 0 ? [t('menu.ping', { ms: net.rttMs })] : []));
+  menu.setStatus(parts.join('  ·  '));
+}
+
 // --- lobby UI + sieć ---
 const lobby = new LobbyUI({
-  // „Załóż własną grę": pokój domyślnie FFA (życzenie usera 2026-07-12 — FFA jest popularniejszy) —
-  // host i tak może zmienić tryb/boty/poziom/samolot w poczekalni (jeden prosty ekran wejściowy)
-  onCreateRoom: () => withConnection((c) => c.createRoom(0, undefined, 'ffa')),
-  onJoinRoom: (code) => withConnection((c) => c.joinRoom(code)),
+  onBack: () => {
+    lobby.hide();
+    menu.open('main');
+  },
+  onCreateRoom: createRoom,
+  onJoinRoom: (code) =>
+    withConnection((c) => {
+      c.joinRoom(code);
+      c.selectPlane(loadPlane());
+    }),
   onStartMatch: () => net?.startMatch(),
   onLeaveRoom: () => {
     net?.leaveRoom();
-    enterLobby();
+    enterMenu();
   },
-  onSelectPlane: (plane) => net?.selectPlane(plane), // faza 19b: wybór samolotu w poczekalni
+  onSelectPlane: (plane) => {
+    savePlane(plane);
+    net?.selectPlane(plane);
+  },
   onSelectTeam: (team) => net?.selectTeam(team), // wybór drużyny (rozdzielenie drużyna↔samolot 2026-06-25)
   onSetReady: (ready) => net?.setReady(ready), // gotowość do startu (system „Gotów" 2026-06-26)
   onUpdateRoom: (opts) => net?.updateRoom(opts), // host: zmiana trybu/botów/poziomu w poczekalni
@@ -1633,16 +1765,8 @@ const lobby = new LobbyUI({
   onRemoveBot: (botId) => net?.removeBot(botId), // host: usuń bota ze slotu
   onEditBot: (botId, opts) => net?.editBot(botId, opts), // host: przenieś bota / zmień jego poziom
   onSendChat: (text) => net?.sendChat(text), // czat poczekalni
-  onToggleOffscreenArrows: (enabled) => {
-    showOffscreenArrows = enabled;
-    net?.setOffscreenArrows(enabled); // rozgłoś do pokoju → tabela wyników pokazuje, kto lata z pomocą
-  }, // osobista pomoc HUD (per gracz, localStorage) — strzałki off-screen do innych samolotów
-  onSelectQuality: (quality) => {
-    graphicsQuality = quality;
-    world.setQuality(QUALITY_PRESETS[quality]);
-    explosions.density = QUALITY_PRESETS[quality].effectDensity;
-    resize();
-  },
+  onToggleOffscreenArrows: setOffscreenArrows,
+  onSelectQuality: setGraphicsQuality,
 });
 
 // --- nakładki pętli meczu (faza 13): scoreboard (Tab) + ekran wyników z rewanżem ---
@@ -1651,7 +1775,7 @@ const results = new ResultsOverlay({
   onReturnToWaiting: () => returnToWaitingFromResults(), // każdy zamyka tabelę SAM → poczekalnia
   onLeave: () => {
     net?.leaveRoom();
-    enterLobby();
+    enterMenu();
   },
 });
 
@@ -1663,7 +1787,7 @@ const results = new ResultsOverlay({
  */
 function returnToWaitingFromResults(): void {
   if (!roomView) {
-    enterLobby();
+    enterMenu();
     return;
   }
   net?.returnToWaiting();
@@ -1733,7 +1857,9 @@ const pauseMenu = new PauseMenu(
 // suwak głośności + wycisz w menu pauzy (faza 21); klawisz M przełącza mute w dowolnym momencie
 pauseMenu.mount(audio.createSettingsPanel());
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyM' && !isEditingText()) audio.toggleMute();
+  if (e.code !== 'KeyM' || isEditingText()) return;
+  audio.toggleMute();
+  menu.refresh();
 });
 
 /** Wejście w stan śmierci gracza. `flyableWreck` = true dla zestrzelenia/kolizji (steruje spadającym
@@ -1846,9 +1972,13 @@ function saveToken(token: string): void {
 
 /** Tworzy NetClient z bieżącym nickiem (lub używa istniejącego) i wykonuje akcję po welcome. */
 function withConnection(action: (c: NetClient) => void): void {
-  const nick = lobby.nick;
+  const nick = loadNick();
   if (net && net.status === 'connected' && connectedNick === nick) {
     action(net);
+    return;
+  }
+  if (net && connectedNick === nick && (net.status === 'connecting' || net.status === 'handshaking')) {
+    pendingAction = action;
     return;
   }
   // nick się zmienił lub brak połączenia → (re)połącz z aktualnym nickiem
@@ -1870,11 +2000,10 @@ function createNet(nick: string, token: string | null): NetClient {
     // nadpisujemy zapisanego tokenu: udany resume zwraca ten sam token (więc zapis zbędny), a gdyby
     // serwer wyjątkowo zepchnął nas do lobby ze ŚWIEŻYM tokenem, zapisanie go „zatrułoby" kolejne
     // próby (token lobby nie wskazuje już slotu w pokoju) → pętla wznawiania.
-    if (!attemptingResume) {
-      saveToken(msg.sessionToken);
-      enterLobby();
-      c.requestRoomList();
-    }
+    if (!attemptingResume) saveToken(msg.sessionToken);
+    // inny token niż wysłany = serwer nie znalazł naszego slotu; po zerwaniu w trakcie meczu ponowi watchdog
+    else if (!reconnecting && msg.sessionToken !== token && !menu.visible) enterMenu('title');
+    if (!roomView) c.requestRoomList();
     attemptingResume = false;
     const queued = pendingAction;
     pendingAction = null;
@@ -1940,7 +2069,11 @@ function createNet(nick: string, token: string | null): NetClient {
     scoreboard.hide();
     results.hide();
   };
-  c.onLobbyError = (code, message) => lobby.setError(localizeLobbyError(code, message));
+  c.onLobbyError = (code, message) => {
+    const text = localizeLobbyError(code, message);
+    if (menu.visible) menu.showNotice(text);
+    else lobby.setError(text);
+  };
   c.onClose = () => handleUnexpectedClose(); // niezamierzone zerwanie → spróbuj wznowić w trakcie meczu
   return c;
 }
@@ -2103,9 +2236,8 @@ function countBots(players: readonly RoomPlayer[]): number {
   return n;
 }
 
-// Odświeżanie listy pokoi na ekranie wejściowym: serwer nie pushuje listy, więc odpytujemy ją
-// cyklicznie, żeby auto-wykryta otwarta gra (ekran wejściowy) nadążała za zakładaniem/zamykaniem
-// pokoi. Polling żyje TYLKO na ekranie wejściowym (nie w poczekalni / grze).
+// Odświeżanie listy pokoi poza pokojem: serwer nie pushuje listy, więc odpytujemy ją cyklicznie, żeby
+// auto-wykryta otwarta gra nadążała za zakładaniem i zamykaniem pokoi. Odpowiedź mierzy też ping w menu.
 const ROOM_POLL_INTERVAL_MS = 3000;
 let roomPollTimer: ReturnType<typeof setInterval> | null = null;
 function startRoomPolling(): void {
@@ -2122,7 +2254,8 @@ function stopRoomPolling(): void {
   roomPollTimer = null;
 }
 
-function enterLobby(): void {
+/** Menu poza pokojem. */
+function enterMenu(screen: MenuScreen = 'main'): void {
   phase = 'lobby';
   roomView = null;
   matchResultsShown = false;
@@ -2130,8 +2263,9 @@ function enterLobby(): void {
   openMenuScene();
   scoreboard.hide();
   results.hide();
-  lobby.showEntry();
-  startRoomPolling(); // auto-wykryta otwarta gra na ekranie wejściowym
+  lobby.hide();
+  menu.open(screen);
+  startRoomPolling();
   document.getElementById('loading')?.classList.add('hidden');
 }
 
@@ -2149,6 +2283,8 @@ function enterWaiting(view: WaitingView): void {
   results.hide();
   hideCombatOverlays(); // z meczu do poczekalni: zgaś markery/roster/horyzont/alert (render staje)
   openMenuScene(); // przywraca też kursor (enterWaiting omija resetGameState)
+  menu.hide();
+  menuScene.setView('main');
   lobby.showWaiting(view);
   document.getElementById('loading')?.classList.add('hidden');
 }
@@ -2166,6 +2302,7 @@ function enterPlaying(): void {
   resetGameState();
   scoreboard.hide();
   results.hide();
+  menu.hide();
   lobby.hide();
   // pokaż ekran ładowania na czas pobierania modeli 3D (znika w maybeHideLoading, gdy wszystkie gotowe)
   loadingHidden = false;
@@ -2411,7 +2548,8 @@ function updateConnOverlay(): void {
     connEl.innerHTML = `<div class="head">${escapeHtml(t('conn.reconnecting'))}</div><div class="msg">${escapeHtml(t('conn.reconnectingMsg', { s: leftS }))}</div>`;
     return;
   }
-  if (!net) {
+  // samo menu działa bez serwera i pokazuje stan na dolnym pasku; nakładka dopiero, gdy gracz czegoś chciał
+  if (!net || (menu.visible && !pendingAction)) {
     connEl.classList.remove('show');
     return;
   }
@@ -2955,6 +3093,7 @@ renderer.setAnimationLoop(() => {
   const viewedPos = meshes.get(viewedId)?.object.position ?? menuScene.planePosition;
   world.update(camera, viewedPos, effectSprites.center);
   updateConnOverlay();
+  updateMenuStatus();
   if (net) {
     overlay.update({
       status: net.status,
@@ -2975,22 +3114,17 @@ renderer.setAnimationLoop(() => {
 applyStaticDomTexts();
 onLangChange(applyStaticDomTexts);
 
-// --- start: pokaż lobby; spróbuj reconnectu, jeśli mamy token z poprzedniej sesji ---
+// --- start: wróć do meczu po odświeżeniu strony (token z poprzedniej sesji) albo pokaż ekran tytułowy ---
 const savedToken = loadToken();
+connectedNick = loadNick();
 if (savedToken) {
+  // ekran ładowania zostaje do odpowiedzi serwera: `onRoomJoined` prowadzi do meczu, `onWelcome` z nowym tokenem do menu
   attemptingResume = true;
-  connectedNick = lobby.nick;
-  net = createNet(lobby.nick, savedToken);
-  // gdyby reconnect nie zwrócił pokoju (token wygasł), po chwili pokaż lobby (z pollingiem listy)
+  net = createNet(connectedNick, savedToken);
   setTimeout(() => {
-    if (phase === 'lobby' && !roomView) enterLobby();
+    if (phase === 'lobby' && !roomView && !menu.visible) enterMenu('title'); // serwer milczy
   }, 1500);
 } else {
-  // brak tokenu: pokaż ekran wejściowy od razu (bez przebłysku pustki), a w tle połącz się, by
-  // pobrać listę pokoi i pokazać auto-wykrytą otwartą grę (onWelcome → enterLobby startuje polling).
-  // Nick z hello jest aktualny; gdy gracz go zmieni przed akcją, withConnection łączy ponownie.
-  openMenuScene();
-  lobby.showEntry();
-  withConnection((c) => c.requestRoomList());
+  enterMenu('title');
+  net = createNet(connectedNick, null); // w tle: lista pokoi i ping
 }
-document.getElementById('loading')?.classList.add('hidden');

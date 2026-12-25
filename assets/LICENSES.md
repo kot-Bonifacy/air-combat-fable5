@@ -32,6 +32,9 @@ w którym trafia do repo (niezmiennik nr 8 z CLAUDE.md).
 | `audio/cannon.ogg` | „Cannon Shot" / qubodup | https://freesound.org/people/qubodup/sounds/187767/ | CC0 (atrybucja niewymagana) | dudnienie działka **20 mm MG FF** (Bf 109); pojedynczy strzał, mono OGG (faza 21) |
 | `audio/explosion.ogg` | „Nearby explosion with debris" / juskiddink | https://freesound.org/people/juskiddink/sounds/108641/ | CC-BY 4.0 | wybuch przy rozbiciu/plusku; ~3 s, mono OGG (faza 21) |
 | `audio/hit-metal.ogg` | „Bullet Hit Metal" / coolguy244e | https://freesound.org/people/coolguy244e/sounds/267893/ | CC0 (atrybucja niewymagana) | metaliczny łomot trafienia we własny kadłub; ~0,5 s, mono OGG (faza 21) |
+| `fonts/league-gothic-*.woff2` | League Gothic / The League of Moveable Type | https://github.com/theleagueof/league-gothic | OFL 1.1 (`fonts/league-gothic-OFL.txt`) | bez zmian; podzbiory `latin` i `latin-ext` z pakietu `@fontsource/league-gothic` 6.0.0 (menu v2 M6) |
+| `fonts/barlow-semi-condensed-*.woff2` | Barlow Semi Condensed / The Barlow Project Authors | https://github.com/jpt/barlow | OFL 1.1 (`fonts/barlow-OFL.txt`) | bez zmian; grubości 400 i 600, podzbiory `latin` i `latin-ext` z pakietu `@fontsource/barlow-semi-condensed` 6.0.0 (menu v2 M6) |
+| `favicon.svg` | Ikona karty / Tatanga (własna) | — (materiał projektu) | własny (©, all rights reserved) | sylwetka samolotu (menu v2 M6) |
 
 Świst opływu, buffet przeciągnięcia, „ding" potwierdzenia i klik UI są **syntetyzowane proceduralnie**
 (Web Audio, bez sampli) — nie wymagają atrybucji. Wszystkie sample audio pobrane z freesound.org
@@ -56,7 +59,7 @@ Oryginał formuły i licencji: `assets-src/spitfire/license.txt`.
 > licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
 Oryginał formuły i licencji: `assets-src/bf109/license.txt`. Atrybucja widoczna też na ekranie
-wejściowym lobby (wymóg CC-BY przy publicznym deployu).
+„Autorzy” w menu (wymóg CC-BY przy publicznym deployu).
 
 **`models/zero/`** — model 3D A6M2 Zero (trzeci samolot, etap 2):
 
@@ -66,7 +69,7 @@ wejściowym lobby (wymóg CC-BY przy publicznym deployu).
 > licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
 Oryginał formuły i licencji: `assets-src/zero/license.txt`. Atrybucja widoczna też na ekranie
-wejściowym lobby (wymóg CC-BY przy publicznym deployu).
+„Autorzy” w menu (wymóg CC-BY przy publicznym deployu).
 
 **`audio/engine-spitfire.ogg`** — silnik Spitfire'a (stały run silnika tłokowego, faza 21):
 
@@ -88,8 +91,8 @@ wejściowym lobby (wymóg CC-BY przy publicznym deployu).
 > "Nearby explosion with debris.wav" (https://freesound.org/people/juskiddink/sounds/108641/)
 > by juskiddink -- licensed under CC-BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
 
-Atrybucje CC-BY audio należy pokazać też na ekranie wejściowym lobby (jak modele) — do dopięcia
-przy najbliższej zmianie UI lobby (na razie udokumentowane tu).
+Atrybucje CC-BY audio widać też na ekranie „Autorzy” w menu. Listę w grze trzyma `packages/client/src/menu/credits.ts`:
+nowy asset CC-BY dopisywać tu i tam.
 
 **`hud/horizon-face.svg` + `hud/horizon-card.svg`** — sztuczny horyzont HUD (replika Sperry F3,
 rozcięta na warstwę statyczną obudowy i ruchomą kartę; sesja 2026-07-12):
@@ -101,5 +104,5 @@ rozcięta na warstwę statyczną obudowy i ruchomą kartę; sesja 2026-07-12):
 > Modifications: split into static face and movable card layers, oversized sky/ground
 > background added to the card. The derived SVGs are likewise CC BY-SA 4.0.
 
-Atrybucja widoczna też na ekranie wejściowym lobby (wymóg BY przy publicznym deployu);
+Atrybucja widoczna też na ekranie „Autorzy” w menu (wymóg BY przy publicznym deployu);
 ShareAlike obejmuje pochodne PLIKI SVG (są pod tą samą licencją), nie kod gry.

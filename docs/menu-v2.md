@@ -1,6 +1,6 @@
 # Menu v2 — hangar zamiast strony WWW
 
-**Status: M1–M5 gotowe (2026-12-25), następny M6.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
+**Status: M1–M6 gotowe (2026-12-25), następny M7.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
 Etapy M1–M4 to Blender, M5–M8 to kod klienta. Całość jest czysto kliencka: bez protokołu (zostaje v11), bez serwera
 i bez `packages/shared`. Deploy samego frontu.
 
@@ -337,6 +337,41 @@ Decyzje i pułapki:
 4. „Walka z botami” i „Gra wieloosobowa” prowadzą na razie do starych ekranów. Selektory w `gfx-shots.mjs` poprawić razem z ekranem startowym.
 
 **Odbiór:** całe menu da się przejść samą klawiaturą, PL i EN, 1280×720 i 2560×1440 bez ucięć. Tu user ocenia styl, zanim powstanie reszta.
+
+#### Wynik M6 (2026-12-25)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Ocena stylu na zrzutach | ⏳ user |
+| Całe menu samą klawiaturą | ✅ strzałki lub WSAD, Enter, Esc, w Firefoksie Backspace; stare ekrany lobby nadal wymagają myszy (do M7) |
+| PL i EN bez ucięć | ✅ 8 rozmiarów od 1024×768 do 3840×2160, sprawdzone skryptem, także 21:9 |
+| Chrome: Esc i przejęta mysz | ✅ Esc otwiera pauzę i nie zamyka pełnego ekranu; przytrzymany Esc zamyka go i zostawia pauzę; po F5 w meczu pełny ekran wraca z pierwszym kliknięciem |
+| Firefox: Esc i przejęta mysz | ✅ Esc zamyka pełny ekran i otwiera pauzę, kliknięcie „Wróć do gry” przywraca pełny ekran |
+| Klatka, 1080p, Radeon z procesora, preset niski | ✅ 12,5 ms w menu głównym, 13,8 ms w „Samolotach” (Zero); sama nakładka DOM poniżej progu pomiaru |
+
+Kod: `packages/client/src/menu/` (`menu-ui.ts` ekrany, `menu-nav.ts` logika klawiszy, `plane-facts.ts` osiągi, `credits.ts` autorzy, `menu.css` styl),
+`fullscreen.ts`, `player-settings.ts` (ustawienia w przeglądarce, przeniesione z `lobby-ui.ts`). Kroje: 87 KB w `assets/fonts/`.
+Testy: `menu-nav.test.ts`, `fullscreen.test.ts`, `scripts/plane-facts.test.ts` (osiągi z harnessu). Zrzuty: `--shots ekrantytul,ekranglowny,…`.
+
+**Dla M7:**
+- Ekran menu to metoda `MenuUI` o nazwie z `MenuScreen`, która zwraca elementy i dopisuje pozycje do `items`. Klawiatura, podpowiedzi i dźwięk działają
+  wtedy same. Gotowe części: `action` (przycisk), `choice` (wiersz `◂ wartość ▸`), `nickRow` (pole tekstowe).
+- `createRoom` w `online-main.ts` wysyła już serię wiadomości (`createRoom`, `selectPlane`). Samolot z ekranu „Samoloty” jest zapamiętany (`loadPlane`)
+  i gracz zaczyna nim w nowym pokoju; wybór z poczekalni zapisuje się tak samo.
+- Po wyjściu z pokoju gracz wraca do menu głównego (`enterMenu`), błędy lobby pokazuje `menu.showNotice`.
+- Czerwony przycisk startu jeszcze nie istnieje, bo w menu nic nie zaczyna gry od razu.
+- Strzałki i jakość grafiki są w dwóch miejscach: w Ustawieniach i w starej poczekalni.
+
+Decyzje i pułapki:
+- **Gra blokuje dla siebie także `KeyW`**, nie tylko Esc: lewy Ctrl zdejmuje gaz, a W pochyla nos, więc Ctrl+W zamykało kartę w środku lotu. Działa w Chrome
+  i Edge, tylko w pełnym ekranie.
+- **Wyjście z pełnego ekranu nie zawsze jest życzeniem gracza.** W Firefoksie Esc zamyka go zawsze, więc gra wraca do niego przy następnym kliknięciu.
+  W Chrome wyjście (przytrzymany Esc, F11) jest świadome i gra go nie cofa.
+- **Ekran tytułowy omija się tylko po udanym wznowieniu.** Serwer odsyła wtedy ten sam token; inny token od razu otwiera tytuł.
+- **Samo menu działa bez serwera** i pokazuje stan na dolnym pasku. Nakładka „Błąd połączenia” pojawia się dopiero, gdy gracz chce grać.
+- **Ping w menu** to czas odpowiedzi na pytanie o listę pokoi (co 3 s), bez zmian protokołu.
+- **Esc na żywo trzeba sprawdzać klawiszem z systemu.** Klawisze z CDP omijają obsługę pełnego ekranu w przeglądarce.
+- **Do M8:** na Radeonie z procesora scena menu raz zacina się na ok. 2 s, kilkanaście sekund po wczytaniu. Tak samo jest z ukrytym menu, więc to nie ekrany z M6.
 
 ### M7 — Walka z botami i gra wieloosobowa (kod)
 
