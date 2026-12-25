@@ -66,8 +66,10 @@ import { ZONE_COUNT } from '../combat/damage-model';
  * v11 (efekty strzelania): MUZZLE podaje pociski osobno dla grupy głównej i wtórnej (dwie połówki dotychczasowego
  * bajtu), więc klient rysuje działko jako działko; HIT dostaje bajt „strefa + kaliber”, żeby błysk pojawił się tam,
  * gdzie pocisk trafił. Deploy front+back RAZEM.
+ * v12 (lotnisko, docs/lotnisko.md): INPUT niesie żądane podwozie (bit 4 flag), a flagi encji w snapshocie podwozie
+ * wysunięte, samolot na ziemi i trwającą obsługę (bity 4–6). Rozmiary ramek bez zmian. Deploy front+back RAZEM.
  */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 /** Tag pierwszego bajtu ramki binarnej: wejście gracza (klient → serwer). */
 export const MSG_INPUT = 1;
@@ -153,6 +155,8 @@ export interface InputFrame {
    *  Bity 2–3 bajtu flag INPUT (0..3 mieści wszystkie pozycje). Serwer klampuje do dostępnych pozycji;
    *  efektywna pozycja = 0 po urwaniu klap (poziom uszkodzenia skrzydła). */
   flaps: number;
+  /** Żądane podwozie: true = wysunięte (v12). Bit 4 bajtu flag INPUT. */
+  gear: boolean;
   /** Kierunek celu instruktora w świecie (jednostkowy). */
   aimX: number;
   aimY: number;
@@ -160,7 +164,8 @@ export interface InputFrame {
 }
 
 // layout: u8 type | u32 seq | u32 ackServerTick | u16 throttle | i16×3 deflekcje |
-//         i16×3 aim | u8 flags(bit0=fire, bit1=wep, bity 2–3=klapy(0..3); bity 4–7 rezerwa)
+//         i16×3 aim | u8 flags(bit0=fire, bit1=wep, bity 2–3=klapy(0..3),
+//         bit4=podwozie; bity 5–7 rezerwa)
 const OFF_TYPE = 0;
 const OFF_SEQ = 1;
 const OFF_ACK_TICK = 5;
@@ -182,6 +187,8 @@ const WEP_BIT = 0b10;
 /** Klapy (fizyka v2 R3) — bity 2–3 bajtu flag INPUT (indeks pozycji 0..3). */
 const FLAPS_SHIFT = 2;
 const FLAPS_MASK = 0b11;
+/** Podwozie (v12) — bit 4 bajtu flag INPUT. */
+const GEAR_BIT = 0b1_0000;
 
 /** Zapisuje ramkę INPUT do `view` (offset 0). `view` musi mieć ≥ INPUT_BYTES. */
 export function encodeInput(view: DataView, frame: InputFrame): void {
@@ -199,6 +206,7 @@ export function encodeInput(view: DataView, frame: InputFrame): void {
     OFF_FLAGS,
     (frame.fire ? FIRE_BIT : 0) |
       (frame.wep ? WEP_BIT : 0) |
+      (frame.gear ? GEAR_BIT : 0) |
       ((Math.round(clamp(frame.flaps, 0, FLAPS_MASK)) & FLAPS_MASK) << FLAPS_SHIFT),
   );
 }
@@ -234,6 +242,7 @@ export function decodeInput(view: DataView): InputFrame {
     fire: (view.getUint8(OFF_FLAGS) & FIRE_BIT) !== 0,
     wep: (view.getUint8(OFF_FLAGS) & WEP_BIT) !== 0,
     flaps: (view.getUint8(OFF_FLAGS) >> FLAPS_SHIFT) & FLAPS_MASK,
+    gear: (view.getUint8(OFF_FLAGS) & GEAR_BIT) !== 0,
   };
 }
 
@@ -283,6 +292,12 @@ export interface EntitySnapshot {
   stalled: boolean;
   /** true = to samolot odbierającego klienta (z fazy 9 predykowany lokalnie). */
   isLocal: boolean;
+  /** Podwozie wysunięte albo wysuwane (v12). */
+  gearDown: boolean;
+  /** Samolot stoi albo toczy się na kołach (v12). */
+  onGround: boolean;
+  /** Trwa obsługa na lotnisku (v12). */
+  servicing: boolean;
   position: Vector3;
   orientation: Quaternion;
   velocity: Vector3;
@@ -333,6 +348,8 @@ export interface SnapshotEntitySource {
    *  (refreshDamageLevels), `fire.onFire` z żywego DamageState. Struktura (a nie typ DamageState),
    *  by protokół nie zależał od logiki combat — kodujemy tylko kwantyzowane poziomy + bit pożaru. */
   damage: { levels: readonly number[]; fire: { onFire: boolean } };
+  /** Żywy stan obsługi na lotnisku (v12). */
+  service: { servicing: boolean };
 }
 
 export const SNAPSHOT_HEADER_BYTES = 10; // u8 type | u32 tick | u32 ack | u8 count
@@ -370,6 +387,9 @@ function unpackDamage(v: number): EntityDamage {
 
 const ENTITY_FLAG_STALLED = 0b100;
 const ENTITY_FLAG_LOCAL = 0b1000;
+const ENTITY_FLAG_GEAR = 0b1_0000;
+const ENTITY_FLAG_GROUND = 0b10_0000;
+const ENTITY_FLAG_SERVICE = 0b100_0000;
 
 /**
  * Zapisuje snapshot do `view` (offset 0) i zwraca liczbę zapisanych bajtów.
@@ -394,6 +414,9 @@ export function encodeSnapshot(
     let flags = lifePhaseToCode(s.life);
     if (s.stalled) flags |= ENTITY_FLAG_STALLED;
     if (e.id === localId) flags |= ENTITY_FLAG_LOCAL;
+    if (s.gearDown) flags |= ENTITY_FLAG_GEAR;
+    if (s.onGround) flags |= ENTITY_FLAG_GROUND;
+    if (e.service.servicing) flags |= ENTITY_FLAG_SERVICE;
     view.setUint8(o + 1, flags);
     view.setFloat32(o + 2, s.position.x, true);
     view.setFloat32(o + 6, s.position.y, true);
@@ -468,6 +491,9 @@ export function decodeSnapshot(view: DataView): Snapshot {
       life: lifePhaseFromCode(flags),
       stalled: (flags & ENTITY_FLAG_STALLED) !== 0,
       isLocal: (flags & ENTITY_FLAG_LOCAL) !== 0,
+      gearDown: (flags & ENTITY_FLAG_GEAR) !== 0,
+      onGround: (flags & ENTITY_FLAG_GROUND) !== 0,
+      servicing: (flags & ENTITY_FLAG_SERVICE) !== 0,
       position,
       orientation,
       velocity,

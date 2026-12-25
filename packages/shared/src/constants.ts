@@ -102,6 +102,25 @@ export const SEA_LEVEL_M = 0;
 /** Margines kolizji kadłuba z powierzchnią [m] (simcade: punkt + margines, bez hull mesh). */
 export const CRASH_MARGIN_M = 2;
 
+// --- lądowanie i ruch po ziemi (docs/lotnisko.md) ---
+
+/** Największy przechył przy przyziemieniu [°]. */
+export const LANDING_MAX_BANK_DEG = 15;
+/** Dopuszczalne pochylenie nosa przy przyziemieniu [°]. */
+export const LANDING_MIN_PITCH_DEG = -5;
+export const LANDING_MAX_PITCH_DEG = 20;
+/** Największe odchylenie kierunku lotu od nosa przy przyziemieniu [°], w poziomie. */
+export const LANDING_MAX_DRIFT_DEG = 15;
+
+/** Poniżej tej wysokości nad gruntem wysunięte podwozie się nie chowa [m]: G wciśnięte w rozbiegu rozbiłoby start. */
+export const GEAR_RETRACT_MIN_AGL_M = 3;
+
+/** Hamulce działają same przy gazie na zerze; próg obejmuje tylko kwantyzację gazu. */
+export const BRAKE_MAX_THROTTLE = 0.005;
+/** Oderwanie: tyle razy prędkość przeciągnięcia (przy bieżących klapach) i co najmniej taki gaz. */
+export const TAKEOFF_STALL_SPEED_RATIO = 1.1;
+export const TAKEOFF_MIN_THROTTLE = 0.6;
+
 /** Czas od rozbicia do gotowości respawnu [s]. */
 export const RESPAWN_DELAY_S = 3;
 

@@ -81,6 +81,12 @@ export interface PlaneState {
    */
   pullResponseG: number;
   rollResponseRadS: number;
+  /** Podwozie wysunięte albo wysuwane (physics/gear.ts); żądanie pilota po sprawdzeniu prędkości. Jest w snapshocie (v12). */
+  gearDown: boolean;
+  /** Ruch podwozia: 0 = schowane, 1 = wysunięte i zablokowane. Poza snapshotem, więc należy do HiddenPilotState. */
+  gearFrac: number;
+  /** Samolot stoi albo toczy się na kołach: liczy go `groundStep` zamiast `pilotStep`. Jest w snapshocie (v12). */
+  onGround: boolean;
   /** Prędkość wskazywana [m/s] (pochodna, liczona od fazy 2). */
   iasMs: number;
   /** Bieżące przeciążenie [G] (pochodne, liczone od fazy 2). */
@@ -105,6 +111,9 @@ export function createPlaneState(): PlaneState {
     flapIndex: 0,
     pullResponseG: 0,
     rollResponseRadS: 0,
+    gearDown: false,
+    gearFrac: 0,
+    onGround: false,
     iasMs: 0,
     loadFactor: 1,
     stalled: false,
@@ -129,6 +138,9 @@ export function copyPlaneState(src: PlaneState, dst: PlaneState): PlaneState {
   dst.flapIndex = src.flapIndex;
   dst.pullResponseG = src.pullResponseG;
   dst.rollResponseRadS = src.rollResponseRadS;
+  dst.gearDown = src.gearDown;
+  dst.gearFrac = src.gearFrac;
+  dst.onGround = src.onGround;
   dst.iasMs = src.iasMs;
   dst.loadFactor = src.loadFactor;
   dst.stalled = src.stalled;

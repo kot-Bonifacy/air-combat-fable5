@@ -52,7 +52,7 @@ function createPendingInput(): PendingInput {
   return {
     sequence: 0,
     command: {
-      throttle: 0, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, aimX: 0, aimY: 0, aimZ: 1,
+      throttle: 0, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, gear: false, aimX: 0, aimY: 0, aimZ: 1,
     },
     hiddenAfter: createHiddenPilotState(),
   };
@@ -223,6 +223,8 @@ export class Predictor {
     state.throttle = server.throttle;
     state.life = server.life;
     state.stalled = server.stalled;
+    state.gearDown = server.gearDown;
+    state.onGround = server.onGround;
     // paliwo jest autorytatywne od protokołu v7 (wcześniej ukryty stan resetowany do 1 przy spawnie,
     // co po auto-reconnekcie pokazywało rozjechany/pusty bak): przyjmij wartość serwera jak HP/prędkość;
     // replay nowszych niż ack inputów (niżej) dopali ją lokalnie spójnie z dopredykowaną pozycją.

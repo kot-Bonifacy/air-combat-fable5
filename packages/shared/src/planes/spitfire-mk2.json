@@ -70,6 +70,17 @@
     ],
     "ripDamagePerS": 60
   },
+  "gear": {
+    "cd0Add": 0.06,
+    "extendTimeS": 5,
+    "maxExtendKmh": 320,
+    "standHeightM": 1.238,
+    "standPitchDeg": 13.1,
+    "wheelForwardM": 2.08,
+    "maxSinkMs": 4,
+    "brakeDecelG": 0.35,
+    "rollingDrag": 0.05
+  },
   "propEffect": {
     "yawBiasMaxRadS": -0.5,
     "rollBiasMaxRadS": -0.3,

@@ -48,6 +48,9 @@ function entityOf(
     life: s.life,
     stalled: s.stalled,
     isLocal: true,
+    gearDown: s.gearDown,
+    onGround: s.onGround,
+    servicing: false,
     position: s.position.clone(),
     orientation: s.orientation.clone(),
     velocity: s.velocity.clone(),
@@ -62,7 +65,7 @@ function entityOf(
 }
 
 function cmd(over: Partial<PilotCommand> = {}): PilotCommand {
-  return { throttle: 0.85, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, aimX: 0, aimY: 0, aimZ: 1, ...over };
+  return { throttle: 0.85, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, gear: false, aimX: 0, aimY: 0, aimZ: 1, ...over };
 }
 
 function makeServer() {

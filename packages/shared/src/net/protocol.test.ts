@@ -43,6 +43,7 @@ function makeInput(over: Partial<InputFrame> = {}): InputFrame {
     fire: true,
     wep: false,
     flaps: 0,
+    gear: false,
     aimX: 0,
     aimY: 0,
     aimZ: 1,
@@ -97,6 +98,13 @@ describe('protokół INPUT round-trip', () => {
     expect(clean.flaps).toBe(2);
     // indeks ponad 3 clampowany do 2 bitów (nie przepełnia bajtu flag)
     expect(roundTripInput(makeInput({ flaps: 7 })).flaps).toBe(3);
+  });
+
+  it('bit podwozia round-trip niezależnie od reszty bajtu flag (v12)', () => {
+    const only = roundTripInput(makeInput({ fire: false, wep: false, flaps: 0, gear: true }));
+    expect([only.fire, only.wep, only.flaps, only.gear]).toEqual([false, false, 0, true]);
+    const rest = roundTripInput(makeInput({ fire: true, wep: true, flaps: 3, gear: false }));
+    expect([rest.fire, rest.wep, rest.flaps, rest.gear]).toEqual([true, true, 3, false]);
   });
 
   it('wartości brzegowe: throttle 0/1, wychylenia ±1, aim ±1', () => {
@@ -172,6 +180,7 @@ function makeEntity(
     levels: [0, 0, 0, 0, 0, 0],
     fire: { onFire: false },
   },
+  service = { servicing: false },
 ): SnapshotEntitySource {
   const state = createPlaneState();
   state.position.set(1234.5, 678.25, -9000.75);
@@ -188,10 +197,31 @@ function makeEntity(
     ammoSecondaryMax,
     planeType,
     damage,
+    service,
   };
 }
 
 describe('protokół SNAPSHOT round-trip', () => {
+  it('podwozie, samolot na ziemi i obsługa jadą w bajcie flag, każde osobno (v12)', () => {
+    const flagsOf = (gearDown: boolean, onGround: boolean, servicing: boolean) => {
+      const source = { ...makeEntity(3, { gearDown, onGround, stalled: true }), service: { servicing } };
+      const view = new DataView(new ArrayBuffer(snapshotByteLength(1)));
+      encodeSnapshot(view, 1, 1, 3, [source]);
+      const e = decodeSnapshot(view).entities[0]!;
+      expect([e.life, e.stalled, e.isLocal]).toEqual(['alive', true, true]);
+      return [e.gearDown, e.onGround, e.servicing];
+    };
+    for (const flags of [
+      [false, false, false],
+      [true, false, false],
+      [false, true, false],
+      [false, false, true],
+      [true, true, true],
+    ] as const) {
+      expect(flagsOf(flags[0], flags[1], flags[2])).toEqual(flags);
+    }
+  });
+
   it('zachowuje nagłówek i pola encji w granicach kwantyzacji', () => {
     const entities = [makeEntity(0), makeEntity(3, { life: 'dying', stalled: true })];
     const buf = new Uint8Array(snapshotByteLength(entities.length));

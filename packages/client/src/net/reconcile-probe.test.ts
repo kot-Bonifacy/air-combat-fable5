@@ -1,7 +1,7 @@
-import { createTerrain } from '@air-combat/shared';
+import { A6M2_ZERO, BF109_E, SPITFIRE_MK2, createTerrain } from '@air-combat/shared';
 import { describe, expect, it } from 'vitest';
 import type { NetConditionsConfig } from './net-conditions';
-import { reconcileProbe, type ProbeScenario } from './reconcile-probe';
+import { airfieldReconcileProbe, reconcileProbe, type ProbeScenario } from './reconcile-probe';
 
 // U1 (docs/fizyka-v3-poprawki.md): predyktor cofa ukryty stan do potwierdzonego inputu, a strona zwału
 // wynika ze stanu samolotu, więc klient i serwer liczą to samo. Każdy nowy akumulator w fizyce
@@ -41,6 +41,25 @@ describe('zgodność klient–serwer', () => {
       }
       expect(r.serverBlackoutAt(8)).toBeGreaterThan(0.5); // scenariusz naprawdę męczy pilota
     });
+  });
+
+  // docs/lotnisko.md, N1: podejście, dobieg, postój i start. Kwantyzacja pakietów przesuwa
+  // czasem przyziemienie o jeden tick, stąd do pół stopnia korekty orientacji; bez niej odtwarzanie jest dokładne.
+  it.each([
+    ['Spitfire', SPITFIRE_MK2],
+    ['Bf 109', BF109_E],
+    ['Zero', A6M2_ZERO],
+  ])('lotnisko, %s: korekta pozycji < 0,05 m bez strat', (_name, plane) => {
+    for (const [rttMs, overWire] of [
+      [100, false],
+      [150, true],
+    ] as const) {
+      const r = airfieldReconcileProbe(plane, lossless(rttMs), terrain, overWire);
+      expect(r.maxPositionM).toBeLessThan(0.05);
+      expect(r.maxOrientationDeg).toBeLessThan(overWire ? 1 : 0.05);
+      expect([r.touchdowns, r.liftoffs]).toEqual([1, 1]);
+      expect(r.standingS).toBeGreaterThan(4.5);
+    }
   });
 
   // Średnia z 10 ziaren sieci. Przed L1: orientacja 0,596 / 0,840 / 0,162°, pozycja 0,122 / 0,057 / 0,145 m.

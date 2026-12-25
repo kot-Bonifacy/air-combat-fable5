@@ -70,9 +70,9 @@ export function createSimPlane(): SimPlane {
 }
 
 /**
- * Efektywna konfiguracja po uszkodzeniach ORAZ klapach (R3, §6.4): klon bazy z nadpisanymi polami
+ * Efektywna konfiguracja po uszkodzeniach, klapach (R3, §6.4) i podwoziu: klon bazy z nadpisanymi polami
  * AERO/silnika (moc, ciąg statyczny, clMax, cd0). Uszkodzenia skrzydeł skalują clMax (mnożnik) i dodają
- * cd0; klapy DODAJĄ clMax i cd0 (addytywnie — pozycja schowana ma oba 0). Pozostałe pola współdzielone
+ * cd0; klapy DODAJĄ clMax i cd0 (addytywnie — pozycja schowana ma oba 0), podwozie samo cd0. Pozostałe pola współdzielone
  * przez referencję. Alokuje TYLKO gdy któreś pole faktycznie zmienione — sprawny samolot z klapami
  * schowanymi zwraca bazę (zero kosztu, ścieżka złotych testów bez zmian). Roll bias / autorytet ogona /
  * wyciek paliwa NIE są tu — aplikowane osobno na poziomie rate'ów/paliwa w pilotStep.
@@ -82,11 +82,14 @@ function effectivePlaneConfig(
   mods: DamageModifiers | null,
   flapClMaxAdd: number,
   flapCd0Add: number,
+  gearCd0Add: number,
 ): PlaneConfig {
   const engF = mods ? mods.enginePowerFactor : 1;
   const clF = mods ? mods.clMaxFactor : 1;
   const cd0A = mods ? mods.cd0Add : 0;
-  if (engF === 1 && clF === 1 && cd0A === 0 && flapClMaxAdd === 0 && flapCd0Add === 0) return base;
+  if (engF === 1 && clF === 1 && cd0A === 0 && flapClMaxAdd === 0 && flapCd0Add === 0 && gearCd0Add === 0) {
+    return base;
+  }
   return {
     ...base,
     enginePowerW: base.enginePowerW * engF,
@@ -94,8 +97,44 @@ function effectivePlaneConfig(
     // w nim skrócił; dokładamy go tu tym samym prawem P^(2/3) (nie liniowo, jak przed fizyką v3 L2)
     staticThrustN: base.staticThrustN * staticThrustFactor(engF, 1),
     clMax: base.clMax * clF + flapClMaxAdd,
-    cd0: base.cd0 + cd0A + flapCd0Add,
+    cd0: base.cd0 + cd0A + flapCd0Add + gearCd0Add,
   };
+}
+
+/**
+ * Konfiguracja samolotu w tym ticku (uszkodzenia, klapy, podwozie) i modyfikatory uszkodzeń, wspólna dla lotu
+ * i ruchu po ziemi. Sprawny samolot ze schowanymi klapami i podwoziem dostaje bazę.
+ */
+export function currentPlaneConfig(
+  sim: SimPlane,
+  plane: PlaneConfig,
+): { effPlane: PlaneConfig; mods: DamageModifiers | null } {
+  const { state, damageLevels } = sim;
+  const mods = damageLevels ? computeDamageModifiers(damageLevels, plane.damage, sim.damageMods) : null;
+  // efektywna pozycja klap: żądany indeks, chyba że urwane (skrzydło uszkodzone) → 0
+  const flapPos = plane.flaps.positions[effectiveFlapIndex(state.flapIndex, damageLevels, plane)];
+  const effPlane = effectivePlaneConfig(
+    plane,
+    mods,
+    flapPos ? flapPos.clMaxAdd : 0,
+    flapPos ? flapPos.cd0Add : 0,
+    state.gearFrac * plane.gear.cd0Add,
+  );
+  return { effPlane, mods };
+}
+
+/**
+ * Paliwo: spala się proporcjonalnie do gazu (pełny bak przy 100% starcza na fuelEnduranceFullThrottleS sekund).
+ * Po wyczerpaniu silnik gaśnie — thrustForce daje T=0 przy fuelFrac=0. Wyciek z przebitego zbiornika
+ * (`drainFactor` > 1) przyspiesza deplecję.
+ */
+export function burnFuel(state: PlaneState, plane: PlaneConfig, drainFactor: number, dtS: number): void {
+  if (state.fuelFrac > 0) {
+    state.fuelFrac = Math.max(
+      0,
+      state.fuelFrac - (state.throttle * dtS * drainFactor) / plane.fuelEnduranceFullThrottleS,
+    );
+  }
 }
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -136,20 +175,9 @@ export function pilotStep(
 ): PilotTickResult {
   const { state } = sim;
 
-  // (0) modyfikatory uszkodzeń (faza 22) + klapy (R3, §6.4): z poziomów stref → efektywna konfiguracja
-  // AERO/silnika + osobne skutki na rate'y/paliwo. Sprawny samolot (damageLevels=null) z klapami schowanymi
-  // (flapIndex=0) → tożsamość, baza configu (złote testy nietknięte).
-  let mods: DamageModifiers | null = null;
-  if (sim.damageLevels) {
-    mods = computeDamageModifiers(sim.damageLevels, plane.damage, sim.damageMods);
-  }
-  // efektywna pozycja klap: żądany indeks, chyba że urwane (skrzydło uszkodzone) → 0. Aero (clMax/cd0)
-  // dodawane addytywnie; klapy wysunięte podnoszą clMax (ciaśniejszy zakręt / niższe przeciągnięcie).
-  const effFlap = effectiveFlapIndex(state.flapIndex, sim.damageLevels, plane);
-  const flapPos = plane.flaps.positions[effFlap];
-  const flapClMaxAdd = flapPos ? flapPos.clMaxAdd : 0;
-  const flapCd0Add = flapPos ? flapPos.cd0Add : 0;
-  const effPlane = effectivePlaneConfig(plane, mods, flapClMaxAdd, flapCd0Add);
+  // (0) uszkodzenia, klapy i podwozie → efektywna konfiguracja AERO/silnika + osobne skutki uszkodzeń
+  // na rate'y/paliwo
+  const { effPlane, mods } = currentPlaneConfig(sim, plane);
   const pitchAuth = mods ? mods.pitchAuthorityFactor : 1;
   const yawAuth = mods ? mods.yawAuthorityFactor : 1;
   const rollBiasFrac = mods ? mods.rollBiasFrac : 0;
@@ -163,17 +191,9 @@ export function pilotStep(
   const maxYaw = maxYawRateRadS(state, plane, enginePowerFrac);
   const yawClamped = Math.min(maxYaw, Math.max(-maxYaw, demands.yawRateRadS));
 
-  // paliwo: spala się proporcjonalnie do gazu (pełny bak przy 100% starcza na
-  // fuelEnduranceFullThrottleS sekund). Po wyczerpaniu silnik gaśnie — thrustForce daje
-  // T=0 przy fuelFrac=0. Liczone przed siłami, by ciąg tego ticku znał już pusty bak.
-  // stepWreck wymusza throttle=0 PRZED pilotStep, więc wrak nie pali paliwa. Wyciek z
-  // przebitego zbiornika (fuelDrainFactor>1) przyspiesza deplecję.
-  if (state.fuelFrac > 0) {
-    state.fuelFrac = Math.max(
-      0,
-      state.fuelFrac - (state.throttle * dtS * fuelDrainFactor) / plane.fuelEnduranceFullThrottleS,
-    );
-  }
+  // paliwo liczone przed siłami, by ciąg tego ticku znał już pusty bak.
+  // stepWreck wymusza throttle=0 PRZED pilotStep, więc wrak nie pali paliwa.
+  burnFuel(state, plane, fuelDrainFactor, dtS);
 
   // temperatura silnika: rośnie z gazem (∝ gaz²), spada z opływem chłodnicy (∝ IAS). Po obu stronach
   // identycznie (spójny reconcile); przegrzanie (heat>1) serwer karze obrażeniami strefy 'silnik'.

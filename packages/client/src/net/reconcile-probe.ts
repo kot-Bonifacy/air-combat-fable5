@@ -16,9 +16,11 @@ import {
   stepWreckPiloted,
   type EntitySnapshot,
   type PilotCommand,
+  type PlaneConfig,
   type PlaneState,
   type Terrain,
 } from '@air-combat/shared';
+import { landingCommand, placeOnApproach, takeoffCommand } from '../../../shared/src/testing/landing-probe';
 import { rollDelayMs, type NetConditionsConfig } from './net-conditions';
 import { Predictor } from './prediction';
 
@@ -53,6 +55,16 @@ export interface ReconcileProbeResult {
   /** Zaciemnienie obrazu po zadanym czasie u klienta i na serwerze DLA TEGO SAMEGO inputu. */
   clientBlackoutAt: (timeS: number) => number;
   serverBlackoutAt: (timeS: number) => number;
+}
+
+/** Jeden lot sondy: samolot, stan początkowy serwera i pilot, który widzi to, co klient (predykcję). */
+interface ProbeFlight {
+  plane: PlaneConfig;
+  levels: number[];
+  start: (state: PlaneState) => void;
+  command: (timeS: number, client: PlaneState, out: PilotCommand) => PilotCommand;
+  /** Podgląd stanu serwera po każdym ticku. */
+  onServerTick?: (state: PlaneState) => void;
 }
 
 function commandAt(scenario: ProbeScenario, timeS: number, out: PilotCommand): PilotCommand {
@@ -90,6 +102,9 @@ function snapshotOf(s: PlaneState, levels: number[]): EntitySnapshot {
     life: s.life,
     stalled: s.stalled,
     isLocal: true,
+    gearDown: s.gearDown,
+    onGround: s.onGround,
+    servicing: false,
     position: s.position.clone(),
     orientation: s.orientation.clone(),
     velocity: s.velocity.clone(),
@@ -122,6 +137,7 @@ function snapshotOverWire(s: PlaneState, levels: number[]): EntitySnapshot {
       ammoSecondaryMax: 0,
       planeType: 'spitfire',
       damage: { levels, fire: { onFire: false } },
+      service: { servicing: false },
     },
   ]);
   return decodeSnapshot(view).entities[0]!;
@@ -147,18 +163,74 @@ export function reconcileProbe(
   netSeed = 0x51ab,
   overWire = false,
 ): ReconcileProbeResult {
-  const plane = SPITFIRE_MK2;
+  const flight: ProbeFlight = {
+    plane: SPITFIRE_MK2,
+    levels: DAMAGE_LEVELS[scenario],
+    start: (s) => {
+      s.position.set(8000, 3000, 0);
+      // przeciągnięcie: wolny lot, z którego pełne S od razu wpada w zwał
+      const speedMs = (scenario === 'przeciągnięcie' ? 230 : 450) / 3.6 / 0.861; // IAS → TAS na 3000 m
+      s.velocity.set(0, 0, speedMs);
+      s.iasMs = speedMs * 0.861;
+      s.throttle = 1;
+      if (scenario === 'korkociąg') s.life = 'dying';
+    },
+    command: (timeS, _client, out) => commandAt(scenario, timeS, out),
+  };
+  return runProbe(flight, net, terrain, durationS, netSeed, overWire);
+}
+
+export interface AirfieldProbeResult extends ReconcileProbeResult {
+  /** Ile razy samolot na serwerze przyziemił i ile razy się oderwał. */
+  touchdowns: number;
+  liftoffs: number;
+  /** Czas bez ruchu na ziemi [s]. */
+  standingS: number;
+}
+
+/** Pełny cykl na lotnisku (docs/lotnisko.md, N1): podejście, dobieg, 5 s postoju, start i 10 s lotu. */
+export function airfieldReconcileProbe(
+  plane: PlaneConfig,
+  net: NetConditionsConfig,
+  terrain: Terrain,
+  overWire: boolean,
+): AirfieldProbeResult {
+  const seen = { touchdowns: 0, liftoffs: 0, standingS: 0 };
+  let onGround = false;
+  let clientStandingS = 0;
+  const flight: ProbeFlight = {
+    plane,
+    levels: [0, 0, 0, 0, 0, 0],
+    start: placeOnApproach,
+    command: (_timeS, client, out) => {
+      if (client.onGround && client.velocity.lengthSq() === 0) clientStandingS += FIXED_DT_S;
+      return clientStandingS < 5 ? landingCommand(client, plane, terrain, out) : takeoffCommand(client, out);
+    },
+    onServerTick: (s) => {
+      if (s.onGround && !onGround) seen.touchdowns++;
+      if (!s.onGround && onGround) seen.liftoffs++;
+      onGround = s.onGround;
+      if (onGround && s.velocity.lengthSq() === 0) seen.standingS += FIXED_DT_S;
+    },
+  };
+  return { ...runProbe(flight, net, terrain, AIRFIELD_CYCLE_S, 1, overWire), ...seen };
+}
+
+/** Najdłuższy cykl (Bf 109): podejście i dobieg ok. 90 s, postój, rozbieg 21 s i kilka sekund lotu. */
+const AIRFIELD_CYCLE_S = 135;
+
+function runProbe(
+  { plane, levels, start, command: fly, onServerTick }: ProbeFlight,
+  net: NetConditionsConfig,
+  terrain: Terrain,
+  durationS: number,
+  netSeed: number,
+  overWire: boolean,
+): ReconcileProbeResult {
   const server = createSimPlane();
   const s = server.state;
-  s.position.set(8000, 3000, 0);
-  // przeciągnięcie: wolny lot, z którego pełne S od razu wpada w zwał
-  const speedMs = (scenario === 'przeciągnięcie' ? 230 : 450) / 3.6 / 0.861; // IAS → TAS na 3000 m
-  s.velocity.set(0, 0, speedMs);
-  s.iasMs = speedMs * 0.861;
-  s.throttle = 1;
-  const levels = DAMAGE_LEVELS[scenario];
+  start(s);
   if (levels.some((l) => l > 0)) server.damageLevels = levels;
-  if (scenario === 'korkociąg') s.life = 'dying';
   const instructor = new Instructor();
   const demands = createPilotDemands();
   const predictor = new Predictor(plane, terrain);
@@ -190,10 +262,10 @@ export function reconcileProbe(
   let count = 0;
 
   const scratch: PilotCommand = {
-    throttle: 1, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, aimX: 0, aimY: 0, aimZ: 1,
+    throttle: 1, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, gear: false, aimX: 0, aimY: 0, aimZ: 1,
   };
   for (let tick = 1; tick <= durationS * PHYSICS_HZ; tick++) {
-    const command = { ...commandAt(scenario, tick * FIXED_DT_S, scratch) };
+    const command = { ...fly(tick * FIXED_DT_S, predictor.sim.state, scratch) };
     predictor.predict(command, tick);
     send(uplink, tick, { seq: tick, command: overWire ? inputOverWire(command) : command });
 
@@ -209,6 +281,7 @@ export function reconcileProbe(
       if (s.life === 'dying') stepWreckPiloted(server, plane, demands, last, terrain, FIXED_DT_S, 'sonda-wrak');
       else stepPilotedPlane(server, instructor, plane, demands, last, terrain, FIXED_DT_S, 'sonda-serwer');
       serverBlackout[ack] = server.gLoadEffects.blackoutFactor;
+      onServerTick?.(s);
     }
     if (tick % 2 === 0) {
       send(downlink, tick, { ack, entity: overWire ? snapshotOverWire(s, levels) : snapshotOf(s, levels) });

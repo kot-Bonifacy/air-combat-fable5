@@ -144,7 +144,7 @@ export function gunneryProbe(
     const shooter = state(shooterId);
     const input: InputFrame = {
       sequence: 1, ackServerTick: 0, throttle: 0.75, pitchUp: 0, rollRight: 0, yawRight: 0.001,
-      fire: false, wep: false, flaps: 0, aimX: 0, aimY: 0, aimZ: 1,
+      fire: false, wep: false, flaps: 0, gear: false, aimX: 0, aimY: 0, aimZ: 1,
     };
     // ochrona spawnu (3 s) mija z dala od celu, potem dopiero ustawienie do starcia
     for (let t = 0; t < 200; t++) {

@@ -170,6 +170,11 @@ na ok. 1850 m i stamtąd wraca, zwrotniejszy nie przerywa koła (pomysł usera; 
 sojusznika, także człowieka. Remisy w pojedynkach 11–22 → 5–10 na 40, słabsza strona wygrywa 8–13 zamiast 0–2; na 160 walkach Spitfire z Zero nadal tylko 18 : 120. Rozbicia sprawnych asów o górę zniknęły.
 Pozostałe poziomy bez zmian co do bitu. ⏳ user: czy Bf 109 i Zero walczą wyraźnie inaczej.
 
+**Lotnisko (`docs/lotnisko.md`, etapy N1–N4), N1 (fizyka i protokół, 2026-12-26, 1329 testów zielonych, BUMP protokołu v12, w grze jeszcze niewidoczne; wdrażać front+back RAZEM
+dopiero po N2):** podwozie (`physics/gear.ts`, sekcja `gear` w JSON), ruch po ziemi (`physics/ground-step.ts`, zamiast `pilotStep`, gdy `state.onGround`), decyzja o przyziemieniu
+(`world/touchdown.ts`) i obszary lotniska (`world/airfield.ts`). Prosty pilot ląduje i startuje każdym samolotem; lot ze schowanym podwoziem bez zmian co do bitu.
+Sonda: `testing/landing-probe.ts`. Klawisz G, obsługa i boty dochodzą w N2.
+
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),
 L3 (nos staje na celu bez kołysania? trudny i as nie za celni?), L4 (czuć granicę zakrętu po drganiach? klawiatura nadal przyjemna?),
@@ -407,7 +412,7 @@ pochodne SVG, nie kod gry). Weryfikacja rasteryzacją sharp (poziom + bank 30°+
 | 21    | **Dźwięk i efekty (audio)**: Web Audio (Three.js listener), silniki dobrane do modeli (Merlin→Spitfire, **DB 601→Bf 109**), broń 7,7 mm vs działko 20 mm, eksplozje/trafienia (sample freesound CC0/CC-BY), świst∝IAS²+buffet+ding/UI proceduralne, master vol+mute (localStorage, menu pauzy/klawisz M) | ✅ 474 testy zielone; **wizualia (smugi kondensacyjne/szczątki/ślad 20 mm) → backlog** (nieweryfikowalne wzrokowo z sesji, fps to kryterium); ⏳ user: odsłuch/playtest miksu + brak błędów autoplay (Chrome/FF/Edge) + fps RTX (patrz `docs/phases/faza-21.md`) |
 | 22    | **Modułowe uszkodzenia (5 części)**: strefy z HP + integralność (hybryda); cz.1 fundament shared, cz.2 serwer hit-detection po strefach+maszyna stanów, cz.3 **protokół v8** (u16 stref w snapshocie)+predykcja klienta+ucieczka botów, cz.4 klient: HUD sylwetki (SVG strefy+flagi) + wizualia obcych (dym narastający z silnikiem, ogień u silnika, dym z końcówki skrzydła) + moduł w komunikacie śmierci, cz.5 balans: **analityczny lock TTK** (`ttk.test.ts`) + dokumentacja (wartości zostawione — decyzja usera) | cz.1–4 ✅, cz.5 🟡 (analiza+lock+commit) **575→597 testów zielone**; cz.3 **wymaga deployu front+back RAZEM (v8)**, cz.4–5 czysto klienckie/test (czyta v8); ⏳ user: smoke v8 + playtest balansu (asymetria skrzydła na drążku) + fps RTX @8 → **potem tag `1.0`** (patrz `docs/phases/faza-22.md`) |
 
-**Protokół: `PROTOCOL_VERSION = 11`** (v11 = MUZZLE per grupa broni + bajt strefy i kalibru w HIT, 2026-12-25; bumpnięty w f14 +1 bajt amunicji, w f19b +1 bajt typu samolotu,
+**Protokół: `PROTOCOL_VERSION = 12`** (v12 = podwozie w INPUT, podwozie/na ziemi/obsługa we flagach encji, ramki bez zmian rozmiaru, 2026-12-26; v11 = MUZZLE per grupa broni + bajt strefy i kalibru w HIT, 2026-12-25; bumpnięty w f14 +1 bajt amunicji, w f19b +1 bajt typu samolotu,
 w sesji poprawek 2026-06-21 +1 bajt amunicji GRUPY WTÓRNEJ = działko 20 mm Bf 109 → v5; v6 = naziemne
 stanowiska ogniowe AA (nowe zdarzenia binarne EV_AA_FIRE/EV_AA_DESTROYED, cause `'flak'`); v7 = +1 bajt
 PALIWA w snapshocie encji (paliwo przestało być ukrytym stanem — autorytatywne jak HP/amunicja, fix pustego

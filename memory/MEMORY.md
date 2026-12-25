@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Lotnisko N1 — decyzje](project_lotnisko_n1_decisions.md) — koła 2 m przed środkiem zmieniają wysokość na ziemi, kontakt oceniać na kołach, start myszą wymaga celownika na kącie natarcia; pętle `while` w testach zawieszają vitest
 - [Bot as v2, A4 — decyzje](project_bot_as_a4_decisions.md) — szybszy odchodzi na ok. 1850 m (pomysł usera) i przerywa, gdy nie zyskuje dystansu; sprawdzać, czy zachowanie się włącza, nie tylko bilans; oceniać na 160 walkach
 - [Bot „as” v2 A3 — decyzje](project_bot_as_a3_decisions.md) — atak: lag-comp cofał cel botom o 250 ms (słabsze poziomy mają to nadal), wyprzedzenie dla działka z oporem, nos 0,7 s przed celem; PUŁAPKI: pokój połyka NaN, pojedynki nie widzą rozbić o górę
 - [Bot „as” v2, A2 — decyzje](project_bot_as_a2_decisions.md) — cel w poziomie to spirala w dół, zmiana kierunku zrywu kosztuje 0,6 s przy 1 G, stroić na napastniku z prowadzeniem nosa i dwóch zestawach ziaren

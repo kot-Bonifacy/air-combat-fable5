@@ -4,6 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { islandLightKey } from '../packages/client/src/island-light';
 import { drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
 import { EMPLACEMENT_MUZZLE_HEIGHT_M } from '../packages/shared/src/constants';
+import {
+  airfieldToWorld,
+  inLandingArea,
+  inServiceArea,
+  RUNWAY_HALF_LENGTH_M,
+  RUNWAY_HALF_WIDTH_M,
+  worldToAirfield,
+} from '../packages/shared/src/world/airfield';
 import { emplacementBasePositions } from '../packages/shared/src/world/emplacement';
 import { createTerrain } from '../packages/shared/src/world/terrain';
 
@@ -95,6 +103,50 @@ describe('obiekty na wyspie', () => {
     for (const p of placed)
       for (const g of guns)
         expect(Math.hypot(p.x - g.x, p.z - g.z), `${p.kind} (${String(p.x)}, ${String(p.z)})`).toBeGreaterThan(800);
+  });
+});
+
+describe('lotnisko w fizyce (shared/world/airfield.ts)', () => {
+  it('pas leży tam, gdzie narysowany: znaczniki stoją wzdłuż obu krawędzi', () => {
+    const markers = placed.filter((p) => p.kind === 'marker').map((p) => worldToAirfield(p.x, p.z));
+    expect(markers.length).toBeGreaterThan(30);
+    for (const m of markers) expect(Math.abs(m.across)).toBeCloseTo(RUNWAY_HALF_WIDTH_M + 3, 1);
+    // skrajne znaczniki stoją 20 m od końców pasa
+    expect(Math.max(...markers.map((m) => m.along))).toBeCloseTo(RUNWAY_HALF_LENGTH_M - 20, 1);
+    expect(Math.min(...markers.map((m) => m.along))).toBeCloseTo(20 - RUNWAY_HALF_LENGTH_M, 1);
+  });
+
+  it('hangary i namioty stoją od strony lądu, poza obszarem lądowania', () => {
+    const buildings = placed.filter((p) => ['hangar', 'tent', 'hut'].includes(p.kind));
+    expect(buildings.length).toBeGreaterThan(5);
+    for (const p of buildings) expect(inLandingArea(p.x, p.z), `${p.kind} (${String(p.x)}, ${String(p.z)})`).toBe(false);
+  });
+
+  it('cały obszar lądowania jest płaski, nad wodą i zgodny z rysowanym terenem', () => {
+    for (let along = -900; along <= 1200; along += 15)
+      for (let across = -60; across <= 60; across += 10) {
+        const { x, z } = airfieldToWorld(along, across);
+        const label = `${String(along)}, ${String(across)}`;
+        const h = terrain.heightAt(x, z);
+        expect(h, label).toBeGreaterThan(8);
+        expect(Math.abs(h - drawnTerrainHeightM(terrain, x, z)), label).toBeLessThan(0.07);
+        const ahead = airfieldToWorld(along + 10, across);
+        expect(Math.abs(terrain.heightAt(ahead.x, ahead.z) - h) / 10, label).toBeLessThan(0.015);
+      }
+  });
+
+  it('granice obszarów', () => {
+    const at = (along: number, across: number) => {
+      const { x, z } = airfieldToWorld(along, across);
+      return [inLandingArea(x, z), inServiceArea(x, z)];
+    };
+    expect(at(0, 0)).toEqual([true, true]);
+    expect(at(-599, -59)).toEqual([true, true]);
+    expect(at(0, 40)).toEqual([true, false]); // plaża
+    expect(at(900, 0)).toEqual([true, false]);
+    expect(at(0, -65)).toEqual([false, false]); // zabudowa
+    expect(at(-905, 0)).toEqual([false, false]);
+    expect(at(1205, 0)).toEqual([false, false]);
   });
 });
 

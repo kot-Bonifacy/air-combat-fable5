@@ -2,6 +2,7 @@ import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { type Matrix4, type Mesh, Raycaster, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { planeConfigOf } from '../packages/shared/src/planes/plane-type';
 import { readGlb, root, verticesOf as vertices } from './read-glb';
 
 // Kontrakt plików z tools/blender/gear.py (docs/menu-v2.md, M1–M3): węzły, budżet, a po przyłożeniu `stance` samolot
@@ -70,6 +71,17 @@ describe.each(PLANES)('$type-gear-v1.glb', (plane) => {
     expect(Math.abs(lowest(tail))).toBeLessThan(0.01);
     expect(lowest(vertices(body))).toBeGreaterThan(-0.01); // nic innego nie wchodzi w ziemię
     if (plane.type === 'zero') expect(lowest(vertices(body))).toBeGreaterThan(0.1); // hak wisi nad ziemią
+  });
+
+  it('postawa na ziemi w fizyce (sekcja gear w JSON samolotu) jest taka jak w modelu', () => {
+    const { standHeightM, standPitchDeg, wheelForwardM } = planeConfigOf(plane.type).gear;
+    expect(new Vector3().applyMatrix4(stance).y).toBeCloseTo(standHeightM, 2);
+    const nose = new Vector3(0, 0, 1).transformDirection(stance);
+    expect((Math.asin(nose.y) * 180) / Math.PI).toBeCloseTo(standPitchDeg, 1);
+    const wheel = vertices(gear, (v) => v.z > 0).reduce((a, b) =>
+      b.clone().applyMatrix4(stance).y < a.clone().applyMatrix4(stance).y ? b : a,
+    );
+    expect(Math.abs(wheel.z - wheelForwardM)).toBeLessThan(0.02);
   });
 
   it('golenie wchodzą w skrzydło', () => {

@@ -110,6 +110,8 @@ export interface PlaneConfig {
    * cd0; przekroczenie ripIasKmh urywa je (obrażenia skrzydeł → poziom ≥ FLAP_DISABLE_WING_LEVEL = trwałe).
    */
   flaps: FlapsConfig;
+  /** Podwozie: opór, ruch, postawa na ziemi i hamowanie (docs/lotnisko.md, §4.1). */
+  gear: GearConfig;
   /**
    * Szczątkowe efekty śmigła (fizyka v2 R3, §6.5): moment/P-factor odchylająco-przechylający, aktywny
    * TYLKO przy małej prędkości i dużym gazie (zanika kwadratowo do zera powyżej fadeKmh). Kierunek
@@ -253,6 +255,27 @@ export interface FlapsConfig {
   positions: readonly FlapPosition[];
   /** Obrażenia [HP/s] KAŻDEGO skrzydła na jednostkę względnego przekroczenia ripIasKmh (jak flutter). */
   ripDamagePerS: number;
+}
+
+/** Podwozie i ruch po ziemi. Wartości rozgrywkowe; postawa na ziemi pochodzi z modelu podwozia. */
+export interface GearConfig {
+  /** Dodatkowy Cd wysuniętego podwozia. */
+  cd0Add: number;
+  /** Czas pełnego ruchu [s]. */
+  extendTimeS: number;
+  /** IAS [km/h], powyżej której schowane podwozie nie zacznie się wysuwać. */
+  maxExtendKmh: number;
+  /** Wysokość środka samolotu [m] i pochylenie nosa [°] na postoju (węzeł `stance` w `*-gear-v1.glb`). */
+  standHeightM: number;
+  standPitchDeg: number;
+  /** Punkt styku kół głównych przed środkiem samolotu [m], w osi kadłuba. */
+  wheelForwardM: number;
+  /** Szybsze opadanie przy przyziemieniu to rozbicie [m/s]. */
+  maxSinkMs: number;
+  /** Hamowanie przy gazie na zerze [G]. */
+  brakeDecelG: number;
+  /** Opór toczenia jako część ciężaru. */
+  rollingDrag: number;
 }
 
 /**
@@ -442,6 +465,7 @@ type NumericKey = Exclude<
   | 'powerCurve'
   | 'ctrlDragK'
   | 'flaps'
+  | 'gear'
   | 'propEffect'
   | 'stall'
   | 'gTolerance'
@@ -566,6 +590,18 @@ const FLAP_POSITION_RANGES: Record<Exclude<keyof FlapPosition, 'name'>, readonly
   ripIasKmh: [50, 3000],
 };
 
+const GEAR_RANGES: Record<keyof GearConfig, readonly [min: number, max: number]> = {
+  cd0Add: [0, 0.3],
+  extendTimeS: [0.5, 30],
+  maxExtendKmh: [150, 600],
+  standHeightM: [0.5, 4],
+  standPitchDeg: [0, 20],
+  wheelForwardM: [0.5, 4],
+  maxSinkMs: [1, 10],
+  brakeDecelG: [0.05, 1],
+  rollingDrag: [0, 0.3],
+};
+
 const FLAP_KNOWN_KEYS = new Set<string>(['name', ...Object.keys(FLAP_POSITION_RANGES)]);
 /** Obrażenia urwania klap [HP/s skrzydła na jednostkę względnego przekroczenia] — zakres jak flutter. */
 const FLAP_RIP_DAMAGE_RANGE: readonly [number, number] = [0, 200];
@@ -633,6 +669,7 @@ const KNOWN_KEYS = new Set<string>([
   'powerCurve',
   'ctrlDragK',
   'flaps',
+  'gear',
   'propEffect',
   'stall',
   'gTolerance',
@@ -672,7 +709,7 @@ function checkNumericFields(
 
 function checkSection(
   obj: Record<string, unknown>,
-  key: 'stall' | 'gTolerance' | 'instructor' | 'wreck' | 'damage' | 'engineThermal' | 'ctrlDragK' | 'propEffect' | 'carburettor',
+  key: 'stall' | 'gTolerance' | 'instructor' | 'wreck' | 'damage' | 'engineThermal' | 'ctrlDragK' | 'propEffect' | 'carburettor' | 'gear',
   ranges: Record<string, readonly [number, number]>,
   problems: string[],
 ): void {
@@ -963,6 +1000,7 @@ export function loadPlaneConfig(raw: unknown, source = 'konfiguracja samolotu'):
   checkSection(obj, 'ctrlDragK', CTRL_DRAG_RANGES, problems);
   checkSection(obj, 'propEffect', PROP_EFFECT_RANGES, problems);
   checkFlaps(obj, problems);
+  checkSection(obj, 'gear', GEAR_RANGES, problems);
   checkSection(obj, 'stall', STALL_RANGES, problems);
   checkSection(obj, 'gTolerance', G_TOLERANCE_RANGES, problems);
   checkSection(obj, 'instructor', INSTRUCTOR_RANGES, problems);

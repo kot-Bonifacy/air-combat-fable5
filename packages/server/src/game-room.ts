@@ -175,6 +175,7 @@ const autopilotCommand: PilotCommand = {
   throttle: DISCONNECT_CRUISE_THROTTLE,
   wep: false,
   flaps: 0,
+  gear: false,
   pitchUp: 0,
   rollRight: 0,
   yawRight: 0,
@@ -1451,7 +1452,7 @@ export class GameRoom {
         `serwer ${this.code}: wrak ${String(player.id)}`,
       );
       this.fixWrapPrev(player);
-    } else if (updateLifecycle(state, this.terrain, dtS) === 'respawnReady' && this.canRespawn(player)) {
+    } else if (updateLifecycle(state, this.terrain, dtS, player.plane) === 'respawnReady' && this.canRespawn(player)) {
       this.spawn(player, true);
     }
   }
@@ -1519,7 +1520,7 @@ export class GameRoom {
       wrapToArena(state.position, scratchBotWrap);
       validatePlaneState(state, `serwer ${this.code}: bot ${String(player.id)}`);
       this.fixWrapPrev(player);
-      if (updateLifecycle(state, this.terrain, dtS) === 'crashed') this.onGroundDeath(player);
+      if (updateLifecycle(state, this.terrain, dtS, player.plane) === 'crashed') this.onGroundDeath(player);
     } else if (state.life === 'dying') {
       // wrak bota: neutralny opad balistyczny (bez AI) — command null; wreckImpact w środku
       // → 'dead' → odliczanie respawnu. Ta sama ścieżka co wrak gracza (stepWreckPiloted).
@@ -1533,7 +1534,7 @@ export class GameRoom {
         `serwer ${this.code}: wrak ${String(player.id)}`,
       );
       this.fixWrapPrev(player);
-    } else if (updateLifecycle(state, this.terrain, dtS) === 'respawnReady' && this.canRespawn(player)) {
+    } else if (updateLifecycle(state, this.terrain, dtS, player.plane) === 'respawnReady' && this.canRespawn(player)) {
       this.spawn(player, true);
     }
   }
@@ -2171,6 +2172,8 @@ export class GameRoom {
     state.fuelFrac = 1; // nowe życie = pełny bak
     state.wepActive = false; // dopalacz wyłączony na starcie (włącza go input pilota)
     state.flapIndex = 0; // klapy schowane na starcie (wysuwa je input pilota)
+    state.gearDown = false; // resetHiddenPilotState chowa też gearFrac
+    state.onGround = false;
     // IAS z gęstości na wysokości spawnu, jak u klienta: z niej liczy się temperatura startowa silnika
     state.iasMs = tasToIasMs(player.plane.spawnSpeedMs, airDensityKgM3(state.position.y));
     state.loadFactor = 1;
@@ -2476,6 +2479,7 @@ export class GameRoom {
         // (krok 0 step()), `p.damage` niesie bieżący onFire. Snapshot koduje aktualne poziomy bez
         // przebudowy źródeł; przy zmianie typu applyPlaneSelection przebudowuje (świeże ref damage).
         damage: { levels: p.damageLevelsBuf, fire: p.damage },
+        service: { servicing: false }, // obsługa na lotnisku dochodzi w etapie N2
       };
     });
   }

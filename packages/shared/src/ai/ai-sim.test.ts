@@ -89,7 +89,7 @@ describe('symulacja 4 botów (flight safety)', () => {
         wrapToArena(a.sim.state.position, wrapDelta); // świat-torus jak po stronie klienta
         validatePlaneState(a.sim.state, `bot tick ${String(tick)}`);
 
-        if (updateLifecycle(a.sim.state, terrain, FIXED_DT_S) === 'crashed') {
+        if (updateLifecycle(a.sim.state, terrain, FIXED_DT_S, plane) === 'crashed') {
           crashes++;
           const s = a.sim.state;
           console.error(

@@ -116,6 +116,7 @@ function makeInput(over: Partial<InputFrame>): InputFrame {
     fire: false,
     wep: false,
     flaps: 0,
+    gear: false,
     aimX: 0,
     aimY: 0,
     aimZ: 1,
