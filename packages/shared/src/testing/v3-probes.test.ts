@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FIXED_DT_S, MS_TO_KMH } from '../constants';
 import { A6M2_ZERO, BF109_E, SPITFIRE_MK2, type PlaneConfig } from '../planes/loader';
+import { rollBleedTest } from './combat-maneuvers';
+import { withInjection } from './fixtures';
 import { bestSteadyClimbPoint, sustainedTurnTest, topSpeedTest } from './maneuvers';
 import {
   aimStepProbe,
@@ -18,9 +20,8 @@ import {
   wreckFallProbe,
 } from './v3-probes';
 
-// Fizyka v3 (docs/fizyka-v3-poprawki.md). Testy z dopiskiem „kryterium” pilnują celu ukończonego etapu.
-// Pozostałe utrwalają BŁĘDY sprzed poprawek (L0), nie cele: etap podany w nazwie ma je świadomie
-// przestawić na swoje kryterium z §6 dokumentu.
+// Fizyka v3 (docs/fizyka-v3-poprawki.md). Testy z dopiskiem „kryterium” pilnują celu etapu podanego w nazwie,
+// pozostałe pokazują, skąd się bierze wynik.
 // U1 pilnuje client/net/reconcile-probe.test.ts, U5 server/ace-duels-*.test.ts.
 
 /** Pasmo ±3 % wokół zamrożonej wartości (symulacja jest deterministyczna). */
@@ -46,8 +47,9 @@ interface FrozenV3 {
   vMaxHighKmh: readonly [number, number];
   /** U9: ster kierunku przy 600 km/h [°/s]; w średnim zakresie ma 10. */
   yaw600DegS: number;
-  /** U10: średnie G przez 10 s pełnego wypchnięcia. */
-  negativeMeanG: number;
+  /** U10: G w ostatniej z 10 s pełnego wypchnięcia i koszt energii jednej beczki od przerwy silnika [km/h]. */
+  heldNegativeG: number;
+  rollCutCostKmh: number;
   /** U11: 450 → 250 km/h ze zdjętym gazem [s]. */
   idleDecelS: number;
 }
@@ -63,8 +65,9 @@ const FROZEN: readonly FrozenV3[] = [
     rollDegS: 57.5,
     vMaxHighKmh: [572, 563],
     yaw600DegS: 7.5,
-    negativeMeanG: -3.64,
-    idleDecelS: 54.8,
+    heldNegativeG: -2.19,
+    rollCutCostKmh: 7.8,
+    idleDecelS: 39,
   },
   {
     label: 'Bf 109',
@@ -76,8 +79,9 @@ const FROZEN: readonly FrozenV3[] = [
     rollDegS: 69.6,
     vMaxHighKmh: [552, 543],
     yaw600DegS: 5.63,
-    negativeMeanG: -3.33,
-    idleDecelS: 56.2,
+    heldNegativeG: -2.18,
+    rollCutCostKmh: 0,
+    idleDecelS: 40,
   },
   {
     label: 'Zero',
@@ -89,8 +93,9 @@ const FROZEN: readonly FrozenV3[] = [
     rollDegS: 24,
     vMaxHighKmh: [532, 527],
     yaw600DegS: 3.58,
-    negativeMeanG: -2.31,
-    idleDecelS: 49.8,
+    heldNegativeG: -1.6,
+    rollCutCostKmh: 8.4,
+    idleDecelS: 36.7,
   },
 ];
 
@@ -273,16 +278,35 @@ describe.each(FROZEN)('fizyka v3 — $label', (t) => {
     expectFrozen(controlRatesProbe(plane, 600).yawDegS, t.yaw600DegS, 'ster kierunku @ 600');
   });
 
-  it('U10 (L6): 10 s pełnego wypchnięcia nie męczy pilota i nie przerywa silnika', () => {
+  it('U10 (L6, kryterium): pchanie czerwieni obraz i gasi silnik z gaźnikiem, a wtrysk Bf 109 pracuje dalej', () => {
     const r = negativeGProbe(plane);
-    expectFrozen(r.meanG, t.negativeMeanG, 'średnie G');
-    expect(r.maxBlackout).toBe(0);
-    expect(r.minReserve).toBe(1);
-    expect(r.minThrustRatio).toBeCloseTo(1, 6);
+    expect(r.peakG).toBeLessThan(0.8 * plane.nMinG); // krótkie pchnięcie ma pełną siłę
+    expectFrozen(r.heldG, t.heldNegativeG, 'utrzymywane G');
+    expect(r.redoutS).toBeGreaterThan(0.5);
+    expect(r.redoutS).toBeLessThan(2);
+    expect(r.maxRedout).toBeLessThan(0.8); // obraz nigdy nie znika całkiem
+    if (plane.carburettor) {
+      expect(Math.abs(r.cutoutS - plane.carburettor.cutoutS)).toBeLessThan(0.1);
+      expect(Math.abs(r.recoveryS - plane.carburettor.recoveryS / 2)).toBeLessThan(0.1);
+    } else {
+      expect(r.cutoutS).toBe(Infinity);
+      expect(r.recoveryS).toBe(0);
+    }
   });
 
-  it('U11 (L6): ze zdjętym gazem 450 → 250 km/h trwa prawie minutę', () => {
-    expectFrozen(idleDecelProbe(plane), t.idleDecelS, 'hamowanie');
+  it('U10 (L6): beczka z klawiatury kosztuje samolot z gaźnikiem, bo na plecach ma −1 G', () => {
+    const own = rollBleedTest(plane, 300, 2000, 20, 1).iasEquivDropKmh;
+    const injected = rollBleedTest(withInjection(plane), 300, 2000, 20, 1).iasEquivDropKmh;
+    expect(own - injected).toBeCloseTo(t.rollCutCostKmh, 0);
+  });
+
+  it('U11 (L6, kryterium): ze zdjętym gazem 450 → 250 km/h trwa 35–40 s, a powyżej 15 % gazu śmigło nie hamuje', () => {
+    const idleS = idleDecelProbe(plane);
+    expectFrozen(idleS, t.idleDecelS, 'hamowanie');
+    expect(idleS).toBeGreaterThan(35);
+    expect(idleS).toBeLessThan(40.5);
+    const free = { ...plane, idlePropCd: 0 };
+    expect(topSpeedTest(plane, 500)).toBe(topSpeedTest(free, 500));
   });
 });
 

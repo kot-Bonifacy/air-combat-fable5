@@ -25,7 +25,7 @@ export interface PlaneTickResult {
  * semi-implicit Euler → aktualizacja pól pochodnych stanu (iasMs,
  * loadFactor, stalled). Prędkości kątowe (kinematyczne) ustawia caller
  * na state.angularRates przed wywołaniem. `cdExtra` = dodatkowy Cd oporu
- * wychylonych sterów i oderwanych strug — liczy go pilotStep; harness
+ * wychylonych sterów, oderwanych strug i śmigła bez mocy — liczy go pilotStep; harness
  * i testy sił wołające stepPlane bezpośrednio zostają przy 0.
  */
 export function stepPlane(

@@ -31,6 +31,7 @@ import {
   distanceToArenaEdgeM,
   dynamicPressurePa,
   engineDisplayTempC,
+  feedPowerFrac,
   flapsAvailable,
   getForward,
   getRight,
@@ -624,6 +625,9 @@ interface AcTelemetrySample {
   nG: number;
   heat01: number;
   fuel01: number;
+  /** Moc z gaźnika 0..1 (ujemne G) i czerwienienie obrazu 0..1 (fizyka v3 L6). */
+  feedPower01: number;
+  redout01: number;
   throttle: number;
   /** WEP aktywny w tym ticku (dopalacz — fizyka v2 R2). */
   wep: boolean;
@@ -686,6 +690,8 @@ function recordTelemetry(dtS: number): void {
     nG: s.loadFactor,
     heat01: s.engineHeatFrac,
     fuel01: s.fuelFrac,
+    feedPower01: feedPowerFrac(s),
+    redout01: predictor.sim.gLoadEffects.redoutFactor,
     throttle: s.throttle,
     wep: s.wepActive,
     vneLevel: vneWarnLevel(s.iasMs, localPlane),
@@ -2351,6 +2357,9 @@ function updateHud(frameDtS: number): void {
     nAvailG: nAvailG(qPa, localPlane),
     gLimitG: gLoad.gLimitG,
     blackoutFactor: localAlive ? gLoad.blackoutFactor : 0,
+    redoutFactor: localAlive ? gLoad.redoutFactor : 0,
+    // gaźnik opróżniony ujemnym G; przy pustym baku mówi o tym osobne ostrzeżenie
+    feedPower01: localAlive && s.fuelFrac > 0 ? feedPowerFrac(s) : 1,
     stallPhase: stall.phase,
     // buffet/blackout tylko z perspektywy własnego samolotu (parytet z SP: viewC !== player → 0).
     // Przy obserwacji cudzego predictor.sim to nasz wrak — zeruj, by HUD nie migał resztkami.
@@ -2650,8 +2659,9 @@ function updateHudOverlays(): void {
     downedOverlay.hide();
   }
 
-  // wygaszanie obrazu przy przeciążeniu (G-LOC) — tylko żywy gracz (patrząc z własnego)
-  greyoutOverlay.update(localAlive && !spectate ? predictor.sim.gLoadEffects.blackoutFactor : 0);
+  // wygaszanie i czerwienienie obrazu przy przeciążeniu — tylko żywy gracz (patrząc z własnego)
+  const vision = localAlive && !spectate ? predictor.sim.gLoadEffects : null;
+  greyoutOverlay.update(vision?.blackoutFactor ?? 0, vision?.redoutFactor ?? 0);
 
   // lista uczestników (kille/asysty) z tabeli wyników serwera, kolory spójne z markerami
   roster.update(rosterRows());
@@ -2880,7 +2890,9 @@ renderer.setAnimationLoop(() => {
           const engineOn = id === localId ? predictor.sim.state.fuelFrac > 0.001 : true;
           // WEP słyszalny tylko dla własnego samolotu (bit WEP nie jest w snapshocie obcych)
           const wepOn = id === localId && predictor.sim.state.wepActive;
-          ea.engine.update(frameDtS, aThrottle, aSpeed, engineOn, wepOn);
+          // przerywanie przy ujemnym G też: zapasu w gaźniku obcych nie ma w snapshocie
+          const feed = id === localId ? feedPowerFrac(predictor.sim.state) : 1;
+          ea.engine.update(frameDtS, aThrottle, aSpeed, engineOn, wepOn, feed);
           ea.gun.update(frameDtS, m.object.position);
         } else {
           disposeEntityAudio(id);

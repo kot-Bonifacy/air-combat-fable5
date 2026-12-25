@@ -20,6 +20,8 @@
   ],
   "propEfficiency": 0.8,
   "staticThrustN": 6800,
+  "idlePropCd": 0.0125,
+  "idlePropThrottle": 0.15,
   "vneKmh": 750,
   "flutterDamagePerS": 15,
   "flutterWarnFrac": 0.95,
@@ -127,7 +129,9 @@
     "onsetG": 4.0,
     "toleranceGS": 6.0,
     "recoveryRatePerS": 0.17,
-    "greyoutReserve": 0.7
+    "greyoutReserve": 0.7,
+    "redoutOnsetG": -1.5,
+    "redoutToleranceGS": 4
   },
   "instructor": {
     "aggressivenessRoll": 7.0,

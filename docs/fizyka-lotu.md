@@ -67,7 +67,7 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
 - `L = q · S · Cl` wzdłuż `liftDir`. Przy locie odwróconym/nożowym wzór działa bez przypadków specjalnych.
 
 ### 5.2 Opór
-- Biegunowa oporu: `Cd = Cd0 + K · Cl² + dragHighClK · Cl⁴ + postStallCdAdd · depth + Cd_ctrl`,
+- Biegunowa oporu: `Cd = Cd0 + K · Cl² + dragHighClK · Cl⁴ + postStallCdAdd · depth + Cd_ctrl + Cd_śmigła`,
   gdzie `K = 1/(π · e · AR)`.
   - `K · Cl²` — opór indukowany (biegunowa paraboliczna).
   - `dragHighClK · Cl⁴` — **zagięcie biegunowej przy wysokim Cl** (kalibracja 2026-06-26):
@@ -83,6 +83,8 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
     jak w `keyboardDemands`. Rząd: pełna lotka ≈ +15–25 % Cd0 (3 beczki z 400 km/h zjadają
     ~40–60 km/h IAS). Dodawany do biegunowej w `dragForce(..., cdExtra)`; `pilotStep` liczy
     `ctrlCd` z `rollClamped`, nie z `angularRates.roll` (tam siedzi wing-drop/damage bias).
+  - `Cd_śmigła = idlePropCd · max(0, 1 − gaz_ef / idlePropThrottle)` — **śmigło bez mocy hamuje** (v3 L6). `gaz_ef` zawiera uszkodzenia,
+    pusty bak i pusty gaźnik, więc hamuje też silnik zgaszony. We wraku śmigło stoi i członu nie ma.
 - `D = q · S · Cd` przeciwnie do `v̂`.
 - Opcjonalnie (faza 3, jeśli nurkowania będą „za bezpieczne"): narost Cd0 powyżej
   ~0.65 Ma (uproszczone ściśliwości) — daje historyczny limit prędkości nurkowania.
@@ -100,6 +102,7 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
   więc gaz i WEP działają przy każdej prędkości (v3 L2, wcześniej limit był stały).
   `η` (sprawność śmigła) STAŁE 0,8 — brak modelu spadku η z wysokością to udokumentowane
   ograniczenie point-mass (D1): czas do 6000 m optymistyczny dla Spit/Zero (§6.6 rekalibracji).
+- Pusty bak i gaźnik opróżniony ujemnym G (§13.7) odejmują gaz: `effectiveThrottle` w `physics/engine-feed.ts`.
 - Kierunek: `getForward(orientation)`.
 
 ### 5.4 Grawitacja
@@ -195,8 +198,9 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
     na `onsetG`.
   - `blackoutFactor` 0..1 (narasta poniżej `greyoutReserve`) steruje wygaszaniem obrazu
     w kliencie (tunel, krycie capowane < 1).
-- Limit dotyczy TYLKO dodatniego G (ciągnięcie = zakręt); ujemne G (redout przy pchaniu)
-  — backlog. Wpięty w `pilotStep` PO kopercie, PRZED siłą nośną; działa na gracza I boty.
+- **Ujemne G (redout, v3 L6)** działa lustrzanie z osobną rezerwą: granica = `redoutOnsetG + reserve·(n_min − redoutOnsetG)`, zużycie
+  `(redoutOnsetG − n)/redoutToleranceGS`, a obraz czerwienieje (`redoutFactor`). Próg −1,5 G, więc sam lot odwrócony nie męczy; trzymane
+  pchnięcie ustala się przy ok. −2,2 G. Tempo odbudowy i próg efektu wspólne z dodatnim G. Oba limity wpięte w `pilotStep` PO kopercie, PRZED siłą nośną; działają na gracza I boty.
 - Złote testy osiągów (zakręt ustalony ~2.7 G, wznoszenie, V_max) są pod `onsetG` →
   nietknięte. Regresja: `playerMaxTurnTest` (chwilowe ~8 G, utrzymywane ≤ ~5 G + greyout).
 
@@ -261,6 +265,9 @@ instruktor zamienia to na `n_demand`, `rollRate_demand`, `yaw_demand`:
 | `sideslipMaxAccelG` | limit siły bocznej kadłuba | 0.3 |
 | `stall.*` | buffet/lotki/wing drop, narastanie i opór przeciągnięcia (bez wymuszania nosa) | rozdz. 6.5 |
 | `gTolerance.*` | tolerancja przeciążenia pilota / G-LOC (onsetG 4, toleranceGS 6, recoveryRatePerS 0.17, greyoutReserve 0.7 → sufit ~5 G) | rozdz. 6.6 |
+| `gTolerance.redoutOnsetG` / `redoutToleranceGS` | tolerancja ujemnego G (v3 L6) | −1.5 / 4 |
+| `carburettor.*` | gaźnik pływakowy: próg G, czas do zgaśnięcia, czas napełnienia (v3 L6); brak pola = wtrysk (Bf 109) | 0 / 1 / 2 |
+| `idlePropCd` / `idlePropThrottle` | opór śmigła bez mocy i gaz, od którego znika (v3 L6) | 0.01 / 0.15 |
 | `instructor.*` | parametry mouse-aim (aggressivenessPitch w G/rad!) | rozdz. 7 |
 
 Wartości startowe = punkt wyjścia do strojenia, nie dogmat. **Żadna z tych liczb nie może
@@ -378,3 +385,11 @@ Człony translacji (opór sterów §5.2, krzywa mocy §5.3) opisane przy odpowie
 - **Utrata skrzydła (poziom 3)** to zawsze wrak: autorotacja `wreck.spinRateDegS` w stronę urwanego skrzydła, lotkom zostaje
   `spinAileronAuthority`. Pozostałe wraki są sterowne jak dotąd (`applyWreckControl`).
 - Wszystko liczone z poziomów stref ze snapshotu i bez nowego ukrytego stanu (tempo korkociągu narasta przez `rollResponseRadS`).
+
+### 13.7 Przerywanie silnika przy ujemnym G (v3 L6, decyzja D4)
+- Spitfire (Merlin XII) i Zero (Sakae 12) mają w JSON-ie sekcję `carburettor`, Bf 109 (wtrysk) jej nie ma.
+- `fuelFeedFrac` 0..1 to zapas w komorze: przy `n < cutBelowG` spada do zera w `cutoutS`, w pozostałym czasie napełnia się w `recoveryS`.
+  Moc = `min(1, zapas / 0,5)`, więc pchnięcie krótsze niż pół sekundy nic nie kosztuje, po 1 s silnik gaśnie, a pełna moc wraca 1 s po
+  powrocie do dodatniego G.
+- Działa tak samo u graczy i botów (`pilotStep`). Beczka z klawiatury też gasi silnik, bo na plecach samolot ma −1 G.
+- Zapas i rezerwa ujemnego G są ukrytym stanem (`HiddenPilotState`), poza snapshotem. Klient nie wie więc, że przerywa silnik obcego samolotu.

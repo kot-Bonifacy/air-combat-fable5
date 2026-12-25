@@ -3,6 +3,7 @@ import { GRAVITY_MS2, MS_TO_KMH } from '../constants';
 import { sampleCurve } from '../math/curve';
 import { getForward, getRight, getUp } from '../math/frame';
 import type { PlaneConfig } from '../planes/loader';
+import { effectiveThrottle } from './engine-feed';
 import type { AngularRates, PlaneState } from './state';
 
 // Koperta osiągów (fizyka-lotu.md rozdz. 6): rotacja jest kinematyczna,
@@ -52,7 +53,7 @@ export function maxRollRateRadS(iasMs: number, plane: PlaneConfig): number {
  * `enginePowerFrac` = moc po uszkodzeniach: stojące śmigło nie daje strumienia.
  */
 export function maxYawRateRadS(state: PlaneState, plane: PlaneConfig, enginePowerFrac = 1): number {
-  const engineFrac = state.fuelFrac > 0 ? state.throttle * enginePowerFrac : 0;
+  const engineFrac = effectiveThrottle(state) * enginePowerFrac;
   const flowFrac = Math.max(airflowControlFrac(state.iasMs, plane), plane.propEffect.rudderWashFrac * engineFrac);
   return plane.instructor.maxYawRateDegS * DEG_TO_RAD * flowFrac * pitchAuthorityFrac(state.iasMs, plane);
 }

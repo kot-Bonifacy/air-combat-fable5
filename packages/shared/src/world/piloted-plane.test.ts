@@ -128,15 +128,17 @@ describe('stepPilotedPlane — determinizm i replay', () => {
 });
 
 describe('HiddenPilotState (v3 L1): stan spoza snapshotu do cofnięcia przed replayem', () => {
-  /** Dwie sekundy na wejście w przeciągnięcie i zmęczenie pilota, potem mysz (filtry instruktora). */
+  /** Wejście w przeciągnięcie i zmęczenie pilota, potem mysz (filtry instruktora) i pchanie (gaźnik, redout). */
   function commandAt(t: number): PilotCommand {
+    if (t >= 130 && t < 230) return cmd({ throttle: 1, wep: true, pitchUp: -1 });
     if (t < 70) return cmd({ throttle: 1, wep: true, pitchUp: 1 });
     if (t < 110) return cmd({ throttle: 1, wep: true, aimX: 0.5, aimY: 0.3, aimZ: -0.8 });
     return cmd({ throttle: 1, wep: true, pitchUp: 1, rollRight: 0.3 });
   }
 
-  // punkt zapisu: w trakcie przeciągnięcia przed zwałem, w locie na myszy, tuż po powrocie do klawiatury
-  it.each([40, 100, 115])('przywrócony w ticku %d daje bitowo ten sam dalszy lot', (saveAt) => {
+  // punkt zapisu: w trakcie przeciągnięcia przed zwałem, w locie na myszy, tuż po powrocie do klawiatury,
+  // przy pustym gaźniku
+  it.each([40, 100, 115, 215])('przywrócony w ticku %d daje bitowo ten sam dalszy lot', (saveAt) => {
     const a = freshSim();
     a.sim.state.velocity.multiplyScalar(0.55); // wolno, żeby pełne S przeciągało
     const b = freshSim();
@@ -156,6 +158,7 @@ describe('HiddenPilotState (v3 L1): stan spoza snapshotu do cofnięcia przed rep
     copyPlaneState(a.sim.state, b.sim.state); // część znana ze snapshotu
     // poza snapshotem: muszą wrócić z ukrytego stanu
     b.sim.state.engineHeatFrac = 0;
+    b.sim.state.fuelFeedFrac = 1;
     b.sim.state.pullResponseG = 0;
     b.sim.state.rollResponseRadS = 0;
     restoreHiddenPilotState(b.sim, b.instructor, saved);

@@ -1,5 +1,6 @@
 import { MS_TO_KMH } from '../constants';
 import type { PlaneConfig } from '../planes/loader';
+import { effectiveThrottle } from './engine-feed';
 import type { PlaneState } from './state';
 
 // Szczątkowe efekty śmigła (fizyka v2 R3, §6.5): moment reakcyjny + P-factor + strumień zaśmigłowy na
@@ -26,7 +27,7 @@ export interface PropRates {
 export function propEffectRates(state: PlaneState, plane: PlaneConfig, out: PropRates): PropRates {
   const p = plane.propEffect;
   const speedFrac = Math.max(0, 1 - (state.iasMs * MS_TO_KMH) / p.fadeKmh);
-  const factor = state.throttle * speedFrac * speedFrac;
+  const factor = effectiveThrottle(state) * speedFrac * speedFrac;
   out.yaw = p.yawBiasMaxRadS * factor;
   out.roll = p.rollBiasMaxRadS * factor;
   return out;

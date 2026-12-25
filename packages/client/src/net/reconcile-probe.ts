@@ -32,13 +32,14 @@ import { Predictor } from './prediction';
 const INPUT_QUEUE_TARGET = 3;
 
 /** `uszkodzony` = mysz z ciężko uszkodzonym skrzydłem i ogonem, `korkociąg` = wrak bez skrzydła. */
-export type ProbeScenario = 'zakręt' | 'przeciągnięcie' | 'mysz' | 'uszkodzony' | 'korkociąg';
+export type ProbeScenario = 'zakręt' | 'przeciągnięcie' | 'mysz' | 'wypchnięcie' | 'uszkodzony' | 'korkociąg';
 
 /** Poziomy uszkodzeń stref (kolejność ZONE_ROLES); wszystkie zera = sprawny. */
 const DAMAGE_LEVELS: Record<ProbeScenario, number[]> = {
   zakręt: [0, 0, 0, 0, 0, 0],
   przeciągnięcie: [0, 0, 0, 0, 0, 0],
   mysz: [0, 0, 0, 0, 0, 0],
+  wypchnięcie: [0, 0, 0, 0, 0, 0],
   uszkodzony: [1, 0, 1, 2, 0, 2],
   korkociąg: [0, 0, 0, 0, 3, 0],
 };
@@ -68,6 +69,9 @@ function commandAt(scenario: ProbeScenario, timeS: number, out: PilotCommand): P
   } else if (scenario === 'przeciągnięcie') {
     // S trzymane 3 s, puszczone na 1 s: wiele wejść w zwał w jednym przebiegu
     out.pitchUp = timeS % 4 < 3 ? 1 : 0;
+  } else if (scenario === 'wypchnięcie') {
+    // W i S na zmianę: silnik przerywa i wraca, a obie rezerwy pilota pracują
+    out.pitchUp = timeS % 3 < 1.4 ? -1 : 0.6;
   } else {
     // skok celu co 1,5 s: bok, góra, drugi bok, dół
     const step = Math.floor(timeS / 1.5) % 4;

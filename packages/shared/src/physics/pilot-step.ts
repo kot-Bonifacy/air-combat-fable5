@@ -7,6 +7,7 @@ import {
 } from '../combat/damage-model';
 import { staticThrustFactor } from '../aero/thrust';
 import { GRAVITY_MS2 } from '../constants';
+import { idlePropDragCd, stepFuelFeed } from './engine-feed';
 import { stepEngineHeat } from './engine-heat';
 import { effectiveFlapIndex } from './flaps';
 import { propEffectRates, type PropRates } from './prop-effect';
@@ -39,7 +40,7 @@ export interface SimPlane {
   state: PlaneState;
   stallMachine: StallMachine;
   stallEffects: StallEffects;
-  /** Tolerancja przeciążenia pilota (G-LOC) — sufit dodatniego n + zaciemnienie. */
+  /** Tolerancja przeciążenia pilota (G-LOC i redout) — granice n + efekty obrazu. */
   gLoadMachine: GLoadMachine;
   gLoadEffects: GLoadEffects;
   /** Bufor poprawek weathervane (bez alokacji per tick). */
@@ -123,6 +124,7 @@ export interface PilotTickResult extends PlaneTickResult {
  *    roll po kopercie × sterowność lotek + wing drop; yaw + weathervane
  * 4. stepPlane (siły + integracja) — state.stalled pochodzi z maszyny stanów
  * 5. dampSideslip (koordynacja yaw na nowym wektorze prędkości)
+ * `propWindmills` = false we wraku: śmigło stoi, więc nie hamuje jak obracane przez opływ (v3 L6).
  */
 export function pilotStep(
   sim: SimPlane,
@@ -130,6 +132,7 @@ export function pilotStep(
   demands: PilotDemands,
   dtS: number,
   applyPropEffect = false,
+  propWindmills = true,
 ): PilotTickResult {
   const { state } = sim;
 
@@ -156,7 +159,8 @@ export function pilotStep(
   // lot po prostej wymaga innego n i puszczone stery zaginałyby tor (fizyka v3 L5)
   const nStraightG = nDemandForPitchRate(state, 0);
   const nDemandAdj = nStraightG + (demands.nDemandG - nStraightG) * pitchAuth;
-  const maxYaw = maxYawRateRadS(state, plane, mods ? mods.enginePowerFactor : 1);
+  const enginePowerFrac = mods ? mods.enginePowerFactor : 1;
+  const maxYaw = maxYawRateRadS(state, plane, enginePowerFrac);
   const yawClamped = Math.min(maxYaw, Math.max(-maxYaw, demands.yawRateRadS));
 
   // paliwo: spala się proporcjonalnie do gazu (pełny bak przy 100% starcza na
@@ -201,7 +205,7 @@ export function pilotStep(
   const nPulledG = Math.min(
     effPlane.nMaxG,
     sim.gLoadMachine.limitG(plane),
-    Math.max(effPlane.nMinG, nDemandCapped),
+    Math.max(effPlane.nMinG, sim.gLoadMachine.negativeLimitG(plane), nDemandCapped),
   );
   const clRatio =
     nAvail > 0
@@ -240,13 +244,15 @@ export function pilotStep(
     (nEnvelopeG - nStraightG - state.pullResponseG) * -Math.expm1(-dtS / plane.pitchResponseTauS);
   const nResponseG = clampLoadFactorG(nStraightG + pullG, qPa, effPlane);
 
-  // (2c) tolerancja przeciążenia pilota (G-LOC): sufit dodatniego n opada przy
-  // UTRZYMYWANIU wysokiego G — chwilowe szarpnięcie do nMaxG przechodzi, ale
+  // (2c) tolerancja przeciążenia pilota (G-LOC, redout): dostępne n maleje w obie strony przy
+  // UTRZYMYWANIU dużego G — chwilowe szarpnięcie do nMaxG przechodzi, ale
   // wieczny max zakręt nie (decyzja 2026-06-14). Maszyna zużywa rezerwę z n PO
   // limicie i zwraca nLimitedG; od tej pory to ono jest "n po kopercie".
   const gLoad = sim.gLoadMachine.update(nResponseG, plane, dtS, sim.gLoadEffects);
   const nClampedG = gLoad.nLimitedG;
   state.pullResponseG = nClampedG - nStraightG;
+  // ujemne G opróżnia gaźnik pływakowy; ciąg tego ticku (stepPlane) widzi już nowy zapas
+  stepFuelFeed(state, plane, nClampedG, dtS);
 
   // (2d) bezwładność beczki: lotki (słabsze w przeciągnięciu) i zwał rozpędzają samolot stopniowo;
   // po utracie skrzydła zamiast zwału działa autorotacja w jego stronę (fizyka v3 L5)
@@ -295,9 +301,11 @@ export function pilotStep(
   }
 
   // siły (nośna/opór/ciąg) na EFEKTYWNYM configu — degradacja silnika i skrzydeł działa tu;
-  // do biegunowej dochodzi opór wychylonych sterów (R1 §6.1) i oderwanych strug (v3 L4)
+  // do biegunowej dochodzi opór wychylonych sterów (R1 §6.1), oderwanych strug (v3 L4)
+  // i śmigła bez mocy (v3 L6)
   const separationCd = plane.stall.postStallCdAdd * stall.depth;
-  const tick = stepPlane(state, effPlane, nClampedG, dtS, ctrlCd + separationCd);
+  const propCd = propWindmills ? idlePropDragCd(state, plane, enginePowerFrac) : 0;
+  const tick = stepPlane(state, effPlane, nClampedG, dtS, ctrlCd + separationCd + propCd);
   state.stalled = stall.phase === 'stalled';
 
   // (5) koordynacja yaw
@@ -339,5 +347,5 @@ export function stepWreck(
 ): PilotTickResult {
   applyWreckControl(demands, plane, wreckDemands);
   sim.state.throttle = 0; // silnik stoi — brak ciągu (śmigło wytraca obroty po stronie wizualnej)
-  return pilotStep(sim, plane, wreckDemands, dtS);
+  return pilotStep(sim, plane, wreckDemands, dtS, false, false); // śmigło stoi, nie wiatrakuje
 }

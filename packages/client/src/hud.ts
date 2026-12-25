@@ -18,6 +18,10 @@ export interface HudData {
   gLimitG: number;
   /** Intensywność zaciemnienia 0..1 (greyout) — do ostrzeżenia tekstowego. */
   blackoutFactor: number;
+  /** Intensywność czerwienienia obrazu 0..1 od ujemnego G (redout). */
+  redoutFactor: number;
+  /** Część mocy, na jaką starcza paliwa w gaźniku (ujemne G); < 1 = silnik przerywa. */
+  feedPower01: number;
   stallPhase: StallPhase;
   buffetIntensity: number;
   /** Przechylenie [rad], + w prawo (do sztucznego horyzontu). */
@@ -105,6 +109,11 @@ function ammoWarning(ammo: number, ammoMax: number): string {
   if (ammo === 0) return t('hud.warn.ammoEmpty');
   if (ammo <= ammoMax * LOW_AMMO_RATIO) return t('hud.warn.low');
   return '';
+}
+
+/** Czy gaźnik opróżniony ujemnym G odbiera już odczuwalną część mocy (Spitfire, Zero). */
+export function engineCutting(feedPower01: number): boolean {
+  return feedPower01 < 0.9;
 }
 
 /** Próg paliwa, poniżej którego HUD ostrzega o niskim baku (udział pełnego baku). */
@@ -218,11 +227,14 @@ export class Hud {
     // NIE ma WEP, a gracz PRÓBUJE go włączyć (trzyma L.Shift) — wyszarzone „bez WEP" TYLKO w tej chwili
     // (nie stale przy 100% gazu), żeby gracz zrozumiał, że nie warto trzymać Shifta (Zero; zgł. usera)
     const throttleBase = hudRow(t('hud.throttle'), (data.throttle01 * 100).toFixed(0), '%');
-    const throttleHtml = data.wepActive
-      ? escHtml(throttleBase) + '<span style="color:#ffd24a">   WEP</span>'
-      : !data.wepCapable && data.wepRequested
-        ? escHtml(throttleBase) + `<span style="color:#6a7a86">   ${escHtml(t('hud.noWep'))}</span>`
-        : escHtml(throttleBase);
+    const cutting = engineCutting(data.feedPower01);
+    const throttleHtml = cutting
+      ? `<span style="color:#ff5a4d">${escHtml(throttleBase + t('hud.warn.engineCut'))}</span>`
+      : data.wepActive
+        ? escHtml(throttleBase) + '<span style="color:#ffd24a">   WEP</span>'
+        : !data.wepCapable && data.wepRequested
+          ? escHtml(throttleBase) + `<span style="color:#6a7a86">   ${escHtml(t('hud.noWep'))}</span>`
+          : escHtml(throttleBase);
     // wiersz klap (R3) — tylko gdy wysunięte lub urwane; napis „urwane" na czerwono (utrata mechanizacji)
     const flapsHtml =
       data.flapsLabel === undefined
@@ -255,6 +267,11 @@ export class Hud {
       this.warningEl.className = 'stall';
       // miganie sterowane czasem — bez timerów, HUD odświeżany co klatkę
       this.warningEl.style.opacity = Date.now() % 500 < 300 ? '1' : '0.25';
+    } else if (cutting && data.vneLevel < 2) {
+      // przed drganiami: samo pchanie potrafi je wywołać, a gracz ma wiedzieć, czemu zgasł silnik
+      this.warningEl.textContent = t('hud.big.engineCut');
+      this.warningEl.className = 'stall';
+      this.warningEl.style.opacity = Date.now() % 400 < 240 ? '1' : '0.4';
     } else if (data.stallPhase === 'buffet') {
       this.warningEl.textContent = t('hud.big.buffet');
       this.warningEl.className = 'buffet';
@@ -270,6 +287,10 @@ export class Hud {
       this.warningEl.textContent = t('hud.big.greyout');
       this.warningEl.className = 'buffet';
       this.warningEl.style.opacity = String(0.35 + 0.6 * data.blackoutFactor);
+    } else if (data.redoutFactor > 0.05) {
+      this.warningEl.textContent = t('hud.big.redout');
+      this.warningEl.className = 'buffet';
+      this.warningEl.style.opacity = String(0.35 + 0.6 * data.redoutFactor);
     } else if (data.engineHeat01 >= ENGINE_HEAT_REDLINE) {
       // przegrzanie: silnik bierze realne obrażenia — zmniejsz gaz (miganie jak przy stallu)
       this.warningEl.textContent = t('hud.big.overheat');

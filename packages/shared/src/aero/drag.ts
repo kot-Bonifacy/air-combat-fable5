@@ -12,8 +12,8 @@ import { inducedDragFactor, type PlaneConfig } from '../planes/loader';
  *    szybko w ciasnym zakręcie. Bez tego stałe K zaniża opór wysokiego Cl → zakręty
  *    „za tanie" (diagnoza 2026-06-26: samoloty trzymały energię w ciasnym zakręcie zbyt dobrze).
  * 3. cdExtra — dodatkowy Cd spoza biegunowej skrzydła, liczony przez pilotStep: opór wychylonych
- *    sterów (fizyka v2 R1, §6.1) i oderwanych strug w przeciągnięciu (fizyka v3 L4: `postStallCdAdd` ×
- *    głębokość przeciągnięcia).
+ *    sterów (fizyka v2 R1, §6.1), oderwanych strug w przeciągnięciu (fizyka v3 L4: `postStallCdAdd` ×
+ *    głębokość przeciągnięcia) i śmigła bez mocy (v3 L6: `idlePropCd`).
  *
  * Cl przychodzi z modułu nośnej przez parametry — moduły sił nie importują siebie nawzajem.
  */

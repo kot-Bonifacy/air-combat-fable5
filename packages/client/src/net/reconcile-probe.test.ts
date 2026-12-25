@@ -4,11 +4,11 @@ import type { NetConditionsConfig } from './net-conditions';
 import { reconcileProbe, type ProbeScenario } from './reconcile-probe';
 
 // U1 (docs/fizyka-v3-poprawki.md): predyktor cofa ukryty stan do potwierdzonego inputu, a strona zwału
-// wynika ze stanu samolotu, więc klient i serwer liczą to samo. Każdy nowy akumulator w fizyce (L4, L6)
+// wynika ze stanu samolotu, więc klient i serwer liczą to samo. Każdy nowy akumulator w fizyce
 // pominięty w HiddenPilotState wróci tu jako korekta na łączu bez strat.
 
 const terrain = createTerrain();
-const SCENARIOS: readonly ProbeScenario[] = ['zakręt', 'przeciągnięcie', 'mysz', 'uszkodzony', 'korkociąg'];
+const SCENARIOS: readonly ProbeScenario[] = ['zakręt', 'przeciągnięcie', 'mysz', 'wypchnięcie', 'uszkodzony', 'korkociąg'];
 const RTTS_MS = [50, 100, 150];
 const DURATION_S = 12;
 

@@ -119,6 +119,12 @@ export interface PlaneConfig {
    * wyżej moc spada ∝ ρ (fizyka v3 L2). Brak pola = pełna moc do fullThrottleHeightM, wyżej ∝ ρ.
    */
   powerCurve?: readonly (readonly [altitudeM: number, frac: number])[];
+  /** OPCJONALNY gaźnik pływakowy (fizyka v3 L6, D4). Brak pola = wtrysk, silnik nie boi się ujemnego G (DB 601). */
+  carburettor?: CarburettorConfig;
+  /** Dodatkowy Cd śmigła obracanego przez opływ, gdy silnik nie daje mocy (fizyka v3 L6). */
+  idlePropCd: number;
+  /** Gaz [0..1], od którego śmigło przestaje hamować; poniżej opór narasta liniowo do `idlePropCd`. */
+  idlePropThrottle: number;
   /** Stała czasowa weathervaningu nosa do toru lotu [s] (rozdz. 6.4). */
   alignTauS: number;
   /** Stała czasowa narastania przeciążenia po ruchu steru wysokości [s] (fizyka v3 L4). */
@@ -271,8 +277,24 @@ export interface GToleranceConfig {
   toleranceGS: number;
   /** Tempo odbudowy rezerwy poniżej onsetG [1/s] (wzrok wraca po odpuszczeniu). */
   recoveryRatePerS: number;
-  /** Poziom rezerwy [0..1], od którego (w dół) narasta zaciemnienie obrazu. */
+  /** Poziom rezerwy [0..1], od którego (w dół) narasta zaciemnienie obrazu, a przy ujemnym G czerwienienie. */
   greyoutReserve: number;
+  /** Próg ujemnego G (≤ −1, żeby lot odwrócony nie męczył), poniżej którego ubywa osobnej rezerwy (v3 L6). */
+  redoutOnsetG: number;
+  /** Budżet [G·s poniżej redoutOnsetG] na wyczerpanie rezerwy ujemnego G. */
+  redoutToleranceGS: number;
+}
+
+/**
+ * Gaźnik pływakowy (fizyka v3 L6, physics/engine-feed.ts): przy ujemnym G komora się opróżnia i silnik przerywa.
+ */
+export interface CarburettorConfig {
+  /** Przeciążenie [G], poniżej którego gaźnik nie podaje paliwa. */
+  cutBelowG: number;
+  /** Czas [s] ujemnego G do całkowitej utraty mocy (moc zaczyna spadać w połowie). */
+  cutoutS: number;
+  /** Czas [s] napełnienia pustej komory (pełna moc wraca w połowie). */
+  recoveryS: number;
 }
 
 /** Parametry zachowania zestrzelonego wraku (zniszczenie w powietrzu). */
@@ -426,6 +448,7 @@ type NumericKey = Exclude<
   | 'zones'
   | 'damage'
   | 'engineThermal'
+  | 'carburettor'
 >;
 
 /** Pola skalarne grupy broni (bez `name`/`muzzles`, walidowanych osobno). */
@@ -450,6 +473,8 @@ const NUMERIC_RANGES: Record<NumericKey, readonly [min: number, max: number]> = 
   fullThrottleHeightM: [0, 20_000],
   propEfficiency: [0.1, 1],
   staticThrustN: [100, 10_000_000],
+  idlePropCd: [0, 0.1],
+  idlePropThrottle: [0.01, 1],
   vneKmh: [300, 1200], // Vne IAS; Zero 630 (słaby) … Bf 750 (mocny)
   flutterDamagePerS: [0, 200], // HP/s skrzydła na jednostkę względnego przekroczenia Vne
   flutterWarnFrac: [0.5, 1], // od tego ułamka Vne HUD ostrzega
@@ -496,6 +521,14 @@ const G_TOLERANCE_RANGES: Record<keyof GToleranceConfig, readonly [min: number, 
   toleranceGS: [0.5, 60],
   recoveryRatePerS: [0.01, 5],
   greyoutReserve: [0, 1],
+  redoutOnsetG: [-5, -1],
+  redoutToleranceGS: [0.5, 60],
+};
+
+const CARBURETTOR_RANGES: Record<keyof CarburettorConfig, readonly [min: number, max: number]> = {
+  cutBelowG: [-1, 0.5],
+  cutoutS: [0.1, 10],
+  recoveryS: [0.1, 20],
 };
 
 const WRECK_RANGES: Record<keyof WreckConfig, readonly [min: number, max: number]> = {
@@ -605,6 +638,7 @@ const KNOWN_KEYS = new Set<string>([
   'zones',
   'damage',
   'engineThermal',
+  'carburettor',
   ...Object.keys(NUMERIC_RANGES),
 ]);
 
@@ -634,7 +668,7 @@ function checkNumericFields(
 
 function checkSection(
   obj: Record<string, unknown>,
-  key: 'stall' | 'gTolerance' | 'instructor' | 'wreck' | 'damage' | 'engineThermal' | 'ctrlDragK' | 'propEffect',
+  key: 'stall' | 'gTolerance' | 'instructor' | 'wreck' | 'damage' | 'engineThermal' | 'ctrlDragK' | 'propEffect' | 'carburettor',
   ranges: Record<string, readonly [number, number]>,
   problems: string[],
 ): void {
@@ -921,6 +955,7 @@ export function loadPlaneConfig(raw: unknown, source = 'konfiguracja samolotu'):
     // opcjonalna (R1 = infrastruktura §6.6; JSON-y dostaną krzywe w kalibracji R4)
     checkCurve(obj, 'powerCurve', POWER_CURVE_SPEC, problems);
   }
+  if (obj['carburettor'] !== undefined) checkSection(obj, 'carburettor', CARBURETTOR_RANGES, problems);
   checkSection(obj, 'ctrlDragK', CTRL_DRAG_RANGES, problems);
   checkSection(obj, 'propEffect', PROP_EFFECT_RANGES, problems);
   checkFlaps(obj, problems);
@@ -942,6 +977,12 @@ export function loadPlaneConfig(raw: unknown, source = 'konfiguracja samolotu'):
   const wepZero = obj['wepZeroHeightM'];
   if (typeof wepFull === 'number' && typeof wepZero === 'number' && wepZero <= wepFull) {
     problems.push(`wepZeroHeightM: ${String(wepZero)} musi być > wepFullHeightM (${String(wepFull)})`);
+  }
+
+  // próg redoutu musi leżeć w zakresie strukturalnym, inaczej zmęczony pilot dostałby WIĘCEJ ujemnego G niż świeży
+  const redoutOnset = (obj['gTolerance'] as Record<string, unknown> | undefined)?.['redoutOnsetG'];
+  if (typeof nMin === 'number' && typeof redoutOnset === 'number' && redoutOnset < nMin) {
+    problems.push(`gTolerance.redoutOnsetG: ${String(redoutOnset)} musi być ≥ nMinG (${String(nMin)})`);
   }
 
   // walidacja krzyżowa termiki (R2): WEP MUSI przebić czerwoną linię (militaryEqHeat·wepHeatMul > 1),

@@ -8,6 +8,7 @@ import {
   timeToAltitudeTest,
   turn180Test,
 } from './combat-maneuvers';
+import { withInjection } from './fixtures';
 
 // Testy ZAMRAŻAJĄCE baseline fizyki v2 (etap R0, docs/fizyka-v2-rekalibracja.md §8.2):
 // liczby wzięte z raportu bazowego docs/fizyka-v2-baseline.md (stara fizyka, 2026-07-10).
@@ -96,8 +97,8 @@ const FROZEN: readonly FrozenBaseline[] = [
     roll360: [
       [250, 4.5],
       // 34.6 s pełnej beczki @ 400 km/h — zabetonowane lotki (testy Kogi); roll nietykany w R4,
-      // drobny ruch (35.4→34.6) od niższej mocy bojowej (mniej rozpędza się w spirali beczki).
-      [400, 34.6],
+      // v3 L6: 34.6→25.6, bo na plecach gaśnie silnik i zwalniający samolot odzyskuje lotki.
+      [400, 25.6],
     ],
     loop300S: 10.2,
     // 10.3 (R1: 10.2) — bez ruchu (roll/ctrlDragK stałe; krzywa mocy prawie nie rusza beczki @400)
@@ -139,7 +140,8 @@ describe.each(FROZEN)('baseline v2 zamrożony (R0) — $label', (t) => {
     // do 0,1 — pasmo procentowe byłoby ciaśniejsze niż ziarno zapisu. Wartości
     // zaktualizowane ŚWIADOMIE w R1 (§6.1 opór lotek: R0 5,3/2,9/7,6 → 9,5/8,4/10,2);
     // cel gameplayowy §6.1 (3 pełne beczki) pilnowany osobnym describe niżej.
-    const r = rollBleedTest(t.config);
+    // Od v3 L6 z wtryskiem: na plecach gaźnik gasi silnik, a tu mierzymy lotki (koszt przerwy: v3-probes.test.ts).
+    const r = rollBleedTest(withInjection(t.config));
     expect(r.iasEquivDropKmh).toBeGreaterThan(t.rollBleedKmh - 0.5);
     expect(r.iasEquivDropKmh).toBeLessThan(t.rollBleedKmh + 0.5);
   });
@@ -196,10 +198,12 @@ describe('relacje §5.4 (R4) — pętle i bleed energii', () => {
 // §6.1 rozwiązał się sam. Pasmo asercji do 65: Spitfire siedzi przy górnej granicy
 // (jego 3 beczki @ 400 trwają najdłużej → najgłębsze osiadanie), a R4 (krzywa mocy)
 // jeszcze te wartości poruszy.
+// Od v3 L6 mierzone z wtryskiem. W grze Spitfire i Zero płacą więcej, bo na plecach przerywa im silnik
+// (3 beczki z 400 km/h: Spitfire 124 zamiast 59 km/h).
 describe('cele R1 §6.1 — bleed 3 pełnych beczek', () => {
   it('Spitfire i Bf 109: 3 beczki z 400 km/h kosztują ~40–60 km/h IAS-ekwiwalentu', () => {
     for (const config of [SPITFIRE_MK2, BF109_E]) {
-      const r = rollBleedTest(config, 400, 2000, 20, 3);
+      const r = rollBleedTest(withInjection(config), 400, 2000, 20, 3);
       expect(r.iasEquivDropKmh, `${config.name}: bleed`).toBeGreaterThan(40);
       expect(r.iasEquivDropKmh, `${config.name}: bleed`).toBeLessThan(65);
       // sanity: to była próba beczek, nie nurkowanie — wykręcone ≥2,4 obrotu
@@ -210,15 +214,16 @@ describe('cele R1 §6.1 — bleed 3 pełnych beczek', () => {
   it('Zero: kotwica @ 300 km/h (78 km/h ±10%); @ 400 beton lotek nie domyka nawet 1 beczki', () => {
     // @ 400 km/h Zero fizycznie nie zrobi 3 beczek (rollRateCurve ~12°/s) — jego kotwicą
     // §6.1 jest 300 km/h (środek zakresu bojowego, lotki jeszcze skuteczne).
-    const r300 = rollBleedTest(A6M2_ZERO, 300, 2000, 20, 3);
+    const zero = withInjection(A6M2_ZERO);
+    const r300 = rollBleedTest(zero, 300, 2000, 20, 3);
     expect(r300.iasEquivDropKmh).toBeGreaterThan(78 * 0.9);
     expect(r300.iasEquivDropKmh).toBeLessThan(78 * 1.1);
-    const r400 = rollBleedTest(A6M2_ZERO, 400, 2000, 20, 3);
+    const r400 = rollBleedTest(zero, 400, 2000, 20, 3);
     expect(r400.rolledTurns).toBeLessThan(1);
   });
 
   it('opór lotek jest realnym składnikiem kosztu: bleed z k_ail > bleed kontroli k=0', () => {
-    for (const config of [SPITFIRE_MK2, BF109_E, A6M2_ZERO]) {
+    for (const config of [SPITFIRE_MK2, BF109_E, A6M2_ZERO].map(withInjection)) {
       const control: PlaneConfig = { ...config, ctrlDragK: { aileron: 0, rudder: 0 } };
       const withDrag = rollBleedTest(config, 350, 2000, 20, 3).iasEquivDropKmh;
       const without = rollBleedTest(control, 350, 2000, 20, 3).iasEquivDropKmh;

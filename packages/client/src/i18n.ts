@@ -164,6 +164,7 @@ const pl = {
   'hud.warn.ammoEmpty': '   *** PUSTE ***',
   'hud.warn.low': '   ! mało !',
   'hud.warn.fuelEmpty': '   *** SILNIK STANĄŁ ***',
+  'hud.warn.engineCut': '   *** PRZERYWA ***',
   'hud.warn.overheat': '   *** PRZEGRZANIE ***',
   'hud.lowFps': 'KARTA GRAFICZNA ZA SŁABA',
 
@@ -172,6 +173,8 @@ const pl = {
   'hud.big.buffet': 'BUFFET',
   'hud.big.vne': 'PRZEKROCZONA Vne — DRŻENIE URYWA SKRZYDŁA',
   'hud.big.greyout': 'SZARZENIE — ODPUŚĆ G',
+  'hud.big.redout': 'CZERWIENIENIE OBRAZU — PRZESTAŃ PCHAĆ',
+  'hud.big.engineCut': 'SILNIK PRZERYWA — UJEMNE G',
   'hud.big.overheat': 'PRZEGRZANIE SILNIKA — ZMNIEJSZ GAZ',
   'hud.big.noFuel': 'BRAK PALIWA — SILNIK STANĄŁ',
 
@@ -429,6 +432,7 @@ const en: Record<MessageKey, string> = {
   'hud.warn.ammoEmpty': '   *** EMPTY ***',
   'hud.warn.low': '   ! low !',
   'hud.warn.fuelEmpty': '   *** ENGINE STOPPED ***',
+  'hud.warn.engineCut': '   *** CUTTING OUT ***',
   'hud.warn.overheat': '   *** OVERHEAT ***',
   'hud.lowFps': 'GPU TOO SLOW',
 
@@ -436,6 +440,8 @@ const en: Record<MessageKey, string> = {
   'hud.big.buffet': 'BUFFET',
   'hud.big.vne': 'Vne EXCEEDED — FLUTTER TEARS THE WINGS OFF',
   'hud.big.greyout': 'GREYOUT — EASE OFF THE G',
+  'hud.big.redout': 'REDOUT — STOP PUSHING',
+  'hud.big.engineCut': 'ENGINE CUTTING OUT — NEGATIVE G',
   'hud.big.overheat': 'ENGINE OVERHEAT — REDUCE THROTTLE',
   'hud.big.noFuel': 'OUT OF FUEL — ENGINE STOPPED',
 

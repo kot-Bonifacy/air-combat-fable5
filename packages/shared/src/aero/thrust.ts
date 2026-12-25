@@ -2,6 +2,7 @@ import { SEA_LEVEL_AIR_DENSITY_KGM3, THRUST_V_EPS_MS } from '../constants';
 import { sampleCurve } from '../math/curve';
 import { getForward } from '../math/frame';
 import { airDensityKgM3 } from '../physics/atmosphere';
+import { effectiveThrottle } from '../physics/engine-feed';
 import type { ForceContribution } from '../physics/forces';
 import type { PlaneState } from '../physics/state';
 import type { PlaneConfig } from '../planes/loader';
@@ -48,13 +49,12 @@ export function staticThrustFactor(powerRatio: number, densityRatio: number): nu
  * Limit usuwa osobliwość T→∞ przy V→0. Skaluje się z mocą, więc gaz i WEP działają przy każdej
  * prędkości (przed L2 był stały i poniżej ok. 215 km/h górna część zakresu gazu nic nie zmieniała).
  * Uszkodzenia silnika wchodzą do obu członów przez `effectivePlaneConfig` (pilot-step.ts).
- * Pusty bak (fuelFrac=0) → silnik staje: efektywny gaz 0, więc T=0 (samolot szybuje).
+ * Pusty bak albo gaźnik opróżniony ujemnym G → efektywny gaz 0, więc T=0 (samolot szybuje).
  */
 export function thrustForce(state: PlaneState, plane: PlaneConfig): ForceContribution {
   const speed = Math.max(state.velocity.length(), THRUST_V_EPS_MS);
   const altitudeM = state.position.y;
-  const throttle = state.fuelFrac > 0 ? state.throttle : 0;
-  const frac = powerFrac(plane, altitudeM, state.wepActive) * throttle;
+  const frac = powerFrac(plane, altitudeM, state.wepActive) * effectiveThrottle(state);
   const limitN =
     plane.staticThrustN *
     staticThrustFactor(

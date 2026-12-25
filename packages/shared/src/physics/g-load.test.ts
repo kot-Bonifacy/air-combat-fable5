@@ -66,12 +66,31 @@ describe('GLoadMachine — tolerancja przeciążenia pilota', () => {
     expect(fx.blackoutFactor).toBe(0);
   });
 
-  it('ujemne G (pchanie) nie jest limitowane — redout poza zakresem MVP', () => {
+  it('ujemne G (v3 L6): chwilowe pchnięcie pełne, utrzymywane czerwieni obraz i cofa granicę ku redoutOnsetG', () => {
     const m = new GLoadMachine();
     const fx = createGLoadEffects();
-    m.update(plane.nMinG, plane, DT, fx); // pełne pchnięcie
-    expect(fx.nLimitedG).toBe(plane.nMinG); // bez obcięcia
-    expect(fx.reserve).toBe(1); // ujemne nie zżera rezerwy (excess < 0 → regeneracja)
+    m.update(plane.nMinG, plane, DT, fx);
+    expect(fx.nLimitedG).toBe(plane.nMinG); // szarpnięcie bez obcięcia
+    expect(fx.redoutFactor).toBe(0);
+    for (let i = 0; i < 8 * 60; i++) m.update(plane.nMinG, plane, DT, fx);
+    const { redoutOnsetG, recoveryRatePerS, redoutToleranceGS } = plane.gTolerance;
+    expect(fx.nLimitedG).toBeCloseTo(redoutOnsetG - recoveryRatePerS * redoutToleranceGS, 1);
+    expect(fx.redoutFactor).toBeGreaterThan(0);
+    // osobna rezerwa: pchanie nie szarzy obrazu i nie zabiera dodatniego G
+    expect(fx.reserve).toBe(1);
+    expect(fx.blackoutFactor).toBe(0);
+    for (let i = 0; i < 4 * 60; i++) m.update(1, plane, DT, fx);
+    expect(fx.negativeReserve).toBe(1);
+    expect(fx.redoutFactor).toBe(0);
+  });
+
+  it('lot odwrócony (−1 G) nie męczy pilota, a ciągnięcie nie zużywa rezerwy ujemnej', () => {
+    const m = new GLoadMachine();
+    const fx = createGLoadEffects();
+    for (let i = 0; i < 20 * 60; i++) m.update(-1, plane, DT, fx);
+    expect(fx.negativeReserve).toBe(1);
+    for (let i = 0; i < 5 * 60; i++) m.update(plane.nMaxG, plane, DT, fx);
+    expect(fx.negativeReserve).toBe(1);
   });
 
   it('reset() przywraca świeżego pilota', () => {

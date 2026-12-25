@@ -20,6 +20,8 @@ function validRaw(): Record<string, unknown> {
     fullThrottleHeightM: 5000,
     propEfficiency: 0.8,
     staticThrustN: 13000,
+    idlePropCd: 0.01,
+    idlePropThrottle: 0.15,
     vneKmh: 720,
     flutterDamagePerS: 15,
     flutterWarnFrac: 0.95,
@@ -100,6 +102,8 @@ function validRaw(): Record<string, unknown> {
       toleranceGS: 6,
       recoveryRatePerS: 0.35,
       greyoutReserve: 0.6,
+      redoutOnsetG: -1.5,
+      redoutToleranceGS: 4,
     },
     instructor: {
       aggressivenessRoll: 5.0,
@@ -498,5 +502,19 @@ describe('loader konfiguracji samolotu', () => {
     const flaps = raw['flaps'] as { positions: Record<string, unknown>[] };
     flaps.positions[1]!['clMaxAdded'] = 0.5;
     expect(() => loadPlaneConfig(raw)).toThrowError(/flaps\.positions\[1\]\.clMaxAdded/);
+  });
+});
+
+describe('ujemne G w konfiguracji (v3 L6)', () => {
+  it('gaźnik jest opcjonalny, ale podany musi być kompletny i bez literówek', () => {
+    const carburettor = { cutBelowG: 0, cutoutS: 1, recoveryS: 2 };
+    expect(() => loadPlaneConfig(validRaw())).not.toThrow();
+    expect(loadPlaneConfig({ ...validRaw(), carburettor }).carburettor).toEqual(carburettor);
+    expect(() => loadPlaneConfig({ ...validRaw(), carburettor: { cutBelowG: 0 } })).toThrow(PlaneConfigError);
+    expect(() => loadPlaneConfig({ ...validRaw(), carburettor: { ...carburettor, cutoffS: 1 } })).toThrow(/cutoffS/);
+  });
+
+  it('próg redoutu niższy niż nMinG jest odrzucany', () => {
+    expect(() => loadPlaneConfig({ ...validRaw(), nMinG: -1.2 })).toThrow(/redoutOnsetG/);
   });
 });

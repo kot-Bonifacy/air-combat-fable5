@@ -43,6 +43,11 @@ export interface PlaneState {
    */
   fuelFrac: number;
   /**
+   * Zapas paliwa w komorze gaźnika 0..1 (physics/engine-feed.ts, fizyka v3 L6): opróżnia się przy ujemnym G i silnik
+   * przerywa; z wtryskiem zawsze 1. Poza snapshotem, więc klient cofa go razem z resztą ukrytego stanu (HiddenPilotState).
+   */
+  fuelFeedFrac: number;
+  /**
    * Temperatura silnika jako ułamek względem „czerwonej linii" (ENGINE_HEAT_REDLINE = 1): 0 = zimny,
    * 1 = próg przegrzania, >1 = przegrzany (silnik bierze obrażenia). Rośnie z gazem (∝ gaz²), spada z
    * opływem chłodnicy (∝ IAS) — patrz physics/engine-heat.ts. Ukryty stan fizyki jak `stalled`/G-LOC:
@@ -94,6 +99,7 @@ export function createPlaneState(): PlaneState {
     angularRates: { pitch: 0, roll: 0, yaw: 0 },
     throttle: 0,
     fuelFrac: 1,
+    fuelFeedFrac: 1,
     engineHeatFrac: 0,
     wepActive: false,
     flapIndex: 0,
@@ -117,6 +123,7 @@ export function copyPlaneState(src: PlaneState, dst: PlaneState): PlaneState {
   dst.angularRates.yaw = src.angularRates.yaw;
   dst.throttle = src.throttle;
   dst.fuelFrac = src.fuelFrac;
+  dst.fuelFeedFrac = src.fuelFeedFrac;
   dst.engineHeatFrac = src.engineHeatFrac;
   dst.wepActive = src.wepActive;
   dst.flapIndex = src.flapIndex;

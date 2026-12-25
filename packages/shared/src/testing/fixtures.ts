@@ -5,6 +5,11 @@ export function withoutInertia(plane: PlaneConfig): PlaneConfig {
   return { ...plane, pitchResponseTauS: 0, rollResponseTauS: 0 };
 }
 
+/** Ten sam samolot z wtryskiem (v3 L6): ujemne G w beczce nie gasi silnika, więc pomiar widzi sam płatowiec. */
+export function withInjection(plane: PlaneConfig): PlaneConfig {
+  return { ...plane, carburettor: undefined };
+}
+
 /**
  * Samolot testowy o okrągłych liczbach — do testów jednostkowych sił,
  * gdzie asercje liczone są ręcznie. NIE jest to konfiguracja gameplayowa
@@ -28,6 +33,8 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
     fullThrottleHeightM: 4000,
     propEfficiency: 0.8,
     staticThrustN: 10_000,
+    idlePropCd: 0, // fikstura: śmigło bez mocy nie hamuje, silnik z wtryskiem
+    idlePropThrottle: 0.15,
     vneKmh: 720,
     flutterDamagePerS: 15,
     flutterWarnFrac: 0.95,
@@ -113,6 +120,8 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
       toleranceGS: 6,
       recoveryRatePerS: 0.35,
       greyoutReserve: 0.6,
+      redoutOnsetG: -1.5,
+      redoutToleranceGS: 4,
     },
     instructor: {
       aggressivenessRoll: 5,

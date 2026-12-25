@@ -114,11 +114,15 @@ wyprzedza. Testy jednego ticku: `withoutInertia(plane)`.
 wiruje 140°/s i nie da się nim sterować; ściąganie uszkodzonego skrzydła to 30 % dostępnych lotek (dotąd Zero przy 450 km/h nie miało czym kontrować);
 zniszczony ogon nie zagina toru na plecach. Lotki i ster kierunku słabną poniżej 100 km/h do zera, ster kierunku sztywnieje przy dużej prędkości.
 Sztywność lotek liczy `aileronStiffnessFrac`. Ok. ¼ walk asów Spitfire–Zero kończy się zderzeniem (sprostowanie w „Wyniku L5”).
-Następny etap: **L6** (ujemne G, hamowanie śmigłem, zamknięcie).
+**L6 (ujemne G i hamowanie śmigłem, 2026-12-25, 1058 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** przy ujemnym G silnik Spitfire'a
+i Zero gaśnie po 1 s (`engine-feed.ts`, sekcja `carburettor`), Bf 109 z wtryskiem leci dalej; obraz czerwienieje, a trzymane pchnięcie słabnie do ok. −2,2 G.
+Śmigło bez mocy hamuje (`idlePropCd`): 450 → 250 km/h w 37–40 s zamiast 50–56. **Zwykła beczka też gasi silnik** (−1 G na plecach): trzy beczki
+z 400 km/h kosztują Spitfire'a 124 zamiast 59 km/h. Raport całej v3: `docs/fizyka-v3-raport.md`. **To był ostatni etap fizyki v3.**
 Decyzje D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),
 L3 (nos staje na celu bez kołysania? trudny i as nie za celni?), L4 (czuć granicę zakrętu po drganiach? klawiatura nadal przyjemna?),
-L5 (korkociąg bez skrzydła i kołysanie kamery, lot z uszkodzonym skrzydłem).
+L5 (korkociąg bez skrzydła i kołysanie kamery, lot z uszkodzonym skrzydłem), L6 (przerywanie silnika i jego dźwięk; czy utrata mocy w beczce nie
+przeszkadza, próg `carburettor.cutBelowG`; ucieczka Bf 109 nurkowaniem).
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym

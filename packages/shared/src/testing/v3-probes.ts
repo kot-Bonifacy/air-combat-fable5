@@ -9,7 +9,7 @@ import { getForward, getRight } from '../math/frame';
 import { airDensityKgM3, dynamicPressurePa } from '../physics/atmosphere';
 import { nAvailG } from '../physics/envelope';
 import { validatePlaneState } from '../physics/nan-guard';
-import { createSimPlane, pilotStep, stepWreck, type SimPlane } from '../physics/pilot-step';
+import { createSimPlane, pilotStep, stepWreck, type PilotTickResult, type SimPlane } from '../physics/pilot-step';
 import { createPlaneState } from '../physics/state';
 import type { PlaneConfig } from '../planes/loader';
 import { tasForIasMs } from './combat-maneuvers';
@@ -470,44 +470,63 @@ export function levelHoldProbe(
 // --- U10: ujemne przeciążenie -----------------------------------------------------------------
 
 export interface NegativeGResult {
-  /** Średnie przeciążenie w oknie [G]. */
-  meanG: number;
-  /** Największe zaciemnienie lub zaczerwienienie obrazu [0..1]. */
-  maxBlackout: number;
-  minReserve: number;
-  /** Najmniejszy stosunek ciągu do ciągu tego samego silnika w locie z dodatnim G. */
-  minThrustRatio: number;
+  /** Największe i średnie z ostatniej sekundy wypchnięcie [G, wartości ujemne]. */
+  peakG: number;
+  heldG: number;
+  /** Czas [s] od pierwszego ujemnego G do początku czerwienienia obrazu; Infinity = brak. */
+  redoutS: number;
+  maxRedout: number;
+  /** Czas [s] od pierwszego ujemnego G do utraty całej mocy; Infinity = silnik pracuje. */
+  cutoutS: number;
+  /** Czas [s] od ściągnięcia drążka do powrotu pełnej mocy; 0 = moc nie zniknęła. */
+  recoveryS: number;
 }
 
-/** Pełne wypchnięcie drążka z klawiatury przez `seconds`. */
+/** Pełne wypchnięcie drążka z klawiatury przez `seconds`, potem ściągnięty do połowy. */
 export function negativeGProbe(plane: PlaneConfig, iasKmh = 400, seconds = 10): NegativeGResult {
   const sim = levelSim(plane, iasKmh, 5000, 1);
   const { state } = sim;
   const demands = createPilotDemands();
   const defl: ControlDeflections = { pitchUp: -1, rollRight: 0, yawRight: 0 };
-  let sumG = 0;
-  let maxBlackout = 0;
-  let minReserve = 1;
-  let minThrustRatio = Infinity;
+  let firstNegativeS = NaN;
+  let peakG = Infinity;
+  let heldSumG = 0;
+  let redoutS = Infinity;
+  let maxRedout = 0;
+  let cutoutS = Infinity;
   const ticks = seconds * PHYSICS_HZ;
-  for (let i = 0; i < ticks; i++) {
-    keyboardDemands(state, plane, defl, demands);
+  const thrustRatio = (tick: PilotTickResult): number => {
     const expectedN = thrustProbe(
       plane,
-      state.velocity.length() * MS_TO_KMH,
+      tick.tasMs * MS_TO_KMH,
       state.throttle,
       false,
-      state.position.y,
+      altitudeBeforeM,
     );
+    return (tick.contributions.find((c) => c.name === 'ciąg')?.force.length() ?? 0) / expectedN;
+  };
+  let altitudeBeforeM = state.position.y;
+  const step = (): PilotTickResult => {
+    altitudeBeforeM = state.position.y;
+    keyboardDemands(state, plane, defl, demands);
     const tick = pilotStep(sim, plane, demands, FIXED_DT_S);
     validatePlaneState(state, 'negativeGProbe');
-    const thrust = tick.contributions.find((c) => c.name === 'ciąg');
-    minThrustRatio = Math.min(minThrustRatio, (thrust?.force.length() ?? 0) / expectedN);
-    sumG += state.loadFactor;
-    maxBlackout = Math.max(maxBlackout, tick.gLoad.blackoutFactor);
-    minReserve = Math.min(minReserve, tick.gLoad.reserve);
+    return tick;
+  };
+  for (let i = 0; i < ticks; i++) {
+    const tick = step();
+    const timeS = i * FIXED_DT_S;
+    if (Number.isNaN(firstNegativeS) && state.loadFactor < 0) firstNegativeS = timeS;
+    peakG = Math.min(peakG, state.loadFactor);
+    if (i >= ticks - PHYSICS_HZ) heldSumG += state.loadFactor;
+    maxRedout = Math.max(maxRedout, tick.gLoad.redoutFactor);
+    if (redoutS === Infinity && tick.gLoad.redoutFactor > 0) redoutS = timeS - firstNegativeS;
+    if (cutoutS === Infinity && thrustRatio(tick) < 1e-6) cutoutS = timeS - firstNegativeS;
   }
-  return { meanG: sumG / ticks, maxBlackout, minReserve, minThrustRatio };
+  defl.pitchUp = 0.5; // po 10 s samolot bywa na plecach: puszczone stery dawałyby dalej ujemne G
+  let recoveryS = 0;
+  for (let i = 1; i <= 10 * PHYSICS_HZ && thrustRatio(step()) < 1 - 1e-6; i++) recoveryS = i * FIXED_DT_S;
+  return { peakG, heldG: heldSumG / PHYSICS_HZ, redoutS, maxRedout, cutoutS, recoveryS };
 }
 
 // --- U11: hamowanie ---------------------------------------------------------------------------

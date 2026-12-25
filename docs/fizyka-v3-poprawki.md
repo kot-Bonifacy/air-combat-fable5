@@ -1,7 +1,7 @@
 # Fizyka lotu v3: poprawki po weryfikacji
 
-**Status: L0–L5 ukończone (2026-12-25), decyzje z §5 zatwierdzone. Następny etap: L6.** Realizacja w etapach **L0–L6**,
-jeden etap = jedna sesja. Dokument uzupełnia `docs/fizyka-lotu.md` (konwencje, wzory) i
+**Status: L0–L6 ukończone (2026-12-25), zostaje playtest (§7) i wdrożenie.** Raport przed/po: `docs/fizyka-v3-raport.md`.
+Realizacja w etapach **L0–L6**, jeden etap = jedna sesja. Dokument uzupełnia `docs/fizyka-lotu.md` (konwencje, wzory) i
 `docs/fizyka-v2-rekalibracja.md` (cele liczbowe §5, relacje §5.4). Bez zmiany protokołu: zostaje v10.
 
 ---
@@ -604,6 +604,63 @@ wrak wiruje średnio 134°/s mimo pełnej kontry i z 803 m spada w 15 s, bez bł
 (jak `fizyka-v2-baseline.md`), pomiary w przeglądarce, aktualizacja `fizyka-lotu.md`.
 **Kryteria:** Bf 109 zachowuje ciąg przy −2 G, Spitfire i Zero tracą go po ustawionym czasie; wszystkie testy L1–L5 zielone.
 
+#### Wynik L6 (2026-12-25)
+Kryteria spełnione, protokół v10 bez zmian. **Deploy frontu i backendu razem.** 1058 testów zielonych. To był ostatni etap v3.
+
+| Kryterium | Spitfire | Bf 109 | Zero |
+|---|---|---|---|
+| Silnik gaśnie po (od pierwszego ujemnego G) | **1,0 s** | nigdy, także przy −2,2 G | **1,0 s** |
+| Pełna moc wraca po powrocie do dodatniego G | 1,0 s | – | 1,0 s |
+| Pełne wypchnięcie, 10 s: szczyt → utrzymywane | −3,8 → −2,2 G | −3,8 → −2,2 G | −3,4 → −1,6 G |
+| Obraz zaczyna czerwienieć po | 1,1 s | 1,1 s | 1,5 s |
+| 450 → 250 km/h ze zdjętym gazem, przed → po | 55 → **39 s** | 56 → **40 s** | 50 → **37 s** |
+
+**Do decyzji usera: zwykła beczka też gasi silnik.** W beczce z klawiatury samolot jest na plecach przy −1 G, przy 300 km/h przez ok. 2,5 s.
+Koszt energii w km/h IAS:
+
+| | Spitfire przed → po | Zero przed → po | Bf 109 |
+|---|---|---|---|
+| 1 beczka z 300 km/h | 1 → 9 | 3 → 11 | 0 |
+| 1 beczka z 400 km/h | 3 → 19 | 64 → 119 | 2 |
+| 3 beczki z 400 km/h | 59 → **124** | nie kręci trzech | 49 |
+
+Dla Spitfire'a przekracza to cel z v2 (40–60 km/h za trzy beczki). Zostawiłem próg 0 G, bo tak brzmi D4 i tak działał gaźnik pływakowy.
+`cutBelowG` −1,05 w dwóch JSON-ach daje darmowe beczki, ale wtedy silnik nie gaśnie też w locie na plecach, tylko przy mocnym pchnięciu.
+Próg −0,5 pomaga niewiele.
+
+**Co się zmieniło:**
+- `physics/engine-feed.ts`: zapas w komorze gaźnika (sekcja `carburettor` w JSON). Moc spada od połowy czasu, więc krótkie pchnięcie nic nie kosztuje.
+- Ujemne G ma własną rezerwę pilota (`redoutOnsetG`, `redoutToleranceGS`). Próg −1,5 G, więc lot odwrócony nie męczy.
+- Śmigło bez mocy hamuje: `idlePropCd` 0,010 / 0,0125 / 0,008 (Spitfire / Bf 109 / Zero), proporcjonalnie do pola tarczy śmigła względem skrzydła.
+  Zanika do zera przy 15 % gazu. Dotyczy też pustego baku i zniszczonego silnika, ale nie wraków, bo tam śmigło stoi.
+- HUD: „SILNIK PRZERYWA — UJEMNE G” i czerwony wiersz gazu, „CZERWIENIENIE OBRAZU — PRZESTAŃ PCHAĆ”, czerwona winieta. Silnik w głośnikach przerywa.
+- Cudzy silnik nie przerywa w dźwięku: snapshot tego nie niesie, a protokół miał zostać bez zmian.
+
+**Regresja:**
+- Klient–serwer bez strat: poniżej 0,05° także w nowym scenariuszu „wypchnięcie”. Pominięcie zapasu w gaźniku albo rezerwy ujemnego G
+  w `HiddenPilotState` wywraca 7 i 6 testów.
+- Asy: 0 rozbić o ziemię na 720 walk (ziarna 1–120). Silnik przerywa im przez 1–3 % czasu walki.
+- Celność botów bez zmian w granicach szumu.
+- Testy beczek z v2 liczą teraz opór lotek na wariancie z wtryskiem, a koszt przerwy ma osobny test. Pełna beczka Zero przy 400 km/h trwa 25,6 s
+  zamiast 34,6 s: samolot bez mocy zwalnia i odzyskuje lotki.
+
+| Pojedynki asów, 240 walk na parę | wygrane | zderzenia | bez rozstrzygnięcia |
+|---|---|---|---|
+| Spitfire : Zero | 26 : 127 | 55 | 32 |
+| Bf 109 : Zero | 6 : 140 | 3 | 91 |
+| Spitfire : Bf 109 | 72 : 58 | 4 | 106 |
+
+Na wspólnych 80 walkach z L5 różnice są w granicach szumu, poza Spitfire–Bf 109: 20 : 21 zamiast 14 : 21, i Spitfire–Zero, gdzie nierozstrzygniętych jest 14 zamiast 3.
+Boty nie korzystają z ucieczki Bf 109 nurkowaniem, więc o jej sile powie dopiero playtest.
+
+**Sprawdzone w przeglądarce** (skrypt wejścia, trzy samoloty): silnik gaśnie po 0,98 s, czerwienienie od 1,07 / 1,12 / 1,43 s, tak jak w harnessie, bez błędów
+na stronie. Hamowanie 425 → 359 km/h trwało 12,0 s wobec 10,1 s w locie poziomym z harnessu, bo samolot stracił przy tym 38 m. Dźwięku nie słyszałem.
+
+**Źródła i założenia.** Przerywanie potwierdzają źródła dla obu samolotów. Czas przerwy Merlina, 1,5 s, znalazłem tylko w jednym artykule (Hagerty). Czasy 1 s i 1 s
+są więc strojeniem w widełkach planu, dla Zero przyjęte takie same. Na wielkość oporu śmigła i czas do czerwienienia obrazu liczb nie znalazłem.
+
+**Drobna korekta:** Vmax Bf 109 na 7600 m wynosi od L4 535 km/h, a nie 543 jak w „Wyniku L2”.
+
 ## 7. Playtest po etapach
 
 | Po etapie | Na co patrzeć |
@@ -613,7 +670,7 @@ wrak wiruje średnio 134°/s mimo pełnej kontry i z 803 m spada w 15 s, bez bł
 | L3 | Czy nos staje na celu bez kołysania? Czy celowanie nie jest zbyt łatwe? Czy boty nie zrobiły się zbyt celne? |
 | L4 | Czy granicę zakrętu czuć po drganiach? Czy klawiatura nadal daje przyjemnie walczyć? |
 | L5 | Czy strata skrzydła wygląda jak strata skrzydła? Czy kołysanie kamery w korkociągu nie męczy? Czy uszkodzonym samolotem da się wrócić do walki? |
-| L6 | Czy przerywanie silnika jest zrozumiałe? Czy ucieczka Bf 109 nurkowaniem nie jest zbyt skuteczna? |
+| L6 | Czy przerywanie silnika jest zrozumiałe, także w dźwięku? Czy utrata mocy w beczce nie przeszkadza? Czy ucieczka Bf 109 nurkowaniem nie jest zbyt skuteczna? |
 
 ## 8. Czego nie zmieniamy
 
@@ -652,9 +709,10 @@ Sondy uruchamiały kod gry bez modyfikacji repozytorium: `pilotStep`, `Instructo
 - Próby zdobycznego A6M2, prędkości na wysokościach: <https://www.pearlharboraviationmuseum.org/?p=21477>.
   Źródło wtórne; autorzy zaznaczają, że samolot nie był w idealnym stanie.
 - Gaźnik pływakowy Zero i sztywne lotki powyżej 200 węzłów: <https://migflug.com/afterburner/akutan-zero-koga-captured-a6m-zero-1942-test-flights/>.
+- Czas przerwy Merlina (1,5 s): <https://www.hagerty.co.uk/articles/how-engineer-beatrice-shilling-saved-the-spitfire/>.
 - Przerywanie Merlina i ogranicznik RAE (w jednostkach do marca 1941): <https://en.wikipedia.org/wiki/Miss_Shilling%27s_orifice>.
 
 Raport NACA przeczytałem w oryginale (rozdziały o przeciągnięciu); pozostałe pozycje znam z wyciągów i streszczeń, nie z pierwotnych raportów.
 
 **Nie udało się potwierdzić:** prędkości Bf 109 E na 6000 m, tabeli prędkości Spitfire'a P7280 na wysokościach, zakresu wysokości Notleistung
-w Bf 109 ani czasu, po którym Merlin przerywał przy ujemnym G. Przed L2 i L6 warto do nich wrócić.
+w Bf 109 ani czasu, po którym Merlin zaczynał przerywać przy ujemnym G.
