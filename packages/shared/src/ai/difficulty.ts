@@ -93,6 +93,14 @@ export interface BotDifficulty {
   /** Zryw obronny: o tyle od poziomego kierunku lotu bot wystawia cel nosa, w stronę napastnika [rad];
    *  0 = dawny unik, który prawie nie skręca (O1). */
   breakTurnRad: number;
+  /** Napastnik bliżej niż to [m] i prawie z asem na celowniku: zryw co chwilę zmienia płaszczyznę, a trafienie zmienia ją
+   *  od razu zamiast ciągnięcia w górę (O3); 0 = stała płaszczyzna. */
+  jinkRangeM: number;
+  /** Rewers, gdy napastnik przestrzeli tor asa bliżej niż to [m]; 0 = strona zrywu trzymana do końca. */
+  reverseRangeM: number;
+  /** Przy małej prędkości bot odzyskuje ją w zakręcie na wroga, najwyżej o tyle od kursu [rad]; 0 = odlatuje od wroga
+   *  i pokazuje mu ogon (O4). Ciężko uszkodzony ucieka zawsze. */
+  regainTurnRad: number;
   /** WEP bota: >0 = dopalacz ZAWSZE przy pełnym gazie (decyzja usera 2026-07-12 — as lata
    *  na WEP bez limitu; boty są immune na obrażenia z przegrzania, decyzja 2026-06-30);
    *  0 = bot nigdy nie włącza WEP. */
@@ -212,6 +220,9 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   headOnAvoidRangeM: [0, 2000],
   awarenessRangeM: [0, 3000],
   breakTurnDeg: [0, 110],
+  jinkRangeM: [0, 1500],
+  reverseRangeM: [0, 1500],
+  regainTurnDeg: [0, 90],
   useWep: [0, 1],
   rollAuthorityMinFrac: [0, 1],
   overshootGuardClosureMs: [0, 200],
@@ -329,6 +340,9 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       headOnAvoidRangeM: optNum(l, 'headOnAvoidRangeM', prefix, problems, 0),
       awarenessRangeM: optNum(l, 'awarenessRangeM', prefix, problems, 0),
       breakTurnRad: optNum(l, 'breakTurnDeg', prefix, problems, 0) * DEG_TO_RAD,
+      jinkRangeM: optNum(l, 'jinkRangeM', prefix, problems, 0),
+      reverseRangeM: optNum(l, 'reverseRangeM', prefix, problems, 0),
+      regainTurnRad: optNum(l, 'regainTurnDeg', prefix, problems, 0) * DEG_TO_RAD,
       useWep: optNum(l, 'useWep', prefix, problems, 0),
       rollAuthorityMinFrac: optNum(l, 'rollAuthorityMinFrac', prefix, problems, 0),
       overshootGuardClosureMs: optNum(l, 'overshootGuardClosureMs', prefix, problems, 0),

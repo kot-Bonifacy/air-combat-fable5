@@ -1,6 +1,6 @@
 # Bot „as” v2: obrona, atak i walka manewrowa
 
-**Status: A1 ✅ (2026-12-25), następny A2.** Realizacja w etapach **A1–A4**, jeden etap = jedna sesja od `/clear`.
+**Status: A1 ✅, A2 ✅ (2026-12-25), następny A3.** Realizacja w etapach **A1–A4**, jeden etap = jedna sesja od `/clear`.
 Zmiany dotyczą tylko poziomu „as”. Bez zmiany protokołu (zostaje v11) i bez zmian w kliencie: **deploy samego backendu**.
 
 ---
@@ -194,6 +194,63 @@ Nie sprawdzono w przeglądarce ani z człowiekiem.
 - w co najmniej połowie tych prób as w ciągu 60 s sam wychodzi na ogon napastnika (do 500 m, nos do 30° od celu),
 - najwyżej 5 % czasu tyłem do wroga bliższego niż 1000 m przy małej prędkości,
 - zero rozbić o ziemię mimo zmiany O4 (prototyp: 5 na 120).
+
+#### Wynik A2 (2026-12-25)
+
+1206 testów zielonych, bez zmiany protokołu (v11), deploy samego backendu. **Najlepiej wdrożyć razem z A3** (niżej: remisy).
+
+| Kryterium | Po A1 | Po A2 |
+|---|---|---|
+| Trudny za ogonem, as ginie najwyżej 3 razy na 30 | 1–13 | **0–3**, każdy samolot przeciw każdemu; na nowych ziarnach 31–60: 0–1 |
+| As sam wychodzi na ogon (napastnik Spitfire, ≥ 15 na 30) | Spitfire 1, Bf 109 29, Zero 0 | **18 / 23 / 26** |
+| Tyłem do wroga przy małej prędkości, pojedynki, ≤ 5 % | do 5,3 % | do 4,9 % (Bf 109 ze Spitfire'em; na samych ziarnach 21–80 5,1 %) |
+| Rozbicia o ziemię, ziarna 1–80, 480 walk | 0 | 0 sprawnych; 2 upadki Bf 109 z przestrzelonym silnikiem |
+| Krok pokoju z 7 asami | 16,2 µs | 16,9 µs |
+| Łatwy, normalny, trudny | – | tory lotu identyczne co do bitu (96 walk) |
+
+Straty / wyjścia na ogon w pełnym zestawie par, ziarna 1–30:
+
+| As | napastnik Spitfire | napastnik Bf 109 | napastnik Zero |
+|---|---|---|---|
+| Spitfire | 0 / 18 | 1 / 27 | 1 / **6** |
+| Bf 109 | 0 / 23 | 0 / **0** | 0 / **11** |
+| Zero | 1 / 26 | 3 / 27 | 3 / 24 |
+
+Pogrubione pary nie mają połowy wyjść. Plan nie podawał samolotu napastnika, a test w repo wymaga tego, jak w A1, dla Spitfire'a.
+
+**Co zrobiono** (`BreakTurn` w `defense.ts`):
+- **Zryw trzyma prędkość zakrętu.** Po A1 był spiralą w dół: 60–100 m/s zniżania i ponad 600 km/h, więc Zero traciło przewagę w zakręcie. Teraz as wymienia wysokość
+  na prędkość i odwrotnie, a poniżej 900 m nad terenem coraz słabiej (od 300 m wcale).
+- **Początek zrywu to ciągnięcie w górę**, które w 1,5 s przechodzi w zakręt. Zanim samolot się przechyli, zakrętu jeszcze nie ma i wtedy padała cała pierwsza seria.
+  To ta zmiana dała większość spadku strat (na ziarnach 31–60 z 52 do 2 na 270) i obala wniosek z A1, że pierwszej serii nie da się uniknąć.
+- **Wróg z boku:** as dokręca tym samym zakrętem, aż będzie miał go 57° od nosa. Wcześniej ciągnął prosto na niego, przez plecy w dół, i tracił zdobyty kąt.
+- **Płaszczyzna** zmienia się co 0,8–1,6 s, gdy napastnik ma nos na punkcie wyprzedzenia, oraz od razu po trafieniu (`jinkRangeM`). Dawne ciągnięcie w górę zostało na ostrzał znikąd.
+- **Rewers** po przestrzeleniu (`reverseRangeM`), **odzyskiwanie prędkości** w zakręcie na wroga (`regainTurnDeg`), kontratak zaraz po obronie. Ciężko uszkodzony dalej ucieka.
+
+**Odstępstwa od planu:**
+- Płaszczyzny są dwie: z trzymaniem prędkości i niższa. Wariant w górę zabierał prędkość i zwiększał straty.
+- Rezerwy G as nie dostaje. W zrywie spada poniżej 0,3 najwyżej przez 0,5 % czasu, a model i tak tylko obniża wtedy sufit przeciążenia.
+
+**Co warto wiedzieć:**
+- **Zmiany płaszczyzny i rewers nie dały mierzalnej różnicy** w starciach botów. Zostały, bo człowiek łatwiej trafia cel, który skręca jednostajnie. Rozstrzygnie playtest.
+- **Lepszy napastnik nadal trafia.** Przeciw trudnemu z prowadzeniem nosa (prototyp T1, 0,7 s) as ginie 74–76 razy na 270; na kodzie A1 było to 46 (ziarna 1–30) i 74 (31–60).
+  Najsłabiej wypada Zero ze Spitfire'em na ogonie. Do sprawdzenia po A3, bo wtedy tak będzie atakował sam as.
+
+**Remisy, zgodnie z ryzykiem 3, jeszcze częstsze:** bez rozstrzygnięcia w 200 s (160 walk na parę) Spitfire–Bf 109 126, Bf 109–Zero 151, Spitfire–Zero 160.
+W walkach sześciu asów ginie 20 samolotów na 120 (FFA) i 11 (drużynowo).
+
+**Punkt wyjścia dla A3** (zestrzelenia na 20). Beczka i nożyce poprawiły się przy okazji, ostry wiraż pogorszył:
+
+| Cel | Spitfire | Bf 109 | Zero |
+|---|---|---|---|
+| prosto | 20 | 20 | 20 |
+| wiraż | 5 | 17 | 2 |
+| nożyce | 1 | 8 | 5 |
+| beczka | 14 | 12 | 9 |
+| ostry wiraż | 0 | 2 | 0 |
+| nurkowanie | 11 | 14 | 1 |
+
+Nie sprawdzono w przeglądarce ani z człowiekiem.
 
 ### A3. Atak na cel, który się broni (T1–T5)
 **Zakres:**

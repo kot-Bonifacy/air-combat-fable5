@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Bot „as” v2, A2 — decyzje](project_bot_as_a2_decisions.md) — cel w poziomie to spirala w dół, zmiana kierunku zrywu kosztuje 0,6 s przy 1 G, stroić na napastniku z prowadzeniem nosa i dwóch zestawach ziaren
 - [Bot „as” v2 A1 — decyzje](project_bot_as_a1_decisions.md) — cel zrywu względem świata, typ napastnika zmienia wynik pościgu, unik w dół a ziemia, porównanie wersji przez alias vitest
 - [Menu v2 M8 — decyzje](project_menu_m8_decisions.md) — kolejność słuchaczy klawiatury, ekrany meczu bez meczu, test zerwania sieci, pomiar z vsync
 - [Menu v2 M7 — decyzje](project_menu_m7_decisions.md) — test dwóch graczy w jednym Chrome, fokus pól przy odświeżaniu ekranu, porzucanie czekającej akcji sieciowej

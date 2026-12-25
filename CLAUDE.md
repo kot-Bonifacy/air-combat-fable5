@@ -157,6 +157,10 @@ najlepiej razem z A2 i A3):** as widzi każdego wroga do 800 m z każdej strony 
 (`ai/defense.ts`): 111–140° w 5 s zamiast 1–26°. Z trudnym na ogonie ginie 1–3 razy na 30 zamiast 30 (Zero ścigane przez działka: 10–13).
 W czołówce wyższy idzie w górę, niższy w dół: zero zderzeń przy pierwszym spotkaniu. Walki asów częściej kończą się remisem, atak poprawia dopiero A3.
 Pozostałe poziomy bez zmian co do bitu. ⏳ user: czy reakcja na wejście na ogon wygląda jak zryw.
+**A2 (obrona przed strzałem, 2026-12-25, 1206 testów zielonych, BEZ protokołu — v11, deploy samego backendu, najlepiej razem z A3):** zryw zaczyna się ciągnięciem
+w górę i trzyma prędkość zakrętu zamiast spirali w dół (`BreakTurn` w `ai/defense.ts`); as zmienia płaszczyznę pod ostrzałem i odzyskuje prędkość, skręcając na wroga.
+Z trudnym na ogonie ginie 0–3 razy na 30 przeciw każdemu samolotowi (było 1–13), a Spitfire'owi sam wychodzi na ogon w 18–26 próbach. Pojedynki asów prawie zawsze
+kończą się remisem (437 z 480). ⏳ user: czy trzeba się napracować, żeby go trafić, i czy po obronie wraca do walki.
 
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),

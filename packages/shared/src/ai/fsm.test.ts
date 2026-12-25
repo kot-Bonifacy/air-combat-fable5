@@ -16,6 +16,7 @@ function p(over: Partial<BotPerception> = {}): BotPerception {
     criticalDamage: false,
     rearThreat: false,
     sideThreat: false,
+    counterattacks: false,
     ...over,
   };
 }
@@ -128,6 +129,14 @@ describe('przejścia FSM', () => {
 
   it('extend → engage gdy energia odbudowana i cel w zasięgu', () => {
     expect(nextBotState('extend', p({ iasMs: 120, rangeM: 1000 }), t)).toBe('engage');
+  });
+
+  it('kontratak asa: evade → engage mimo małej prędkości, extend → engage z pozycji do strzału (A2)', () => {
+    const slow = p({ iasMs: 40, counterattacks: true, rangeM: 600 });
+    expect(nextBotState('evade', slow, t)).toBe('engage');
+    expect(nextBotState('extend', slow, t)).toBe('engage');
+    expect(nextBotState('extend', { ...slow, attackerOffBoresightRad: 1.5 }, t)).toBe('extend');
+    expect(nextBotState('evade', { ...slow, criticalDamage: true }, t)).toBe('extend');
   });
 
   it('extend → patrol gdy cel uciekł poza disengage', () => {

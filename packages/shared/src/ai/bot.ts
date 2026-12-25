@@ -16,7 +16,7 @@ import {
 } from './geometry';
 import { createLeadSolution, solveLead, type LeadSolution } from './lead';
 import { aileronsStiffened, pullOutLossM } from './pull-out';
-import { breakTurnAim, breakTurnSide, headOnAim, type TurnSide } from './defense';
+import { BreakTurn, headOnAim, regainSpeedAim } from './defense';
 import { effectiveTuning, type BotDifficulty, type BotTuning } from './difficulty';
 import { nextBotState, type BotPerception, type BotStateName } from './fsm';
 import { assessThreat, createThreat } from './threat';
@@ -124,6 +124,9 @@ const BURST_OFF_S = 0.9;
 const PULL_OUT_DIVE_SIN = 0.12;
 /** Ułamek zapasu wysokości (0 = podłoga, 1 = pełna swoboda), poniżej którego kurs ucieczki wypiera kurs na cel. */
 const ESCAPE_HEADING_FRAC = 0.4;
+/** Wróg dalej od nosa niż pierwszy kąt [rad]: as skręca na niego ostrym zakrętem, aż zejdzie poniżej drugiego. */
+const TURN_FIGHT_ENTER_RAD = 1.2;
+const TURN_FIGHT_EXIT_RAD = 1.0;
 // bufory koordynacji skrzydłowego (2026-07-19): pozycja/nos lidera i punkt trzymania standoff
 const scratchLeaderPos = new Vector3();
 const scratchLeaderFwd = new Vector3();
@@ -190,6 +193,7 @@ export class Bot {
     criticalDamage: false,
     rearThreat: false,
     sideThreat: false,
+    counterattacks: false,
   };
   private readonly rng: () => number;
   /** Tuning z per-poziomowymi override'ami (as: progi wykrycia/energii) — patrz effectiveTuning. */
@@ -215,8 +219,7 @@ export class Bot {
   // --- stan asa ---
   /** Najgroźniejszy wróg z ostatniej decyzji (awarenessRangeM>0). */
   private readonly threat = createThreat();
-  /** Trwający zryw: strona wybrana raz na napastnika i trzymana do końca. null = nie ma zrywu. */
-  private breakTurn: { side: TurnSide; from: PlaneState } | null = null;
+  private readonly breakTurn: BreakTurn;
   /** Trwający unik czołówki: w górę czy w dół, wybrane raz na zbliżenie (bez dygotania). */
   private headOnActive = false;
   private headOnUp = true;
@@ -231,6 +234,8 @@ export class Bot {
   ) {
     this.rng = createRng(rngSeed);
     this.tuning = effectiveTuning(tuning, difficulty);
+    this.breakTurn = new BreakTurn(difficulty, this.rng);
+    this.perception.counterattacks = difficulty.regainTurnRad > 0;
     this.instructor = new Instructor(difficulty.steadyAimFrac);
   }
 
@@ -249,7 +254,7 @@ export class Bot {
     this.hitDelayRemainingS = 0;
     this.hitBreakRemainingS = 0;
     this.threat.enemy = null;
-    this.breakTurn = null;
+    this.breakTurn.end();
     this.headOnActive = false;
     this.burstTimerS = 0;
   }
@@ -262,6 +267,12 @@ export class Bot {
    */
   notifyHit(): void {
     if (this.difficulty.hitReactionDelayS <= 0) return;
+    // znany napastnik: obrona już trwa, zmienia się tylko jej płaszczyzna. Ciągnięcie w górę zostaje na ostrzał
+    // z ziemi i spoza zasięgu oceny zagrożeń
+    if (this.difficulty.jinkRangeM > 0 && this.threat.enemy) {
+      this.breakTurn.changePlane();
+      return;
+    }
     if (this.hitDelayRemainingS > 0 || this.hitBreakRemainingS > 0) return;
     this.hitDelayRemainingS = this.difficulty.hitReactionDelayS;
   }
@@ -363,7 +374,7 @@ export class Bot {
     // unik czołówki żyje wyłącznie w engage — po zmianie stanu zaczynamy od czysta
     // (stale true po powrocie do engage aplikowałoby offset w zwykłym pościgu)
     if (this.state !== 'engage') this.headOnActive = false;
-    if (this.state !== 'evade') this.breakTurn = null;
+    if (this.state !== 'evade' && this.state !== 'engage') this.breakTurn.end();
 
     // (1) sterowanie per stan → surowy kierunek nosa + throttle + zamiar ognia
     const aimDir = this.aimScratch;
@@ -384,7 +395,12 @@ export class Bot {
             fire = false;
             break;
           }
-          this.steerEngage(self, env, aimDir);
+          if (this.isTurningFight()) {
+            this.steerBreakTurn(self, plane, target, env, dtS, aimDir);
+          } else {
+            this.breakTurn.end();
+            this.steerEngage(self, env, aimDir);
+          }
           throttle =
             this.geom.rangeM < this.tuning.minRangeM
               ? this.difficulty.throttle * ENGAGE_CLOSE_THROTTLE
@@ -400,13 +416,18 @@ export class Bot {
           break;
         }
         case 'evade': {
-          if (this.difficulty.breakTurnRad > 0) this.steerBreakTurn(self, target, aimDir);
+          if (this.difficulty.breakTurnRad > 0) this.steerBreakTurn(self, plane, target, env, dtS, aimDir);
           else this.steerEvade(self, scratchTargetPos, aimDir);
           throttle = this.applyManeuverThrottle(self, plane, this.difficulty.throttle);
           break;
         }
         case 'extend':
-          this.steerExtend(self, scratchTargetPos, aimDir);
+          if (this.difficulty.regainTurnRad > 0 && !criticalDamage) {
+            const aglM = self.position.y - env.surfaceHeightM;
+            regainSpeedAim(self, plane, scratchSelfFwd, scratchTargetPos, this.difficulty.regainTurnRad, aglM, aimDir);
+          } else {
+            this.steerExtend(self, scratchTargetPos, aimDir);
+          }
           throttle = this.difficulty.throttle;
           break;
         case 'patrol':
@@ -504,13 +525,39 @@ export class Bot {
     headOnAim(self.position, scratchTargetPos, this.headOnUp, aim);
   }
 
-  /** Zryw asa: ostry zakręt w stronę napastnika, w poziomie (docs/bot-as-v2.md, O1 i O2). */
-  private steerBreakTurn(self: PlaneState, threat: PlaneState, aim: Vector3): void {
-    if (this.breakTurn?.from !== threat) {
-      const side = breakTurnSide(self.position, self.velocity, scratchSelfFwd, scratchTargetPos, this.rng);
-      this.breakTurn = { side, from: threat };
-    }
-    breakTurnAim(self.velocity, scratchSelfFwd, this.breakTurn.side, this.difficulty.breakTurnRad, aim);
+  /** Wróg z boku i blisko: as dokręca tym samym zakrętem co w zrywie. Ciągnięcie prosto na niego prowadziło przez plecy
+   *  w dół, samolot się rozpędzał i tracił zdobyty kąt. */
+  private isTurningFight(): boolean {
+    return (
+      this.difficulty.breakTurnRad > 0 &&
+      this.geom.rangeM < this.difficulty.awarenessRangeM &&
+      this.geom.attackerOffBoresightRad > (this.breakTurn.active ? TURN_FIGHT_EXIT_RAD : TURN_FIGHT_ENTER_RAD)
+    );
+  }
+
+  /** Zryw asa: ostry zakręt w stronę napastnika (docs/bot-as-v2.md, O1–O3). */
+  private steerBreakTurn(
+    self: PlaneState,
+    plane: PlaneConfig,
+    threat: PlaneState,
+    env: BotEnvironment,
+    dtS: number,
+    aim: Vector3,
+  ): void {
+    this.breakTurn.steer(
+      {
+        self,
+        plane,
+        forward: scratchSelfFwd,
+        threat,
+        threatPosition: scratchTargetPos,
+        rangeM: this.geom.rangeM,
+        threatNoseOffRad: this.geom.targetOffBoresightRad,
+        aglM: self.position.y - env.surfaceHeightM,
+      },
+      dtS,
+      aim,
+    );
   }
 
   /** Unik słabszych poziomów. Cel jest przywiązany do nosa, więc samolot prawie nie skręca (O1); decyzją usera

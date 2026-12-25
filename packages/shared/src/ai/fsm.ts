@@ -33,6 +33,9 @@ export interface BotPerception {
   rearThreat: boolean;
   /** Zagrożenie z boku albo z przodu (as): skręt na napastnika, także w trakcie odbudowy energii i patrolu. */
   sideThreat: boolean;
+  /** As wraca do walki, gdy tylko napastnik straci pozycję, i przerywa odzyskiwanie prędkości, gdy może strzelać (A2).
+   *  Niższe poziomy: zawsze false. */
+  counterattacks: boolean;
 }
 
 /** Czy cel jest na moim ogonie (zagrożenie wymuszające evade). */
@@ -83,11 +86,11 @@ export function nextBotState(
       return 'engage';
     case 'evade':
       // tu już !isThreatened (sprawdzone wyżej) — zagrożenie minęło
-      if (lowEnergy) return 'extend';
+      if (lowEnergy && !p.counterattacks) return 'extend';
       return p.rangeM < t.detectRangeM ? 'engage' : 'patrol';
     case 'extend':
       if (p.rangeM > t.disengageRangeM) return 'patrol';
-      if (recovered) return 'engage';
+      if (recovered || (p.counterattacks && isOffensive(p, t))) return 'engage';
       return 'extend';
   }
 }

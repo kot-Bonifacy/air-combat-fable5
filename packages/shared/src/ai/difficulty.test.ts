@@ -95,6 +95,9 @@ describe('loadBotConfig', () => {
       expect(BOT_CONFIG.levels[lvl].headOnAvoidRangeM).toBe(0);
       expect(BOT_CONFIG.levels[lvl].awarenessRangeM).toBe(0);
       expect(BOT_CONFIG.levels[lvl].breakTurnRad).toBe(0);
+      expect(BOT_CONFIG.levels[lvl].jinkRangeM).toBe(0);
+      expect(BOT_CONFIG.levels[lvl].reverseRangeM).toBe(0);
+      expect(BOT_CONFIG.levels[lvl].regainTurnRad).toBe(0);
       expect(BOT_CONFIG.levels[lvl].useWep).toBe(0);
       // niższe poziomy NIE kompensują grawitacji (pociski padają pod cel na dalekim dystansie)
       expect(BOT_CONFIG.levels[lvl].leadGravityFrac).toBe(0);
@@ -109,6 +112,9 @@ describe('loadBotConfig', () => {
     expect(as.headOnAvoidRangeM).toBeGreaterThan(0);
     expect(as.awarenessRangeM).toBe(800); // decyzja usera: nie do zaskoczenia poniżej 800 m
     expect(as.breakTurnRad).toBeGreaterThan(0);
+    expect(as.jinkRangeM).toBeGreaterThan(0);
+    expect(as.reverseRangeM).toBeGreaterThan(0);
+    expect(as.regainTurnRad).toBeGreaterThan(0);
     expect(as.useWep).toBeGreaterThan(0);
     expect(as.rollAuthorityMinFrac).toBeGreaterThan(0);
     expect(as.leadGravityFrac).toBeGreaterThan(0); // as celuje z uwzględnieniem grawitacji
