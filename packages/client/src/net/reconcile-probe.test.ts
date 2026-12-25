@@ -8,7 +8,7 @@ import { reconcileProbe, type ProbeScenario } from './reconcile-probe';
 // pominięty w HiddenPilotState wróci tu jako korekta na łączu bez strat.
 
 const terrain = createTerrain();
-const SCENARIOS: readonly ProbeScenario[] = ['zakręt', 'przeciągnięcie', 'mysz'];
+const SCENARIOS: readonly ProbeScenario[] = ['zakręt', 'przeciągnięcie', 'mysz', 'uszkodzony', 'korkociąg'];
 const RTTS_MS = [50, 100, 150];
 const DURATION_S = 12;
 

@@ -332,31 +332,37 @@ export interface WreckFallResult {
   meanRollDegS: number;
 }
 
-/** Wrak bez lewego skrzydła: bez sterowania albo z kontrą lotkami do poziomu i trzymanym S. */
-export function wingOffWreckProbe(
+/**
+ * Spadający wrak (domyślnie bez lewego skrzydła) ze sterami trzymanymi w jednym położeniu albo z `'kontra'`:
+ * lotki do poziomu i trzymane S.
+ */
+export function wreckFallProbe(
   plane: PlaneConfig,
-  controlled: boolean,
+  stick: Partial<ControlDeflections> | 'kontra',
+  levels = damageLevels({ wingL: 3 }),
   altitudeM = 2000,
   iasKmh = 350,
   maxS = 60,
 ): WreckFallResult {
   const sim = levelSim(plane, iasKmh, altitudeM, 0);
-  sim.damageLevels = damageLevels({ wingL: 3 });
+  sim.damageLevels = levels;
   const { state } = sim;
   const demands = createPilotDemands();
-  const defl: ControlDeflections = { pitchUp: controlled ? 1 : 0, rollRight: 0, yawRight: 0 };
+  const defl: ControlDeflections = { pitchUp: 0, rollRight: 0, yawRight: 0 };
+  if (stick === 'kontra') defl.pitchUp = 1;
+  else Object.assign(defl, stick);
   const right = new Vector3();
   const altitudesM: number[] = [];
   let rolledRad = 0;
   let ticks = 0;
   while (state.position.y > 0 && ticks < maxS * PHYSICS_HZ) {
-    if (controlled) {
+    if (stick === 'kontra') {
       // right.y > 0 = prawe skrzydło w górze (przechył w lewo) → lotki w prawo
       defl.rollRight = clampUnit(4 * getRight(state.orientation, right).y);
     }
     keyboardDemands(state, plane, defl, demands);
     stepWreck(sim, plane, demands, FIXED_DT_S);
-    validatePlaneState(state, 'wingOffWreckProbe');
+    validatePlaneState(state, 'wreckFallProbe');
     rolledRad += Math.abs(state.angularRates.roll) * FIXED_DT_S;
     altitudesM.push(state.position.y);
     ticks++;
@@ -421,6 +427,44 @@ export function wingDamageRollProbe(
     biasDegS: Math.abs(sim.state.angularRates.roll) * RAD_TO_DEG,
     aileronDegS: controlRatesProbe(plane, iasKmh).rollDegS,
   };
+}
+
+export interface LevelHoldResult {
+  /** Największe odchylenie toru od poziomu w drugiej połowie próby [°]. */
+  maxPathDeg: number;
+  /** Największy przechył w drugiej połowie próby [°]. */
+  maxBankDeg: number;
+}
+
+/** Utrzymanie lotu poziomego uszkodzonym samolotem na pełnym gazie: mysz celuje przed siebie i podnosi cel, gdy tor opada. */
+export function levelHoldProbe(
+  plane: PlaneConfig,
+  iasKmh: number,
+  levels: number[],
+  seconds = 6,
+): LevelHoldResult {
+  const sim = levelSim(plane, iasKmh, 2000, 1);
+  sim.damageLevels = levels;
+  const { state } = sim;
+  const instructor = new Instructor();
+  const demands = createPilotDemands();
+  const aim = new Vector3(0, 0, 1);
+  const right = new Vector3();
+  let maxPathRad = 0;
+  let maxBankRad = 0;
+  let aimPitchRad = 0;
+  const ticks = seconds * PHYSICS_HZ;
+  for (let i = 1; i <= ticks; i++) {
+    aimPitchRad -= 2 * pathAngleRad(sim) * FIXED_DT_S;
+    aim.set(0, Math.sin(aimPitchRad), Math.cos(aimPitchRad));
+    instructor.update(state, plane, aim, FIXED_DT_S, demands);
+    pilotStep(sim, plane, demands, FIXED_DT_S);
+    validatePlaneState(state, 'levelHoldProbe');
+    if (i <= ticks / 2) continue;
+    maxPathRad = Math.max(maxPathRad, Math.abs(pathAngleRad(sim)));
+    maxBankRad = Math.max(maxBankRad, Math.abs(Math.asin(clampUnit(getRight(state.orientation, right).y))));
+  }
+  return { maxPathDeg: maxPathRad * RAD_TO_DEG, maxBankDeg: maxBankRad * RAD_TO_DEG };
 }
 
 // --- U10: ujemne przeciążenie -----------------------------------------------------------------

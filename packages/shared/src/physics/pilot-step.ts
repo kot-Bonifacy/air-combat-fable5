@@ -17,6 +17,7 @@ import {
   clampLoadFactorG,
   dampSideslip,
   maxRollRateRadS,
+  maxYawRateRadS,
   nAvailG,
   peakRollRateRadS,
   pitchAuthorityFrac,
@@ -45,7 +46,7 @@ export interface SimPlane {
   weathervane: AngularRates;
   /**
    * Poziomy uszkodzeń stref (faza 22; indeks = ZONE_ROLES, 0..3) albo null = sprawny.
-   * Modyfikatory lotu (moc/clMax/cd0/roll bias/autorytet ogona/wyciek) liczone TYLKO z poziomów,
+   * Modyfikatory lotu (moc/clMax/cd0/ściąganie/korkociąg/autorytet ogona/wyciek) liczone TYLKO z poziomów,
    * bo klient zna ze snapshotu tylko poziomy (2 bity/strefa) — serwer i predykcja klienta liczą
    * to samo (spójny reconcile). null → modyfikatory neutralne (złote testy nietknięte).
    */
@@ -148,11 +149,15 @@ export function pilotStep(
   const effPlane = effectivePlaneConfig(plane, mods, flapClMaxAdd, flapCd0Add);
   const pitchAuth = mods ? mods.pitchAuthorityFactor : 1;
   const yawAuth = mods ? mods.yawAuthorityFactor : 1;
-  const rollBias = mods ? mods.rollBiasRadS : 0;
+  const rollBiasFrac = mods ? mods.rollBiasFrac : 0;
+  const spinDirection = mods ? mods.spinDirection : 0;
   const fuelDrainFactor = mods ? mods.fuelDrainFactor : 1;
-  // autorytet ogona: degraduje ZADANE n i yaw (mnożnik na komendę ponad neutralne 1 G)
-  const nDemandAdj = 1 + (demands.nDemandG - 1) * pitchAuth;
-  const yawDemandAdj = demands.yawRateRadS * yawAuth;
+  // autorytet ogona osłabia odchylenie od lotu PO PROSTEJ, nie od 1 G: w przechyle i na plecach
+  // lot po prostej wymaga innego n i puszczone stery zaginałyby tor (fizyka v3 L5)
+  const nStraightG = nDemandForPitchRate(state, 0);
+  const nDemandAdj = nStraightG + (demands.nDemandG - nStraightG) * pitchAuth;
+  const maxYaw = maxYawRateRadS(state, plane, mods ? mods.enginePowerFactor : 1);
+  const yawClamped = Math.min(maxYaw, Math.max(-maxYaw, demands.yawRateRadS));
 
   // paliwo: spala się proporcjonalnie do gazu (pełny bak przy 100% starcza na
   // fuelEnduranceFullThrottleS sekund). Po wyczerpaniu silnik gaśnie — thrustForce daje
@@ -211,24 +216,25 @@ export function pilotStep(
   // skrzydło → mniejsze clMax → mniejsze dostępne n). Krzywa roll rate nie jest modyfikowana.
   const nEnvelopeG = clampLoadFactorG(nDemandCapped, qPa, effPlane);
   const maxRoll = maxRollRateRadS(state.iasMs, plane);
-  const rollClamped = Math.min(maxRoll, Math.max(-maxRoll, demands.rollRateRadS));
+  // bez skrzydła zostaje najwyżej jedna lotka: nie zatrzyma autorotacji
+  const aileronAuth = spinDirection === 0 ? 1 : plane.wreck.spinAileronAuthority;
+  const rollClamped = Math.min(maxRoll, Math.max(-maxRoll, demands.rollRateRadS)) * aileronAuth;
 
   // (2a) opór manewrowy sterów (fizyka v2 R1, §6.1): Cd_ctrl = k_ail·δa + k_rud·δr.
   // δa = REALNE wychylenie lotek: |roll żądany po kopercie| / SZCZYT krzywej rolla —
   // powyżej szczytu sztywnienie samo redukuje wychylenie (rollClamped ≤ maxRoll(IAS)),
   // więc Zero z betonem lotek przy 400+ km/h nie płaci oporem za pełny drążek.
   // Z rollClamped, NIE z state.angularRates.roll (tam siedzi wing drop i damage
-  // rollBias — to nie jest wychylenie pilota). δr normalizowane jak w keyboardDemands.
+  // rollBias — to nie jest wychylenie pilota). δr tak samo: tempo po sztywnieniu / pełne tempo.
   const peakRoll = peakRollRateRadS(plane);
   const aileronFrac = peakRoll > 0 ? Math.abs(rollClamped) / peakRoll : 0;
   const maxYawRadS = plane.instructor.maxYawRateDegS * DEG_TO_RAD;
-  const rudderFrac = maxYawRadS > 0 ? Math.min(1, Math.abs(demands.yawRateRadS) / maxYawRadS) : 0;
+  const rudderFrac = maxYawRadS > 0 ? Math.abs(yawClamped) / maxYawRadS : 0;
   const ctrlCd = plane.ctrlDragK.aileron * aileronFrac + plane.ctrlDragK.rudder * rudderFrac;
 
   // (2b) bezwładność ciągnięcia (fizyka v3 L4): nadwyżka ponad lot po prostej narasta ze stałą czasową.
   // Filtrujemy nadwyżkę, nie całe n: składowa równoważąca grawitację zmienia się z przechyłem i jej
   // opóźnienie zaginałoby tor w każdej beczce. Koperta obowiązuje także PO filtrze.
-  const nStraightG = nDemandForPitchRate(state, 0);
   const pullG =
     state.pullResponseG +
     (nEnvelopeG - nStraightG - state.pullResponseG) * -Math.expm1(-dtS / plane.pitchResponseTauS);
@@ -242,9 +248,14 @@ export function pilotStep(
   const nClampedG = gLoad.nLimitedG;
   state.pullResponseG = nClampedG - nStraightG;
 
-  // (2d) bezwładność beczki: lotki (słabsze w przeciągnięciu) i zwał rozpędzają samolot stopniowo
+  // (2d) bezwładność beczki: lotki (słabsze w przeciągnięciu) i zwał rozpędzają samolot stopniowo;
+  // po utracie skrzydła zamiast zwału działa autorotacja w jego stronę (fizyka v3 L5)
+  const autorotationRadS =
+    spinDirection === 0
+      ? stall.rollRateOffsetRadS
+      : spinDirection * plane.wreck.spinRateDegS * DEG_TO_RAD;
   state.rollResponseRadS +=
-    (rollClamped * stall.aileronFactor + stall.rollRateOffsetRadS - state.rollResponseRadS) *
+    (rollClamped * stall.aileronFactor + autorotationRadS - state.rollResponseRadS) *
     -Math.expm1(-dtS / plane.rollResponseTauS);
 
   // (3) kinematyczne prędkości kątowe; α_implied liczona z n PO kopercie
@@ -258,9 +269,10 @@ export function pilotStep(
   const pathPitchRate = pitchRateForLoadFactor(state, nClampedG);
   weathervaneRates(state, alphaImpliedRad, plane, sim.weathervane);
   state.angularRates.pitch = pathPitchRate + sim.weathervane.pitch;
-  // bias roll z asymetrii skrzydeł (faza 22): stały offset, który gracz MUSI kontrować lotką
-  state.angularRates.roll = state.rollResponseRadS + rollBias;
-  state.angularRates.yaw = yawDemandAdj + sim.weathervane.yaw;
+  // ściąganie od uszkodzonego skrzydła: gracz MUSI je kontrować. Jest częścią lotek dostępnych przy tej
+  // prędkości, więc zawsze się da (stałe tempo z fazy 22 przerastało sztywne lotki Zero)
+  state.angularRates.roll = state.rollResponseRadS + rollBiasFrac * maxRoll;
+  state.angularRates.yaw = yawClamped * yawAuth + sim.weathervane.yaw;
 
   // (4) fizyka translacji
   // koordynacja zakrętu (feed-forward, nie regulator): w przechyleniu grawitacja
@@ -299,7 +311,8 @@ const wreckDemands: PilotDemands = { nDemandG: 1, rollRateRadS: 0, yawRateRadS: 
 
 /**
  * Ogranicza żądania pilota do możliwości ZESTRZELONEGO wraku (zniszczenie w
- * powietrzu): lotki działają w pełni, ster wysokości tylko częściowo. Bazą jest
+ * powietrzu): lotki działają w pełni (poza wrakiem bez skrzydła, który wiruje: pilotStep),
+ * ster wysokości tylko częściowo. Bazą jest
  * wreck.baseLoadG (< 1 G → wrak opada, nie utrzymuje wysokości); input pitch gracza
  * dodaje wokół niej ułamek (wreck.pitchAuthority). Ster kierunku martwy. Mutuje `out`.
  * Dla bota podaj neutralne żądania (nDemandG=1) → czysty opad bez prób wyprowadzania.

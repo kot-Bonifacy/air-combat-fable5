@@ -23,6 +23,7 @@ import {
   SEA_LEVEL_M,
   SPOT_RANGE_M,
   aimDirectionBody,
+  aileronStiffnessFrac,
   airDensityKgM3,
   applyDispersion,
   createRng,
@@ -34,9 +35,7 @@ import {
   getForward,
   getRight,
   getUp,
-  maxRollRateRadS,
   nAvailG,
-  peakRollRateRadS,
   planeConfigOf,
   planeLabelOf,
   primaryGroup,
@@ -2359,10 +2358,9 @@ function updateHud(frameDtS: number): void {
     bankRad: Math.atan2(-scratchRight.y, scratchUp.y),
     pitchRad: Math.asin(Math.min(1, Math.max(-1, scratchFwd.y))),
     controlMode: mouseAim.locked ? 'mysz' : 'klawiatura',
-    // autorytet lotek: bieżący maxRoll(IAS) względem szczytu krzywej (ostrzeżenie „lotki sztywne"
-    // przy IAS — kanoniczna słabość Zero powyżej ~370 km/h, u innych dopiero w głębokim nurkowaniu);
-    // ten sam szczyt służy fizyce oporu lotek (R1 §6.1) — helper z shared, nie inline reduce
-    rollAuthority01: maxRollRateRadS(s.iasMs, localPlane) / Math.max(1e-6, peakRollRateRadS(localPlane)),
+    // autorytet lotek po sztywnieniu z prędkością (ostrzeżenie „lotki sztywne — zwolnij" przy IAS: kanoniczna
+    // słabość Zero powyżej ~370 km/h, u innych dopiero w głębokim nurkowaniu); przy małej prędkości milczy
+    rollAuthority01: aileronStiffnessFrac(s.iasMs, localPlane),
     // ostrzeżenie „pusty bak" tylko w locie — wrak/obserwator nie ma silnika do zgaszenia
     fuel01: localAlive ? s.fuelFrac : 1,
     // temperatura silnika (predykowana lokalnie pod wskaźnik; skutek przegrzania idzie przez poziomy v8)
@@ -2641,7 +2639,13 @@ function updateHudOverlays(): void {
     !matchEndData &&
     !pauseMenuOpen
   ) {
-    downedOverlay.show(canSpectate(), deathLabel(localDeathCause, localDeathModule), downedFlyableWreck);
+    const levels = localId !== null ? damageById.get(localId)?.levels : undefined;
+    const wingLost = (levels?.[WING_L_ZONE] ?? 0) >= 3 || (levels?.[WING_R_ZONE] ?? 0) >= 3;
+    downedOverlay.show(
+      canSpectate(),
+      deathLabel(localDeathCause, localDeathModule),
+      !downedFlyableWreck ? 'none' : wingLost ? 'spinning' : 'flyable',
+    );
   } else {
     downedOverlay.hide();
   }

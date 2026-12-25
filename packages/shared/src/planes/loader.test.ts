@@ -43,6 +43,7 @@ function validRaw(): Record<string, unknown> {
       [300, 70],
       [450, 85],
     ],
+    controlFadeKmh: 100,
     pitchAuthorityCurve: [
       [450, 1],
       [720, 0.55],
@@ -55,7 +56,7 @@ function validRaw(): Record<string, unknown> {
       ],
       ripDamagePerS: 60,
     },
-    propEffect: { yawBiasMaxRadS: -0.5, rollBiasMaxRadS: -0.3, fadeKmh: 200 },
+    propEffect: { yawBiasMaxRadS: -0.5, rollBiasMaxRadS: -0.3, fadeKmh: 200, rudderWashFrac: 0.5 },
     alignTauS: 0.4,
     pitchResponseTauS: 0.15,
     rollResponseTauS: 0.15,
@@ -120,6 +121,8 @@ function validRaw(): Record<string, unknown> {
     wreck: {
       baseLoadG: 0.35,
       pitchAuthority: 0.25,
+      spinRateDegS: 140,
+      spinAileronAuthority: 0.1,
     },
     zones: [
       { role: 'engine', shape: { kind: 'sphere', center: [0, 0, 2.3], radius: 1.3 }, maxHp: 50 },
@@ -136,7 +139,7 @@ function validRaw(): Record<string, unknown> {
       enginePowerLow: 0.3,
       wingClMaxLossFull: 0.35,
       wingCd0AddFull: 0.02,
-      wingRollBiasFullRadS: 0.6,
+      wingRollBiasFullFrac: 0.45,
       tailAuthorityFloor: 0.35,
       tankLeakDrainFactor: 4,
       fireIgniteChanceMg: 0.008,

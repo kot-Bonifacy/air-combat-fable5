@@ -30,7 +30,6 @@ export const ZONE_COUNT = ZONE_ROLES.length;
 
 // indeksy kanoniczne (czytelność map modyfikatorów)
 const Z_ENGINE = 0;
-const Z_COCKPIT = 1;
 const Z_TANK = 2;
 const Z_WING_L = 3;
 const Z_WING_R = 4;
@@ -76,8 +75,11 @@ export interface DamageTuning {
   wingClMaxLossFull: number;
   /** Przyrost cd0 po stronie przy zniszczonym skrzydle (poziom 3); skaluje się poziom/3. */
   wingCd0AddFull: number;
-  /** Bias roll rate [rad/s] przy pełnej asymetrii (jedno skrzydło 3, drugie 0). */
-  wingRollBiasFullRadS: number;
+  /**
+   * Ściąganie w stronę gorszego skrzydła przeliczone na pełną asymetrię (poziomy 3 i 0; na poziomie 2 dwie trzecie), jako część tempa beczki, jakie
+   * lotki dają przy bieżącej IAS. Mniej niż `stall.aileronEffectiveness`, żeby dało się je skontrować i w przeciągnięciu.
+   */
+  wingRollBiasFullFrac: number;
   /** Dolny próg mnożnika autorytetu pitch/yaw przy zniszczonym ogonie (poziom 3), np. 0.3. */
   tailAuthorityFloor: number;
   /** Mnożnik zużycia paliwa przy przebitym zbiorniku (wyciek), np. 3. */
@@ -113,30 +115,27 @@ export interface DamageModifiers {
   clMaxFactor: number;
   /** Przyrost cd0 (suma uszkodzeń skrzydeł). */
   cd0Add: number;
-  /** Stały bias roll rate [rad/s] z asymetrii skrzydeł (+ = w prawo). Gracz kontruje lotką. */
-  rollBiasRadS: number;
+  /** Ściąganie z asymetrii skrzydeł jako część dostępnych lotek (+ = w prawo). Gracz kontruje lotką. */
+  rollBiasFrac: number;
   /** Mnożnik autorytetu steru wysokości (ogon). */
   pitchAuthorityFactor: number;
   /** Mnożnik autorytetu steru kierunku (ogon). */
   yawAuthorityFactor: number;
   /** Mnożnik zużycia paliwa (wyciek ze zbiornika). */
   fuelDrainFactor: number;
-  /** Utrata skrzydła → korkociąg (autorotacja, brak kontroli). */
-  spin: boolean;
-  /** Pilot ranny (okresowe zaburzenie inputu — serwer aplikuje do żądań). */
-  pilotWounded: boolean;
+  /** Utrata skrzydła → autorotacja wraku w jego stronę: −1 lewo, +1 prawo, 0 = oba skrzydła na miejscu. */
+  spinDirection: -1 | 0 | 1;
 }
 
 export const NO_DAMAGE_MODIFIERS: DamageModifiers = Object.freeze({
   enginePowerFactor: 1,
   clMaxFactor: 1,
   cd0Add: 0,
-  rollBiasRadS: 0,
+  rollBiasFrac: 0,
   pitchAuthorityFactor: 1,
   yawAuthorityFactor: 1,
   fuelDrainFactor: 1,
-  spin: false,
-  pilotWounded: false,
+  spinDirection: 0,
 });
 
 /** Reset bufora modyfikatorów do tożsamości (no-alloc per tick). */
@@ -144,12 +143,11 @@ export function resetDamageModifiers(out: DamageModifiers): DamageModifiers {
   out.enginePowerFactor = 1;
   out.clMaxFactor = 1;
   out.cd0Add = 0;
-  out.rollBiasRadS = 0;
+  out.rollBiasFrac = 0;
   out.pitchAuthorityFactor = 1;
   out.yawAuthorityFactor = 1;
   out.fuelDrainFactor = 1;
-  out.spin = false;
-  out.pilotWounded = false;
+  out.spinDirection = 0;
   return out;
 }
 
@@ -177,8 +175,10 @@ export function computeDamageModifiers(
   out.clMaxFactor = 1 - Math.max(lossL, lossR);
   out.cd0Add = tuning.wingCd0AddFull * (lL / 3) + tuning.wingCd0AddFull * (lR / 3);
   // bardziej uszkodzone skrzydło daje mniej nośnej → samolot przewala się w jego stronę
-  out.rollBiasRadS = ((lR - lL) / 3) * tuning.wingRollBiasFullRadS;
-  out.spin = lL >= 3 || lR >= 3;
+  // oba skrzydła naraz (flutter): strona umowna, byle stała między tickami i ta sama po obu stronach sieci
+  out.spinDirection = lL >= 3 ? -1 : lR >= 3 ? 1 : 0;
+  // po utracie skrzydła ściąganie zastępuje autorotacja
+  out.rollBiasFrac = out.spinDirection === 0 ? ((lR - lL) / 3) * tuning.wingRollBiasFullFrac : 0;
 
   // ogon: degradacja autorytetu pitch/yaw do podłogi
   const tail = levels[Z_TAIL] ?? 0;
@@ -190,16 +190,13 @@ export function computeDamageModifiers(
   const tank = levels[Z_TANK] ?? 0;
   out.fuelDrainFactor = tank >= 1 ? tuning.tankLeakDrainFactor : 1;
 
-  // kabina: pilot ranny przy ciężkim uszkodzeniu (kill = poziom 3 obsługuje serwer → 'dying')
-  out.pilotWounded = (levels[Z_COCKPIT] ?? 0) >= 2;
-
   return out;
 }
 
 /**
  * Czy stan uszkodzeń jest „krytyczny" dla decyzji AI (faza 22 cz.3: bot przerywa walkę i ucieka).
  * Kryterium: pożar (zaraz dobije) ALBO którakolwiek strefa ciężko/zniszczona (poziom ≥ 2 = silnik
- * na 30 %/0 %, skrzydło/ogon mocno degradujące lot, pilot ranny). Liczone z POZIOMÓW (te same, które
+ * na 30 %/0 %, skrzydło/ogon mocno degradujące lot, kabina o krok od zniszczenia). Liczone z POZIOMÓW (te same, które
  * jadą w snapshocie), żeby definicja była jedna i testowalna; próg jest knobem balansu Części 5.
  */
 export function isCriticalDamage(levels: readonly number[], onFire: boolean): boolean {

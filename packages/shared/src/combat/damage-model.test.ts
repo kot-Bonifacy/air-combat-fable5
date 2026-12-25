@@ -25,7 +25,7 @@ const tuning: DamageTuning = {
   enginePowerLow: 0.3,
   wingClMaxLossFull: 0.4,
   wingCd0AddFull: 0.02,
-  wingRollBiasFullRadS: 0.5,
+  wingRollBiasFullFrac: 0.5,
   tailAuthorityFloor: 0.3,
   tankLeakDrainFactor: 3,
   fireIgniteChanceMg: 0.01,
@@ -99,35 +99,36 @@ describe('computeDamageModifiers — silnik', () => {
 });
 
 describe('computeDamageModifiers — skrzydła', () => {
-  it('zniszczone lewe skrzydło: clMax↓, cd0↑, bias roll w LEWO, korkociąg', () => {
+  it('zniszczone lewe skrzydło: clMax↓, cd0↑, korkociąg w lewo zamiast ściągania', () => {
     const m = mods(lvl(0, 0, 0, 3, 0, 0));
     expect(m.clMaxFactor).toBeCloseTo(0.6, 6); // 1 − 0.4
     expect(m.cd0Add).toBeCloseTo(0.02, 6);
-    expect(m.rollBiasRadS).toBeCloseTo(-0.5, 6); // przewala się w stronę uszkodzonego (lewego)
-    expect(m.spin).toBe(true);
+    expect(m.rollBiasFrac).toBe(0);
+    expect(m.spinDirection).toBe(-1);
   });
 
-  it('zniszczone prawe skrzydło: bias roll w PRAWO', () => {
-    expect(mods(lvl(0, 0, 0, 0, 3, 0)).rollBiasRadS).toBeCloseTo(0.5, 6);
+  it('zniszczone prawe skrzydło: korkociąg w PRAWO', () => {
+    const m = mods(lvl(0, 0, 0, 0, 3, 0));
+    expect(m.spinDirection).toBe(1);
   });
 
-  it('oba skrzydła zniszczone: bias znosi się, clMax = gorsze, cd0 = suma', () => {
+  it('oba skrzydła zniszczone: korkociąg w umowną stronę, clMax = gorsze, cd0 = suma', () => {
     const m = mods(lvl(0, 0, 0, 3, 0, 0).map((_, i) => (i === 3 || i === 4 ? 3 : 0)));
-    expect(m.rollBiasRadS).toBeCloseTo(0, 6);
     expect(m.clMaxFactor).toBeCloseTo(0.6, 6);
     expect(m.cd0Add).toBeCloseTo(0.04, 6);
-    expect(m.spin).toBe(true);
+    expect(m.spinDirection).toBe(-1);
   });
 
   it('lekkie uszkodzenie skrzydła skaluje skutek liniowo (poziom/3)', () => {
     const m = mods(lvl(0, 0, 0, 0, 1, 0)); // prawe, poziom 1
     expect(m.clMaxFactor).toBeCloseTo(1 - 0.4 / 3, 6);
-    expect(m.rollBiasRadS).toBeCloseTo(0.5 / 3, 6);
-    expect(m.spin).toBe(false);
+    expect(m.rollBiasFrac).toBeCloseTo(0.5 / 3, 6);
+    expect(mods(lvl(0, 0, 0, 1, 0, 0)).rollBiasFrac).toBeCloseTo(-0.5 / 3, 6);
+    expect(m.spinDirection).toBe(0);
   });
 });
 
-describe('computeDamageModifiers — ogon i zbiornik i kabina', () => {
+describe('computeDamageModifiers — ogon i zbiornik', () => {
   it('ogon zniszczony → autorytet pitch/yaw spada do podłogi', () => {
     const m = mods(lvl(0, 0, 0, 0, 0, 3));
     expect(m.pitchAuthorityFactor).toBeCloseTo(0.3, 6);
@@ -137,11 +138,6 @@ describe('computeDamageModifiers — ogon i zbiornik i kabina', () => {
   it('zbiornik uszkodzony → wyciek (mnożnik zużycia paliwa)', () => {
     expect(mods(lvl(0, 0, 1)).fuelDrainFactor).toBe(3);
     expect(mods(lvl(0, 0, 0)).fuelDrainFactor).toBe(1);
-  });
-
-  it('kabina ciężko uszkodzona → pilot ranny', () => {
-    expect(mods(lvl(0, 1)).pilotWounded).toBe(false);
-    expect(mods(lvl(0, 2)).pilotWounded).toBe(true);
   });
 });
 

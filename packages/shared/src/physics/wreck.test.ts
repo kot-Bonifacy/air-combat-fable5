@@ -5,10 +5,10 @@ import { createTestPlane } from '../testing/fixtures';
 import { applyWreckControl, createSimPlane, stepWreck } from './pilot-step';
 
 // Fizyka spadającego wraku (zniszczenie w powietrzu): silnik martwy (throttle 0),
-// lotki pełne, ster wysokości osłabiony, ster kierunku martwy.
+// lotki pełne (poza wrakiem bez skrzydła), ster wysokości osłabiony, ster kierunku martwy.
 
 describe('wrak: applyWreckControl', () => {
-  const plane = createTestPlane({ wreck: { baseLoadG: 0.35, pitchAuthority: 0.25 } });
+  const plane = createTestPlane();
 
   it('lotki pełne, pitch wokół baseLoadG, yaw wyzerowany', () => {
     const out: PilotDemands = { nDemandG: 0, rollRateRadS: 0, yawRateRadS: 0 };
@@ -19,7 +19,7 @@ describe('wrak: applyWreckControl', () => {
   });
 
   it('pitchAuthority 0 → ster wysokości martwy: zawsze baseLoadG (< 1 → opada)', () => {
-    const dead = createTestPlane({ wreck: { baseLoadG: 0.35, pitchAuthority: 0 } });
+    const dead = createTestPlane({ wreck: { ...plane.wreck, pitchAuthority: 0 } });
     const out: PilotDemands = { nDemandG: 0, rollRateRadS: 0, yawRateRadS: 0 };
     applyWreckControl({ nDemandG: 8, rollRateRadS: 0, yawRateRadS: 0 }, dead, out);
     expect(out.nDemandG).toBe(0.35);
@@ -56,6 +56,20 @@ describe('wrak: stepWreck', () => {
     expect(Number.isFinite(sim.state.position.y)).toBe(true);
     expect(sim.state.position.y).toBeLessThan(y0); // opada (baseLoadG < 1 → nie utrzymuje wysokości)
     expect(energyJ()).toBeLessThan(e0); // brak ciągu → energia maleje (opór ją zjada)
+  });
+
+  it('bez skrzydła wiruje w jego stronę mimo pełnej kontry lotkami (v3 L5)', () => {
+    const plane = createTestPlane();
+    for (const [levels, side] of [
+      [[0, 0, 0, 3, 0, 0], -1],
+      [[0, 0, 0, 0, 3, 0], 1],
+    ] as const) {
+      const sim = levelWreck();
+      sim.damageLevels = [...levels];
+      const counter: PilotDemands = { nDemandG: 1, rollRateRadS: -10 * side, yawRateRadS: 0 };
+      for (let i = 0; i < 60; i++) stepWreck(sim, plane, counter, FIXED_DT_S);
+      expect((side * sim.state.angularRates.roll * 180) / Math.PI).toBeGreaterThan(90);
+    }
   });
 
   it('lotki działają — zadany roll przechyla wrak', () => {

@@ -124,6 +124,9 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
   niska przy małej IAS (mało siły na lotkach), szczyt przy ~350–450 km/h, spadek przy
   wysokiej IAS (sztywność drążka — charakterystyczne dla epoki!).
 - To JEST parametr strojenia i parametr balansu (Bf 109 vs Spitfire) — żadnych współczynników pośrednich.
+- Poniżej `controlFadeKmh` (100 km/h) tempo maleje jak IAS², do zera w bezruchu (v3 L5): krzywa opisuje tylko sztywnienie od góry,
+  a poza zakresem trzyma wartość brzegową. O sztywność lotek pytać `aileronStiffnessFrac` (przy małej prędkości zawsze 1), nie
+  stosunkiem do szczytu krzywej: słabe lotki przy małej prędkości wymagają gazu, a nie jego zdjęcia.
 
 ### 6.3 Yaw
 - Mały zadawany rate (klawisze/rudder) + **automatyczna koordynacja**: składowa boczna
@@ -137,6 +140,9 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
   zagina tor bokiem względem płaszczyzny symetrii z przyspieszeniem g·sinφ; nos dostaje
   yaw rate = −g·right.y/V, inaczej w zakręcie ustalonym powstaje trwały ślizg, którego
   tłumik (z limitem!) nie nadgoni.
+- **Skuteczność steru kierunku** (`maxYawRateRadS`, v3 L5): `maxYawRateDegS · max(zanik jak lotki, rudderWashFrac · gaz · moc)
+  · pitchAuthorityCurve(IAS)`. W bezruchu działa więc tylko w strumieniu pracującego śmigła (połowa pełnego tempa), a przy dużej
+  prędkości sztywnieje jak ster wysokości (600 km/h: 7,5 / 5,6 / 3,6°/s zamiast 10).
 
 ### 6.4 Spójność nos↔tor lotu
 - Nos podąża za wektorem prędkości plus `α_implied` (weathervaning ze stałą czasową
@@ -244,6 +250,10 @@ instruktor zamienia to na `n_demand`, `rollRate_demand`, `yaw_demand`:
 | `staticThrustN` | clamp ciągu (kalibruje wznoszenie) | 7700 |
 | `nMaxG` / `nMinG` | limity przeciążeń | 8 / −4 |
 | `rollRateCurve` | punkty [IAS km/h, °/s] (lotki płócienne: szczyt nisko, zapaść przy dużej IAS) | [[120,32],[240,80],[320,75],[480,40],[640,14]] |
+| `controlFadeKmh` | IAS, poniżej której lotki i ster kierunku słabną jak IAS² (v3 L5) | 100 |
+| `propEffect.rudderWashFrac` | część steru kierunku od samego strumienia śmigła (v3 L5) | 0.5 |
+| `wreck.spinRateDegS` / `spinAileronAuthority` | korkociąg wraku bez skrzydła (v3 L5) | 140 / 0.1 |
+| `damage.wingRollBiasFullFrac` | ściąganie uszkodzonego skrzydła jako część dostępnych lotek (v3 L5) | 0.45 |
 | `alignTauS` | stała czasowa nosa | 0.4 |
 | `pitchResponseTauS` / `rollResponseTauS` | bezwładność ciągnięcia i beczki (v3 L4) | 0.15 / 0.16 |
 | `weathervaneMaxRateDegS` | limit tempa weathervaningu (tailslide) | 120 |
@@ -357,5 +367,14 @@ Człony translacji (opór sterów §5.2, krzywa mocy §5.3) opisane przy odpowie
 - Zanik KWADRATOWY do zera powyżej `fadeKmh` (200 km/h) → w locie bojowym efekt = 0 (odstępstwo §3
   pkt 1: brak ciągłego trymu). Znak = kierunek obrotu śmigła (Merlin/Sakae ujemny → nos w lewo,
   DB 601 dodatni). **Instruktor NIE kontruje** — gracz musi sterem/lotką. Magnitudy (gaz 1,0,
-  R5 poziom-B): ~3,5°/s yaw na szczycie pętli (~130 km/h, kontrowalne sterem 10°/s), > ster tylko
-  przy „wiszeniu na śmigle” (<50 km/h) = realistyczne departure.
+  R5 poziom-B): ~3,5°/s yaw na szczycie pętli (~130 km/h, kontrowalne sterem 10°/s), > ster dopiero
+  poniżej ok. 90 km/h (od v3 L5 ster też tam słabnie) = realistyczne departure.
+
+### 13.6 Uszkodzenia i wraki w modelu lotu (faza 22, v3 L5)
+- **Ogon** osłabia odchylenie żądanego n od lotu PO PROSTEJ (`nDemandForPitchRate(state, 0)`), nie od 1 G. Puszczone stery trzymają
+  więc tor w każdym przechyle i na plecach.
+- **Skrzydło (poziom 1–2)** ściąga w swoją stronę tempem `asymetria · wingRollBiasFullFrac · maxRoll(IAS)`. Ściąganie jest częścią lotek
+  dostępnych przy danej prędkości, więc zawsze da się je skontrować, także w przeciągnięciu (`wingRollBiasFullFrac < aileronEffectiveness`).
+- **Utrata skrzydła (poziom 3)** to zawsze wrak: autorotacja `wreck.spinRateDegS` w stronę urwanego skrzydła, lotkom zostaje
+  `spinAileronAuthority`. Pozostałe wraki są sterowne jak dotąd (`applyWreckControl`).
+- Wszystko liczone z poziomów stref ze snapshotu i bez nowego ukrytego stanu (tempo korkociągu narasta przez `rollResponseRadS`).

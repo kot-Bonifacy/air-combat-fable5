@@ -13,6 +13,7 @@ import {
   encodeSnapshot,
   snapshotByteLength,
   stepPilotedPlane,
+  stepWreckPiloted,
   type EntitySnapshot,
   type PilotCommand,
   type PlaneState,
@@ -30,7 +31,17 @@ import { Predictor } from './prediction';
 /** Jak INPUT_QUEUE_TARGET w server/game-room.ts. */
 const INPUT_QUEUE_TARGET = 3;
 
-export type ProbeScenario = 'zakręt' | 'przeciągnięcie' | 'mysz';
+/** `uszkodzony` = mysz z ciężko uszkodzonym skrzydłem i ogonem, `korkociąg` = wrak bez skrzydła. */
+export type ProbeScenario = 'zakręt' | 'przeciągnięcie' | 'mysz' | 'uszkodzony' | 'korkociąg';
+
+/** Poziomy uszkodzeń stref (kolejność ZONE_ROLES); wszystkie zera = sprawny. */
+const DAMAGE_LEVELS: Record<ProbeScenario, number[]> = {
+  zakręt: [0, 0, 0, 0, 0, 0],
+  przeciągnięcie: [0, 0, 0, 0, 0, 0],
+  mysz: [0, 0, 0, 0, 0, 0],
+  uszkodzony: [1, 0, 1, 2, 0, 2],
+  korkociąg: [0, 0, 0, 0, 3, 0],
+};
 
 export interface ReconcileProbeResult {
   /** Korekta orientacji na snapshot [°]: rozjazd starej predykcji z odtworzoną, ten sam input. */
@@ -50,7 +61,7 @@ function commandAt(scenario: ProbeScenario, timeS: number, out: PilotCommand): P
   out.aimX = 0;
   out.aimY = 0;
   out.aimZ = 1;
-  if (scenario === 'zakręt') {
+  if (scenario === 'zakręt' || scenario === 'korkociąg') {
     // sekunda pełnych lotek, potem S do oporu
     if (timeS <= 1) out.rollRight = 1;
     else out.pitchUp = 1;
@@ -69,7 +80,7 @@ function commandAt(scenario: ProbeScenario, timeS: number, out: PilotCommand): P
   return out;
 }
 
-function snapshotOf(s: PlaneState): EntitySnapshot {
+function snapshotOf(s: PlaneState, levels: number[]): EntitySnapshot {
   return {
     id: 0,
     life: s.life,
@@ -84,7 +95,7 @@ function snapshotOf(s: PlaneState): EntitySnapshot {
     ammoSecondaryFrac: 1,
     fuelFrac: s.fuelFrac,
     planeType: 'spitfire',
-    damage: { levels: [0, 0, 0, 0, 0, 0], onFire: false },
+    damage: { levels, onFire: false },
   };
 }
 
@@ -94,7 +105,7 @@ function inputOverWire(command: PilotCommand): PilotCommand {
 }
 
 /** Snapshot po prawdziwym kodowaniu: orientacja i prędkość w i16, gaz i paliwo w u8. */
-function snapshotOverWire(s: PlaneState): EntitySnapshot {
+function snapshotOverWire(s: PlaneState, levels: number[]): EntitySnapshot {
   const view = new DataView(new ArrayBuffer(snapshotByteLength(1)));
   encodeSnapshot(view, 0, 0, 0, [
     {
@@ -106,7 +117,7 @@ function snapshotOverWire(s: PlaneState): EntitySnapshot {
       fireSecondary: null,
       ammoSecondaryMax: 0,
       planeType: 'spitfire',
-      damage: { levels: [0, 0, 0, 0, 0, 0], fire: { onFire: false } },
+      damage: { levels, fire: { onFire: false } },
     },
   ]);
   return decodeSnapshot(view).entities[0]!;
@@ -141,10 +152,13 @@ export function reconcileProbe(
   s.velocity.set(0, 0, speedMs);
   s.iasMs = speedMs * 0.861;
   s.throttle = 1;
+  const levels = DAMAGE_LEVELS[scenario];
+  if (levels.some((l) => l > 0)) server.damageLevels = levels;
+  if (scenario === 'korkociąg') s.life = 'dying';
   const instructor = new Instructor();
   const demands = createPilotDemands();
   const predictor = new Predictor(plane, terrain);
-  predictor.reconcile(snapshotOf(s), 0);
+  predictor.reconcile(snapshotOf(s, levels), 0);
 
   const rng = createRng(netSeed);
   const uplink: InFlight<{ seq: number; command: PilotCommand }>[] = [];
@@ -188,11 +202,12 @@ export function reconcileProbe(
     }
     // przed pierwszym inputem serwer czeka: sonda porównuje ten sam przebieg, nie różne starty
     if (last) {
-      stepPilotedPlane(server, instructor, plane, demands, last, terrain, FIXED_DT_S, 'sonda-serwer');
+      if (s.life === 'dying') stepWreckPiloted(server, plane, demands, last, terrain, FIXED_DT_S, 'sonda-wrak');
+      else stepPilotedPlane(server, instructor, plane, demands, last, terrain, FIXED_DT_S, 'sonda-serwer');
       serverBlackout[ack] = server.gLoadEffects.blackoutFactor;
     }
     if (tick % 2 === 0) {
-      send(downlink, tick, { ack, entity: overWire ? snapshotOverWire(s) : snapshotOf(s) });
+      send(downlink, tick, { ack, entity: overWire ? snapshotOverWire(s, levels) : snapshotOf(s, levels) });
     }
 
     for (const snap of takeArrived(downlink, tick)) {

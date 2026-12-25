@@ -75,11 +75,12 @@ export class DownedOverlay {
 
   /** Pokazuje nakładkę; `canSpectate` decyduje, czy dostępny jest tryb obserwatora.
    *  `title` to komunikat śmierci wg przyczyny (ZESTRZELONY / KOLIZJA / ROZBITY).
-   *  `flyableWreck` (domyślnie true) — gdy false (rozbicie/kolizja prosto w ziemię, bez fazy
-   *  spadającego wraku), chowamy podpowiedź o sterowaniu wrakiem (nie ma czym sterować). */
-  show(canSpectate: boolean, title: string, flyableWreck = true): void {
+   *  `wreck`: `flyable` = wrakiem da się sterować, `spinning` = bez skrzydła, więc działa tylko broń,
+   *  `none` = rozbicie/kolizja prosto w ziemię, bez spadającego wraku (podpowiedź schowana). */
+  show(canSpectate: boolean, title: string, wreck: 'flyable' | 'spinning' | 'none'): void {
     this.title.textContent = title;
-    this.hint.style.display = flyableWreck ? 'block' : 'none';
+    this.hint.style.display = wreck === 'none' ? 'none' : 'block';
+    this.hint.textContent = t(wreck === 'spinning' ? 'downed.hintSpinning' : 'downed.hint');
     this.spectateBtn.style.display = canSpectate ? 'inline-block' : 'none';
     this.root.style.display = 'flex';
   }

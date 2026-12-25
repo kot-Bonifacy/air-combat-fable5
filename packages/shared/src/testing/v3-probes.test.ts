@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_DAMAGE_MODIFIERS, computeDamageModifiers } from '../combat/damage-model';
 import { FIXED_DT_S, MS_TO_KMH } from '../constants';
-import { createPilotDemands } from '../instructor/instructor';
-import { createSimPlane, pilotStep } from '../physics/pilot-step';
 import { A6M2_ZERO, BF109_E, SPITFIRE_MK2, type PlaneConfig } from '../planes/loader';
 import { bestSteadyClimbPoint, sustainedTurnTest, topSpeedTest } from './maneuvers';
 import {
@@ -14,10 +11,11 @@ import {
   heldStallProbe,
   idleDecelProbe,
   invertedHandsOffProbe,
+  levelHoldProbe,
   negativeGProbe,
   thrustProbe,
   wingDamageRollProbe,
-  wingOffWreckProbe,
+  wreckFallProbe,
 } from './v3-probes';
 
 // Fizyka v3 (docs/fizyka-v3-poprawki.md). Testy z dopiskiem „kryterium” pilnują celu ukończonego etapu.
@@ -46,8 +44,8 @@ interface FrozenV3 {
   rollDegS: number;
   /** U8: Vmax na mocy bojowej [km/h TAS] na 5500 i 7600 m. */
   vMaxHighKmh: readonly [number, number];
-  /** U9: lotki przy zerowej prędkości [°/s]. */
-  rollAtZeroDegS: number;
+  /** U9: ster kierunku przy 600 km/h [°/s]; w średnim zakresie ma 10. */
+  yaw600DegS: number;
   /** U10: średnie G przez 10 s pełnego wypchnięcia. */
   negativeMeanG: number;
   /** U11: 450 → 250 km/h ze zdjętym gazem [s]. */
@@ -64,7 +62,7 @@ const FROZEN: readonly FrozenV3[] = [
     climbMs: [15.6, 19.9],
     rollDegS: 57.5,
     vMaxHighKmh: [572, 563],
-    rollAtZeroDegS: 32,
+    yaw600DegS: 7.5,
     negativeMeanG: -3.64,
     idleDecelS: 54.8,
   },
@@ -77,7 +75,7 @@ const FROZEN: readonly FrozenV3[] = [
     climbMs: [13.9, 17.9],
     rollDegS: 69.6,
     vMaxHighKmh: [552, 543],
-    rollAtZeroDegS: 38,
+    yaw600DegS: 5.63,
     negativeMeanG: -3.33,
     idleDecelS: 56.2,
   },
@@ -90,7 +88,7 @@ const FROZEN: readonly FrozenV3[] = [
     climbMs: [14.8, 14.8],
     rollDegS: 24,
     vMaxHighKmh: [532, 527],
-    rollAtZeroDegS: 50,
+    yaw600DegS: 3.58,
     negativeMeanG: -2.31,
     idleDecelS: 49.8,
   },
@@ -207,26 +205,52 @@ describe.each(FROZEN)('fizyka v3 — $label', (t) => {
     expectFrozen(r.rollSteadyDegS, t.rollDegS, 'ustalone tempo beczki');
   });
 
-  it('U7 (L5): lot odwrócony z uszkodzonym ogonem ucieka z toru bez dotykania sterów', () => {
-    const healthy = invertedHandsOffProbe(plane, null);
-    expect(healthy.firstTickG).toBeCloseTo(-1, 3);
-    expect(healthy.pathDeviationDeg).toBeLessThan(0.5);
-    const damaged = invertedHandsOffProbe(plane, damageLevels({ tail: 3 }));
-    expectFrozen(damaged.firstTickG, 0.3, 'G z uszkodzonym ogonem');
-    expectFrozen(damaged.pathDeviationDeg, 18.8, 'odchylenie toru');
-  });
-
-  it('U7 (L5): wrak bez skrzydła utrzymuje się w powietrzu ponad minutę, a sam wiruje tylko 34°/s', () => {
-    const flown = wingOffWreckProbe(plane, true);
-    expect(flown.fallS).toBe(Infinity);
-    expect(flown.finalSinkMs).toBeLessThan(25);
-    expectFrozen(wingOffWreckProbe(plane, false).meanRollDegS, 34.4, 'obrót bez sterowania');
-  });
-
-  it('U7 (L5): ściąganie od skrzydła nie zależy od prędkości', () => {
-    for (const iasKmh of [200, 450, 600]) {
-      expectFrozen(wingDamageRollProbe(plane, iasKmh, 2).biasDegS, 22.9, `ściąganie @ ${String(iasKmh)}`);
+  it('U7 (L5, kryterium): lot odwrócony z uszkodzonym ogonem trzyma tor bez dotykania sterów', () => {
+    for (const tail of [0, 1, 2, 3]) {
+      for (const iasKmh of [250, 350, 500]) {
+        const r = invertedHandsOffProbe(plane, damageLevels({ tail }), iasKmh);
+        expect(r.firstTickG).toBeCloseTo(-1, 3);
+        expect(r.pathDeviationDeg, `ogon ${String(tail)} @ ${String(iasKmh)}`).toBeLessThan(2);
+      }
     }
+  });
+
+  it('U7 (L5, kryterium): wrak bez skrzydła wiruje ponad 90°/s i spada z 2000 m w 25 s przy każdym wychyleniu', () => {
+    const sticks = [
+      'kontra',
+      ...[-1, 0, 1].flatMap((pitchUp) => [-1, 0, 1].map((rollRight) => ({ pitchUp, rollRight }))),
+    ] as const;
+    for (const levels of [damageLevels({ wingL: 3 }), damageLevels({ wingR: 3 })]) {
+      for (const iasKmh of [150, 350, 550]) {
+        for (const stick of sticks) {
+          const r = wreckFallProbe(plane, stick, levels, 2000, iasKmh);
+          const label = `${JSON.stringify(stick)} @ ${String(iasKmh)}`;
+          expect(r.meanRollDegS, label).toBeGreaterThan(90);
+          expect(r.fallS, label).toBeLessThan(25);
+        }
+      }
+    }
+  });
+
+  // D5: niesterowny jest tylko wrak bez skrzydła
+  it('U7 (L5): wrakiem ze skrzydłami nadal da się sterować', () => {
+    const wreck = damageLevels({ cockpit: 3 });
+    expect(wreckFallProbe(plane, 'kontra', wreck).fallS).toBe(Infinity);
+    expect(wreckFallProbe(plane, {}, wreck).meanRollDegS).toBeLessThan(5);
+  });
+
+  it('U7 (L5, kryterium): z ciężko uszkodzonym skrzydłem da się lecieć poziomo od 150 km/h do Vne', () => {
+    const levels = damageLevels({ wingL: 2 });
+    for (const iasKmh of [150, 200, 300, 450, 600, plane.vneKmh]) {
+      const label = `@ ${String(iasKmh)}`;
+      const pull = wingDamageRollProbe(plane, iasKmh, 2);
+      expect(pull.biasDegS / pull.aileronDegS, label).toBeCloseTo((2 / 3) * plane.damage.wingRollBiasFullFrac, 6);
+      const hold = levelHoldProbe(plane, iasKmh, levels);
+      expect(hold.maxPathDeg, label).toBeLessThan(2);
+      expect(hold.maxBankDeg, label).toBeLessThan(5);
+    }
+    // ściąganie da się skontrować także w przeciągnięciu, gdy lotki słabną
+    expect(plane.damage.wingRollBiasFullFrac).toBeLessThan(plane.stall.aileronEffectiveness);
   });
 
   it('U8 (L2, kryterium): na 5500 m WEP nic nie daje, a prędkość nad wysokością krytyczną się nie załamuje', () => {
@@ -236,12 +260,17 @@ describe.each(FROZEN)('fizyka v3 — $label', (t) => {
     expectFrozen(topSpeedTest(plane, 7600) * MS_TO_KMH, t.vMaxHighKmh[1], 'Vmax 7600 m');
   });
 
-  it('U9 (L5): stery działają przy zerowej prędkości, a ster kierunku nie sztywnieje', () => {
-    const still = controlRatesProbe(plane, 0);
-    expectFrozen(still.rollDegS, t.rollAtZeroDegS, 'lotki @ 0');
-    for (const iasKmh of [0, 200, 600]) {
-      expectFrozen(controlRatesProbe(plane, iasKmh).yawDegS, 10, `ster kierunku @ ${String(iasKmh)}`);
-    }
+  it('U9 (L5, kryterium): w bezruchu lotki nie działają, a ster kierunku tylko w strumieniu śmigła', () => {
+    expect(controlRatesProbe(plane, 0)).toEqual({ rollDegS: 0, yawDegS: 0 });
+    const washed = controlRatesProbe(plane, 0, 1);
+    expect(washed.rollDegS).toBe(0);
+    expect(washed.yawDegS).toBeCloseTo(5, 6);
+    expect(controlRatesProbe(plane, 0, 1, damageLevels({ engine: 3 })).yawDegS).toBe(0);
+  });
+
+  it('U9 (L5): ster kierunku sztywnieje przy dużej prędkości', () => {
+    expect(controlRatesProbe(plane, 250).yawDegS).toBeCloseTo(10, 6);
+    expectFrozen(controlRatesProbe(plane, 600).yawDegS, t.yaw600DegS, 'ster kierunku @ 600');
   });
 
   it('U10 (L6): 10 s pełnego wypchnięcia nie męczy pilota i nie przerywa silnika', () => {
@@ -258,33 +287,10 @@ describe.each(FROZEN)('fizyka v3 — $label', (t) => {
 });
 
 describe('fizyka v3 — pojedyncze przypadki', () => {
-  it('U7 (L5): Zero przy 450 km/h ma mniej lotek niż ściągania od skrzydła', () => {
-    const r = wingDamageRollProbe(A6M2_ZERO, 450, 2);
-    expect(r.aileronDegS).toBeLessThan(0.6 * r.biasDegS);
-  });
-
   // próby amerykańskie zdobycznego Zero (Akutan): 507 km/h na 7,6 km
   it('U8 (L2, kryterium): Zero na 7600 m osiąga 500–535 km/h', () => {
     const vKmh = topSpeedTest(A6M2_ZERO, 7600) * MS_TO_KMH;
     expect(vKmh).toBeGreaterThan(500);
     expect(vKmh).toBeLessThan(535);
-  });
-
-  it('U7 (L5): ranny pilot jest oznaczony, ale leci jak zdrowy', () => {
-    const levels = damageLevels({ cockpit: 2 });
-    const mods = computeDamageModifiers(levels, SPITFIRE_MK2.damage, { ...NO_DAMAGE_MODIFIERS });
-    expect(mods.pilotWounded).toBe(true);
-
-    const [healthy, wounded] = [null, levels].map((damage) => {
-      const sim = createSimPlane();
-      sim.state.position.set(0, 1000, 0);
-      sim.state.velocity.set(0, 0, 110);
-      sim.state.iasMs = 110;
-      sim.damageLevels = damage;
-      const demands = { ...createPilotDemands(), nDemandG: 3, rollRateRadS: 0.5 };
-      for (let i = 0; i < 120; i++) pilotStep(sim, SPITFIRE_MK2, demands, FIXED_DT_S);
-      return sim.state.position;
-    });
-    expect(wounded).toEqual(healthy);
   });
 });

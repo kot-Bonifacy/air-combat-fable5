@@ -203,6 +203,7 @@ const pl = {
 
   // --- nakładka po zestrzeleniu ---
   'downed.hint': 'steruj wrakiem: W/S/A/D, Q/E   •   Spacja: ogień   — albo:',
+  'downed.hintSpinning': 'bez skrzydła stery nie działają   •   Spacja: ogień   — albo:',
   'downed.spectate': 'TRYB OBSERWATORA',
   'downed.scoreboard': 'TABELA WYNIKÓW',
   'downed.end': 'ZAKOŃCZ MISJĘ',
@@ -464,6 +465,7 @@ const en: Record<MessageKey, string> = {
   'results.hint': 'Return to the lobby to play again, or leave the room. [Tab] hides/shows the table.',
 
   'downed.hint': 'steer the wreck: W/S/A/D, Q/E   •   Space: fire   — or:',
+  'downed.hintSpinning': 'a wing is gone, controls are dead   •   Space: fire   — or:',
   'downed.spectate': 'SPECTATE',
   'downed.scoreboard': 'SCOREBOARD',
   'downed.end': 'END MISSION',

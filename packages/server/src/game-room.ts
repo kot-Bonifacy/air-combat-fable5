@@ -1812,7 +1812,7 @@ export class GameRoom {
         if (zoneIdx >= 0) {
           const res = applyZoneHit(target.plane.zones, target.damage, zoneIdx, b.damage);
           // skutki krytyczne: kabina 0 HP → pilot kill; skrzydło 0 HP → utrata skrzydła → korkociąg
-          // (wrak z autorotacją — bias roll z modyfikatorów działa w stepWreck). Silnik 0% i ogon
+          // (niesterowny wrak z autorotacją: `spinDirection` w pilotStep). Silnik 0% i ogon
           // obsługują same modyfikatory (brak ciągu / słaby ster), bez osobnej gałęzi śmierci.
           if (res.zoneDestroyed && (res.role === 'cockpit' || res.role === 'wingL' || res.role === 'wingR')) {
             criticalDestroyed = true;

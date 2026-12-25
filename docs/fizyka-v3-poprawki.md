@@ -1,6 +1,6 @@
 # Fizyka lotu v3: poprawki po weryfikacji
 
-**Status: L0–L4 ukończone (2026-12-25), decyzje z §5 zatwierdzone. Następny etap: L5.** Realizacja w etapach **L0–L6**,
+**Status: L0–L5 ukończone (2026-12-25), decyzje z §5 zatwierdzone. Następny etap: L6.** Realizacja w etapach **L0–L6**,
 jeden etap = jedna sesja. Dokument uzupełnia `docs/fizyka-lotu.md` (konwencje, wzory) i
 `docs/fizyka-v2-rekalibracja.md` (cele liczbowe §5, relacje §5.4). Bez zmiany protokołu: zostaje v10.
 
@@ -531,7 +531,7 @@ Zero z 300 km/h w ogóle nie przeciąga: wcześniej kończy się wytrzymałość
 - Rozbicia asów: 0 na 480 walk (ziarna 1–80). Na ziarnach 81–120 jedno na 240: Bf 109 wznosi się powoli prosto w zbocze góry. To przypadek
   opisany już w „Wyniku L3”, bez związku z przeciągnięciem.
 - Celność łatwego i normalnego bez zmian w granicach szumu, trudny i as do 20 % mniej trafień w cel lecący esami.
-- Pojedynki asów (80 walk na parę): Spitfire–Zero 34 : 45 (było 24 : 50), Bf 109–Zero 3 : 55 (4 : 53), Spitfire–Bf 109 16 : 20 (22 : 26).
+- Pojedynki asów (80 walk na parę; **34 i 24 to głównie zderzenia, patrz „Wynik L5”**): Spitfire–Zero 34 : 45 (było 24 : 50), Bf 109–Zero 3 : 55 (4 : 53), Spitfire–Bf 109 16 : 20 (22 : 26).
   W ostatniej parze walk nierozstrzygniętych w 200 s jest 44 zamiast 32.
 
 **Złote testy** przeszły bez zmiany celów. Zakręt ustalony mierzymy bez bezwładności: na sam zakręt nie wpływa (start już w przechyle daje 15,27 s
@@ -550,6 +550,55 @@ i 3,1 G, zmęczony pilot Spitfire'a tylko „BUFFET”, brak błędów na stroni
 - samolot z uszkodzeniem skrzydła poziomu 2 da się utrzymać w poziomie w całym zakresie do Vne,
 - skuteczność sterów przy zerowej prędkości równa zeru (ster kierunku: tylko strumień śmigła).
 
+#### Wynik L5 (2026-12-25)
+Kryteria spełnione, protokół v10 bez zmian. **Deploy frontu i backendu razem.** 1037 testów zielonych.
+
+| Kryterium | Przed | Po |
+|---|---|---|
+| Lot odwrócony, zniszczony ogon, puszczone stery: odchylenie toru po 3 s | 18,8° | **0,1°** przy 350 km/h, najwyżej 0,4° (250 km/h) |
+| Wrak bez skrzydła, 2000 m, dowolne wychylenie sterów, 150–550 km/h | sterowany ponad 60 s | **spada w 22–25 s** |
+| Obrót tego wraku | 34°/s, do zatrzymania | **133–145°/s** mimo pełnej kontry |
+| Ściąganie skrzydła na poziomie 2 wobec dostępnych lotek | 23°/s zawsze; Zero przy 450 km/h: 195 % lotek | **30 % lotek** przy każdej prędkości |
+| Lot poziomy z tym skrzydłem, 150 km/h – Vne | Zero nie do opanowania | tor do 1,6° od poziomu, przechył do 3,9° |
+| Lotki w bezruchu (Spitfire / Bf 109 / Zero) | 32 / 38 / 50°/s | **0** |
+| Ster kierunku w bezruchu, bez gazu / pełny gaz | 10 / 10°/s | **0 / 5°/s** |
+| Ster kierunku przy 600 km/h | 10°/s | 7,5 / 5,6 / 3,6°/s |
+
+**Co się zmieniło:**
+- Ściąganie jest częścią lotek dostępnych przy bieżącej prędkości (`wingRollBiasFullFrac` 0,45), więc jedna liczba skaluje je z prędkością i gwarantuje,
+  że da się je skontrować. U Spitfire'a wynosi 19–24°/s przy 200–300 km/h i 14°/s przy 450 km/h.
+- Wrak bez skrzydła: `spinRateDegS` 140 i 10 % lotek. Pozostałymi wrakami nadal da się sterować (D5).
+- Lotki i ster kierunku słabną poniżej 100 km/h jak kwadrat prędkości. Ster kierunku przy dużej prędkości sztywnieje według `pitchAuthorityCurve`.
+- `pilotWounded` usunięty. Znacznik PILOT na sylwetce HUD zostaje: pokazuje, że kabina jest bliska zniszczenia.
+- HUD przestał radzić „lotki sztywne, zwolnij” przy małej prędkości, gdzie lotki są słabe, a nie sztywne. Ta sama pomyłka zdejmowała gaz
+  asowi w wolnym zakręcie. Po utracie skrzydła podpowiedź mówi „bez skrzydła stery nie działają”.
+- `aimNearYawGain` Zero 1,5 → 2: sztywniejszy ster kierunku wydłużał ustalenie celu 5° w bok przy 550 km/h do 3,02 s (limit 3 s), teraz 2,90 s.
+
+**Regresja:**
+- Klient–serwer bez strat: poniżej 0,05° także dla uszkodzonego samolotu i korkociągu (dwa nowe scenariusze sondy). Nowego ukrytego stanu nie ma.
+- Asy: 0 rozbić o ziemię na 720 walk (ziarna 1–120, trzy pary). Celność botów na wszystkich poziomach zmieniła się najwyżej o 8 %.
+- Złote testy bez zmian.
+
+**Sprostowanie do „Wyniku L4”: ok. 22 z 34 „zwycięstw” asa w Spitfirze nad Zero to zderzenia, w których giną obaj.** Policzone osobno
+(80 walk, ziarna 1–40):
+
+| Para | L4: wygrane, zderzenia, bez rozstrzygnięcia | L5 |
+|---|---|---|
+| Spitfire : Zero | 12 : 45, 22, 1 | 9 : 46, 22, 3 |
+| Bf 109 : Zero | 3 : 55, 0, 22 | 3 : 52, 2, 23 |
+| Spitfire : Bf 109 | 15 : 17, 4, 44 | 14 : 21, 2, 43 |
+
+L5 nie zmienia więc wyniku walk asów poza szumem, ale co czwarta walka Spitfire–Zero kończy się zderzeniem mimo unikania kolizji u asa.
+Przyczyny nie badałem. Zwycięstwa z L2 i L3 mogły być liczone tak samo.
+
+**Ograniczenia:**
+- Po utracie **obu** skrzydeł naraz (przekroczenie Vne) wrak spada z 2000 m do 26 s, bo traci więcej prędkości na oporze. Kryterium dotyczy jednego skrzydła.
+- Ustawianie się nosa do toru lotu nadal nie słabnie z prędkością, więc pełne S przy 20 km/h podnosi nos o kilkanaście stopni. Dokładnie w bezruchu ster
+  wysokości nie działa. U9 dotyczyło lotek i steru kierunku, dlatego tego nie ruszałem.
+
+**Sprawdzone w przeglądarce** (Spitfire, serwer z wymuszonym uszkodzeniem): ze skrzydłem i ogonem na poziomie 2 samolot trzyma poziom z przechyłem ok. 6,5°,
+wrak wiruje średnio 134°/s mimo pełnej kontry i z 803 m spada w 15 s, bez błędów na stronie. Kamera kołysze się wtedy razem z wrakiem.
+
 ### L6. Ujemne G, hamowanie śmigłem, zamknięcie (U10, U11)
 **Zakres:** redout, przerywanie silnika (także u botów, D4), `idlePropCd`, HUD (komunikat o przerywaniu), dźwięk silnika przy przerwie; pełny raport przed/po
 (jak `fizyka-v2-baseline.md`), pomiary w przeglądarce, aktualizacja `fizyka-lotu.md`.
@@ -563,7 +612,7 @@ i 3,1 G, zmęczony pilot Spitfire'a tylko „BUFFET”, brak błędów na stroni
 | L2 | Czy WEP czuć w wirażu i wznoszeniu? Czy zdjęcie gazu działa przy małej prędkości? |
 | L3 | Czy nos staje na celu bez kołysania? Czy celowanie nie jest zbyt łatwe? Czy boty nie zrobiły się zbyt celne? |
 | L4 | Czy granicę zakrętu czuć po drganiach? Czy klawiatura nadal daje przyjemnie walczyć? |
-| L5 | Czy strata skrzydła wygląda jak strata skrzydła? Czy uszkodzonym samolotem da się wrócić do walki? |
+| L5 | Czy strata skrzydła wygląda jak strata skrzydła? Czy kołysanie kamery w korkociągu nie męczy? Czy uszkodzonym samolotem da się wrócić do walki? |
 | L6 | Czy przerywanie silnika jest zrozumiałe? Czy ucieczka Bf 109 nurkowaniem nie jest zbyt skuteczna? |
 
 ## 8. Czego nie zmieniamy

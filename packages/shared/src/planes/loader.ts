@@ -82,6 +82,10 @@ export interface PlaneConfig {
    */
   rollRateCurve: readonly (readonly [iasKmh: number, rollRateDegS: number])[];
   /**
+   * IAS [km/h], poniżej której skuteczność lotek i steru kierunku maleje jak IAS², do zera w bezruchu (fizyka v3 L5).
+   */
+  controlFadeKmh: number;
+  /**
    * Autorytet steru wysokości vs IAS (fizyka v2 R1, §6.2): punkty [IAS km/h, frac 0.05..1],
    * interpolacja jak rollRateCurve. Mnożnik maksymalnego ŻĄDANEGO n (pilotStep nasyca
    * cap do ≥1 G / ≤−1 G, żeby lot poziomy normalny i odwrócony był zawsze osiągalny).
@@ -255,6 +259,8 @@ export interface PropEffectConfig {
   rollBiasMaxRadS: number;
   /** Prędkość [km/h IAS], powyżej której efekt = 0 (zanik ∝ (1 − IAS/fadeKmh)²). */
   fadeKmh: number;
+  /** Część pełnego steru kierunku, którą na pełnym gazie daje sam strumień śmigła, także w bezruchu (v3 L5). */
+  rudderWashFrac: number;
 }
 
 /** Parametry tolerancji przeciążenia pilota / G-LOC (physics/g-load.ts). */
@@ -280,9 +286,13 @@ export interface WreckConfig {
   /**
    * Sterowność wysokości spadającego wraku [0..1]: ułamek, o jaki ster wysokości
    * gracza odchyla żądane n od baseLoadG. 0 = ster wysokości martwy (gracz nie
-   * wyprowadza), 1 = pełny. Lotki działają zawsze w pełni (niezależnie od tej wartości).
+   * wyprowadza), 1 = pełny. Lotki działają w pełni, chyba że wrak stracił skrzydło.
    */
   pitchAuthority: number;
+  /** Tempo autorotacji wraku bez skrzydła [°/s], w stronę urwanego (fizyka v3 L5, decyzja D5). */
+  spinRateDegS: number;
+  /** Część lotek [0..1], która zostaje wrakowi bez skrzydła. */
+  spinAileronAuthority: number;
 }
 
 /**
@@ -447,6 +457,7 @@ const NUMERIC_RANGES: Record<NumericKey, readonly [min: number, max: number]> = 
   spawnSpeedMs: [40, 250],
   nMaxG: [1, 20],
   nMinG: [-10, 0],
+  controlFadeKmh: [20, 300],
   alignTauS: [0.05, 5],
   pitchResponseTauS: [0, 1], // 0 = natychmiast (próby kontrolne w testach)
   rollResponseTauS: [0, 1],
@@ -490,6 +501,8 @@ const G_TOLERANCE_RANGES: Record<keyof GToleranceConfig, readonly [min: number, 
 const WRECK_RANGES: Record<keyof WreckConfig, readonly [min: number, max: number]> = {
   baseLoadG: [0, 1],
   pitchAuthority: [0, 1],
+  spinRateDegS: [0, 360],
+  spinAileronAuthority: [0, 1],
 };
 
 // Górny 0.05 = +250% cd0 typowego myśliwca przy pełnym wychyleniu — z dużym zapasem
@@ -504,6 +517,7 @@ const PROP_EFFECT_RANGES: Record<keyof PropEffectConfig, readonly [min: number, 
   yawBiasMaxRadS: [-3, 3],
   rollBiasMaxRadS: [-3, 3],
   fadeKmh: [50, 500],
+  rudderWashFrac: [0, 1],
 };
 
 // Pola pozycji klap (R3, §6.4). clMaxAdd do 1.5 (klapa lądowaniowa mocno podnosi clMax); cd0Add do
@@ -543,7 +557,7 @@ const DAMAGE_RANGES: Record<keyof DamageTuning, readonly [min: number, max: numb
   enginePowerLow: [0, 0.6],
   wingClMaxLossFull: [0, 0.8],
   wingCd0AddFull: [0, 0.2],
-  wingRollBiasFullRadS: [0, 3],
+  wingRollBiasFullFrac: [0, 0.9], // < 1: lotki muszą wystarczyć na kontrę
   tailAuthorityFloor: [0.05, 1],
   tankLeakDrainFactor: [1, 10],
   fireIgniteChanceMg: [0, 0.2],

@@ -109,10 +109,16 @@ dużo celniej. Miara celności: `server/gunnery-probe.ts`.
 **L4 (przeciągnięcie i bezwładność, 2026-12-25, 1019 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** przeciągnięcie ma głębokość
 (narasta 0,3 s, zanika 0,5 s) i kosztuje opór `postStallCdAdd`, nie nośną: pełne S zawraca nieco szybciej niż mysz, ale traci 1,3–3,5× więcej energii,
 bez silnika najwyżej 2,8 G (było 4,9). Zwał łagodniejszy i do skontrowania lotkami. Przeciążenie i beczka narastają stopniowo (4 G w 0,1 s), instruktor to
-wyprzedza. Testy jednego ticku: `withoutInertia(plane)`. Następny etap: **L5** (uszkodzenia, wraki, stery na skrajach).
+wyprzedza. Testy jednego ticku: `withoutInertia(plane)`.
+**L5 (uszkodzenia, wraki, stery na skrajach, 2026-12-25, 1037 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** wrak bez skrzydła
+wiruje 140°/s i nie da się nim sterować; ściąganie uszkodzonego skrzydła to 30 % dostępnych lotek (dotąd Zero przy 450 km/h nie miało czym kontrować);
+zniszczony ogon nie zagina toru na plecach. Lotki i ster kierunku słabną poniżej 100 km/h do zera, ster kierunku sztywnieje przy dużej prędkości.
+Sztywność lotek liczy `aileronStiffnessFrac`. Ok. ¼ walk asów Spitfire–Zero kończy się zderzeniem (sprostowanie w „Wyniku L5”).
+Następny etap: **L6** (ujemne G, hamowanie śmigłem, zamknięcie).
 Decyzje D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),
-L3 (nos staje na celu bez kołysania? trudny i as nie za celni?), L4 (czuć granicę zakrętu po drganiach? klawiatura nadal przyjemna?).
+L3 (nos staje na celu bez kołysania? trudny i as nie za celni?), L4 (czuć granicę zakrętu po drganiach? klawiatura nadal przyjemna?),
+L5 (korkociąg bez skrzydła i kołysanie kamery, lot z uszkodzonym skrzydłem).
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym

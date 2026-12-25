@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import { GRAVITY_MS2 } from '../constants';
 import { getForward, getRight, getUp } from '../math/frame';
 import { airDensityKgM3, dynamicPressurePa } from '../physics/atmosphere';
-import { maxRollRateRadS, nAvailG } from '../physics/envelope';
+import { maxRollRateRadS, maxYawRateRadS, nAvailG } from '../physics/envelope';
 import { nDemandForPitchRate } from '../physics/plane-step';
 import type { PlaneState } from '../physics/state';
 import type { InstructorConfig, PlaneConfig } from '../planes/loader';
@@ -230,7 +230,7 @@ export class Instructor {
       rawPullG += (this.nearPullG - rawPullG) * near;
     }
     const rawRoll = Math.min(maxRoll, Math.max(-maxRoll, rawRollUnclamped));
-    const maxYaw = cfg.maxYawRateDegS * DEG_TO_RAD;
+    const maxYaw = maxYawRateRadS(state, plane);
     const yawErrorRad = Math.atan2(lateral, Math.max(scratchTargetBody.z, 0));
     const yawGain = cfg.yawGain + (cfg.aimNearYawGain - cfg.yawGain) * near;
     const rawYaw = Math.min(maxYaw, Math.max(-maxYaw, yawGain * yawErrorRad));

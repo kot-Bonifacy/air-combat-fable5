@@ -27,11 +27,34 @@ export function clampLoadFactorG(nDemandG: number, qPa: number, plane: PlaneConf
 }
 
 /**
- * Maksymalny roll rate z krzywej rollRate(IAS) [rad/s] — interpolacja liniowa
- * po punktach [km/h, °/s] z konfiguracji, poza zakresem wartości brzegowe (rozdz. 6.2).
+ * Skuteczność sterów od opływu [0..1] (fizyka v3 L5): siła na sterze rośnie z ciśnieniem dynamicznym, więc
+ * poniżej `controlFadeKmh` skuteczność maleje jak IAS², do zera w bezruchu. Krzywe IAS opisują tylko sztywnienie
+ * od góry, a poza zakresem trzymają wartość brzegową.
+ */
+function airflowControlFrac(iasMs: number, plane: PlaneConfig): number {
+  const speedFrac = (iasMs * MS_TO_KMH) / plane.controlFadeKmh;
+  return Math.min(1, speedFrac * speedFrac);
+}
+
+/**
+ * Maksymalny roll rate [rad/s]: krzywa rollRate(IAS), czyli interpolacja liniowa po punktach [km/h, °/s]
+ * z konfiguracji, poza zakresem wartości brzegowe (rozdz. 6.2), razy zanik przy małej prędkości.
  */
 export function maxRollRateRadS(iasMs: number, plane: PlaneConfig): number {
-  return sampleCurve(plane.rollRateCurve, iasMs * MS_TO_KMH) * DEG_TO_RAD;
+  return (
+    sampleCurve(plane.rollRateCurve, iasMs * MS_TO_KMH) * DEG_TO_RAD * airflowControlFrac(iasMs, plane)
+  );
+}
+
+/**
+ * Maksymalny yaw rate od steru kierunku [rad/s] (fizyka v3 L5). Przy małej prędkości ster działa tylko w strumieniu
+ * śmigła (`propEffect.rudderWashFrac` na pełnym gazie), przy dużej sztywnieje jak ster wysokości.
+ * `enginePowerFrac` = moc po uszkodzeniach: stojące śmigło nie daje strumienia.
+ */
+export function maxYawRateRadS(state: PlaneState, plane: PlaneConfig, enginePowerFrac = 1): number {
+  const engineFrac = state.fuelFrac > 0 ? state.throttle * enginePowerFrac : 0;
+  const flowFrac = Math.max(airflowControlFrac(state.iasMs, plane), plane.propEffect.rudderWashFrac * engineFrac);
+  return plane.instructor.maxYawRateDegS * DEG_TO_RAD * flowFrac * pitchAuthorityFrac(state.iasMs, plane);
 }
 
 /**
@@ -47,6 +70,23 @@ export function peakRollRateRadS(plane: PlaneConfig): number {
     if (rateDegS > peakDegS) peakDegS = rateDegS;
   }
   return peakDegS * DEG_TO_RAD;
+}
+
+/**
+ * Ile ze szczytowego tempa beczki zostaje po SZTYWNIENIU lotek z prędkością [0..1]; poniżej szczytu krzywej
+ * zawsze 1. Przy małej prędkości lotki też są słabe, ale tam lekarstwem jest gaz, a nie jego zdjęcie.
+ */
+export function aileronStiffnessFrac(iasMs: number, plane: PlaneConfig): number {
+  let peakIasKmh = 0;
+  let peakDegS = 0;
+  for (const [iasKmh, rateDegS] of plane.rollRateCurve) {
+    if (rateDegS > peakDegS) {
+      peakDegS = rateDegS;
+      peakIasKmh = iasKmh;
+    }
+  }
+  if (peakDegS <= 0 || iasMs * MS_TO_KMH <= peakIasKmh) return 1;
+  return maxRollRateRadS(iasMs, plane) / (peakDegS * DEG_TO_RAD);
 }
 
 /**

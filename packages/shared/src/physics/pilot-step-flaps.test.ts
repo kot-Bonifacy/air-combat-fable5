@@ -74,7 +74,7 @@ describe('pilotStep — klapy (R3 §6.4)', () => {
 
 describe('pilotStep — efekt śmigła (R3 §6.5)', () => {
   const propPlane = createTestPlane({
-    propEffect: { yawBiasMaxRadS: -0.5, rollBiasMaxRadS: -0.3, fadeKmh: 200 },
+    propEffect: { yawBiasMaxRadS: -0.5, rollBiasMaxRadS: -0.3, fadeKmh: 200, rudderWashFrac: 0.5 },
   });
 
   it('applyPropEffect=true (gracz) → nos ściągany w yaw/roll przy małej prędkości', () => {

@@ -1,6 +1,6 @@
-import { GRAVITY_MS2, MS_TO_KMH } from '../constants';
+import { GRAVITY_MS2 } from '../constants';
 import { airDensityKgM3, dynamicPressurePa, tasToIasMs } from '../physics/atmosphere';
-import { maxRollRateRadS, nAvailG, peakRollRateRadS, pitchAuthorityFrac } from '../physics/envelope';
+import { aileronStiffnessFrac, maxRollRateRadS, nAvailG, pitchAuthorityFrac } from '../physics/envelope';
 import type { PlaneConfig } from '../planes/loader';
 
 // Prognoza wyprowadzenia z nurkowania dla unikania ziemi przez boty (fizyka v3, U5). Stały horyzont czasu
@@ -61,14 +61,5 @@ export function pullOutLossM(
 
 /** Lotki sztywne od PRĘDKOŚCI: poniżej progu i na opadającej części krzywej (przy małej prędkości też są słabe). */
 export function aileronsStiffened(iasMs: number, plane: PlaneConfig): boolean {
-  return (
-    iasMs * MS_TO_KMH > peakRollIasKmh(plane) &&
-    maxRollRateRadS(iasMs, plane) < STIFF_ROLL_FRAC * peakRollRateRadS(plane)
-  );
-}
-
-function peakRollIasKmh(plane: PlaneConfig): number {
-  let best = plane.rollRateCurve[0];
-  for (const point of plane.rollRateCurve) if (!best || point[1] > best[1]) best = point;
-  return best ? best[0] : 0;
+  return aileronStiffnessFrac(iasMs, plane) < STIFF_ROLL_FRAC;
 }

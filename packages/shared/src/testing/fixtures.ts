@@ -53,6 +53,7 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
     // płaski autorytet + zerowy opór sterów: fikstura neutralna wobec mechanik R1
     // (testy sił/koperty liczone ręcznie nie widzą różnicy; mechaniki R1 testowane
     // na realnych JSON-ach i celowanych overrides)
+    controlFadeKmh: 100,
     pitchAuthorityCurve: [
       [0, 1],
       [1500, 1],
@@ -68,7 +69,7 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
       ],
       ripDamagePerS: 60,
     },
-    propEffect: { yawBiasMaxRadS: 0, rollBiasMaxRadS: 0, fadeKmh: 200 },
+    propEffect: { yawBiasMaxRadS: 0, rollBiasMaxRadS: 0, fadeKmh: 200, rudderWashFrac: 0.5 },
     alignTauS: 0.4,
     pitchResponseTauS: 0.15,
     rollResponseTauS: 0.15,
@@ -133,6 +134,8 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
     wreck: {
       baseLoadG: 0.35,
       pitchAuthority: 0.25,
+      spinRateDegS: 140,
+      spinAileronAuthority: 0.1,
     },
     zones: [
       { role: 'engine', shape: { kind: 'sphere', center: [0, 0, 2.3], radius: 1.3 }, maxHp: 50 },
@@ -149,7 +152,7 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
       enginePowerLow: 0.3,
       wingClMaxLossFull: 0.35,
       wingCd0AddFull: 0.02,
-      wingRollBiasFullRadS: 0.6,
+      wingRollBiasFullFrac: 0.45,
       tailAuthorityFloor: 0.35,
       tankLeakDrainFactor: 4,
       fireIgniteChanceMg: 0.008,

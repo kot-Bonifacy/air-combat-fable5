@@ -4,7 +4,7 @@ import { primaryGroup } from '../combat/fire';
 import { createRng } from '../math/rng';
 import { getForward, getRight, getUp } from '../math/frame';
 import { Instructor, type PilotDemands } from '../instructor/instructor';
-import { maxRollRateRadS, peakRollRateRadS } from '../physics/envelope';
+import { aileronStiffnessFrac } from '../physics/envelope';
 import type { PlaneState } from '../physics/state';
 import type { PlaneConfig } from '../planes/loader';
 import { nearestToroidalImage, toroidalDistanceSqM } from '../world/arena';
@@ -797,10 +797,7 @@ export class Bot {
     const minAuth = this.difficulty.rollAuthorityMinFrac;
     if (minAuth <= 0) return throttle;
     if (this.geom.attackerOffBoresightRad < MANEUVER_ANGLE_RAD) return throttle;
-    const peak = peakRollRateRadS(plane);
-    if (peak <= 1e-6) return throttle;
-    const authority = maxRollRateRadS(self.iasMs, plane) / peak;
-    return authority < minAuth ? Math.min(throttle, MANEUVER_THROTTLE) : throttle;
+    return aileronStiffnessFrac(self.iasMs, plane) < minAuth ? Math.min(throttle, MANEUVER_THROTTLE) : throttle;
   }
 
   /**
