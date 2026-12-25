@@ -1,6 +1,6 @@
 # Menu v2 — hangar zamiast strony WWW
 
-**Status: M1 gotowe (2026-12-25), następny M2.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
+**Status: M1 i M2 gotowe (2026-12-25), następny M3.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
 Etapy M1–M4 to Blender, M5–M8 to kod klienta. Całość jest czysto kliencka: bez protokołu (zostaje v11), bez serwera
 i bez `packages/shared`. Deploy samego frontu.
 
@@ -128,7 +128,7 @@ wytrzymałość; uzbrojenie; dwa zdania opisu        Strzałki do samolotów poz
 
 | Budżet | Limit |
 | ------ | ----- |
-| Podwozie jednego samolotu | ≤ 8 tys. trójkątów, ≤ 0,6 MB, ≤ 3 draw calle |
+| Podwozie jednego samolotu | ≤ 10 tys. trójkątów (do M2: 8 tys., podniesione przez usera 2026-12-25), ≤ 0,6 MB, ≤ 3 draw calle |
 | Stanowisko z rekwizytami i trzema cieniami | ≤ 12 tys. trójkątów, ≤ 1,5 MB, ≤ 6 draw calli |
 | Klatka menu, 1080p, Radeon z procesora, preset niski | ≤ 16,7 ms |
 
@@ -181,6 +181,29 @@ Decyzje i pułapki:
 3. Wnęka zakrywa namalowane koło i osłonę goleni.
 
 **Odbiór:** jak M1; goleń w tym samym odcieniu co spód samolotu.
+
+#### Wynik M2 (2026-12-25)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów | ⏳ user |
+| Stoi na trzech punktach | ✅ oba koła i kółko ogonowe na 0 ± 1 cm; pochylenie 12,80°, środek 1,128 m nad ziemią |
+| Golenie bez szpar | ✅ goleń i osłona przedłużone o 5 cm w górę, w źródle kończyły się tuż pod poszyciem |
+| Namalowanego koła nie widać | ✅ wnęka zasłania je z obu stron w całości, odstaje mniej niż 1 cm |
+| Odcień goleni | ✅ mediana sRGB: spód skrzydła 130/138/137, goleń 127/135/134, osłona 128/136/135 |
+| Budżet §5 | ✅ 9027 trójkątów (limit podniesiony przez usera z 8 na 10 tys.), 0,33 MB, 2 draw calle |
+| Three.js | ✅ jak w M1, na próbnej stronie |
+
+Plik: `bf109-gear-v1.glb`, ta sama komenda co w M1 z `--plane bf109`. Pliku Spitfire'a nie ruszano, próbna budowa daje te same liczby co w M1.
+
+Decyzje i pułapki:
+- **Farba:** golenie i osłony mają barwę odczytaną z atlasu modelu z gry (`skin` w `PLANES`), a RLM 02 dostały piasty, widelec kółka ogonowego
+  i wnęki. Goleń w RLM 02 nie zgadzałaby się z odbiorem etapu.
+- **Klapa wnęki pochodzi z modelu z gry** (`lid_from_game`). Ten sam obrys wypełniony od nowa dzieli się na inne trójkąty i namalowane koło przebijało
+  przez przykrywkę, mimo odstępu 4 mm.
+- **Oglądać obie wnęki.** Prawa ma w źródle przerwany obrys z pionowymi ściankami i dziurę w środku. Lewa była już czysta, a prawa jeszcze nie.
+- **UV od nowa** (`fresh_uv`): w źródle połówki części leżą jedna na drugiej, co dawało 12 % nałożonych wysp.
+- **Dla M3:** kółko ogonowe w pliku podwozia włącza `tail_rim_r`; osobne tekstury części podaje się w `textures`.
 
 ### M3 — Podwozie: Zero (Blender)
 

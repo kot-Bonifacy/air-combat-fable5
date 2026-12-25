@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Menu v2 M2 — decyzje](project_menu_m2_decisions.md) — podwozie Bf 109: limit 10 tys. trójkątów (user), prawą wnękę oglądać osobno, promień obręczy a prześwit przy piaście, `--shots` do prób
 - [Menu v2 M1 — podwozie Spitfire'a](project_menu_m1_decisions.md) — test widoczności ścian przy rogach, co spowalnia budowę, gdzie oceniać barwy, zrzuty z headless Chrome
 - [Grafika v2 G7 — strzelanie](project_grafika_g7_decisions.md) — dlaczego smugacz musi dziedziczyć prędkość, płomień z dwóch ujęć, częściowe krycie światła na niebie, klatkowanie zrzutów błysku
 - [Fizyka v3, L6 — ujemne G i śmigło](project_fizyka_v3_l6_decisions.md) — beczka to −1 G, `effectiveThrottle` zamiast `throttle`, `withInjection` do pomiaru lotek, raport przed/po, lista spraw otwartych po v3

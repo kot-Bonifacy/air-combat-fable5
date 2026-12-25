@@ -36,6 +36,34 @@ def spitfire_well(lo, hi):
     return a > 0.6 and b < 1.98 and lo[2] > 1.3 and hi[2] < 2.06 and hi[1] < -0.3
 
 
+def spitfire_bay(src):
+    """Skrzydło i wnęka; w Spitfirze to jedna siatka, więc wnęka jest wycięta po gładkich płatach."""
+    wing = src["Object_166"]
+    pk.drop_custom_normals(wing)
+    pk.weld(wing, 1e-4)
+    lab = pk.smooth_patches(wing)
+    c, _ = pk.face_centers(wing)
+    groups = [np.flatnonzero(lab == k) for k in range(lab.max() + 1)]
+    inner = [f for f in groups if len(f) < 100 and spitfire_well(c[f].min(0), c[f].max(0))]
+    return wing, pk.separate(wing, np.concatenate(inner).tolist(), "bay")
+
+
+def bf109_well(lo, hi):
+    """Wnęka razem ze szczeliną na goleń, chowana na zewnątrz."""
+    a, b = sorted((abs(lo[0]), abs(hi[0])))
+    return a > 0.4 and b < 1.95 and lo[2] > 1.3 and hi[2] < 2.3 and lo[0] * hi[0] > 0
+
+
+def bf109_bay(src):
+    """W Bf 109 wnęki są osobnymi kawałkami siatki z drobnym metalem; ten sam wybór co w bf109.py."""
+    wing, metal = src["Gen_1.036_109_Wings_0"], src["Gen_1.036_109_General_Metal_0"]
+    for o in (wing, metal):
+        pk.drop_custom_normals(o)
+        pk.weld(o, 1e-4)
+    inner = [i for f, lo, hi in pk.components(metal) if hi[2] < 2.4 and lo[2] > 1.3 for i in f]
+    return wing, pk.separate(metal, inner, "bay")
+
+
 # Wszystko, co zależy od samolotu. Kolejny samolot to kolejny wiersz.
 PLANES = {
     "spitfire": dict(
@@ -45,13 +73,39 @@ PLANES = {
             HUB: ("Object_204", "Object_240"),
             TYRE: ("Object_200", "Object_242"),
         },
-        textures="Plane",  # początek nazw trzech map źródła
-        wing="Object_166",  # siatka z wnękami
+        textures=dict.fromkeys((LEG, DOOR, HUB, TYRE), "Plane"),  # początek nazw map źródła; część bez wpisu jest gładka
+        kinds=("baseColor", "metallicRoughness", "normal"),
+        bay_of=spitfire_bay,
         well=spitfire_well,
-        door_top=-0.63,  # wierzch osłony kończy się kilka mm pod skrzydłem: punkty powyżej idą w górę
+        raise_top={DOOR: (-0.63, 0.015)},  # wierzch części kończy się pod skrzydłem: punkty powyżej y idą w górę o tyle
         rim_r=0.136,  # od tego promienia opona, głębiej piasta
         tail_z=-3.0,  # za tym z najniższy punkt modelu to kółko ogonowe
         bay=srgb(128, 134, 116),
+        bay_ribs=0.17,
+    ),
+    "bf109": dict(
+        parts={
+            LEG: ("Cylinder.023_109_Landing_Gear_and_Exausts_0", "Cylinder.030_109_Landing_Gear_and_Exausts_0"),
+            DOOR: ("Cylinder.024_109_Body_0", "Cylinder.031_109_Body_0"),
+            HUB: (
+                "Cylinder.022_109_General_Metal_0",
+                "Cylinder.029_109_General_Metal_0",
+                *(f"{n}_109_General_Metal_0" for n in ("Cylinder.011", "Cylinder.019", "Cube.034")),  # kółko ogonowe
+            ),
+            TYRE: ("Cylinder.022_Tire_0", "Cylinder.029_Tire_0", "Cylinder.011_Tire_0"),
+        },
+        textures={LEG: "109_Landing_Gear_and_Exausts", DOOR: "109_Body"},
+        kinds=("diffuse", "specularGlossiness", "normal"),
+        bay_of=bf109_bay,
+        well=bf109_well,
+        raise_top={LEG: (-0.42, 0.05), DOOR: (-0.45, 0.05)},
+        rim_r=0.20,
+        fresh_uv=True,  # w źródle połówki części leżą w UV jedna na drugiej
+        lid_from_game=True,
+        tail_rim_r=0.025,  # kółko ogonowe jest w tym pliku, a nie w modelu z gry
+        skin=((0.65, 1.10), (1.0, 1.4)),  # |x| i z spodu skrzydła, do którego odcienia dobrana jest farba goleni i osłon
+        paint=srgb(104, 109, 92),  # RLM 02: piasty i widelec kółka ogonowego
+        bay=srgb(104, 109, 92),
         bay_ribs=0.17,
     ),
 }
@@ -70,8 +124,9 @@ OUT = args.out or os.path.join(MODELS, f"{args.plane}-gear-v1.glb")
 ATLAS = 1024
 SS = 1 if args.draft else 2
 SAG = 0.022  # ugięcie opony pod ciężarem [m]
+TAIL_SAG = 0.008  # to samo dla kółka ogonowego z tego pliku
 TAIL_SINK = 0.003  # kółko ogonowe jest w modelu z gry i się nie ugina, tylko lekko wciska w grunt
-SEGMENTS = 46  # opony na obwodzie
+SEGMENTS, TAIL_SEGMENTS = 46, 32  # opony na obwodzie
 WELL_GAP = 0.004  # wnęka pod klapą [m]
 RIM_WIDTH = 0.012  # ramka zakrywa rowek namalowany wokół klapy
 RUBBER = srgb(33, 33, 33)
@@ -88,15 +143,16 @@ def points(o):
 def measure_tyre(o):
     """Środek, oś obrotu (na zewnątrz) i przekrój opony: punkty (wzdłuż osi, promień) dookoła przekroju."""
     p = points(o)
-    p = p[np.linalg.norm(p - (p.min(0) + p.max(0)) / 2, axis=1) > SPEC["rim_r"]]
+    rim = SPEC["rim_r" if p[:, 2].mean() > 0 else "tail_rim_r"]
+    p = p[np.linalg.norm(p - (p.min(0) + p.max(0)) / 2, axis=1) > rim]
     c = (p.min(0) + p.max(0)) / 2
     axis = np.linalg.eigh(np.cov((p - c).T))[1][:, 0]
-    axis *= np.sign(axis[0] * c[0])
+    axis *= 1 if axis[0] * c[0] >= 0 else -1
     t = (p - c) @ axis
     c = c + axis * (t.min() + t.max()) / 2
     t = (p - c) @ axis
     r = np.linalg.norm(p - c - t[:, None] * axis, axis=1)
-    keep = r > SPEC["rim_r"]
+    keep = r > rim
     profile = []
     for q in np.stack([t, r], -1)[keep]:
         if all(np.hypot(*(q - k)) > 0.004 for k in profile):
@@ -105,32 +161,33 @@ def measure_tyre(o):
     profile.sort(key=lambda q: np.arctan2(q[1] - mid, q[0]))
     profile = [q for q in profile if abs(q[0]) > 0.004]  # środek bieżnika leży na prostej między sąsiadami
     for q in profile:  # brzeg opony wsunięty w obręcz: inna liczba boków zostawiłaby szparę
-        q[1] -= 0.004 * (q[1] < SPEC["rim_r"] + 0.004)
+        q[1] -= 0.004 * (q[1] < rim + 0.004)
     return c, axis, np.array(profile)
 
 
 def build_tyre(c, axis, profile, material):
-    """Opona o tym samym przekroju co w źródle, ale gładsza na obwodzie (źródło ma 32 boki)."""
+    """Opona o tym samym przekroju co w źródle, ale gładsza na obwodzie (źródła mają 32 boki)."""
+    segments = SEGMENTS if c[2] > 0 else TAIL_SEGMENTS
     u = np.cross(axis, (0, 0, 1))
     u /= np.linalg.norm(u)
     v = np.cross(axis, u)
     m = len(profile)
     verts, faces = [], []
-    for i in range(SEGMENTS):
-        a = 2 * np.pi * i / SEGMENTS
+    for i in range(segments):
+        a = 2 * np.pi * i / segments
         verts += [c + axis * t + (u * np.cos(a) + v * np.sin(a)) * r for t, r in profile]
-        k = (i + 1) % SEGMENTS
+        k = (i + 1) % segments
         faces += [(i * m + j, i * m + (j + 1) % m, k * m + (j + 1) % m, k * m + j) for j in range(m)]
     return pk.mesh_from("tyre", verts, faces, material)
 
 
-def find_stance(wheels, tail):
+def find_stance(wheels, tail, tail_sink):
     """Pochylenie [rad] i wysokość początku układu: ugięte koła główne i kółko ogonowe na y = 0."""
     height = lambda p, a: p[:, 1] * np.cos(a) + p[:, 2] * np.sin(a)
     lo, hi = 0.0, 0.5
     for _ in range(50):
         a = (lo + hi) / 2
-        main, back = height(wheels, a).min() + SAG, height(tail, a).min() + TAIL_SINK
+        main, back = height(wheels, a).min() + SAG, height(tail, a).min() + tail_sink
         lo, hi = (a, hi) if main < back else (lo, a)
     return a, -main
 
@@ -163,7 +220,8 @@ def flatten(o, wheels, pitch, lift):
     for c, axis, profile in wheels:
         t = (p - c) @ axis
         near = np.linalg.norm(p - c, axis=1) < profile[:, 1].max() * 1.1
-        bulge = 0.010 * np.exp(-np.clip(h, 0, None) / 0.045) * t / np.abs(profile[:, 0]).max()
+        k = 1 if c[2] > 0 else TAIL_SAG / SAG
+        bulge = 0.010 * k * np.exp(-np.clip(h, 0, None) / (0.045 * k)) * t / np.abs(profile[:, 0]).max()
         p += np.outer(near * bulge, axis)
     h = p @ up + lift
     p += np.outer(np.clip(-h, 0, None), up)
@@ -174,17 +232,57 @@ def flatten(o, wheels, pitch, lift):
 # --- wnęki ------------------------------------------------------------------------------------------------
 
 
-def open_wells(wing, plain):
-    """Płaska przykrywka klapy z ramką oraz prawdziwa wnęka źródła, z której powstanie jej malowanie."""
-    pk.drop_custom_normals(wing)
-    pk.weld(wing, 1e-4)
-    lab = pk.smooth_patches(wing)
-    c, _ = pk.face_centers(wing)
-    groups = [np.flatnonzero(lab == k) for k in range(lab.max() + 1)]
-    inner = [f for f in groups if len(f) < 100 and SPEC["well"](c[f].min(0), c[f].max(0))]
-    bay = pk.separate(wing, np.concatenate(inner).tolist(), "bay")
-    faces, _ = pk.fill_loops(wing, SPEC["well"], lambda c: (0, -1, 0))
+def underside(o):
+    """Barwa spodu skrzydła w modelu z gry (mediana z jego atlasu), żeby podwozie było z tej samej farby."""
+    c, n = pk.face_centers(o)
+    (x0, x1), (z0, z1) = SPEC["skin"]
+    ax = np.abs(c[:, 0])
+    faces = np.flatnonzero((n[:, 1] < -0.8) & (ax > x0) & (ax < x1) & (c[:, 2] > z0) & (c[:, 2] < z1) & (c[:, 1] < 0.1))
+    tree = next(m for m in o.data.materials).node_tree
+    bsdf = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    link = bsdf.inputs["Base Color"].links[0].from_node
+    while link.type != "TEX_IMAGE":
+        link = next(i for i in link.inputs if i.links).links[0].from_node
+    w, h = link.image.size
+    px = np.empty(w * h * 4, np.float32)
+    link.image.pixels.foreach_get(px)
+    uv = o.data.uv_layers[0].uv
+    rng, found = np.random.default_rng(0), []
+    for i in faces:
+        corners = np.array([uv[l].vector for l in o.data.polygons[i].loop_indices])
+        found.append(rng.dirichlet(np.ones(len(corners)), 40) @ corners)
+    q = np.concatenate(found) % 1
+    # glTF wczytany do Blendera ma już odwrócone v, a wiersz 0 obrazu leży na dole
+    rgb = px.reshape(h, w, 4)[(q[:, 1] * h).astype(int) % h, (q[:, 0] * w).astype(int) % w, :3]
+    return np.median(pk.to_linear(rgb), 0)
+
+
+def game_lid(body, outlines):
+    """Klapa wprost z modelu z gry: ten sam podział na trójkąty, więc przykrywka nigdzie się z nią nie przetnie."""
+    rim = KDTree(sum(len(o) * 2 for o in outlines))
+    for i, q in enumerate(np.concatenate(outlines).reshape(-1, 3)):
+        rim.insert(blend(q), i)
+    rim.balance()
+    on_rim = [rim.find(v.co)[2] < 0.002 for v in body.data.vertices]
+    # tylko ściany patrzące w dół: przy prawej wnęce Bf 109 obrys ma też wąskie pionowe ścianki, które pozaginałyby ramkę
+    lid = {f.index for f in body.data.polygons if f.normal.z < -0.6 and all(on_rim[i] for i in f.vertices)}
+    o = pk.duplicate(body, "wells")
+    pk.delete_faces(o, [f.index for f in body.data.polygons if f.index not in lid])
+    pk.weld(o, 0.006)  # bardzo krótkie krawędzie obrysu dawałyby drzazgi w ramce
+    o.data.uv_layers[0].name = "src"
+    return o
+
+
+def open_wells(wing, bay, body, plain):
+    """Płaska przykrywka klapy z ramką; `bay` to prawdziwa wnęka źródła, z której powstanie jej malowanie."""
+    faces, outlines = pk.fill_loops(wing, SPEC["well"], lambda c: (0, -1, 0))
     cap = pk.separate(wing, faces, "wells")
+    if SPEC.get("lid_from_game"):
+        filled, area = cap, lambda o: sum(f.area for f in o.data.polygons)
+        cap = game_lid(body, outlines)
+        print("INFO klapa: pole z gry %.4f, z obrysu źródła %.4f m²" % (area(cap), area(filled)))
+        assert abs(area(cap) / area(filled) - 1) < 0.02
+        bpy.data.objects.remove(filled)
     cap.data.materials.clear()
     cap.data.materials.append(plain)
     pk.set_face_attrs(cap, WELL, SPEC["bay"], 0.8)
@@ -212,16 +310,19 @@ def open_wells(wing, plain):
         outer[v] = bm.verts.new(hit + (normal if normal.z < 0 else -normal) * 0.0012)
     for v, n in down.items():
         v.co += n * WELL_GAP
+    # ramka jako osobna wyspa UV: granica z wnęką biegnie wtedy po krawędzi, a nie ząbkami po tekselach
+    inner = {v: bm.verts.new(v.co) if SPEC.get("lid_from_game") else v for v in edge_out}
     for e in border:
-        a, b = e.verts
-        f = bm.faces.new((a, b, outer[b], outer[a]))
+        a, b = (inner[v] for v in e.verts)
+        outer_a, outer_b = (outer[v] for v in e.verts)
+        f = bm.faces.new((a, b, outer_b, outer_a))
         f[part] = RIM
         f.normal_update()
         if f.normal.z > 0:
             f.normal_flip()
     bm.to_mesh(cap.data)
     bm.free()
-    return cap, bay
+    return cap
 
 
 def look_into(bay, p, tilt_deg=32, rays=64, probes=2500):
@@ -257,16 +358,24 @@ def look_into(bay, p, tilt_deg=32, rays=64, probes=2500):
         near = known.find_n(key(i), 6)
         w = np.array([1 / (d + 0.004) for _, _, d in near])
         light[i] = w @ lit[[j for _, j, _ in near]] / w.sum()
+    if not seen.all():  # źródło ma we wnęce dziury: tam to samo, co widać tuż obok
+        around = KDTree(int(seen.sum()))
+        for i in np.flatnonzero(seen):
+            around.insert(p[i], i)
+        around.balance()
+        for i in np.flatnonzero(~seen):
+            j = around.find(p[i])[1]
+            q[i], n[i], light[i] = p[i] + q[j] - p[j], n[j], light[j]
     return q, n, light
 
 
 # =====================================================================================================
 src = pk.import_gltf(os.path.join(ROOT, "assets-src", args.plane, "scene.gltf"), pk.GAME_FROM_SOURCE[args.plane])
 for i in bpy.data.images:
-    if "baseColor" not in i.name:
+    if SPEC["kinds"][0] not in i.name:
         i.colorspace_settings.name = "Non-Color"
-image = lambda kind: next(i.name for i in bpy.data.images if i.name.startswith(f"{SPEC['textures']}_{kind}"))
-textured = pk.source_material("source", *(image(k) for k in ("baseColor", "metallicRoughness", "normal")))
+image = lambda stem, kind: next(i.name for i in bpy.data.images if i.name.startswith(f"{stem}_{kind}"))
+textured = {t: pk.source_material("source", *(image(t, k) for k in SPEC["kinds"])) for t in dict.fromkeys(SPEC["textures"].values())}
 plain = pk.source_material("plain")
 
 tyres = [measure_tyre(src[n]) for n in SPEC["parts"][TYRE]]
@@ -277,27 +386,26 @@ for part, names in SPEC["parts"].items():
         if part == TYRE:  # zostaje tylko to, co siedzi w piaście
             c = tyres[names.index(name)][0]
             middle, _ = pk.face_centers(o)
-            pk.delete_faces(o, np.flatnonzero(np.linalg.norm(middle - c, axis=1) > SPEC["rim_r"]).tolist())
+            rim = SPEC["rim_r" if c[2] > 0 else "tail_rim_r"]
+            pk.delete_faces(o, np.flatnonzero(np.linalg.norm(middle - c, axis=1) > rim).tolist())
             if not o.data.polygons:
                 continue
         o.data.materials.clear()
-        o.data.materials.append(textured)
-        pk.set_face_attrs(o, HUB if part == TYRE else part, RUBBER)
+        o.data.materials.append(textured.get(SPEC["textures"].get(part), plain))
+        pk.set_face_attrs(o, HUB if part == TYRE else part, SPEC.get("paint", RUBBER))
         pk.drop_custom_normals(o)
         pk.weld(o, 1e-4)
-        if part == DOOR:
+        if part in SPEC["raise_top"]:
+            top, up = SPEC["raise_top"][part]
             for v in o.data.vertices:
-                v.co.z += 0.015 * (v.co.z > SPEC["door_top"])
+                v.co.z += up * (v.co.z > top)
         parts.append(o)
 for wheel in tyres:
     o = build_tyre(*wheel, plain)
+    print("INFO opona: środek", wheel[0].round(3), "promień %.3f, punktów przekroju %d" % (wheel[2][:, 1].max(), len(wheel[2])))
     pk.set_face_attrs(o, TYRE, RUBBER, 0.9)
     parts.append(o)
-wells, bay = open_wells(src[SPEC["wing"]], plain)
-for o in [o for o in bpy.data.objects if o not in (wells, bay, *parts)]:
-    bpy.data.objects.remove(o)
-
-# model z gry: kółko ogonowe do ustawienia, a dla wypieku zasłona nad podwoziem
+# model z gry: kółko ogonowe do ustawienia (jeśli w nim zostało), barwa farby, a dla wypieku zasłona nad podwoziem
 known = set(bpy.data.objects)
 bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, f"{args.plane}-v2.glb"))
 new = [o for o in bpy.data.objects if o not in known]
@@ -307,10 +415,18 @@ for o in new:
         bpy.data.objects.remove(o)
 body = next(o for o in airframe if o.name == "airframe_lod0")
 
-tail = points(body)
-tail = tail[tail[:, 2] < SPEC["tail_z"]]
+wing, bay = SPEC["bay_of"](src)
+wells = open_wells(wing, bay, body, plain)
+for o in [o for o in bpy.data.objects if o not in (wells, bay, *parts, *airframe)]:
+    bpy.data.objects.remove(o)
+
 rubber = np.concatenate([points(o) for o in parts if o.name.startswith("tyre")])
-pitch, lift = find_stance(rubber, tail)
+if "tail_rim_r" in SPEC:
+    tail, tail_sink = rubber[rubber[:, 2] < 0], TAIL_SAG
+else:
+    tail, tail_sink = points(body), TAIL_SINK
+    tail = tail[tail[:, 2] < SPEC["tail_z"]]
+pitch, lift = find_stance(rubber[rubber[:, 2] > 0], tail, tail_sink)
 print("INFO ustawienie: pochylenie %.2f°, wysokość środka %.3f m" % (np.degrees(pitch), lift))
 
 gear = pk.join(parts, "gear")
@@ -323,9 +439,11 @@ pk.smooth(wells, 38)
 print("INFO podwozie: trójkątów", before, "→", pk.tri_count(gear), "wnęki", pk.tri_count(wells))
 
 # --- atlas ---------------------------------------------------------------------------------------------
+skin = underside(body) if "skin" in SPEC else None
 full = pk.join([gear, wells], "full")
 bay.hide_render = True
-pk.pack_atlas(full, (TYRE, WELL, RIM), {TYRE: 0.8, WELL: 0.7, RIM: 0.7}, margin=0.003, shape="AABB" if args.draft else "CONCAVE")
+fresh = range(6) if SPEC.get("fresh_uv") else (TYRE, WELL, RIM)
+pk.pack_atlas(full, fresh, {TYRE: 0.8, WELL: 0.7, RIM: 0.7}, margin=0.003, shape="AABB" if args.draft else "CONCAVE")
 maps = pk.bake_maps(full, ATLAS * SS, source_normals=True)
 sk = pk.Skin(full, maps)
 print("INFO pokrycie atlasu %.0f %%" % (100 * maps["mask"].mean()), "gęstość px/m w 1K: %.0f" % (np.median(sk.tri_density) / SS))
@@ -348,14 +466,21 @@ def paint():
     leg, door, hub, tyre = (part == k for k in (LEG, DOOR, HUB, TYRE))
     metalwork = leg | hub
     ground = p[:, 1] * np.cos(pitch) + p[:, 2] * np.sin(pitch) + lift  # wysokość nad ziemią
-    chips = smoothstep(0.34, 0.60, spec[:, 2])
+    if SPEC["kinds"][1] == "metallicRoughness":
+        chips, shine = smoothstep(0.34, 0.60, spec[:, 2]), spec[:, 1] - 0.31
+    else:  # odpryski to jasny połysk; szorstkości źródła nie ma w barwie, więc zostaje sam szum
+        chips, shine = smoothstep(0.30, 0.60, spec[:, 0]), 0
+    if skin is not None:  # ta sama farba co na spodzie skrzydła; ze źródła zostają jaśniejsze i ciemniejsze miejsca
+        for k in (leg, door):
+            tone = source[k].mean(1) / np.median(source[k & (chips < 0.1)].mean(1))
+            col[k] = skin * np.clip(tone, 0.45, 1.25)[:, None]
 
     # --- farba matowa jak na samolocie; źródło błyszczy ---
     col[door] = (col * (1 - 0.6 * chips[:, None]) + np.median(col[door & (chips < 0.1)], 0) * 0.6 * chips[:, None])[door]
-    rough[door] = (0.50 + 0.55 * (spec[:, 1] - 0.31) + 0.14 * (mid - 0.5))[door]
+    rough[door] = (0.50 + 0.55 * shine + 0.14 * (mid - 0.5))[door]
     metal[door] = 0.3 * chips[door]
-    rough[metalwork] = (0.46 + 0.20 * (mid - 0.5) + 0.12 * (coarse - 0.5))[metalwork]
-    metal[metalwork] = np.where(hub, 0.15, 0.45)[metalwork]
+    rough[metalwork] = ((0.46 if skin is None else 0.56) + 0.20 * (mid - 0.5) + 0.12 * (coarse - 0.5))[metalwork]
+    metal[metalwork] = np.where(hub, 0.15, 0.45 if skin is None else 0.3 * chips)[metalwork]
     sk.maps["src_nrm"][sk.image(hub) > 0, :2] *= 0.25  # odlew w źródle jest pofalowany jak stopiony
 
     # --- brud: zakamarki, a niżej kurz z lotniska ---
@@ -400,8 +525,11 @@ def paint():
 
     # --- ramka wnęki w barwie osłony goleni, czyli spodu samolotu ---
     i = part == RIM
-    col[i] = np.median(source[door & (ao > 0.8)], 0) * (0.80 + 0.2 * mid[i])[:, None]
+    col[i] = (np.median(source[door & (ao > 0.8)], 0) if skin is None else skin) * (0.80 + 0.2 * mid[i])[:, None]
     rough[i] = 0.55
+    if skin is not None:
+        clean = lambda k: np.median(col[k & (ao > 0.8) & (ground > 0.75)], 0)
+        print("INFO farba sRGB: spód", *(np.rint(255 * pk.to_srgb(c)) for c in (skin, clean(leg), clean(door))), "(spód, goleń, osłona)")
     return np.clip(col, 0, 1), np.clip(rough, 0.05, 1), np.clip(metal, 0, 1), ao
 
 
@@ -432,8 +560,9 @@ if args.preview:
     for o in [*airframe, *nodes.values()]:
         o.matrix_world = stance.matrix_world @ o.matrix_world
     ground = pk.box("ground", (0, -0.05, 0), (60, 0.1, 60), pk.simple_material("sand", srgb(188, 168, 128), 1, 0.95))
-    c = game(stance.matrix_world @ blend(tyres[-1][0]))
+    c = game(stance.matrix_world @ blend([w[0] for w in tyres if w[0][2] > 0][-1]))
     x, z = abs(c[0]), c[2]
+    tz = min((game(stance.matrix_world @ blend(q)) for q in tail), key=lambda q: q[1])[2]
     shots = {
         "caly": ((9.5, 1.7, 9.0), (0, 1.0, 0.3), 40),
         "bok": ((13, 1.6, -0.6), (0, 1.0, -0.6), 40),
@@ -443,7 +572,8 @@ if args.preview:
         "styk": ((x + 0.9, 0.12, z + 0.35), (x, 0.13, z), 32),
         "nasada": ((x + 0.7, 0.55, z + 0.9), (x - 0.1, 1.05, z - 0.05), 34),
         "wneka": ((x + 0.7, 0.12, z + 0.9), (x + 0.55, 1.1, z - 0.25), 58),
-        "ogon": ((1.6, 0.4, -3.0), (0, 0.3, -3.7), 30),
+        "wneka-prawa": ((-x - 0.7, 0.12, z + 0.9), (-x - 0.55, 1.1, z - 0.25), 58),
+        "ogon": ((1.6, 0.4, tz + 0.7), (0, 0.3, tz), 30),
     }
     for name in args.shots.split(",") if args.shots else shots:
         eye, target, fov = shots[name]
