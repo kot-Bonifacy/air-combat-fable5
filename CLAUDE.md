@@ -94,6 +94,10 @@ strzelających, smugacze w shaderze, iskry i wybuch 20 mm na trafionym samolocie
 na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mierzalnego kosztu na Radeonie z procesora.
 ⏳ user: akceptacja zrzutów i ocena w locie (celowanie po smugaczach w wirażu, czy błysk nie zasłania celu).
 
+**Menu v2 (`docs/menu-v2.md`, etapy M1–M8), M1 (podwozie Spitfire'a, 2026-12-25, 1079 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane,
+nic do wdrożenia):** `spitfire-gear-v1.glb` ze skryptu `tools/blender/gear.py`: golenie, osłony i ugięte koła, otwarte wnęki zakrywające namalowane klapy
+oraz węzeł `stance`, który stawia samolot na trzech punktach. 7,8 tys. trójkątów, 0,31 MB. Kontrakt: `scripts/gear-models.test.ts`. ⏳ user: akceptacja zrzutów.
+
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,
 `server/duel-probe.ts`. Nazwa testu podaje etap, który ma go przestawić. Kryterium celności botów z L3 wymaga najpierw nowej miary

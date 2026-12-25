@@ -33,11 +33,6 @@ args = ap.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv el
 ATLAS = 2048
 SS = 1 if args.draft else 2
 
-# Ułożenie modelu źródłowego w grze zmierzone przed G2c (macierz z plane-mesh.ts: skala do rozpiętości 11,23 m,
-# wyśrodkowanie po bbox z podwoziem). Wypalone, więc strefy trafień i lufy z JSON zostają na swoich miejscach.
-SCALE = 1.1172780075794888
-GAME_FROM_SOURCE = Matrix.Translation((0, 0.0983499447, 0.0341188788)) @ Matrix.Scale(SCALE, 4)
-
 # etykiety części (atrybut ścian `part`)
 FUS, WING, STAB, RUD, FRAME, EXHAUST, MAST, GUN, SPINNER, BLADE, WELL, PIT, PILOT, WHEEL, PLATE = range(15)
 SKIN = (FUS, WING, STAB, RUD, FRAME, EXHAUST, SPINNER, WELL, PLATE, WHEEL)
@@ -150,7 +145,7 @@ def build(src):
 
 
 # =====================================================================================================
-full, glass, donor, prop, muzzles, outlines, plain = build(pk.import_gltf(os.path.join(SRC, "scene.gltf"), GAME_FROM_SOURCE))
+full, glass, donor, prop, muzzles, outlines, plain = build(pk.import_gltf(os.path.join(SRC, "scene.gltf"), pk.GAME_FROM_SOURCE["spitfire"]))
 pk.smooth(full, 38)
 source_normals = lambda o: donor.apply(o, SKIN)
 source_normals(full)

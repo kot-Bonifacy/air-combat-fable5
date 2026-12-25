@@ -32,18 +32,6 @@ args = ap.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv el
 ATLAS = 2048
 SS = 1 if args.draft else 2
 
-# Ułożenie modelu źródłowego w grze zmierzone przed G2b (macierz z plane-mesh.ts: skala do rozpiętości 12 m,
-# obrót −90°, pochylenie 12°, wyśrodkowanie po bbox z podwoziem i zbiornikiem). Wypalone, więc strefy trafień
-# i lufy z JSON zostają na swoich miejscach.
-GAME_FROM_SOURCE = Matrix(
-    (
-        (0, 0, -0.0189816151, -0.1163433194),
-        (-0.0039464994, 0.0185668208, 0, -1.4822634459),
-        (0.0185668208, 0.0039464994, 0, -1.0338457823),
-        (0, 0, 0, 1),
-    )
-)
-
 # etykiety części (atrybut ścian `part`)
 FUS, WING, STAB, COWL, PATCH, FRAME, ENGINE, EXHAUST, SPINNER, BLADE, GUN, PIT, PILOT, MAST, HOOK, PANEL, CORE = range(17)
 SKIN = (FUS, WING, STAB, COWL, PATCH)
@@ -226,7 +214,7 @@ def build_prop(src, plain):
 
 
 # =====================================================================================================
-src = pk.import_gltf(os.path.join(SRC, "scene.gltf"), GAME_FROM_SOURCE)
+src = pk.import_gltf(os.path.join(SRC, "scene.gltf"), pk.GAME_FROM_SOURCE["zero"])
 parts, donor, glass, plain, muzzles, doors = build_airframe(src)
 blades, prop = build_prop(src, plain)
 for o in parts + blades:

@@ -1,0 +1,261 @@
+# Menu v2 — hangar zamiast strony WWW
+
+**Status: M1 gotowe (2026-12-25), następny M2.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
+Etapy M1–M4 to Blender, M5–M8 to kod klienta. Całość jest czysto kliencka: bez protokołu (zostaje v11), bez serwera
+i bez `packages/shared`. Deploy samego frontu.
+
+---
+
+## 1. Cel
+
+Menu ma wyglądać jak w grze zainstalowanej na komputerze i budzić zaufanie: samolot stoi na lotnisku, menu leży na żywej scenie,
+wybór maszyny od razu zmienia to, co widać, a wszystko da się obsłużyć samą klawiaturą. Dziś jest to formularz na tle grafiki:
+listy rozwijane, karty z emoji, krój `monospace`.
+
+## 2. Decyzje
+
+| #  | Temat | Decyzja usera (2026-12-25) |
+| -- | ----- | -------------------------- |
+| D1 | Tło menu | Samolot **stoi na lotnisku z wysuniętym podwoziem** (nie w locie). Podwozie dorabiamy w Blenderze. |
+| D2 | Układ | Osobno: Walka z botami, Gra wieloosobowa, Samoloty, Ustawienia, Sterowanie. |
+| D3 | Pełny ekran | Tak, **bez instalowania czegokolwiek** (bez PWA, bez manifestu). Liczy się profesjonalny wygląd. |
+| D4 | Nazwa | Wszędzie **DOGFIGHT** (dziś: „Air Combat” w karcie, „AIR COMBAT — DOGFIGHT” na ekranie startowym). |
+| D5 | Tryb pracy | Najpierw projekt, etapy tak małe, żeby sesje z Blenderem miały zapas okna kontekstowego. |
+
+Z innych projektów obowiązuje dalej: oznaczenia Bf 109 i grafiki tytułowej bez zmian (D3 w `grafika-v2-blender.md`), zrzuty do akceptacji
+poza repo, cel 60 fps w 1080p na zintegrowanej grafice (preset niski).
+
+## 3. Co sprawdziły próby (2026-12-25)
+
+Obecne modele z gry połączone z podwoziem z plików źródłowych, najpierw w Cycles, potem w silniku gry na lotnisku.
+
+| Pytanie | Wynik |
+| ------- | ----- |
+| Czy źródła mają podwozie? | ✅ wszystkie trzy; pasuje do `*-v2.glb` po przyłożeniu `GAME_FROM_SOURCE` ze skryptu danego samolotu |
+| Czy trzeba ruszać modele do lotu? | ✅ nie: podwozie może być osobnym plikiem dokładanym tylko w menu |
+| Czy lotnisko z G6 nadaje się na tło z wysokości oczu? | ✅ hangary, góra i chmury tak; ❌ **piasek z bliska jest rozmyty** |
+| Czy samolot stoi na ziemi? | ❌ **wygląda, jakby wisiał**: teren nie przyjmuje cienia samolotu. Z prowizorycznym cieniem kadr jest wiarygodny |
+| Koszt klatki, 1080p, Radeon z procesora | 12,1 ms (niski), 16,2 ms (średni); 96–102 tys. trójkątów, 46 draw calli |
+| Koszt klatki, RTX 5070 Ti, preset wysoki | poniżej 1 ms (1600×900) |
+
+Świat i tak rysuje się dziś co klatkę pod poczekalnią, tylko zasłania go tło. Scena menu nie dokłada więc nowego przebiegu.
+
+### 3.1 Podwozie w źródłach
+
+| | Spitfire | Bf 109 | Zero |
+| -- | -- | -- | -- |
+| Węzły | `Object_` 198, 200, 202, 204, 206, 210, 234, 236, 238, 240, 242 | `Cylinder.022`, `.023`, `.024`, `.029`, `.030`, `.031` (golenie i koła), `Cylinder.011`, `.019`, `Cube.034` (kółko ogonowe) | `Leg d`, `Leg g` |
+| Trójkąty | ok. 7,6 tys. | ok. 9,5 tys. | 23,7 tys. (do odchudzenia) |
+| Kółko ogonowe | jest w `spitfire-v2.glb` | ze źródła | **zlane z siatką `Corps`**, do wycięcia |
+| Punkt styku koła głównego (x, y, z) [m] | ±0,883; −1,787; 2,155 | ±0,872; −1,705; 2,384 | ±2,002; −2,246; 2,433 |
+| Pochylenie na ziemi | 13,2° | 12,8° | 13,6° (dziś mierzone na haku, nie na kółku: policzyć od nowa) |
+| Wysokość środka nad ziemią [m] | 1,248 | 1,135 | 1,613 (jak wyżej) |
+
+`Object_206` w Spitfirze to dwa ucha do holowania, po jednym na goleni (sprawdzone w M1), a nie poprzeczka.
+`Cube.035` w Bf 109 to maszt anteny, nie podwozie.
+
+**Wnęki kół.** Obecne modele mają je zasklepione, a na klapach jest namalowane schowane koło. Z kołami na ziemi byłoby widać koło
+dwa razy, a kamera menu patrzy od dołu, więc to rzuca się w oczy. Plik podwozia musi więc zakryć klapę otwartą wnęką.
+
+### 3.2 Kadr, od którego zaczynamy
+
+Samolot w `x = 25, z = −3412` (przed hangarami, ok. 9,1 m n.p.m.), nos obrócony o 110° od +Z w stronę +X. Kamera w `x = 39, z = −3422`,
+1,7 m nad gruntem, patrzy na `x = 25, z = −3408,2`, 1,75 m nad gruntem, `fov` 35°. Lewa połowa ekranu zostaje na menu.
+Zero ma 12 m rozpiętości i wychodzi końcówką skrzydła za kadr: kamera musi stać dalej albo zależeć od samolotu.
+
+## 4. Wygląd
+
+**Zasada:** żadnych ramek z zaokrąglonymi rogami, kart, list rozwijanych, emoji i `monospace`. Tekst leży na scenie, przyciemnionej z lewej
+strony i na dole. Wybrana pozycja to jasny pasek z ciemnym tekstem. Czerwień ma tylko przycisk, który zaczyna grę.
+
+| Element | Wartość |
+| ------- | ------- |
+| Nagłówki, pozycje menu | League Gothic (OFL), wersaliki; pasuje do napisu na obecnej grafice tytułowej |
+| Tekst, wartości | Barlow Semi Condensed 400 i 600 (OFL) |
+| Kolory | tło `#12140f`, papier `#ece3cd`, przygaszony `#b9b09a`, start `#c43a2b`, drużyna A `#7fb2dc`, drużyna B `#eaa160` |
+| Skala | `rem` liczony z szerokości i wysokości okna, ten sam układ od 1280×720 do 4K |
+| Wybór wartości | wiersz `nazwa  ◂ wartość ▸`, zmiana strzałkami w lewo i w prawo albo kliknięciem |
+| Dolny pasek | podpowiedzi klawiszy, pseudonim, stan połączenia i ping |
+| Dźwięk | ciche kliknięcie przy zmianie pozycji i zatwierdzeniu (`uiClick`) |
+
+Oba kroje mają polskie znaki i ważą razem ok. 90 KB w WOFF2 (zakresy `latin` i `latin-ext`). Leżą u nas, w `assets/fonts/`, nie na serwerach Google.
+
+### 4.1 Ekrany
+
+```
+TYTUŁ                     MENU GŁÓWNE                       WALKA Z BOTAMI
+                          DOGFIGHT                          Twój samolot     ◂ Spitfire Mk IIa ▸
+   (sama scena)           > Walka z botami                  Tryb             ◂ Każdy na każdego ▸
+                            Gra wieloosobowa                Przeciwnicy      ◂ 3 ▸
+DOGFIGHT                    Samoloty                        Sojusznicy       ◂ 1 ▸  (tylko drużynowy)
+Naciśnij dowolny klawisz    Ustawienia                      Poziom           ◂ Normalny ▸
+                            Sterowanie                      Samoloty botów   ◂ Losowe ▸
+                            Autorzy                         [ START ]
+
+GRA WIELOOSOBOWA                                  POKÓJ KXRT
+Kod    Tryb        Gracze   Stan                  Twój samolot ◂ Zero ▸     Tryb ◂ Drużynowy ▸
+KXRT   Drużynowy   3 z 8    w poczekalni          DRUŻYNA A                 DRUŻYNA B
+MWPA   Każdy...    1 z 8    w poczekalni            Pilot (Ty)  Zero          Mewa  Bf 109  bot, trudny
+Masz kod od znajomego? [ABCD] [Dołącz]              Dodaj bota                Dodaj bota
+[ ZAŁÓŻ POKÓJ ]                                   [ START / GOTÓW ]  Opuść pokój            czat
+
+SAMOLOTY                                          USTAWIENIA
+Spitfire | Bf 109 | Zero                          Pseudonim, Język, Pełny ekran,
+słupki: prędkość, zakręt, wznoszenie,             Jakość grafiki, Głośność,
+wytrzymałość; uzbrojenie; dwa zdania opisu        Strzałki do samolotów poza kadrem
+```
+
+- **Ekran tytułowy nie jest ozdobą.** Pierwszy klawisz albo kliknięcie to gest, bez którego przeglądarka nie włączy ani pełnego
+  ekranu, ani dźwięku. Esc się nie liczy jako taki gest.
+- **Osiągi w „Samoloty”** pochodzą z `docs/fizyka-v3-raport.md` (moc bojowa): prędkość na 3000 m 528 / 539 / 499 km/h, pełny zakręt
+  18,4 / 23,4 / 15,0 s, wznoszenie 15,6 / 13,9 / 14,8 m/s; wytrzymałość to `hpPool` z JSON. Test ma je porównać z harnessem fizyki, żeby po
+  strojeniu nie kłamały.
+- **„Autorzy”** przejmuje atrybucje CC-BY z dzisiejszego ekranu startowego. Muszą być dostępne w każdym wydaniu.
+
+## 5. Zasady techniczne
+
+- **Interfejs to dalej DOM nad canvasem.** Bez frameworka. Bez `backdrop-filter`: na zintegrowanej grafice kosztuje kilka milisekund.
+- **Podwozie i stanowisko istnieją tylko w menu.** Przy wejściu do meczu znikają ze sceny. Modeli do lotu, stref trafień i luf nie ruszamy.
+- **Cień na ziemi jest wypieczony**, osobno dla każdego samolotu. Słońce, samolot i ziemia stoją w miejscu, więc działa na każdym
+  presecie i nic nie kosztuje. Cienie na samym samolocie daje dalej `plane-shadow.ts`.
+- **Obraca się kamera, nie samolot** (inaczej cień by się nie zgadzał), w ograniczonym zakresie, żeby nie wjechać w hangar.
+- **Gra solo bez zmian serwera.** Klient wysyła jedną serią `createRoom`, `selectPlane`, `addBot` × n i `startMatch`: najwyżej 11 wiadomości przy
+  limicie 20 na sekundę. Serwer przetwarza je po kolei, więc pokój praktycznie nie pojawia się na liście. Boty i sojusznicy razem: najwyżej 7.
+- **Pełny ekran a Esc.** `navigator.keyboard.lock(['Escape'])` (Chrome i Edge, tylko w pełnym ekranie) oddaje Esc grze. Firefox tego nie ma:
+  Esc wychodzi z pełnego ekranu, więc wyjście w trakcie lotu ma otwierać menu pauzy, a następne kliknięcie przywracać pełny ekran.
+- **Powrót do meczu po F5** omija ekran tytułowy. Pełny ekran wraca przy pierwszym kliknięciu, bo wcześniej przeglądarka go nie pozwoli włączyć.
+- **Nowa nazwa pliku przy każdej zmianie modelu** i wpis w `assets/LICENSES.md` w tym samym commicie, także dla krojów (OFL 1.1).
+
+| Budżet | Limit |
+| ------ | ----- |
+| Podwozie jednego samolotu | ≤ 8 tys. trójkątów, ≤ 0,6 MB, ≤ 3 draw calle |
+| Stanowisko z rekwizytami i trzema cieniami | ≤ 12 tys. trójkątów, ≤ 1,5 MB, ≤ 6 draw calli |
+| Klatka menu, 1080p, Radeon z procesora, preset niski | ≤ 16,7 ms |
+
+## 6. Etapy
+
+Każda sesja czyta: `CLAUDE.md`, §2–§5 tego pliku, swój etap i „Wynik” poprzedniego. Etapy blenderowe nie muszą czytać `online-main.ts`,
+a etapy z kodem nie muszą czytać skryptów Blendera. Każdy etap kończy się zrzutami do akceptacji (poza repo), testami i wpisem „Wynik”.
+
+### M1 — Podwozie: Spitfire i wspólny kod (Blender)
+
+Pierwszy, bo ma najlepsze źródło i gotowe kółko ogonowe. Przeczytać: `spitfire.py`, z `planekit.py` tylko potrzebne funkcje.
+
+1. `tools/blender/gear.py -- --plane spitfire` → `assets/models/spitfire/spitfire-gear-v1.glb`. Dane samolotów w tabeli w skrypcie, żeby M2 i M3
+   dopisywały wiersz, a nie kopiowały kod.
+2. Węzły: `gear` (golenie, osłony, koła), `wells` (otwarta wnęka tuż pod klapą), `stance` (pusty; jego transformacja to pochylenie i wysokość samolotu).
+3. Jeden atlas 1K ze źródła, Draco i WebP. Opony lekko spłaszczone na styku z ziemią.
+4. Test kontraktu obok `scripts/plane-models.test.ts`: węzły, budżet, koła i kółko ogonowe na wysokości 0 ± 1 cm po przyłożeniu `stance`.
+
+**Odbiór:** samolot stoi na trzech punktach, golenie wchodzą w skrzydło bez szpar, namalowanego koła nie widać.
+
+#### Wynik M1 (2026-12-25)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów | ⏳ user |
+| Stoi na trzech punktach | ✅ oba koła i kółko ogonowe na 0 ± 1 cm; pochylenie 13,08°, środek 1,238 m nad ziemią (niżej niż w §3.1 o ugięcie opon) |
+| Golenie bez szpar | ✅ goleń i osłona wchodzą w poszycie |
+| Namalowanego koła nie widać | ✅ wnęka zasłania je od dołu w całości, odstaje mniej niż 1 cm |
+| Budżet §5 | ✅ 7819 trójkątów, 0,31 MB, 2 draw calle |
+| Three.js | ✅ plik wczytany i narysowany z modelem z gry na próbnej stronie (poza sceną gry, ta dochodzi w M5) |
+
+Jak powstaje plik: `blender --background --python-exit-code 1 --python tools/blender/gear.py -- --plane spitfire` (ok. 40 s; z `--draft` ok. 10 s;
+`--preview <katalog>` renderuje ujęcia, `--shots kolo,styk` tylko wybrane). Kontrakt: `scripts/gear-models.test.ts`, rozpakowuje Draco
+i liczy na prawdziwych wierzchołkach.
+
+Decyzje i pułapki:
+- **Wnęka jest płaska, z namalowaną głębią.** Klapa w modelu z gry jest nieprzezroczysta, więc prawdziwego dołu nie byłoby widać.
+  Skrypt rzuca promienie do prawdziwej wnęki źródła, od dołu i 32° od przodu, i maluje na przykrywce to, w co trafią. Głębia jest najwierniejsza od przodu.
+- **Opony są zbudowane od nowa** z przekroju źródła (46 boków zamiast 32), bo z bliska było widać kanty i trzeba było je ugiąć o 2,2 cm.
+- **`stance` stosuje się do całego samolotu razem z `gear` i `wells`**, a nie do samego podwozia. Położenie na lotnisku dokłada M5.
+- **Kurz na gumie dawkować ostrożnie**: jest kilkanaście razy jaśniejszy od niej, więc już 20 % robi oponę brązową.
+- **Dla M2 i M3:** wiersz w `PLANES` w `gear.py` i w `PLANES` w teście (`tailInGear: true`, gdy kółko ogonowe jest w pliku podwozia). `find_stance` bierze
+  kółko ogonowe z modelu z gry, więc dla tych dwóch trzeba mu podać części z pliku. Warunek na wnękę jest osobną funkcją dla każdego samolotu.
+- `GAME_FROM_SOURCE` trzech samolotów przeniesione do `planekit.py`; próbne budowy brył przechodzą, plików `*-v2.glb` nie ruszano.
+
+### M2 — Podwozie: Bf 109 (Blender)
+
+1. Wiersz `bf109` w `gear.py`, razem z kółkiem ogonowym ze źródła.
+2. Materiał: źródłowe koła i golenie są zbyt błyszczące (materiał `109_General_Metal` bez tekstury). Farba RLM 02, matowa guma.
+3. Wnęka zakrywa namalowane koło i osłonę goleni.
+
+**Odbiór:** jak M1; goleń w tym samym odcieniu co spód samolotu.
+
+### M3 — Podwozie: Zero (Blender)
+
+Najtrudniejsze, dlatego osobno. Przeczytać: `zero.py` do końca budowy bryły.
+
+1. Golenie 23,7 → ok. 6 tys. trójkątów. Zielone, obite malowanie ze źródła nie pasuje do wersji z 1940 r.: szarozielona farba osłon, czarne golenie.
+2. Kółko ogonowe wyciąć z `Corps` (oddzielić od haka i zbiornika), a gdyby się nie dało, zbudować od zera.
+3. Policzyć pochylenie od nowa na kółku. Rozstaw kół ze źródła to 4,0 m, a w A6M2 było ok. 3,5 m: sprawdzić i w razie potrzeby zsunąć golenie razem z wnękami.
+
+**Odbiór:** jak M1; hak nie dotyka ziemi.
+
+### M4 — Stanowisko postojowe i cienie (Blender)
+
+Przeczytać: `groundkit.py` i z `ground.py` tylko fragment o terenie i nakładkach.
+
+1. `tools/blender/apron.py` → `assets/models/ground/apron-v1.glb`: ok. 30 × 24 m gruntu w miejscu z §3.2, ułożone na rysowanych trójkątach terenu.
+   Ubity piasek ze śladami opon, ostry z 2 m, brzegi wtapiają się w plażę.
+2. Kilka rekwizytów na pierwszy plan: podstawki pod koła, drabinka, beczki, skrzynki z amunicją, wózek rozruchowy. Skrzynie i hangary z G6
+   zostają w tle, bo z bliska są za proste.
+3. Cień i zacienienie pod samolotem wypieczone dla trzech maszyn, z `SUN_DIR` z gry i transformacją `stance`.
+4. Test skrótu terenu jak w `ground-models.test.ts`.
+
+**Odbiór:** każdy samolot stoi, a nie wisi; grunt jest ostry w całym kadrze menu. **Zależy od M1–M3.**
+
+### M5 — Scena menu (kod)
+
+Przeczytać: `online-main.ts` (start, pętla renderu, `enterLobby`, `enterWaiting`, `enterPlaying`), `plane-mesh.ts`, `ground-objects.ts`.
+
+1. `menu-scene.ts`: stanowisko, samolot z podwoziem i zatrzymanym śmigłem, właściwy cień, kamera z wolnym ruchem. Podmiana maszyny dopiero po wczytaniu nowej,
+   pozostałe dociągane w tle.
+2. Przeciąganie myszą obraca kamerę, kółko przybliża. Osobne ujęcie dla „Samoloty”.
+3. Sprzątanie przy wejściu do meczu i powrót po nim. Kamera, `fov`, cień i dźwięk nie mogą zostać po menu.
+4. Stare ekrany na razie zostają, tylko z przezroczystym tłem. Ujęcia menu w `tools/gfx-shots.mjs`.
+
+**Odbiór:** budżet klatki z §5, trzy maszyny w kadrze, mecz przed menu i po nim wygląda tak samo.
+
+### M6 — Styl, menu główne, ustawienia, pełny ekran (kod)
+
+1. `packages/client/src/menu/`: wspólne elementy (pozycja, wiersz wyboru, dolny pasek), nawigacja klawiaturą, przejścia między ekranami.
+   Czysta logika nawigacji osobno, z testami.
+2. Ekrany: tytuł, menu główne, Samoloty, Ustawienia, Sterowanie, Autorzy. Kroje, nazwa DOGFIGHT, ikona karty.
+3. Pełny ekran według §5; działanie Esc razem z przejętą myszą sprawdzić na żywo w Chrome i Firefoksie.
+4. „Walka z botami” i „Gra wieloosobowa” prowadzą na razie do starych ekranów. Selektory w `gfx-shots.mjs` poprawić razem z ekranem startowym.
+
+**Odbiór:** całe menu da się przejść samą klawiaturą, PL i EN, 1280×720 i 2560×1440 bez ucięć. Tu user ocenia styl, zanim powstanie reszta.
+
+### M7 — Walka z botami i gra wieloosobowa (kod)
+
+1. Walka z botami: ustawienia zapamiętane w przeglądarce, start jedną serią wiadomości, bez mignięcia poczekalni. Po meczu powrót do tego ekranu.
+2. Lista pokoi i **wejście po kodzie**. Dziś poczekalnia każe podać kod znajomym, ale nie ma gdzie go wpisać, a ekran startowy pokazuje tylko jeden pokój.
+3. Poczekalnia ze wszystkim, co jest dziś: drużyny, „Gotów”, dodawanie, przenoszenie i poziom botów, czat, rozłączeni gracze, trwający mecz, blokada pustej drużyny.
+4. Usunięcie starego `lobby-ui.ts`.
+
+**Odbiór:** dwie karty przeglądarki grają razem po kodzie; solo startuje jednym przyciskiem; żadna funkcja starej poczekalni nie zginęła.
+
+### M8 — Ekrany w meczu i domknięcie (kod)
+
+1. Ten sam styl dla ładowania, menu pauzy, tabeli wyników, ekranu po zestrzeleniu i utraty połączenia. HUD bez zmian.
+2. Obecna grafika tytułowa jako ekran pierwszego wczytania strony.
+3. Martwe style i teksty usunięte, `CLAUDE.md` i `LICENSES.md` uzupełnione, pomiary końcowe.
+
+**Odbiór:** w całej grze nie ma już starego wyglądu; mecz z botami i we dwóch przechodzi od tytułu do wyników.
+
+### Kolejność
+
+**M1 → M2 → M3 → M4 → M5 → M6 → M7 → M8.** M5 można zacząć po M1 z samym Spitfire'em i bez stanowiska, jeśli wygodniej szybciej zobaczyć menu.
+Na produkcję wchodzi całość po M8 albo wcześniej po M7; po M5 i M6 menu byłoby pół na pół stare i nowe.
+
+## 7. Ryzyka
+
+| Ryzyko | Co robimy |
+| ------ | --------- |
+| Zlane kółko ogonowe Zero | Osobny etap, w zapasie budowa od zera. |
+| Menu za drogie na słabej grafice | Dziś 12,1 ms na presecie niskim, zapas 4,6 ms. W razie przekroczenia tło menu w 30 fps, bo nic w nim nie jest szybkie. |
+| Firefox zawsze wychodzi z pełnego ekranu na Esc | Nie do obejścia. Wyjście otwiera menu pauzy, więc gracz nie traci kontroli nad sytuacją. |
+| Ktoś wejdzie do gry solo po kodzie | Kodu nikt nie zna, a okno na liście trwa ułamek sekundy. Prawdziwie prywatny pokój wymagałby zmiany serwera: backlog. |
+| Lista pokoi pokazuje tylko kody, bez nazwy gospodarza | `RoomSummary` jej nie niesie. Dodanie to mała zmiana serwera: backlog. |
+| Zagubiona funkcja starej poczekalni | Lista z M7 pkt 3 jako checklista odbioru. |
