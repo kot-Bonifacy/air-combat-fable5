@@ -82,7 +82,7 @@ export function gunneryProbe(
         if (view.getUint8(0) !== MSG_EVENT) return;
         for (const ev of decodeEvents(view)) {
           if (ev.kind === 'hit' && ev.shooterId === shooterId) stats.hits++;
-          else if (ev.kind === 'muzzle' && ev.ownerId === shooterId) stats.shots += ev.shots;
+          else if (ev.kind === 'muzzle' && ev.ownerId === shooterId) stats.shots += ev.groupShots[0] + ev.groupShots[1];
           else if (ev.kind === 'kill' && ev.killerId === shooterId) {
             stats.kills++;
             stats.hits++; // trafienie dobijające przychodzi jako 'kill', nie jako 'hit'

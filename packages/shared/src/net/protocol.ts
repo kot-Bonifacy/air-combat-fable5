@@ -63,8 +63,11 @@ import { ZONE_COUNT } from '../combat/damage-model';
  * neutralna, więc v10-klient sprzed R3 wysyła spójne 0 — brak potrzeby bumpu. Serwer aplikuje aero klap
  * i obrażenia urwania (flapRipWingDamageHp → strefy skrzydeł); efekty jadą do klienta jako poziomy stref
  * (v8), więc obraz jest spójny przy każdej mieszance klient/serwer w obrębie v10.
+ * v11 (efekty strzelania): MUZZLE podaje pociski osobno dla grupy głównej i wtórnej (dwie połówki dotychczasowego
+ * bajtu), więc klient rysuje działko jako działko; HIT dostaje bajt „strefa + kaliber”, żeby błysk pojawił się tam,
+ * gdzie pocisk trafił. Deploy front+back RAZEM.
  */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /** Tag pierwszego bajtu ramki binarnej: wejście gracza (klient → serwer). */
 export const MSG_INPUT = 1;
@@ -519,15 +522,23 @@ export interface MuzzleEvent {
   ownerId: number;
   /** Seed rozrzutu wizualnego (deterministyczny strumień smugaczy u klienta). */
   seed: number;
-  /** Liczba pocisków wystrzelonych w tym ticku (do odtworzenia salwy kosmetycznie). */
-  shots: number;
+  /** Pociski wystrzelone w tym ticku: grupa główna i wtórna (kolejność jak `armament.groups`), każda ≤ 15. */
+  groupShots: readonly [number, number];
 }
 
 export interface HitEvent {
   kind: 'hit';
   shooterId: number;
   victimId: number;
+  /** Indeks trafionej strefy w `zones[]` samolotu ofiary albo −1, gdy nieznana. */
+  zone: number;
+  /** Trafienie z działka (20 mm), a nie z karabinu. */
+  cannon: boolean;
 }
+
+/** Bajt „strefa + kaliber” zdarzenia HIT: 4 bity strefy (15 = nieznana) i bit działka. */
+const HIT_ZONE_UNKNOWN = 15;
+const HIT_CANNON_BIT = 1 << 4;
 
 export interface KillEvent {
   kind: 'kill';
@@ -563,14 +574,14 @@ export interface AaDestroyedEvent {
 
 export type GameEvent = MuzzleEvent | HitEvent | KillEvent | AaFireEvent | AaDestroyedEvent;
 
-// rozmiary z bajtem podtypu: muzzle 7, hit 3, kill 4, aaFire 13 (u8 idx + u8 shots + u32 seed +
+// rozmiary z bajtem podtypu: muzzle 7, hit 4, kill 4, aaFire 13 (u8 idx + u8 shots + u32 seed +
 // i16×3 dir), aaDestroyed 3
 function eventByteLength(ev: GameEvent): number {
   switch (ev.kind) {
     case 'muzzle':
       return 7;
     case 'hit':
-      return 3;
+      return 4;
     case 'kill':
       return 4;
     case 'aaFire':
@@ -607,14 +618,18 @@ export function encodeEvents(view: DataView, events: readonly GameEvent[]): numb
         view.setUint8(o, EV_MUZZLE);
         view.setUint8(o + 1, ev.ownerId & 0xff);
         view.setUint32(o + 2, ev.seed >>> 0, true);
-        view.setUint8(o + 6, clamp(ev.shots, 0, 255));
+        view.setUint8(o + 6, clamp(ev.groupShots[0], 0, 15) | (clamp(ev.groupShots[1], 0, 15) << 4));
         o += 7;
         break;
       case 'hit':
         view.setUint8(o, EV_HIT);
         view.setUint8(o + 1, ev.shooterId & 0xff);
         view.setUint8(o + 2, ev.victimId & 0xff);
-        o += 3;
+        view.setUint8(
+          o + 3,
+          (ev.zone < 0 || ev.zone > HIT_ZONE_UNKNOWN ? HIT_ZONE_UNKNOWN : ev.zone) | (ev.cannon ? HIT_CANNON_BIT : 0),
+        );
+        o += 4;
         break;
       case 'kill':
         view.setUint8(o, EV_KILL);
@@ -661,15 +676,24 @@ export function decodeEvents(view: DataView): GameEvent[] {
           kind: 'muzzle',
           ownerId: view.getUint8(o + 1),
           seed: view.getUint32(o + 2, true),
-          shots: view.getUint8(o + 6),
+          groupShots: [view.getUint8(o + 6) & 15, view.getUint8(o + 6) >> 4],
         });
         o += 7;
         break;
-      case EV_HIT:
-        if (o + 3 > view.byteLength) throw new NetError('EVENT: HIT obcięty');
-        events.push({ kind: 'hit', shooterId: view.getUint8(o + 1), victimId: view.getUint8(o + 2) });
-        o += 3;
+      case EV_HIT: {
+        if (o + 4 > view.byteLength) throw new NetError('EVENT: HIT obcięty');
+        const what = view.getUint8(o + 3);
+        const zone = what & 15;
+        events.push({
+          kind: 'hit',
+          shooterId: view.getUint8(o + 1),
+          victimId: view.getUint8(o + 2),
+          zone: zone === HIT_ZONE_UNKNOWN ? -1 : zone,
+          cannon: (what & HIT_CANNON_BIT) !== 0,
+        });
+        o += 4;
         break;
+      }
       case EV_KILL: {
         if (o + 4 > view.byteLength) throw new NetError('EVENT: KILL obcięty');
         const cause = KILL_CAUSES[view.getUint8(o + 3)];

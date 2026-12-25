@@ -1691,7 +1691,9 @@ export class GameRoom {
     );
     if (fired > 0) {
       const seed = ((((player.id + 1) * 0x9e3779b1) >>> 0) ^ this.tick) >>> 0;
-      this.queueEvent({ kind: 'muzzle', ownerId: player.id, seed, shots: fired });
+      const groups = player.fire.groups;
+      const groupShots = [groups[0]?.firedNow ?? 0, groups[1]?.firedNow ?? 0] as const;
+      this.queueEvent({ kind: 'muzzle', ownerId: player.id, seed, groupShots });
     }
   }
 
@@ -1840,7 +1842,8 @@ export class GameRoom {
           // Trafienie z ziemi (AA) niesie sentinel ownerId = EMPLACEMENT_BULLET_OWNER (0xffff → 255
           // na drucie u8): żaden gracz nie ma tego id, więc nie zapala fałszywego markera u strzelca,
           // ale ofiara (victimId) dostaje TEN SAM odgłos trafienia co od broni samolotu (AA = karabiny).
-          this.queueEvent({ kind: 'hit', shooterId: b.ownerId, victimId: target.id });
+          const cannon = b.damage >= CANNON_DAMAGE_THRESHOLD;
+          this.queueEvent({ kind: 'hit', shooterId: b.ownerId, victimId: target.id, zone: zoneIdx, cannon });
           // bot trafiony, ale żywy → reakcja AI (zryw obronny na „trudnym"; niższe poziomy ignorują)
           if (target.isBot) this.botManager.notifyHit(target.id);
         }

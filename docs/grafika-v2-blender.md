@@ -1,9 +1,9 @@
 # Grafika v2 — renderer + assety z Blendera
 
 **Status: wszystkie etapy G0–G6 ukończone, zrzuty zaakceptowane przez usera (ostatnie 2026-12-24). Zostaje pomiar usera
-na laptopie (§9).** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+na laptopie (§9). G7 (strzelanie, 2026-12-25) dodany później, z protokołem v11; czeka na akceptację zrzutów.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
-**G0–G6**, jeden etap = jedna sesja. Zmiany są czysto klienckie: bez protokołu (zostaje v10), bez
+**G0–G6**, jeden etap = jedna sesja. Zmiany G0–G6 są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
 
 ---
@@ -596,6 +596,43 @@ Decyzje i pułapki:
 - **Światło rozproszone obiektów jest takie jak na gruncie**, nie z mapy nieba: ta ma od dołu morze i mury w cieniu były granatowe.
 - **Drzewa bliżej niż 14 m od stanowiska są wycięte**, bo zarastały trzecie z nich.
 - Po zmianie terenu trzeba puścić `ground.py`; pilnuje tego test skrótu w `scripts/ground-models.test.ts`.
+
+### G7 — Strzelanie (ukończone, dodane 2026-12-25)
+
+Życzenie usera: lepszy obraz strzelania. Decyzje: naprawić tor smugaczy, objąć całość (lufy, smugacze, trafienia, pudła)
+u wszystkich samolotów i dział na ziemi, protokół v11, styl realistyczny lekko podkręcony.
+
+1. Płomień i dym z luf z symulacji w Blenderze, u każdego strzelającego; 20 mm wyraźnie większe niż karabin.
+2. Smugacze jako świecące kreski z jasnym rdzeniem; za pociskiem 20 mm cienki dym (zaległe z fazy 21).
+3. Trafienie widać na samolocie: iskry od karabinu, wybuch od działka. Pudło podnosi kurz albo słupek wody.
+4. Pocisk kosmetyczny leci tak jak na serwerze.
+
+#### Wynik G7 (2026-12-25)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Smugacz pokazuje prawdziwy tor | ✅ dziedziczy prędkość samolotu; dotąd przy 5 G i 300 m mijał się z pociskiem o 4–6,5 m |
+| Działko widać jako działko | ✅ własne lufy, prędkość, smugacz i płomień (protokół v11) |
+| Bez kosztu na słabej grafice | ✅ 8 strzelających Spitfire'ów: 4,6 ms na Radeonie z procesora w 1080p (niski), tyle samo bez ognia; wysoki 6,1 ms |
+| Akceptacja zrzutów | ⏳ user |
+
+Trzy draw calle na całe strzelanie (smugacze, płomienie, kłęby), zero, gdy nikt nie strzela. Do pobrania 0,24 MB.
+
+Co robi co:
+- `tools/blender/gunfire.py`: siedem niezależnych efektów (puścić równolegle, razem ok. 50 s), potem `pack`; `--podglad plik.png`
+  pokazuje atlas na tle nieba. Wspólne z `effects.py` części leżą w `fxkit.py`.
+- Klient: `gunfire.ts` (zdarzenia → obraz), `gun-flash.ts` (płomienie), `bullet-tracers.ts` (smugacze), `axial-quad.ts`.
+- Zrzuty: ujęcia `ogien*`, `trafienie*`, `pudlo*` w `gfx-shots`; koszt porównują `ogien0` i `ogien8`.
+
+Decyzje i pułapki:
+- **Protokół v11.** MUZZLE podaje strzały osobno dla każdej grupy broni (bajt ten sam, podzielony na pół), HIT ma dodatkowy bajt
+  ze strefą i kalibrem. Trafienie dobijające przychodzi jako KILL, więc pokazuje je wybuch, a nie iskry.
+- **Smugacz to nie robota dla Blendera**: kreska w shaderze ma stałą grubość na ekranie i kropkę, gdy leci prosto na kamerę.
+- **Samo dodawanie światła znika na jasnym niebie**, więc płomień, iskry i smugacz częściowo zasłaniają tło.
+- **Płomień ma dwa ujęcia** (z boku i wzdłuż lufy), mieszane według kąta patrzenia; jedno wygląda płasko z kamery pościgowej.
+- **Lufy jednej salwy błyskają z losowym opóźnieniem do 22 ms**, choć serwer strzela ze wszystkich naraz.
+- **Trafiony samolot „zjada” najbliższy pocisk strzelca**, żeby smugacz nie przelatywał na wylot.
+- Woda z symulacji gazu wychodziła jak grzyb; słupek jest z osobnych kropel lecących po paraboli.
 
 ### Kolejność
 

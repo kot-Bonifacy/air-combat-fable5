@@ -88,7 +88,11 @@ pozycje i krycie bez zmian). Czas klatki bez zmian, w chmurach krótszy. Zrzuty 
 w zatoce, latarnia i skały (`ground.py`, `ground-objects.ts`; 39,5 tys. trójkątów, 10 draw calli, bez kolizji; pas 1200 m). Koszt do 1,6 ms na Radeonie
 z procesora. Po zmianie terenu puścić `ground.py` (pilnuje test skrótu). Zrzuty zaakceptowane przez usera („Wynik G6”);
 ⏳ user: ocena w locie i 60 fps na laptopie.
-**To był ostatni etap grafiki v2.**
+**G7 (strzelanie, 2026-12-25, 1074 testy zielone, BUMP protokołu v11, deploy front+back RAZEM):** płomienie i dym z luf u wszystkich
+strzelających, smugacze w shaderze, iskry i wybuch 20 mm na trafionym samolocie, kurz i słupki wody po pudłach (`gunfire.py`, `gunfire.ts`,
+`gun-flash.ts`, `bullet-tracers.ts`). Smugacz dziedziczy prędkość samolotu jak pocisk na serwerze (dotąd w wirażu 5 G mijał się z nim o 4–6,5 m
+na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mierzalnego kosztu na Radeonie z procesora.
+⏳ user: akceptacja zrzutów i ocena w locie (celowanie po smugaczach w wirażu, czy błysk nie zasłania celu).
 
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,
@@ -355,7 +359,7 @@ pochodne SVG, nie kod gry). Weryfikacja rasteryzacją sharp (poziom + bank 30°+
 | 21    | **Dźwięk i efekty (audio)**: Web Audio (Three.js listener), silniki dobrane do modeli (Merlin→Spitfire, **DB 601→Bf 109**), broń 7,7 mm vs działko 20 mm, eksplozje/trafienia (sample freesound CC0/CC-BY), świst∝IAS²+buffet+ding/UI proceduralne, master vol+mute (localStorage, menu pauzy/klawisz M) | ✅ 474 testy zielone; **wizualia (smugi kondensacyjne/szczątki/ślad 20 mm) → backlog** (nieweryfikowalne wzrokowo z sesji, fps to kryterium); ⏳ user: odsłuch/playtest miksu + brak błędów autoplay (Chrome/FF/Edge) + fps RTX (patrz `docs/phases/faza-21.md`) |
 | 22    | **Modułowe uszkodzenia (5 części)**: strefy z HP + integralność (hybryda); cz.1 fundament shared, cz.2 serwer hit-detection po strefach+maszyna stanów, cz.3 **protokół v8** (u16 stref w snapshocie)+predykcja klienta+ucieczka botów, cz.4 klient: HUD sylwetki (SVG strefy+flagi) + wizualia obcych (dym narastający z silnikiem, ogień u silnika, dym z końcówki skrzydła) + moduł w komunikacie śmierci, cz.5 balans: **analityczny lock TTK** (`ttk.test.ts`) + dokumentacja (wartości zostawione — decyzja usera) | cz.1–4 ✅, cz.5 🟡 (analiza+lock+commit) **575→597 testów zielone**; cz.3 **wymaga deployu front+back RAZEM (v8)**, cz.4–5 czysto klienckie/test (czyta v8); ⏳ user: smoke v8 + playtest balansu (asymetria skrzydła na drążku) + fps RTX @8 → **potem tag `1.0`** (patrz `docs/phases/faza-22.md`) |
 
-**Protokół: `PROTOCOL_VERSION = 10`** (bumpnięty w f14 +1 bajt amunicji, w f19b +1 bajt typu samolotu,
+**Protokół: `PROTOCOL_VERSION = 11`** (v11 = MUZZLE per grupa broni + bajt strefy i kalibru w HIT, 2026-12-25; bumpnięty w f14 +1 bajt amunicji, w f19b +1 bajt typu samolotu,
 w sesji poprawek 2026-06-21 +1 bajt amunicji GRUPY WTÓRNEJ = działko 20 mm Bf 109 → v5; v6 = naziemne
 stanowiska ogniowe AA (nowe zdarzenia binarne EV_AA_FIRE/EV_AA_DESTROYED, cause `'flak'`); v7 = +1 bajt
 PALIWA w snapshocie encji (paliwo przestało być ukrytym stanem — autorytatywne jak HP/amunicja, fix pustego

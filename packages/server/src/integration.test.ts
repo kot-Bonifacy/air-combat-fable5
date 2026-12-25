@@ -200,7 +200,7 @@ describe('integracja klient↔serwer (faza 10: lobby + gra)', () => {
     const muzzle = client.events.find((e) => e.kind === 'muzzle');
     if (muzzle?.kind !== 'muzzle') throw new Error('serwer nie odesłał eventu MUZZLE');
     expect(muzzle.ownerId).toBe(joined.youId); // to MÓJ błysk
-    expect(muzzle.shots).toBeGreaterThan(0);
+    expect(muzzle.groupShots).toEqual([8, 0]); // Spitfire: osiem karabinów, bez działek
   });
 
   it('spreparowane pakiety (zły rozmiar) odrzucone, serwer żyje i nadal symuluje', async () => {

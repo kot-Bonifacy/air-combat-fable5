@@ -30,7 +30,7 @@ import {
   type InputFrame,
   type SnapshotEntitySource,
 } from './protocol';
-import type { PlaneType } from '../planes/plane-type';
+import { PLANE_TYPES, planeConfigOf, type PlaneType } from '../planes/plane-type';
 
 function makeInput(over: Partial<InputFrame> = {}): InputFrame {
   return {
@@ -310,8 +310,10 @@ describe('protokół SNAPSHOT round-trip', () => {
 
 describe('protokół EVENT round-trip', () => {
   const events: GameEvent[] = [
-    { kind: 'muzzle', ownerId: 3, seed: 0xdeadbeef, shots: 8 },
-    { kind: 'hit', shooterId: 3, victimId: 5 },
+    { kind: 'muzzle', ownerId: 3, seed: 0xdeadbeef, groupShots: [8, 0] },
+    { kind: 'muzzle', ownerId: 4, seed: 7, groupShots: [0, 2] }, // samo działko
+    { kind: 'hit', shooterId: 3, victimId: 5, zone: 5, cannon: false },
+    { kind: 'hit', shooterId: 3, victimId: 5, zone: -1, cannon: true }, // strefa nieznana
     { kind: 'kill', killerId: 3, victimId: 5, cause: 'air' },
     { kind: 'kill', killerId: 0, victimId: 7, cause: 'ground' },
     { kind: 'kill', killerId: 0, victimId: 2, cause: 'collision' },
@@ -330,6 +332,15 @@ describe('protokół EVENT round-trip', () => {
     encodeEvents(new DataView(buf.buffer), [events[0]!]);
     const [m] = decodeEvents(new DataView(buf.buffer));
     expect(m?.kind === 'muzzle' && m.seed).toBe(0xdeadbeef);
+  });
+
+  it('każdy samolot mieści się w MUZZLE (2 grupy po ≤ 15 luf) i HIT (≤ 15 stref)', () => {
+    for (const type of PLANE_TYPES) {
+      const { armament, zones } = planeConfigOf(type);
+      expect(armament.groups.length).toBeLessThanOrEqual(2);
+      for (const g of armament.groups) expect(g.muzzles.length).toBeLessThanOrEqual(15);
+      expect(zones.length).toBeLessThanOrEqual(15);
+    }
   });
 
   it('pusta paczka = sam nagłówek (2 B), dekoduje się do []', () => {

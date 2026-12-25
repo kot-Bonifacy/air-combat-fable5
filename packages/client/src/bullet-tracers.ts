@@ -1,77 +1,157 @@
 import {
-  AdditiveBlending,
-  BoxGeometry,
-  InstancedMesh,
-  Matrix4,
-  MeshBasicMaterial,
-  Quaternion,
-  Scene,
+  CustomBlending,
+  Mesh,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  type PerspectiveCamera,
+  type Scene,
+  ShaderMaterial,
   Vector3,
 } from 'three';
-import type { Bullet } from '@air-combat/shared';
+import { type Bullet, CANNON_DAMAGE_THRESHOLD } from '@air-combat/shared';
+import { instancedQuad, pixelScale, uploadInstances } from './axial-quad';
+import { type ScreenColor, screenColor } from './effect-sprites';
 
-// Smugacze (faza-05.md krok 5): JEDEN InstancedMesh na wszystkie pociski-smugacze
-// (nie mesh per pocisk — inaczej fps zjedzony). Rysujemy tylko pociski z flagą
-// `tracer` (co 3.); reszta leci niewidzialnie, ale fizycznie (realistyczne —
-// większość amunicji bez smugi). Pozycja interpolowana prev→curr alfą renderu.
+// Smugacze: jeden draw call na wszystkie. Każdy to świecąca kreska zwrócona do kamery (jasny rdzeń, barwna poświata,
+// zaokrąglone końce), która nigdy nie jest cieńsza niż kilka pikseli. Rysujemy tylko pociski z flagą `tracer` (co 3.);
+// reszta leci niewidzialnie, jak w prawdziwej taśmie. Za smugaczem działka zostaje cienki dym.
 
-/** Grubość smugi [m]. */
-const STREAK_THICK_M = 0.16;
-/** Maksymalna długość smugi [m] — krótki ślad rozmycia CIĄGNĄCY SIĘ ZA pociskiem. */
-const STREAK_LENGTH_M = 9;
-const TRACER_COLOR = 0xffb840;
+interface TracerLook {
+  /** Najdłuższy ślad za pociskiem [m]. */
+  lengthM: number;
+  /** Połowa szerokości razem z poświatą [m]; rdzeń zajmuje ok. 1/4. */
+  halfWidthM: number;
+  color: ScreenColor;
+}
+const MACHINE_GUN: TracerLook = { lengthM: 11, halfWidthM: 0.13, color: screenColor(0xffa233) };
+const CANNON: TracerLook = { lengthM: 12, halfWidthM: 0.24, color: screenColor(0xff5a1c) };
+const SMOKE_LENGTH_M = 55;
+const SMOKE_HALF_WIDTH_M = 0.22;
+const SMOKE_COLOR = screenColor(0xd8d8d8);
+/** Najmniejsza połowa szerokości na ekranie [px]. */
+const MIN_HALF_WIDTH_PX = 1.7;
+/** Przez ostatnie tyle sekund lotu ładunek smugowy dogasa. */
+const BURN_OUT_S = 0.6;
 
-const UNIT_Z = new Vector3(0, 0, 1);
-const scratchPos = new Vector3();
-const scratchDir = new Vector3();
-const scratchQuat = new Quaternion();
-const scratchScale = new Vector3(STREAK_THICK_M, STREAK_THICK_M, STREAK_LENGTH_M);
-const scratchMat = new Matrix4();
+const dir = new Vector3();
+const tail = new Vector3();
 
 export class BulletTracers {
-  private readonly mesh: InstancedMesh;
+  private readonly mesh: Mesh<ReturnType<typeof instancedQuad>['geometry'], ShaderMaterial>;
+  private readonly attrs;
 
-  constructor(scene: Scene, capacity: number) {
-    const geometry = new BoxGeometry(1, 1, 1); // jednostkowy; skala per instancja
-    const material = new MeshBasicMaterial({
-      color: TRACER_COLOR,
-      transparent: true,
-      opacity: 0.6,
-      blending: AdditiveBlending,
-      depthWrite: false,
-      fog: false,
-      toneMapped: false, // świeci samo — tone mapping przygasiłby je przy mieszaniu addytywnym
-    });
-    this.mesh = new InstancedMesh(geometry, material, capacity);
-    this.mesh.frustumCulled = false; // pociski rozsiane szeroko; własny bbox bez sensu
-    this.mesh.count = 0;
+  constructor(
+    scene: Scene,
+    private readonly capacity: number,
+  ) {
+    const { geometry, attrs } = instancedQuad(capacity, ['iHead', 'iTail', 'iColor']);
+    this.attrs = attrs;
+    this.mesh = new Mesh(geometry, tracerMaterial());
+    this.mesh.name = 'tracers';
+    this.mesh.frustumCulled = false; // pociski rozsiane szeroko
+    this.mesh.visible = false;
     scene.add(this.mesh);
   }
 
-  /** Przebuduj instancje z aktywnych smugaczy w puli. `alpha` z akumulatora renderu. */
-  update(bullets: readonly Bullet[], alpha: number): void {
+  get count(): number {
+    return this.mesh.geometry.instanceCount;
+  }
+
+  update(bullets: readonly Bullet[], camera: PerspectiveCamera, viewportHeightPx: number): void {
     let n = 0;
+    const center = this.mesh.position.set(0, 0, 0); // three układa przezroczyste obiekty po ich położeniu
+    const put = (b: Bullet, lengthM: number, halfWidthM: number, fade: number, c: ScreenColor, smoke: number): void => {
+      if (n >= this.capacity) return;
+      // ślad nie wychodzi za lufę: tuż po strzale jest krótszy
+      const len = Math.min(lengthM, b.position.distanceTo(b.origin));
+      tail.copy(b.position).addScaledVector(dir, -len);
+      this.attrs.iHead.setXYZW(n, b.position.x, b.position.y, b.position.z, halfWidthM);
+      this.attrs.iTail.setXYZW(n, tail.x, tail.y, tail.z, fade);
+      this.attrs.iColor.setXYZW(n, c[0], c[1], c[2], smoke);
+      center.add(b.position);
+      n++;
+    };
     for (const b of bullets) {
       if (!b.active || !b.tracer) continue;
-      scratchPos.lerpVectors(b.prevPosition, b.position, alpha);
-      scratchDir.copy(b.velocity);
-      if (scratchDir.lengthSq() > 0) scratchDir.normalize();
-      else scratchDir.copy(UNIT_Z);
-      scratchQuat.setFromUnitVectors(UNIT_Z, scratchDir);
-      // ogon smugi nie może wyjść ZA lufę: przy świeżym strzale pocisk jest tuż
-      // przy wylocie, a pełne 9 m ciągnęłoby się przez/za skrzydło ku ogonowi.
-      // Skracamy do dystansu od punktu spawnu — smuga rośnie 0→max gdy pocisk
-      // odlatuje (po jednym ticku v0≈744 m/s pokonuje >9 m, więc szybko pełna).
-      const len = Math.min(STREAK_LENGTH_M, scratchPos.distanceTo(b.origin));
-      scratchScale.z = len;
-      // przedni koniec smugi DOKŁADNIE na pocisku — cofamy środek o pół długości,
-      // żeby ślad ciągnął się ZA pociskiem (nic nie renderuje się przed lufą)
-      scratchPos.addScaledVector(scratchDir, -len / 2);
-      scratchMat.compose(scratchPos, scratchQuat, scratchScale);
-      this.mesh.setMatrixAt(n, scratchMat);
-      n++;
+      dir.copy(b.velocity).normalize();
+      const fade = Math.min(1, (b.lifetimeS - b.ageS) / BURN_OUT_S);
+      const cannon = b.damage >= CANNON_DAMAGE_THRESHOLD;
+      if (cannon) put(b, SMOKE_LENGTH_M, SMOKE_HALF_WIDTH_M, fade, SMOKE_COLOR, 1);
+      const look = cannon ? CANNON : MACHINE_GUN;
+      put(b, look.lengthM, look.halfWidthM, fade, look.color, 0);
     }
-    this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.visible = n > 0;
+    if (n > 0) center.divideScalar(n);
+    this.mesh.material.uniforms.uPixel!.value = pixelScale(camera.fov, viewportHeightPx);
+    uploadInstances(this.mesh.geometry, this.attrs, n);
   }
+}
+
+function tracerMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    toneMapped: false, // barwy są ekranowe, jak w effect-sprites.ts
+    uniforms: { uPixel: { value: 0.001 } },
+    vertexShader: /* glsl */ `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      attribute vec4 iHead, iTail, iColor;
+      uniform float uPixel;
+      varying vec3 vShape; // w poprzek, wzdłuż (w połówkach szerokości), długość
+      varying vec4 vColor;
+      varying float vFade;
+      void main() {
+        vec3 h = (viewMatrix * vec4(iHead.xyz, 1.0)).xyz;
+        vec3 t = (viewMatrix * vec4(iTail.xyz, 1.0)).xyz;
+        // koniec za kamerą: przycięcie do płaszczyzny tuż przed nią, żeby kreska nie wywinęła się na drugą stronę
+        const float NEAR = -0.4;
+        vFade = iTail.w;
+        if (h.z > NEAR && t.z > NEAR) vFade = 0.0;
+        else if (t.z > NEAR) t = mix(h, t, (NEAR - h.z) / (t.z - h.z));
+        else if (h.z > NEAR) h = mix(t, h, (NEAR - t.z) / (h.z - t.z));
+        vec3 p = mix(t, h, position.y + 0.5);
+        float dist = max(length(p), 1e-3);
+        float w = max(iHead.w, ${MIN_HALF_WIDTH_PX.toFixed(2)} * uPixel * dist);
+        vec3 toEye = -p / dist;
+        vec3 flat_ = (h - t) - toEye * dot(h - t, toEye); // część odcinka widoczna na ekranie
+        float len = length(flat_);
+        vec3 along = len > 1e-4 ? flat_ / len : normalize(cross(toEye, vec3(0.31, 0.95, 0.0)));
+        vec3 side = cross(along, toEye);
+        // zapas na zaokrąglone końce: smugacz lecący prosto na kamerę zostaje świecącą kropką
+        p += side * position.x * 2.0 * w + along * position.y * 2.0 * w;
+        vShape = vec3(position.x * 2.0, mix(-1.0, len / w + 1.0, position.y + 0.5), len / w);
+        vColor = iColor;
+        gl_Position = vFade > 0.0 ? projectionMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+        #include <logdepthbuf_vertex>
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      #include <common>
+      #include <logdepthbuf_pars_fragment>
+      varying vec3 vShape;
+      varying vec4 vColor;
+      varying float vFade;
+      void main() {
+        #include <logdepthbuf_fragment>
+        float beyond = max(0.0, max(-vShape.y, vShape.y - vShape.z));
+        float d = length(vec2(vShape.x, beyond));
+        float ahead = clamp((vShape.y + 1.0) / (vShape.z + 1.0), 0.0, 1.0); // 0 = ogon, 1 = pocisk
+        float soft = exp(-4.5 * d * d) * smoothstep(1.0, 0.75, d);
+        if (vColor.a > 0.5) {
+          float cover = soft * ahead * ahead * 0.30 * vFade;
+          gl_FragColor = vec4(vColor.rgb * cover, cover);
+          return;
+        }
+        float strength = vFade * mix(0.05, 1.0, ahead * ahead);
+        float core = smoothstep(0.40, 0.10, d) * strength * ahead;
+        float halo = soft * strength;
+        vec3 rgb = mix(vColor.rgb * halo, mix(vColor.rgb, vec3(1.0, 0.97, 0.80), 0.8), core);
+        gl_FragColor = vec4(rgb, max(core, 0.6 * halo)); // częściowo zasłania: na jasnym niebie samo dodawanie znika
+      }
+    `,
+  });
 }

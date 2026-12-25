@@ -359,6 +359,22 @@ const SHOTS = {
   latarnia: { ...VIEW, world: true, cam: [-2560, 28, 1935], look: [-2478, 13, 1890] },
   latarniadaleko: { ...VIEW, world: true, cam: [-3300, 120, 2700], look: [-2470, 10, 1885] },
   skaly: { ...VIEW, world: true, cam: [-2960, 22, -150], look: [-2800, 0, -240] },
+  // --- G7: strzelanie. Samolot leci 115 m/s i strzela serią; `burst` = [sekundy ognia, liczba samolotów]
+  ogien: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [-3, 0, 60], effects: 'ogien', burst: [0.8, 1] },
+  ogienbok: { ...VIEW, cam: [6.5, 1.6, 7.5], look: [0.5, 0, 2.2], effects: 'ogien', burst: [0.8, 1] },
+  ogienlufy: { ...VIEW, cam: [4.6, 1.1, 5.4], look: [2.2, -0.2, 2.9], effects: 'ogien', burst: [0.8, 1] },
+  // tak widzi to ofiara: strzelec 180 m z tyłu, lekko z boku
+  ogienofiara: { ...VIEW, cam: [14, 6, 180], look: [0, 0, 0], fov: 25, effects: 'ogien', burst: [0.8, 1] },
+  ogienz600: { ...VIEW, cam: [420, 60, 430], look: [0, 0, 90], fov: 25, effects: 'ogien', burst: [0.8, 1] },
+  trafienie: { ...VIEW, cam: [-9, 7, -46], look: [0, 0, 0], fov: 30, effects: 'trafienie', atS: 0.05 },
+  trafieniedym: { ...VIEW, cam: [-9, 7, -46], look: [0, 0, 0], fov: 30, effects: 'trafienie', atS: 0.25 },
+  trafienie250: { ...VIEW, cam: [-40, 30, -245], look: [0, 0, 0], effects: 'trafienie', atS: 0.05 },
+  // nurkowanie 25°: pociski trafiają w jedno miejsce ok. 320 m przed samolotem, kamera stoi obok niego
+  pudlowoda: { ...VIEW, plane: [900, 150, -4600], pitchDeg: 25, cam: [42, -138, 285], look: [0, -146, 321], effects: 'ogien', burst: [1.3, 1] },
+  pudloziemia: { ...VIEW, plane: [40, 160, -3700], noseYawDeg: 0, pitchDeg: 25, cam: [42, -135, 285], look: [0, -146, 321], effects: 'ogien', burst: [1.3, 1] },
+  // osiem samolotów strzela naraz przed kamerą; `ogien0` = to samo bez ognia, do porównania czasu klatki
+  ogien0: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [0, 0, 60] },
+  ogien8: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [0, 0, 60], effects: 'ogien', burst: [2.5, 8] },
   horyzont: {
     plane: [900, 420, -4600],
     noseYawDeg: 0,
@@ -414,6 +430,7 @@ async function applyShot(page, shot) {
         mesh.position.copy(plane);
         mesh.visible = !gun; // stoi w tym samym punkcie co działo
         mesh.quaternion.setFromAxisAngle(new V(0, 1, 0), yaw);
+        mesh.rotateX(((s.pitchDeg ?? 0) * Math.PI) / 180);
         mesh.rotateZ(((s.bankDeg ?? 0) * Math.PI) / 180);
         model.setDamage(s.levels ?? null);
         if (s.wreck) {
@@ -431,7 +448,7 @@ async function applyShot(page, shot) {
       gfx.camera.updateMatrixWorld();
     });
     const still = (n) => Array.from({ length: Math.round(n * 60) }, () => () => {});
-    const { explosions, sprites, vapor } = gfx.effects();
+    const { explosions, sprites, vapor, gunfire } = gfx.effects();
     const zero = new V();
     const scenes = {
       wybuch: () => [() => explosions.spawn(plane, 1), ...still(s.atS)],
@@ -452,6 +469,45 @@ async function applyShot(page, shot) {
           from[1].update(sprites, FIRE_TIER, rot([0, 0.1, back + 2.1]), 1 / 60);
           from[2].update(sprites, zoneSmokeTier(2), rot([4.6, -0.1, back - 0.2]), 1 / 60);
         });
+      },
+      ogien: () => {
+        const [seconds, planes] = s.burst;
+        const frames = Math.round(seconds * 60);
+        const turn = gfx.localMesh().quaternion.clone();
+        const velocity = new V(0, 0, 115).applyQuaternion(turn);
+        const interval = { spitfire: [60 / 1150, 9], bf109: [60 / 1200, 60 / 520], zero: [60 / 700, 60 / 520] }[s.type];
+        const shooters = Array.from({ length: planes }, (_, k) => {
+          const object = new gfx.scene.constructor(); // sam punkt i obrót; `Object3D` nie jest dostępny z tego miejsca
+          object.quaternion.copy(turn);
+          return { object, velocity, at: k ? rot([(k % 4) * 30 - 45, (k >> 2) * 16 - 6, 50 + k * 12]) : plane, wait: [0, 0] };
+        });
+        // klatkę przed końcem strzelają wszystkie lufy, żeby kadr trafił w błysk
+        return Array.from({ length: frames }, (_, i) => () => {
+          shooters.forEach((from, id) => {
+            from.object.position.copy(from.at).addScaledVector(velocity, (i + 1 - frames) / 60);
+            const shots = from.wait.map((left, g) => {
+              from.wait[g] = left - 1 / 60;
+              if (i === frames - 2) from.wait[g] = 0;
+              if (from.wait[g] > 0 || i === frames - 1) return 0;
+              from.wait[g] += interval[g];
+              return g ? (s.type === 'spitfire' ? 0 : 2) : s.type === 'spitfire' ? 8 : 2;
+            });
+            if (shots[0] + shots[1]) gunfire.volley(id + 100, s.type, from, i * 31 + id, shots, gfx.camera.position);
+          });
+        });
+      },
+      // dwa trafienia karabinowe w kadłub i ogon, jedno 20 mm w skrzydło; strzelec z tyłu
+      trafienie: () => {
+        const victim = { object: gfx.localMesh(), velocity: zero };
+        const behind = rot([0, 5, -200]);
+        return [
+          () => {
+            gunfire.hit(99, victim, s.type, 5, false, behind);
+            gunfire.hit(99, victim, s.type, 1, false, behind);
+            gunfire.hit(99, victim, s.type, 3, true, behind);
+          },
+          ...still(s.atS),
+        ];
       },
       skrzydlo: async () => {
         const { SmokeEmitter, zoneSmokeTier } = await import('/src/smoke.ts');
@@ -799,7 +855,7 @@ try {
     for (const name of names) {
       const shot = SHOTS[name];
       if (!first && (shot.world || shot.forest)) continue;
-      await applyShot(page, shot);
+      await applyShot(page, { ...shot, type: plane });
       const row = (rows[name] = await counters(page));
       if (args.ms) Object.assign(row, await measureMs(page));
       if (shot.horizon) row.horyzont = await measureHorizon(page);

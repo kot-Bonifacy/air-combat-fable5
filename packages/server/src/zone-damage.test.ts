@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIXED_DT_S, SPITFIRE_MK2, type InputFrame } from '@air-combat/shared';
+import { decodeEvents, FIXED_DT_S, type GameEvent, MSG_EVENT, planeConfigOf, SPITFIRE_MK2, type InputFrame } from '@air-combat/shared';
 import { GameRoom } from './game-room';
 
 // Modułowe uszkodzenia po stronie serwera (faza 22, Część 2): hit detection po STREFACH +
@@ -90,6 +90,39 @@ describe('faza 22 — hit detection po strefach', () => {
       room.zoneHpOf(target, 'tail') < tail0;
     expect(rearDamaged).toBe(true);
     expect(room.zoneHpOf(target, 'engine')).toBe(engine0); // przód nietknięty
+  });
+
+  it('zdarzenie HIT podaje trafioną strefę i kaliber: od tyłu nigdy silnik, z Bf 109 także działko', () => {
+    const room = new GameRoom('ABCD');
+    const events: GameEvent[] = [];
+    const listener = {
+      sendControl() {},
+      sendSnapshotBytes(b: Uint8Array) {
+        if (b[0] === MSG_EVENT) events.push(...decodeEvents(new DataView(b.buffer, b.byteOffset, b.byteLength)));
+      },
+    };
+    const shooter = room.addPlayer('A', 'tok-hit', listener);
+    const target = add(room, 'B');
+    room.selectPlane(shooter, 'bf109');
+    room.start();
+    room.applyInput(shooter, input({ fire: true }));
+    // 15 m za celem; ogień z przerwaniem po pierwszym trafieniu z działka
+    for (let i = 0; i < 300 && !events.some((e) => e.kind === 'hit' && e.cannon); i++) {
+      repose(room, shooter, [0, 5000, 235]);
+      repose(room, target, [0, 5000, 250]);
+      setHealth(room, target, 500); // żyje mimo serii
+      room.step(FIXED_DT_S);
+      room.sendSnapshots(new Uint8Array(4096));
+    }
+    const hits = events.filter((e) => e.kind === 'hit');
+    const roles = hits.map((h) => planeConfigOf('spitfire').zones[h.zone]?.role);
+    expect(hits.some((h) => h.cannon)).toBe(true);
+    expect(hits.some((h) => !h.cannon)).toBe(true);
+    expect(roles).not.toContain(undefined);
+    expect(roles).not.toContain('engine');
+    const muzzles = events.filter((e) => e.kind === 'muzzle');
+    expect(muzzles.some((m) => m.groupShots[0] === 2 && m.groupShots[1] === 0)).toBe(true); // same karabiny
+    expect(muzzles.some((m) => m.groupShots[1] === 2)).toBe(true);
   });
 
   it('utrata skrzydła (krytyk) zabija mimo dodatniej integralności i przyznaje kredyt strzelcowi', () => {

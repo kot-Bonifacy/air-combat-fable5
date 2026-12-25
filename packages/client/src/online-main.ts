@@ -7,26 +7,18 @@ import {
   WebGLRenderer,
 } from 'three';
 import {
-  AA_BALLISTICS,
   ARENA_WARNING_DISTANCE_M,
-  BULLET_POOL_CAPACITY,
-  BulletPool,
-  EMPLACEMENT_DISPERSION_MRAD,
   EMPLACEMENT_POINTS,
   INPUT_HZ,
   MATCH_LIVES,
   MAX_PLAYERS_PER_ROOM,
-  MRAD_TO_RAD,
   MS_TO_KMH,
   PORT,
   DEFAULT_PLANE_TYPE,
   SEA_LEVEL_M,
   SPOT_RANGE_M,
-  aimDirectionBody,
   aileronStiffnessFrac,
   airDensityKgM3,
-  applyDispersion,
-  createRng,
   createTerrain,
   distanceToArenaEdgeM,
   dynamicPressurePa,
@@ -39,7 +31,6 @@ import {
   nAvailG,
   planeConfigOf,
   planeLabelOf,
-  primaryGroup,
   surfaceHeightM,
   totalAmmo,
   vneWarnLevel,
@@ -59,7 +50,6 @@ import {
   type StandingRow,
   type StandingsMessage,
 } from '@air-combat/shared';
-import { BulletTracers } from './bullet-tracers';
 import { ChaseCamera } from './chase-camera';
 import { DownedOverlay } from './downed-overlay';
 import { PauseMenu } from './pause-menu';
@@ -73,7 +63,6 @@ import { Hud, hudRow, fpsHudLine } from './hud';
 import { getLang, onLangChange, t, type MessageKey } from './i18n';
 import { KeyboardInput } from './input';
 import { MouseAim, projectDirToScreen } from './mouse-aim';
-import { MuzzleFlash } from './muzzle-flash';
 import { NetClient, defaultServerUrl } from './net/net-client';
 import { SnapshotInterpolator, createInterpolatedState } from './net/interpolation';
 import { NetDebugOverlay } from './net/net-debug-overlay';
@@ -93,7 +82,7 @@ import {
   zoneSmokeTier,
   type SmokeTier,
 } from './smoke';
-import { createPlaneMesh, visualMuzzles, type PlaneModel } from './plane-mesh';
+import { createPlaneMesh, type PlaneModel } from './plane-mesh';
 import { WING_SIDES } from './plane-damage';
 import { drawnTerrainHeightM, wreckPose } from './wreck-pose';
 import { LoadFactorEstimate, vaporStrength, WingVapor } from './wing-vapor';
@@ -102,7 +91,8 @@ import { plantForest } from './forest-layout';
 import { fixReversedDepthSort } from './depth-sort';
 import { loadGraphicsQuality, pixelRatioFor, QUALITY_PRESETS } from './graphics-quality';
 import { createSkyEnvironment, createWorld } from './world';
-import { BARREL_LENGTH_M, buildEmplacements, type EmplacementView } from './emplacement-mesh';
+import { Gunfire, type Shooter } from './gunfire';
+import { buildEmplacements, type EmplacementView } from './emplacement-mesh';
 import { addGroundObjects } from './ground-objects';
 import { AudioManager } from './audio/audio-manager';
 import type { EngineVoice, GunVoice, WindVoice } from './audio/voices';
@@ -299,14 +289,12 @@ addGroundObjects(scene);
 
 // Naziemne stanowiska ogniowe (Część 2): pozycje z seeda terenu, jak serwer; lufy obracają się za ogniem.
 // Stan zniszczenia + dym + pozycyjny dźwięk serii MG trzymane równolegle do stanowisk; tracery ognia
-// spawnują się z eventów AA_FIRE do `cosmeticPool`. Reset (odbudowa) przy nowym meczu/reconnect.
+// spawnują się z eventów AA_FIRE (`gunfire.ts`). Reset (odbudowa) przy nowym meczu/reconnect.
 const emplacements = buildEmplacements(scene, terrain);
 const emplacementDestroyed: boolean[] = emplacements.map(() => false);
 const emplacementGuns: (GunVoice | null)[] = emplacements.map(() => null);
 const emplacementSmokeAccum: number[] = emplacements.map(() => 0);
 const scratchEmplacementSmoke = new Vector3();
-/** Klucz „właściciela" tracerów AA w `tracerCounter`/`cosmeticPool` — poza zakresem id samolotów. */
-const AA_TRACER_KEY_BASE = 1000;
 
 // Dźwięk (faza 21): listener na kamerze (3D pozycyjne obcych z grafu sceny). Sample ładujemy od razu
 // (≈180 KB), AudioContext odblokowujemy pierwszym gestem (autoplay policy) — patrz audio-manager.
@@ -787,7 +775,7 @@ if (import.meta.env.DEV) {
       localModel: () => PlaneModel | null;
       emplacements: readonly EmplacementView[];
       aaVolley: (index: number, dir: Vector3) => void;
-      effects: () => { explosions: Explosions; sprites: EffectSprites; vapor: WingVapor };
+      effects: () => { explosions: Explosions; sprites: EffectSprites; vapor: WingVapor; gunfire: Gunfire };
       /** Czyści efekty i odgrywa kroki po 1/60 s, po czym zatrzymuje ich czas; null = znów gra. */
       stageEffects: (steps: (() => void)[] | null) => void;
     };
@@ -921,13 +909,14 @@ if (import.meta.env.DEV) {
       },
       localModel: () => meshes.get(net?.localPlayerId ?? -1) ?? null,
       emplacements,
-      aaVolley: (index, dir) => spawnAaCosmeticVolley(index, 1, 6, dir),
-      effects: () => ({ explosions, sprites: effectSprites, vapor: wingVapor }),
+      aaVolley: (index, dir) => spawnAaVolley(index, 1, 6, dir),
+      effects: () => ({ explosions, sprites: effectSprites, vapor: wingVapor, gunfire }),
       stageEffects: (steps) => {
         gfxEffectsStaged = steps !== null;
         effectSprites.clear();
         debris.clear();
         wingVapor.clear();
+        gunfire.clear();
         for (const step of steps ?? []) {
           step();
           updateEffects(1 / 60);
@@ -949,18 +938,8 @@ let remoteCount = 0;
 let extrapolatingCount = 0;
 
 // --- walka (faza 11): pociski są autorytatywne na serwerze; klient rysuje WYŁĄCZNIE
-//     kosmetyczne smugacze z eventu MUZZLE (z pozy strzelca), a hit marker / kill feed
+//     kosmetyczne płomienie, smugacze i trafienia (`gunfire.ts`), a hit marker / kill feed
 //     z eventów HIT / KILL. Żadnej hit-detekcji po stronie klienta. ---
-// Kosmetyczne smugacze online wychodzą ze WSZYSTKICH luf strzelca (faza 19b: Bf 109 ma 2 grupy —
-// nos + skrzydła), z balistyką grupy głównej (event MUZZLE niesie tylko sumę strzałów, nie podział
-// na grupy → dokładny łuk MG FF to backlog). Lufy/balistyka dobierane per typ samolotu strzelca.
-const cosmeticPool = new BulletPool(BULLET_POOL_CAPACITY);
-const tracers = new BulletTracers(scene, BULLET_POOL_CAPACITY);
-const tracerCounter = new Map<number, number>(); // ciągłość kadencji smugaczy per strzelec
-const cosmDir = new Vector3();
-const cosmMuzzle = new Vector3();
-const cosmVel = new Vector3();
-
 const hitMarkerEl = requireEl('hit-marker');
 const killFeedEl = requireEl('kill-feed');
 const HIT_MARKER_S = 0.12;
@@ -984,7 +963,7 @@ let localAmmoSecondaryFrac = 1;
 // --- wizualia walki (faza 14, parytet z SP) ---
 /** Żywe kłęby naraz: 7 wraków z pełną smugą (3,2 s co 24 ms) i kilka wybuchów. */
 const MAX_EFFECT_SPRITES = 1100;
-const effectSprites = new EffectSprites(scene, loadEffectAtlas(), MAX_EFFECT_SPRITES);
+const effectSprites = new EffectSprites(scene, loadEffectAtlas('effects'), MAX_EFFECT_SPRITES);
 const debris = new Debris(
   scene,
   (x, z) => Math.max(SEA_LEVEL_M, drawnTerrainHeightM(terrain, x, z)),
@@ -995,8 +974,22 @@ const explosions: Explosions = new Explosions(effectSprites, debris);
 explosions.density = QUALITY_PRESETS[graphicsQuality].effectDensity;
 const wingVapor = new WingVapor(scene, MAX_PLAYERS_PER_ROOM * 2);
 const loadFactorById = new Map<number, LoadFactorEstimate>();
-// błysk luf własnego samolotu — WSZYSTKIE lufy lokalnego typu (faza 19b); odbudowywany w setLocalPlane
-let muzzleFlash = new MuzzleFlash(scene, visualMuzzles(localPlaneType));
+let highestGroundM = 0;
+for (let i = 0; i < terrain.gridN ** 2; i++)
+  highestGroundM = Math.max(highestGroundM, terrain.nodeHeightM(i % terrain.gridN, Math.floor(i / terrain.gridN)));
+const surfaceUnderBullet = { heightM: 0, water: true };
+const gunfire = new Gunfire(
+  scene,
+  loadEffectAtlas('gunfire'),
+  (x, z) => {
+    const groundM = drawnTerrainHeightM(terrain, x, z);
+    surfaceUnderBullet.water = groundM <= SEA_LEVEL_M;
+    surfaceUnderBullet.heightM = Math.max(SEA_LEVEL_M, groundM);
+    return surfaceUnderBullet;
+  },
+  highestGroundM,
+);
+gunfire.density = QUALITY_PRESETS[graphicsQuality].effectDensity;
 const greyoutOverlay = new GreyoutOverlay();
 const roster = new RosterOverlay();
 // pasek kontroli strefy KotH (faza 17, parytet z SP) — fronty z autorytatywnych standings
@@ -1177,8 +1170,7 @@ function resetGameState(): void {
   chaseCamera.reset();
   mouseAim.recenter(); // nowy mecz/reconnect: celownik na środek
   // czysty stan walki: zgaś smugacze, wybuchy, dym; wyczyść feed/marker (nowy mecz / reconnect)
-  for (const b of cosmeticPool.bullets) b.active = false;
-  tracerCounter.clear();
+  gunfire.clear();
   effectSprites.clear();
   debris.clear();
   wingVapor.clear();
@@ -1285,7 +1277,7 @@ function handleSnapshot(snap: Snapshot): void {
 
 /**
  * Przestawia lokalny samolot na nowy typ (faza 19b): świeży predyktor (kolejny reconcile ustawi
- * autorytet), zaktualizowany zapas amunicji do HUD i błysk luf z luf nowego typu. Wołane z
+ * autorytet) i zaktualizowany zapas amunicji do HUD. Wołane z
  * handleSnapshot, gdy własna encja zmienia typ (start meczu / zmiana wyboru).
  */
 function setLocalPlane(type: PlaneType): void {
@@ -1295,8 +1287,6 @@ function setLocalPlane(type: PlaneType): void {
   localSecondaryMax = secondaryAmmoMaxOf(localPlane);
   localFlapIndex = 0; // inny typ = inny zestaw pozycji klap — schowaj (uniknij indeksu poza zakresem)
   predictor = new Predictor(localPlane, terrain);
-  muzzleFlash.dispose();
-  muzzleFlash = new MuzzleFlash(scene, visualMuzzles(type));
 }
 
 // --- zdarzenia walki (faza 11): MUZZLE → smugacze, HIT → marker, KILL → feed/marker ---
@@ -1305,8 +1295,8 @@ function handleEvents(events: GameEvent[]): void {
   const localId = net?.localPlayerId ?? null;
   for (const ev of events) {
     if (ev.kind === 'muzzle') {
-      spawnCosmeticVolley(ev.ownerId, ev.seed, ev.shots);
-      if (ev.ownerId === localId) muzzleFlash.flash(); // błysk luf tylko dla własnego samolotu (jak SP)
+      const from = shooterOf(ev.ownerId);
+      if (from) gunfire.volley(ev.ownerId, planeTypeOf(ev.ownerId), from, ev.seed, ev.groupShots, camera.position);
       entityAudioById.get(ev.ownerId)?.gun.note(); // grzechot broni (per typ; Bf 109 dokłada działko)
     } else if (ev.kind === 'hit') {
       // hit marker dopiero z potwierdzenia serwera (uczciwość > responsywność) — gdy to JA trafiłem
@@ -1314,10 +1304,13 @@ function handleEvents(events: GameEvent[]): void {
       // dźwięk: oberwałem → metaliczny łomot w kadłub; trafiłem wroga → cichy „ding" potwierdzenia
       if (ev.victimId === localId) audio.play('hit-metal', 0.85);
       else if (ev.shooterId === localId) audio.hitConfirm();
+      const victim = shooterOf(ev.victimId);
+      const shooterPos = meshes.get(ev.shooterId)?.object.position ?? null;
+      if (victim) gunfire.hit(ev.shooterId, victim, planeTypeOf(ev.victimId), ev.zone, ev.cannon, shooterPos);
     } else if (ev.kind === 'kill') {
       onKill(ev.killerId, ev.victimId, ev.cause, localId);
     } else if (ev.kind === 'aaFire') {
-      spawnAaCosmeticVolley(ev.index, ev.seed, ev.shots, ev.dir);
+      spawnAaVolley(ev.index, ev.seed, ev.shots, ev.dir);
       noteAaGun(ev.index); // pozycyjny grzechot serii MG ze stanowiska
     } else if (ev.kind === 'aaDestroyed') {
       setEmplacementDestroyed(ev.index, true);
@@ -1326,29 +1319,12 @@ function handleEvents(events: GameEvent[]): void {
   }
 }
 
-/**
- * Kosmetyczne tracery salwy stanowiska naziemnego (AA). Pociski autorytatywne liczy serwer; te tu
- * tylko świecą (damage 0) i gasną po czasie życia — żeby pilot WIDZIAŁ ogień z ziemi i mógł unikać.
- * Odtwarzane z pozy WYLOTU stanowiska (stała) + bazowy kierunek z eventu + rozrzut z seeda (jak MUZZLE).
- */
-function spawnAaCosmeticVolley(index: number, seed: number, shots: number, dir: Vector3): void {
+/** Salwa stanowiska naziemnego (AA): lufy obracają się w kierunku ognia, a smugacze ostrzegają pilota. */
+function spawnAaVolley(index: number, seed: number, shots: number, dir: Vector3): void {
   const emplacement = emplacements[index];
   if (!emplacement) return;
   emplacement.aim(dir);
-  cosmMuzzle.copy(emplacement.pivot).addScaledVector(dir, BARREL_LENGTH_M);
-  const rng = createRng(seed);
-  const dispersionRad = EMPLACEMENT_DISPERSION_MRAD * MRAD_TO_RAD;
-  const key = AA_TRACER_KEY_BASE + index;
-  let counter = tracerCounter.get(key) ?? 0;
-  for (let i = 0; i < shots; i++) {
-    cosmDir.copy(dir);
-    applyDispersion(cosmDir, dispersionRad, rng);
-    cosmVel.copy(cosmDir).multiplyScalar(AA_BALLISTICS.muzzleVelocityMs);
-    const tracer = counter % 3 === 0;
-    counter++;
-    cosmeticPool.spawn(cosmMuzzle, cosmVel, 0, key, tracer, AA_BALLISTICS.bulletDragK, AA_BALLISTICS.bulletLifetimeS);
-  }
-  tracerCounter.set(key, counter);
+  gunfire.emplacementVolley(index, emplacement.pivot, dir, seed, shots, camera.position);
 }
 
 /** Pozycyjny grzechot serii MG ze stanowiska (ten sam sampel co Spitfire); pętla tworzona leniwie. */
@@ -1395,37 +1371,10 @@ function updateEmplacements(frameDtS: number): void {
   }
 }
 
-/**
- * Kosmetyczna salwa smugaczy z pozy RENDEROWANEJ strzelca (mesh). Pociski autorytatywne
- * liczy serwer — te tu nie mają hit-detekcji, gasną po czasie życia. Rozrzut z seeda eventu
- * (stabilny per salwa); prędkość płatowca pomijamy (muzzleVelocity dominuje — kosmetyka).
- */
-function spawnCosmeticVolley(ownerId: number, seed: number, shots: number): void {
-  const mesh = meshes.get(ownerId);
-  if (!mesh) return;
-  // lufy i balistyka wg TYPU strzelca (faza 19b): smugacze z wszystkich luf, łuk grupy głównej
-  const type = planeTypeById.get(ownerId) ?? DEFAULT_PLANE_TYPE;
-  const cfg = planeConfigOf(type);
-  const arm = primaryGroup(cfg.armament);
-  const muz = visualMuzzles(type);
-  const rng = createRng(seed);
-  const dispersionRad = arm.dispersionMrad * MRAD_TO_RAD;
-  let counter = tracerCounter.get(ownerId) ?? 0;
-  const pos = mesh.object.position;
-  const quat = mesh.object.quaternion;
-  for (let i = 0; i < shots; i++) {
-    const m = muz[i % muz.length]!;
-    cosmMuzzle.set(m[0], m[1], m[2]);
-    aimDirectionBody(cosmMuzzle, arm.convergenceM, arm.convergenceRiseM, cosmDir);
-    applyDispersion(cosmDir, dispersionRad, rng);
-    cosmDir.applyQuaternion(quat);
-    cosmMuzzle.applyQuaternion(quat).add(pos);
-    cosmVel.copy(cosmDir).multiplyScalar(arm.muzzleVelocityMs);
-    const tracer = counter % 3 === 0;
-    counter++;
-    cosmeticPool.spawn(cosmMuzzle, cosmVel, 0, ownerId, tracer, arm.bulletDragK, arm.bulletLifetimeS);
-  }
-  tracerCounter.set(ownerId, counter);
+/** Samolot jako źródło ognia albo cel: poza z ekranu i prędkość z ostatniej klatki. */
+function shooterOf(id: number): Shooter | null {
+  const mesh = meshes.get(id);
+  return mesh ? { object: mesh.object, velocity: velocityOf(id) } : null;
 }
 
 function onKill(killerId: number, victimId: number, cause: KillCause, localId: number | null): void {
@@ -1496,6 +1445,10 @@ function handleSurfaceImpact(id: number, m: PlaneModel): void {
     audio.playAt('explosion', p, 0.45, 1.35); // głuchy, wyższy plusk (brak osobnego sampla wody)
     sinkingWrecks.set(id, 0); // wrak zostaje chwilę widoczny, potem tonie i znika (pętla renderu)
   }
+}
+
+function planeTypeOf(id: number): PlaneType {
+  return planeTypeById.get(id) ?? DEFAULT_PLANE_TYPE;
 }
 
 /** Prędkość encji z ostatniej klatki (własna z predykcji, obce z interpolacji). */
@@ -2451,11 +2404,8 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
 }
 
-// --- render walki (faza 11): smugacze, hit marker, kill feed ---
+// --- render walki (faza 11): hit marker, kill feed ---
 function updateCombatVisuals(frameDtS: number): void {
-  cosmeticPool.update(frameDtS); // balistyka per pocisk (dragK/lifetime z grupy przy spawnie)
-  tracers.update(cosmeticPool.bullets, 1);
-
   if (hitMarkerTimerS > 0) {
     const dur = hitMarkerKill ? HIT_MARKER_KILL_S : HIT_MARKER_S;
     hitMarkerEl.className = hitMarkerKill ? 'kill' : '';
@@ -2490,10 +2440,12 @@ function worldAnchor(bodyAnchor: Vector3, mesh: { position: Vector3; quaternion:
   scratchAnchor.copy(bodyAnchor).applyQuaternion(mesh.quaternion).add(mesh.position);
 }
 
-// --- render wizualiów świata (faza 14 + uszkodzenia 22 cz.4): wybuchy, dym/ogień, błysk luf ---
+// --- render wizualiów świata (faza 14 + uszkodzenia 22 cz.4): wybuchy, dym/ogień, strzelanie ---
 function updateEffects(dtS: number): void {
   debris.update(dtS, effectSprites, QUALITY_PRESETS[graphicsQuality].effectDensity);
   effectSprites.update(dtS, camera);
+  gunfire.step(dtS, camera.position);
+  gunfire.update(dtS, camera, app.clientHeight);
   wingVapor.update(dtS, camera);
 }
 
@@ -2545,11 +2497,6 @@ function updateWorldVisuals(frameDtS: number): void {
       }
   }
   updateEffects(frameDtS);
-
-  // błysk luf tylko dla własnego samolotu (jak SP) — wyzwalany lokalnym eventem MUZZLE
-  if (predictor.ready) {
-    muzzleFlash.update(predictor.renderPosition, predictor.renderOrientation, camera.position, frameDtS);
-  }
 }
 
 // --- nakładki HUD (faza 14): markery+spotting, celownik/nos, alert granicy, szarzenie, roster ---

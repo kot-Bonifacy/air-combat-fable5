@@ -24,12 +24,20 @@ import {
 
 const ATLAS_GRID = 8;
 
-/** Klatki atlasu: [pierwsza, liczba]. `fire` to wycinek wybuchu, w którym widać sam płomień. */
+/**
+ * Klatki atlasu: [pierwsza, liczba]. `fire` to wycinek wybuchu, w którym widać sam płomień. Od `spark` w dół klatki
+ * leżą w osobnym atlasie strzelania (`gunfire`), więc rzuca się je do puli, która go dostała.
+ */
 export const EFFECT_CLIPS = {
   explosion: [0, 32],
   fire: [3, 8],
   smoke: [32, 16],
   splash: [48, 16],
+  spark: [16, 8],
+  burst: [24, 16],
+  dirt: [40, 8],
+  spout: [48, 8],
+  puff: [56, 8],
 } as const;
 export type EffectClip = keyof typeof EFFECT_CLIPS;
 
@@ -186,8 +194,8 @@ export class EffectSprites {
   }
 }
 
-export function loadEffectAtlas(): Texture {
-  const t = new TextureLoader().load('/textures/fx/effects-v1.webp');
+export function loadEffectAtlas(name: 'effects' | 'gunfire'): Texture {
+  const t = new TextureLoader().load(`/textures/fx/${name}-v1.webp`);
   t.minFilter = LinearMipmapLinearFilter;
   t.anisotropy = 1;
   return t; // bez przestrzeni barw: atlas jest już ekranowy
@@ -261,7 +269,7 @@ function spriteMaterial(atlas: Texture): ShaderMaterial {
       void main() {
         #include <logdepthbuf_fragment>
         vec4 t = mix(texture2D(uAtlas, vUvA), texture2D(uAtlas, vUvB), vMix);
-        t.a = max(0.0, (t.a * 255.0 - 2.0) / 253.0); // zapas z effects.py
+        t.a = max(0.0, (t.a * 255.0 - 2.0) / 253.0); // zapas z fxkit.py
         t *= vOpacity;
         gl_FragColor = vec4(t.rgb * vTint, t.a * (1.0 - vGlow));
         #ifdef USE_FOG

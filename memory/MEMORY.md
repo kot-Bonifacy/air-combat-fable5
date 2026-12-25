@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Grafika v2 G7 — strzelanie](project_grafika_g7_decisions.md) — dlaczego smugacz musi dziedziczyć prędkość, płomień z dwóch ujęć, częściowe krycie światła na niebie, klatkowanie zrzutów błysku
 - [Fizyka v3, L6 — ujemne G i śmigło](project_fizyka_v3_l6_decisions.md) — beczka to −1 G, `effectiveThrottle` zamiast `throttle`, `withInjection` do pomiaru lotek, raport przed/po, lista spraw otwartych po v3
 - [Fizyka v3, L5 — uszkodzenia, wraki, stery](project_fizyka_v3_l5_decisions.md) — ściąganie jako część lotek, sztywne a słabe lotki, zderzenia liczone jako zwycięstwa asów, wymuszanie uszkodzeń w przeglądarce
 - [Fizyka v3, L4 — przeciągnięcie i bezwładność](project_fizyka_v3_l4_decisions.md) — czas zawrotu i energia to jedno kryterium, filtr nadwyżki n zamiast całego n, wybieg beczki w instruktorze, testy jednego ticku przez `withoutInertia`

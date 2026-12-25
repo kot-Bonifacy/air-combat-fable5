@@ -28,6 +28,8 @@ export interface GroupFireControl {
   ammoRemaining: number;
   /** Licznik wystrzelonych pocisków grupy — co 3. jest smugaczem (tracer). */
   shotCounter: number;
+  /** Pociski tej grupy wystrzelone w OSTATNIM kroku `updateFire` (zdarzenie MUZZLE podaje je per grupa). */
+  firedNow: number;
 }
 
 /** Stan spustu/magazynka całego samolotu — po jednym podstanie na grupę broni. */
@@ -73,7 +75,7 @@ export function primaryGroup(armament: Armament): WeaponGroup {
 export function createFireControl(armament: Armament): FireControl {
   return {
     ammoRemaining: totalAmmo(armament),
-    groups: armament.groups.map((g) => ({ cooldownS: 0, ammoRemaining: groupAmmo(g), shotCounter: 0 })),
+    groups: armament.groups.map((g) => ({ cooldownS: 0, ammoRemaining: groupAmmo(g), shotCounter: 0, firedNow: 0 })),
   };
 }
 
@@ -86,6 +88,7 @@ export function resetFireControl(fc: FireControl, armament: Armament): void {
     gfc.cooldownS = 0;
     gfc.ammoRemaining = groupAmmo(g);
     gfc.shotCounter = 0;
+    gfc.firedNow = 0;
   });
 }
 
@@ -212,6 +215,7 @@ export function updateFire(
   armament.groups.forEach((group, i) => {
     const gfc = fc.groups[i];
     if (!gfc) return;
+    gfc.firedNow = 0;
     gfc.cooldownS -= dtS;
     if (!triggerHeld) {
       if (gfc.cooldownS < 0) gfc.cooldownS = 0; // gotów do natychmiastowego strzału po naciśnięciu
@@ -220,9 +224,10 @@ export function updateFire(
     const interval = volleyIntervalS(group);
     // limit iteracji = bezpiecznik przed pętlą przy patologicznym dtS
     for (let guard = 0; guard < 32 && gfc.cooldownS <= 0 && gfc.ammoRemaining > 0; guard++) {
-      fired += fireGroupVolley(fc, gfc, group, platform, ownerId, rng, pool, rewindTicks);
+      gfc.firedNow += fireGroupVolley(fc, gfc, group, platform, ownerId, rng, pool, rewindTicks);
       gfc.cooldownS += interval;
     }
+    fired += gfc.firedNow;
   });
   return fired;
 }
