@@ -4,6 +4,7 @@ import {
   DataTexture,
   Group,
   type Material,
+  type Matrix4,
   Mesh,
   MeshStandardMaterial,
   type Object3D,
@@ -18,6 +19,7 @@ import {
   buildLodPlane,
   NO_CHAR_KEY,
   type PlaneDamage,
+  prepareGearScene,
   prepareLodScene,
   type PropAnimator,
   tagDamageZones,
@@ -34,6 +36,8 @@ interface ModelSpec {
   url: string;
   /** Maska (.webp) i siatki (.glb) uszkodzeń z tools/blender/damage.py, bez rozszerzenia. */
   damageUrl: string;
+  /** Podwozie z tools/blender/gear.py. */
+  gearUrl: string;
   /**
    * Wyloty luf MODELU w body frame [m] (kolejność jak w JSON samolotu) — stąd wychodzą błysk i smugacze.
    * Fizyka strzela z punktów w JSON; te są tylko dla oka. W pliku to węzły `muzzle_*` (pilnuje test).
@@ -46,6 +50,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   spitfire: {
     url: '/models/spitfire/spitfire-v2.glb',
     damageUrl: '/models/spitfire/spitfire-damage-v1',
+    gearUrl: '/models/spitfire/spitfire-gear-v1.glb',
     visualMuzzlesM: [
       [2.15, -0.34, 2.636],
       [2.77, -0.27, 2.614],
@@ -61,6 +66,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   bf109: {
     url: '/models/bf109/bf109-v2.glb',
     damageUrl: '/models/bf109/bf109-damage-v1',
+    gearUrl: '/models/bf109/bf109-gear-v1.glb',
     visualMuzzlesM: [
       [0.205, 0.638, 2.85],
       [-0.205, 0.638, 2.85],
@@ -72,6 +78,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   zero: {
     url: '/models/zero/zero-v2.glb',
     damageUrl: '/models/zero/zero-damage-v1',
+    gearUrl: '/models/zero/zero-gear-v1.glb',
     visualMuzzlesM: [
       [0.2, 0.33, 4.02],
       [-0.2, 0.33, 4.02],
@@ -112,6 +119,10 @@ export interface PlaneModel {
    * `engineRunning=false` (zestrzelony wrak) → śmigło wytraca obroty.
    */
   update(dtS: number, throttle01: number, engineRunning?: boolean): void;
+  /** Pokazuje albo chowa podwozie (na razie bez ruchu, docs/lotnisko.md N2); tanie, wołać co klatkę. */
+  setGear(down: boolean): void;
+  /** Poza na postoju (trzy punkty na gruncie) względem gruntu; null bez pliku podwozia. */
+  readonly stance: Matrix4 | null;
   /** Poziomy stref ze snapshotu; tanie, wołać co klatkę. Zwraca skrzydła, których końcówka odpadła właśnie teraz. */
   setDamage(levels: readonly number[] | null): readonly WingSide[];
   /** Urwana końcówka jako osobny obiekt (`offset` = jej miejsce w układzie samolotu); null bez modelu. */
@@ -170,6 +181,8 @@ interface ModelRefs {
   prop: PropAnimator | null;
   damage: PlaneDamage | null;
   wingTips: WingTips | null;
+  setGear: ((down: boolean) => void) | null;
+  stance: Matrix4 | null;
 }
 
 /**
@@ -179,7 +192,7 @@ interface ModelRefs {
  * zewnętrznego CDN. Po bumpie `three` odśwież te pliki (patrz `assets/draco/README.md`).
  */
 let sharedDracoLoader: DRACOLoader | null = null;
-export function makeGltfLoader(): GLTFLoader {
+function makeGltfLoader(): GLTFLoader {
   if (!sharedDracoLoader) {
     sharedDracoLoader = new DRACOLoader();
     sharedDracoLoader.setDecoderPath('/draco/');
@@ -192,6 +205,7 @@ export function makeGltfLoader(): GLTFLoader {
 interface LoadedPlane {
   scene: Object3D;
   kit: DamageKit;
+  gear: Object3D | null;
   wingTips: WingTips | null;
 }
 
@@ -214,13 +228,14 @@ function emptyMask(): Texture {
 function loadPlane(type: PlaneType): Promise<LoadedPlane | null> {
   let p = loaded.get(type);
   if (!p) {
-    const { url, damageUrl } = MODEL_SPECS[type];
+    const { url, damageUrl, gearUrl } = MODEL_SPECS[type];
     const loader = makeGltfLoader();
     p = Promise.all([
       orNull(`${url} (zostaje bryła zastępcza)`, loader.loadAsync(url)),
       orNull(`${damageUrl}.glb`, loader.loadAsync(`${damageUrl}.glb`)),
       orNull(`${damageUrl}.webp`, new TextureLoader().loadAsync(`${damageUrl}.webp`)),
-    ]).then(([model, parts, mask]) => {
+      orNull(gearUrl, loader.loadAsync(gearUrl)),
+    ]).then(([model, parts, mask, gear]) => {
       if (!model) {
         loaded.delete(type); // następny samolot spróbuje ponownie
         return null;
@@ -230,10 +245,12 @@ function loadPlane(type: PlaneType): Promise<LoadedPlane | null> {
         mask.anisotropy = 4;
       }
       prepareLodScene(model.scene);
+      if (gear) prepareGearScene(gear.scene);
       tagDamageZones([model.scene, parts?.scene ?? null], planeConfigOf(type).zones);
       return {
         scene: model.scene,
         kit: { mask: mask ?? emptyMask(), parts: parts?.scene ?? null },
+        gear: gear?.scene ?? null,
         wingTips: wingTipsOf(model.scene),
       };
     });
@@ -249,13 +266,17 @@ function loadPlane(type: PlaneType): Promise<LoadedPlane | null> {
 async function loadPlaneModel(group: Group, placeholder: Group, refs: ModelRefs, type: PlaneType): Promise<void> {
   const model = await loadPlane(type);
   if (!model) return;
-  const plane = buildLodPlane(model.scene, model.kit);
+  const plane = buildLodPlane(model.scene, model.kit, model.gear);
   group.add(plane.root);
   group.remove(placeholder);
   disposePlaceholder(placeholder);
   refs.prop = plane.prop;
   refs.damage = plane.damage;
   refs.wingTips = model.wingTips;
+  refs.setGear = plane.setGear;
+  const stance = model.gear?.getObjectByName('stance');
+  stance?.updateMatrix();
+  refs.stance = stance?.matrix ?? null;
 }
 
 /** Wyloty luf modelu dla oka (błysk, smugacze), w kolejności luf z JSON samolotu. */
@@ -272,7 +293,7 @@ export function createPlaneMesh(type: PlaneType): PlaneModel {
   const placeholder = buildPlaceholder();
   group.add(placeholder);
 
-  const refs: ModelRefs = { prop: null, damage: null, wingTips: null };
+  const refs: ModelRefs = { prop: null, damage: null, wingTips: null, setGear: null, stance: null };
   // loadPlaneModel nigdy nie rzuca (błąd → bryła zastępcza), więc `ready` domyka się
   // też przy nieudanym pobraniu — ekran ładowania nie zawiśnie.
   const ready = loadPlaneModel(group, placeholder, refs, type in MODEL_SPECS ? type : DEFAULT_PLANE_TYPE);
@@ -296,6 +317,10 @@ export function createPlaneMesh(type: PlaneType): PlaneModel {
         (currentRevPerS - PROP_BLUR_START_REV_S) / (PROP_BLUR_FULL_REV_S - PROP_BLUR_START_REV_S),
       );
       refs.prop.update(currentRevPerS * TAU * dtS, blur, dtS);
+    },
+    setGear: (down) => refs.setGear?.(down),
+    get stance() {
+      return refs.stance;
     },
     setDamage(levels) {
       const { damage } = refs;

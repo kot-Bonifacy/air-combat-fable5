@@ -66,6 +66,9 @@ export interface PlaneDamage {
 /** Skrajne punkty skrzydeł [m] w układzie samolotu: stąd ciągną się smugi pary. */
 export type WingTips = Record<WingSide, Vector3>;
 
+/** Poziomy szczegółów, na których widać podwozie: dalej niż 600 m go nie rysujemy. */
+const GEAR_LEVELS = 2;
+
 const AXIS_Z = new Vector3(0, 0, 1);
 /** Poszycie z maską uszkodzeń; łopaty śmigła i szyby jej nie mają. */
 const PAINTED = /^(airframe|prop_spinner|wing_)/;
@@ -73,11 +76,13 @@ const PAINTED = /^(airframe|prop_spinner|wing_)/;
 /**
  * Składa samolot z wczytanego pliku: `scene` jest tylko czytana (wspólna dla wszystkich samolotów tego
  * typu), geometria, tekstury i materiał poszycia są współdzielone; własne są jedynie materiały śmigła.
+ * `gearScene` = plik podwozia (węzły `gear` i `wells`); schowane, dopóki nikt nie zawoła `setGear`.
  */
 export function buildLodPlane(
   scene: Object3D,
   kit: DamageKit | null = null,
-): { root: Group; prop: PropAnimator; damage: PlaneDamage | null } {
+  gearScene: Object3D | null = null,
+): { root: Group; prop: PropAnimator; damage: PlaneDamage | null; setGear: (down: boolean) => void } {
   const root = new Group();
   const lod = new LOD();
   root.add(lod);
@@ -87,6 +92,7 @@ export function buildLodPlane(
   const bladeMats: Material[] = [];
   const discs: Object3D[] = [];
   const discMats: Material[] = [];
+  const gearParts: Object3D[] = [];
 
   LOD_DISTANCES_M.forEach((distanceM, level) => {
     const suffix = `_lod${String(level)}`;
@@ -106,6 +112,15 @@ export function buildLodPlane(
       group.add(disc);
       discs.push(disc);
       discMats.push(...ownMaterials(disc));
+    }
+    if (level < GEAR_LEVELS) {
+      for (const name of ['gear', 'wells']) {
+        const part = gearScene?.getObjectByName(name)?.clone(true);
+        if (!part) continue;
+        part.visible = false;
+        group.add(part);
+        gearParts.push(part);
+      }
     }
     lod.addLevel(group, distanceM, LOD_HYSTERESIS);
   });
@@ -131,7 +146,10 @@ export function buildLodPlane(
     },
   };
   prop.update(0, 0, 0);
-  return { root, prop, damage: kit && buildDamage(scene, kit, root, lod) };
+  const setGear = (down: boolean): void => {
+    for (const part of gearParts) part.visible = down;
+  };
+  return { root, prop, damage: kit && buildDamage(scene, kit, root, lod), setGear };
 }
 
 function buildDamage(scene: Object3D, kit: DamageKit, root: Group, lod: LOD): PlaneDamage | null {
@@ -243,6 +261,18 @@ export function tagDamageZones(scenes: (Object3D | null)[], zones: readonly HitZ
       o.updateMatrix();
       addZoneAttribute(o.geometry as BufferGeometry, zones, toBody.copy(o.matrix));
     }
+}
+
+/** Ustawienia podwozia. Raz na wczytany plik. */
+export function prepareGearScene(scene: Object3D): void {
+  scene.traverse((o) => {
+    if (!(o instanceof Mesh)) return;
+    o.receiveShadow = true;
+    o.castShadow = o.name === 'gear'; // wnęka leży tuż przy poszyciu i cieniowałaby samą siebie
+    if (o.material instanceof MeshStandardMaterial)
+      for (const tex of [o.material.map, o.material.normalMap, o.material.roughnessMap])
+        if (tex) tex.anisotropy = TEXTURE_ANISOTROPY;
+  });
 }
 
 /** Ustawienia materiałów, których glTF nie wyraża. Raz na wczytany plik. */

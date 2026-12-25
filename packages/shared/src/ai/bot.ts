@@ -821,7 +821,8 @@ export class Bot {
     const rangeM = this.difficulty.coverRangeM;
     if (rangeM <= 0 || !situation?.allies) return null;
     this.coverHoldS -= dtS;
-    if (this.covering?.life === 'alive' && this.coverHoldS > 0) return this.covering;
+    // napastnik, który wylądował, przestaje być celem (docs/lotnisko.md, D2)
+    if (this.covering?.life === 'alive' && !this.covering.onGround && this.coverHoldS > 0) return this.covering;
     this.covering = null;
     if (!idle && this.hasShotPosition(self, target)) return null;
     let bestSqM = rangeM * rangeM;

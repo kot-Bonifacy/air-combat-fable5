@@ -1,6 +1,13 @@
 import { ENGINE_HEAT_REDLINE, ENGINE_HEAT_WARN, type StallPhase } from '@air-combat/shared';
 import { t } from './i18n';
 
+/** Wiersz HUD-u z własnym kolorem; treść jest już przetłumaczona. */
+export interface HudStatusRow {
+  label: string;
+  value: string;
+  color?: string;
+}
+
 export interface HudData {
   iasKmh: number;
   tasKmh: number;
@@ -60,6 +67,8 @@ export interface HudData {
   flapsLabel?: string;
   /** Czy klapy urwane (poziom uszkodzenia skrzydła) — wiersz „klapy" na czerwono. */
   flapsTorn?: boolean;
+  /** Wiersze o podwoziu, obsłudze na lotnisku i starcie (`landing-hud.ts`). */
+  statusRows: readonly HudStatusRow[];
   /**
    * Poziom ostrzeżenia Vne (prędkość nieprzekraczalna): 0 poniżej progu, 1 zbliżanie (ostrzeżenie
    * przy IAS), 2 przekroczenie — drżenie strukturalne (flutter) urywa skrzydła. Steruje sufiksem
@@ -180,9 +189,9 @@ export function fpsHudLine(fps: number): string {
 
 const PITCH_PX_PER_RAD = 120;
 
-/** Szerokość kolumny etykiety [znaki] — mieści najdłuższą („pociski") z zapasem; wartości
+/** Szerokość kolumny etykiety [znaki] — mieści najdłuższą („podwozie") z odstępem; wartości
  *  zaczynają się w tej samej kolumnie dla każdego wiersza (monospace, white-space: pre). */
-const LABEL_W = 8;
+const LABEL_W = 9;
 
 /** Wiersz HUD: etykieta (stała szerokość) + wartość wyrównana do LEWEJ + jednostka.
  *  Lewy brzeg wartości jest wspólny dla wszystkich wierszy — także tekstowych (np. „mysz”). */
@@ -242,6 +251,10 @@ export class Hud {
         : data.flapsTorn
           ? `<span style="color:#ff5a4d">${escHtml(hudRow(t('hud.flaps'), data.flapsLabel))}</span>`
           : escHtml(hudRow(t('hud.flaps'), data.flapsLabel));
+    const statusHtml = data.statusRows.map(({ label, value, color }) => {
+      const text = escHtml(hudRow(label, value));
+      return color ? `<span style="color:${color}">${text}</span>` : text;
+    });
     this.textEl.innerHTML = [
       // Vne (rozpad konstrukcji) ma pierwszeństwo nad sztywnymi lotkami — oba wynikają z prędkości
       escHtml(
@@ -253,6 +266,7 @@ export class Hud {
       escHtml(hudRow(t('hud.climb'), varioValue(data.verticalSpeedMs), 'm/s')),
       throttleHtml,
       ...(flapsHtml !== null ? [flapsHtml] : []),
+      ...statusHtml,
       tempHtml,
       escHtml(hudRow(t('hud.fuel'), (data.fuel01 * 100).toFixed(0), '%') + fuelWarning(data.fuel01)),
       escHtml(hudRow('n', data.nG.toFixed(1), 'G') + gLocText),

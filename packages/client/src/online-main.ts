@@ -43,6 +43,8 @@ import {
   type LifePhase,
   type MatchEndedMessage,
   type MatchMode,
+  type PlaneConfig,
+  type PlaneState,
   type PlaneType,
   type RoomJoinedMessage,
   type RoomPlayer,
@@ -66,6 +68,7 @@ import { OrbitCamera } from './orbit-camera';
 import { Fullscreen } from './fullscreen';
 import { GreyoutOverlay } from './greyout-overlay';
 import { Hud, hudRow, fpsHudLine } from './hud';
+import { landingRows, ServiceCountdown } from './landing-hud';
 import { getLang, onLangChange, t, type MessageKey } from './i18n';
 import { KeyboardInput } from './input';
 import { MouseAim, projectDirToScreen } from './mouse-aim';
@@ -704,6 +707,8 @@ let e2eScriptElapsedS = 0;
 let e2eScriptBaseThrottle = 0.8;
 /** Bieżący indeks klap ze skryptu E2E (0 domyślnie) — przepisywany do localFlapIndex gdy skrypt aktywny. */
 let e2eFlapIndex = 0;
+/** Pilot testów w przeglądarce (tylko DEV): dostaje gotowy input i może go nadpisać. */
+let e2ePilot: ((input: InputFrame, state: PlaneState) => void) | null = null;
 /** Reżyser kadru dla `tools/gfx-shots.mjs` (tylko DEV): wołany tuż przed renderem, po grze i kamerze. */
 let gfxDirector: (() => void) | null = null;
 /** Efekty zatrzymane w chwili wybranej przez `gfx-shots` (tylko DEV). */
@@ -815,6 +820,10 @@ if (import.meta.env.DEV) {
     sampleReport: (sinceS?: number) => AcTelemetryReport | null;
     /** Skryptowe sterowanie zamiast pilota (deterministyczne manewry); null odwołuje. */
     overrideInput: (script: AcInputScript | null) => void;
+    /** Pilot w pętli zwrotnej (np. lądowanie z `landing-probe.ts`); null oddaje stery. */
+    pilot: (fn: typeof e2ePilot) => void;
+    /** Teren i samolot gracza, potrzebne takiemu pilotowi. */
+    world: () => { terrain: typeof terrain; plane: PlaneConfig };
     /** Dostęp do sceny dla narzędzia zrzutów (`tools/gfx-shots.mjs`): stałe ujęcia i liczniki. */
     gfx: {
       scene: Scene;
@@ -954,6 +963,10 @@ if (import.meta.env.DEV) {
       e2eScriptElapsedS = 0;
       e2eScriptBaseThrottle = keyboard.throttle;
     },
+    pilot: (fn) => {
+      e2ePilot = fn;
+    },
+    world: () => ({ terrain, plane: localPlane }),
     gfx: {
       scene,
       camera,
@@ -1230,6 +1243,7 @@ function resetGameState(): void {
   localAmmoFrac = 1;
   localAmmoSecondaryFrac = 1;
   localFlapIndex = 0; // nowy mecz/reconnect — klapy schowane
+  localServicing = false;
   e2eFlapIndex = 0;
   healthFracById.clear();
   damageById.clear();
@@ -1318,7 +1332,9 @@ function handleSnapshot(snap: Snapshot): void {
       // własny typ ujawnia się tu (FFA: wybór gracza; drużynowy: wg strony) — przestaw lokalny
       // samolot PRZED reconcile, by predykcja od pierwszego kroku liczyła właściwą kopertą osiągów.
       if (e.planeType !== localPlaneType) setLocalPlane(e.planeType);
+      if (!predictor.ready) adoptControls(e);
       predictor.reconcile(e, snap.ackSeq);
+      localServicing = e.servicing;
       localHealthFrac = e.healthFrac;
       localAmmoFrac = e.ammoFrac;
       localAmmoSecondaryFrac = e.ammoSecondaryFrac;
@@ -1343,6 +1359,14 @@ function handleSnapshot(snap: Snapshot): void {
     sinkingWrecks.delete(id);
     disposeEntityAudio(id); // encja zniknęła z meczu → zatrzymaj jej silnik/broń (cleanup źródeł)
   }
+}
+
+/** Gaz i podwozie zaczynają od stanu z serwera, a klawisze wciśnięte wcześniej (w menu) przepadają. */
+function adoptControls(own: EntitySnapshot): void {
+  keyboard.throttle = own.throttle;
+  localGearDown = own.gearDown;
+  keyboard.consumeGearToggle();
+  keyboard.consumeFlapCycle();
 }
 
 /**
@@ -2335,6 +2359,8 @@ let sequence = 0;
  *  samolotu. Wysyłany w inputFrame.flaps; serwer aplikuje aero i obrażenia urwania. Reset do 0 przy
  *  nowym meczu/spawnie (resetGameState) i po zmianie typu (setLocalPlane — inny zestaw pozycji). */
 let localFlapIndex = 0;
+/** Żądane podwozie (klawisz G); na początku życia i po powrocie do meczu przejmowane ze snapshotu. */
+let localGearDown = false;
 const inputFrame: InputFrame = {
   sequence: 0,
   ackServerTick: 0,
@@ -2352,7 +2378,9 @@ const inputFrame: InputFrame = {
 };
 
 function sendInputTick(dtS: number): void {
-  if (!net) return;
+  // przed pierwszym snapshotem nie znamy gazu ani podwozia: po powrocie do meczu domyślne wartości ruszyłyby samolot
+  // stojący na lotnisku albo schowały podwozie w podejściu
+  if (!net || !predictor.ready) return;
   keyboard.update(dtS);
   let pitchUp = keyboard.pitchDeflection;
   let rollRight = keyboard.rollDeflection;
@@ -2400,8 +2428,7 @@ function sendInputTick(dtS: number): void {
     }
   }
 
-  if (predictor.ready) getForward(predictor.sim.state.orientation, scratchNose);
-  else scratchNose.set(0, 0, 1);
+  getForward(predictor.sim.state.orientation, scratchNose);
 
   const hasKeyboard = pitchUp !== 0 || rollRight !== 0 || yawRight !== 0;
   // `enabled` obok `locked`: pointer lock trwa też w kamerze orbitalnej (uwięzienie kursora), ale mysz
@@ -2438,9 +2465,12 @@ function sendInputTick(dtS: number): void {
     localFlapIndex = nPos > 0 ? (localFlapIndex + 1) % nPos : 0;
   }
   inputFrame.flaps = localFlapIndex;
+  if (keyboard.consumeGearToggle()) localGearDown = !localGearDown;
+  inputFrame.gear = localGearDown;
   inputFrame.aimX = scratchAim.x;
   inputFrame.aimY = scratchAim.y;
   inputFrame.aimZ = scratchAim.z;
+  if (import.meta.env.DEV) e2ePilot?.(inputFrame, predictor.sim.state);
 
   net.sendInput(inputFrame);
   predictor.predict(inputFrame, inputFrame.sequence);
@@ -2449,6 +2479,9 @@ function sendInputTick(dtS: number): void {
 }
 
 // --- HUD / status połączenia ---
+const serviceCountdown = new ServiceCountdown();
+/** Trwa obsługa na lotnisku (bit ze snapshotu). */
+let localServicing = false;
 // Pełny HUD-G jak w SP (faza 14): dane lotu z lokalnej predykcji (Predictor.sim — bez zmiany
 // protokołu), amunicja ze snapshotu. Sztuczny horyzont + ostrzeżenia stall/buffet/szarzenie
 // renderuje klasa Hud; tu tylko zbieramy pola. Greyout (G-LOC) tylko gdy żyjemy.
@@ -2485,6 +2518,11 @@ function updateHud(frameDtS: number): void {
     }
   }
 
+  const nAvail = nAvailG(qPa, localPlane);
+  const onFire = damageById.get(net?.localPlayerId ?? -1)?.onFire ?? false;
+  const standing = s.onGround && s.velocity.lengthSq() === 0;
+  const serviceLeftS = serviceCountdown.update(frameDtS, localAlive && localServicing, onFire, standing);
+
   hud.update({
     iasKmh: s.iasMs * MS_TO_KMH,
     tasKmh: tasMs * MS_TO_KMH,
@@ -2492,7 +2530,7 @@ function updateHud(frameDtS: number): void {
     verticalSpeedMs: varioSmoothedMs,
     throttle01: s.throttle,
     nG: s.loadFactor,
-    nAvailG: nAvailG(qPa, localPlane),
+    nAvailG: nAvail,
     gLimitG: gLoad.gLimitG,
     blackoutFactor: localAlive ? gLoad.blackoutFactor : 0,
     redoutFactor: localAlive ? gLoad.redoutFactor : 0,
@@ -2525,6 +2563,8 @@ function updateHud(frameDtS: number): void {
     // klapy (fizyka v2 R3): nazwa pozycji / „urwane"; undefined = schowane (wiersz ukryty)
     flapsLabel,
     flapsTorn,
+    // podwozie, obsługa i start; w locie ze schowanym podwoziem nic
+    statusRows: localAlive ? landingRows(s, localPlane, localGearDown, serviceLeftS, nAvail) : [],
     // poziom ostrzeżenia Vne (0/1/2): zbliżanie → ostrzeżenie, przekroczenie → alarm „FLATTER — ZWOLNIJ"
     vneLevel: localAlive ? vneWarnLevel(s.iasMs, localPlane) : 0,
     ammo: Math.round(localAmmoFrac * localAmmoMax),
@@ -2628,6 +2668,9 @@ function updateEffects(dtS: number): void {
   wingVapor.update(dtS, camera);
 }
 
+/** Wolniej niż tyle [m/s] uszkodzony samolot nie dymi: na postoju dym zbierałby się w miejscu i zasłaniał widok. */
+const DAMAGE_SMOKE_MIN_SPEED_MS = 15;
+
 function updateWorldVisuals(frameDtS: number): void {
   if (import.meta.env.DEV && gfxEffectsStaged) return;
   const density = QUALITY_PRESETS[graphicsQuality].effectDensity;
@@ -2640,13 +2683,14 @@ function updateWorldVisuals(frameDtS: number): void {
     const life = lifeById.get(id);
     const from = ensureEmitters(id);
     const dmg = life === 'alive' ? damageById.get(id) : undefined;
+    const parked = life === 'alive' && velocityOf(id).length() < DAMAGE_SMOKE_MIN_SPEED_MS;
 
     // smuga kadłuba (cofnięta za ogon — mesh już zinterpolowany)
     let bodyTier: SmokeTier | null = null;
     if (life === 'dying') bodyTier = WRECK_TIER;
     else if (life === 'alive') {
       const engineLevel = dmg?.onFire ? 3 : (dmg?.levels[ENGINE_ZONE] ?? 0); // pożar → czarny dym
-      bodyTier = livingSmokeTier(healthFracById.get(id) ?? 1, engineLevel);
+      bodyTier = parked ? null : livingSmokeTier(healthFracById.get(id) ?? 1, engineLevel);
     } else if (burningWreckIds.has(id)) bodyTier = GROUND_FIRE_TIER;
     // wrak leży: dym idzie z silnika, a nie zza ogona
     getForward(m.object.quaternion, scratchSmokeDir).multiplyScalar(life === 'dead' ? 1.5 : -SMOKE_BACK_OFFSET_M);
@@ -2660,8 +2704,8 @@ function updateWorldVisuals(frameDtS: number): void {
       source.update(effectSprites, tier, scratchAnchor, frameDtS, density);
     };
     emitAt(from.fire, dmg?.onFire ? FIRE_TIER : null, anchors.engine);
-    emitAt(from.wingL, dmg ? zoneSmokeTier(dmg.levels[WING_L_ZONE] ?? 0) : null, anchors.wingL);
-    emitAt(from.wingR, dmg ? zoneSmokeTier(dmg.levels[WING_R_ZONE] ?? 0) : null, anchors.wingR);
+    emitAt(from.wingL, dmg && !parked ? zoneSmokeTier(dmg.levels[WING_L_ZONE] ?? 0) : null, anchors.wingL);
+    emitAt(from.wingR, dmg && !parked ? zoneSmokeTier(dmg.levels[WING_R_ZONE] ?? 0) : null, anchors.wingR);
 
     // para z końcówek skrzydeł przy dużym przeciążeniu
     const velocity = velocityOf(id);
@@ -2958,6 +3002,7 @@ renderer.setAnimationLoop(() => {
         // zwęglony wrak na lądzie ('dead' + burningWreck) zostaje widoczny, zamrożony w miejscu
         m.object.visible = newLife !== 'dead' || burningWreckIds.has(id) || sinkingWrecks.has(id);
         m.update(frameDtS, s.throttle, newLife === 'alive');
+        m.setGear(s.gearDown);
         aThrottle = s.throttle;
         aSpeed = velocityOf(id).copy(s.velocity).length();
       } else if (interpolator.sample(id, interpOut)) {
@@ -2968,6 +3013,7 @@ renderer.setAnimationLoop(() => {
         newLife = interpOut.life;
         m.object.visible = newLife !== 'dead' || burningWreckIds.has(id) || sinkingWrecks.has(id);
         m.update(frameDtS, interpOut.throttle, newLife === 'alive');
+        m.setGear(interpOut.gearDown);
         aThrottle = interpOut.throttle;
         aSpeed = velocityOf(id).copy(interpOut.velocity).length();
         if (id === spectateId) {

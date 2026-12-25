@@ -121,6 +121,9 @@ export const BRAKE_MAX_THROTTLE = 0.005;
 export const TAKEOFF_STALL_SPEED_RATIO = 1.1;
 export const TAKEOFF_MIN_THROTTLE = 0.6;
 
+/** Obsługa na lotnisku: tyle samolot musi stać bez ruchu, żeby odzyskać amunicję, paliwo i sprawność [s]. */
+export const SERVICE_TIME_S = 30;
+
 /** Czas od rozbicia do gotowości respawnu [s]. */
 export const RESPAWN_DELAY_S = 3;
 

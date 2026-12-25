@@ -110,6 +110,7 @@ import {
   type ZoneOccupant,
   type ZoneRole,
 } from '@air-combat/shared';
+import { stepAirfieldService, type AirfieldService } from './airfield-service';
 import { BOT_THINK_INTERVAL, BotManager, MAX_BOTS_PER_ROOM } from './bot-manager';
 
 // Autorytatywny pokój gry. Faza 8 wprowadziła symulację (niezmiennik nr 5: serwer jest
@@ -127,6 +128,10 @@ const SPAWN_ALTITUDE_M = 800;
 const SPAWN_THROTTLE = 0.8;
 /** Gaz krążenia samolotu bez pilota (rozłączony gracz) — podtrzymuje energię w locie auto-poziomym. */
 const DISCONNECT_CRUISE_THROTTLE = 0.7;
+/** Z wysuniętym podwoziem krążenie na 0,7 gazu to opadanie 2 m/s, więc wtedy pełny gaz. */
+const DISCONNECT_GEAR_DOWN_THROTTLE = 1;
+/** Najwyżej tyle ponad horyzont autopilot unosi nos, żeby utrzymać wysokość [rad]. */
+const AUTOPILOT_MAX_NOSE_UP_RAD = (12 * Math.PI) / 180;
 /** Promień pierścienia spawnów [m] (jak w kliencie: start na obrzeżach, nosem do środka). */
 const SPAWN_RING_RADIUS_M = 8000;
 /** Liczba slotów na pierścieniu = budżet snapshotu (do MAX_PLAYERS_PER_ROOM encji). */
@@ -331,6 +336,8 @@ interface ServerPlayer {
   overheatAccumS: number;
   /** Czy katastrofalna awaria z przegrzania już nastąpiła na tym życiu (raz na życie). */
   overheatFailed: boolean;
+  /** Obsługa na lotnisku (docs/lotnisko.md, §4.4); żywa referencja w źródle snapshotu. */
+  readonly service: AirfieldService;
   /** Rola w koordynacji asów (2026-07-19): 'none' = brak; 'leader' = atakuje wspólnego wroga;
    *  'wingman' = trzyma dystans i ubezpiecza lidera. Wyliczana co tick przez assignWingRoles (tylko
    *  boty-asy z wingmanRangeM>0); dla reszty stale 'none'. Serwerowe — poza snapshotem. */
@@ -631,6 +638,7 @@ export class GameRoom {
       fireSelfInflicted: false,
       overheatAccumS: 0,
       overheatFailed: false,
+      service: { servicing: false, timerS: 0 },
       wingRole: 'none',
       wingLeaderId: -1,
     };
@@ -1090,6 +1098,13 @@ export class GameRoom {
       if (player.sessionToken !== token) continue;
       const stale = player.member;
       if (stale && stale !== member) stale.close?.(); // domknij stare „zombie"-połączenie tego slotu
+      if (stale !== member) {
+        // sterowanie sprzed zerwania już nie obowiązuje: stary gaz ruszyłby samolot, który autopilot zatrzymał na
+        // lotnisku. Numeracja od zera, bo po odświeżeniu strony klient liczy inputy od nowa.
+        player.inputQueue.length = 0;
+        player.lastInput = null;
+        player.lastProcessedSeq = 0;
+      }
       player.member = member;
       player.disconnectedAtMs = null;
       if (this.hostId === null) this.hostId = player.id;
@@ -1328,6 +1343,9 @@ export class GameRoom {
     // 5b) maszyna stanów pożaru (faza 22): DoT do integralności; pożar może dobić (→ wrak)
     this.stepFireDamage(dtS);
 
+    // 5c) obsługa stojących na lotnisku, po obrażeniach tego ticku
+    this.stepAirfieldServices(dtS);
+
     // 6) rozstrzygnięcie końca meczu (po rozliczeniu trafień tego ticku) — strefa albo eliminacja
     this.checkMatchEnd();
 
@@ -1391,13 +1409,16 @@ export class GameRoom {
    * Komenda auto-stabilizacji dla samolotu bez pilota (życzenie usera: po utracie pilota maszyna ma
    * własny, możliwy do odzyskania tor lotu — nie spada w spirali). Instruktor prowadzi nos na POZIOMY
    * kierunek na wprost (rzut nosa na płaszczyznę poziomą) → wyrównuje skrzydła i lot poziomy; gaz
-   * krążenia podtrzymuje energię. Przy nosie niemal pionowym rzut się degeneruje → bierzemy poziomą
-   * prędkość, a w ostateczności kierunek startowy. Stery klawiatury zerowe, więc stepPilotedPlane
-   * wybiera ścieżkę instruktora (jak mysz). Zachowanie WYŁĄCZNIE serwerowe (klient rozłączony nie
-   * predykuje) — bez wpływu na reconciliation.
+   * krążenia podtrzymuje energię. Celownik prowadzi nos, a tor leci niżej o kąt natarcia, więc celujemy o tyle
+   * wyżej: inaczej samolot w podejściu opadałby 4–6 m/s i rozbił się przed powrotem gracza. Przy nosie niemal
+   * pionowym rzut się degeneruje → bierzemy poziomą prędkość, a w ostateczności kierunek startowy. Stery klawiatury
+   * zerowe, więc stepPilotedPlane wybiera ścieżkę instruktora (jak mysz). Podwozie zostaje, jak było, a na ziemi
+   * samolot staje na hamulcach i czeka (docs/lotnisko.md, §4.6). Zachowanie WYŁĄCZNIE serwerowe (klient rozłączony
+   * nie predykuje) — bez wpływu na reconciliation.
    */
   private autopilotCommandFor(player: ServerPlayer): PilotCommand {
     const dir = getForward(player.sim.state.orientation, scratchAutopilotDir);
+    const noseRad = Math.asin(Math.min(1, Math.max(-1, dir.y)));
     dir.y = 0;
     if (dir.lengthSq() < 1e-6) {
       const vel = player.sim.state.velocity;
@@ -1405,7 +1426,13 @@ export class GameRoom {
       if (dir.lengthSq() < 1e-6) dir.copy(player.spawnDir);
     }
     dir.normalize();
-    autopilotCommand.throttle = DISCONNECT_CRUISE_THROTTLE;
+    const { onGround, gearDown, flapIndex, velocity } = player.sim.state;
+    const pathRad = Math.atan2(velocity.y, Math.hypot(velocity.x, velocity.z));
+    const noseUpRad = Math.min(AUTOPILOT_MAX_NOSE_UP_RAD, Math.max(0, noseRad - pathRad));
+    dir.multiplyScalar(Math.cos(noseUpRad)).setY(Math.sin(noseUpRad));
+    autopilotCommand.throttle = onGround ? 0 : gearDown ? DISCONNECT_GEAR_DOWN_THROTTLE : DISCONNECT_CRUISE_THROTTLE;
+    autopilotCommand.gear = gearDown;
+    autopilotCommand.flaps = gearDown ? flapIndex : 0; // schowane w wolnym podejściu przeciągnęłyby samolot
     autopilotCommand.aimX = dir.x;
     autopilotCommand.aimY = dir.y;
     autopilotCommand.aimZ = dir.z;
@@ -1540,7 +1567,8 @@ export class GameRoom {
   }
 
   /** Żywe stany WROGÓW jako kandydaci na cel bota: FFA — każdy poza nim; drużynowy — inna drużyna
-   *  (bot nie bierze na cel sojuszników, parytet z SP enemyCandidates). */
+   *  (bot nie bierze na cel sojuszników, parytet z SP enemyCandidates). Wroga na ziemi boty zostawiają
+   *  ludziom (docs/lotnisko.md, D2). */
   private collectBotTargets(self: ServerPlayer): readonly PlaneState[] {
     this.botTargetScratch.length = 0;
     this.botTargetHealthScratch.length = 0;
@@ -1552,6 +1580,7 @@ export class GameRoom {
         this.botAllyScratch.push(p.sim.state);
         continue;
       }
+      if (p.sim.state.onGround) continue;
       this.botTargetScratch.push(p.sim.state);
       this.botTargetHealthScratch.push(p.health.hp / p.health.maxHp);
       this.botTargetPlaneScratch.push(p.plane);
@@ -1582,6 +1611,7 @@ export class GameRoom {
     for (const p of this.players.values()) {
       if (p === self || p.sim.state.life !== 'alive') continue;
       if (this.mode === 'team' && p.faction === self.faction) continue;
+      if (p.sim.state.onGround) continue;
       const img = nearestToroidalImage(p.sim.state.position, selfPos, this.wingImageScratch);
       const d = img.distanceToSquared(selfPos);
       if (d < bestSq) {
@@ -1595,7 +1625,7 @@ export class GameRoom {
   /** Wróg, z którym as właśnie walczy wg własnego wyboru celu; null przed pierwszą decyzją. */
   private engagedEnemyOf(self: ServerPlayer): ServerPlayer | null {
     const target = this.botManager.targetOf(self.id);
-    if (!target) return null;
+    if (!target || target.onGround) return null;
     for (const p of this.players.values()) if (p.sim.state === target) return p;
     return null;
   }
@@ -1697,9 +1727,10 @@ export class GameRoom {
     const wreckCanFire = state.life === 'dying' && !player.isBot;
     if (state.life !== 'alive' && !wreckCanFire) return;
     // samolot bez pilota (rozłączony) nie strzela, nawet jeśli spust był wciśnięty w chwili zerwania
+    // na ziemi broń jest zablokowana: stojącego nie atakują boty, więc on też do nich nie strzela (docs/lotnisko.md, D8)
     const triggerHeld = player.isBot
       ? this.botManager.fireOf(player.id)
-      : !this.isPilotless(player) && (player.lastInput?.fire ?? false);
+      : !this.isPilotless(player) && !state.onGround && (player.lastInput?.fire ?? false);
     // otwarcie ognia oddaje ochronę respawnu (nietykalny nie może też zadawać — faza 13)
     if (triggerHeld && player.protectionTimerS > 0) player.protectionTimerS = 0;
     const rewindTicks = this.computeRewindTicks(player);
@@ -2002,6 +2033,28 @@ export class GameRoom {
     }
   }
 
+  /** Obsługa samolotów stojących na lotnisku; boty nie lądują (docs/lotnisko.md, D1). */
+  private stepAirfieldServices(dtS: number): void {
+    for (const player of this.players.values()) {
+      if (!player.isBot && stepAirfieldService(player.service, player.sim.state, player, dtS)) this.restorePlane(player);
+    }
+  }
+
+  /** Samolot jak nowy: pełny bak i amunicja, wszystkie części sprawne, bez dawnych trafień (kredyt asyst). */
+  private restorePlane(player: ServerPlayer): void {
+    player.sim.state.fuelFrac = 1;
+    resetHealth(player.health, player.plane.hpPool);
+    resetFireControl(player.fire, player.plane.armament); // wszystkie grupy + zerowanie cooldownów
+    player.damagedBy.clear();
+    resetDamageState(player.damage, player.plane.zones);
+    player.fireStarterId = -1;
+    player.fireFromAa = false;
+    player.fireSelfInflicted = false;
+    player.overheatAccumS = 0;
+    player.overheatFailed = false;
+    player.sim.damageLevels = null;
+  }
+
   /**
    * Przegrzanie silnika (co tick po ruchu), tylko dla LUDZI — boty przegrzania nie odczuwają poważnie
    * (życzenie usera 2026-06-30: temperatura im rośnie wg fizyki, ale konsekwencji nie ma). Dwa skutki
@@ -2169,7 +2222,6 @@ export class GameRoom {
     state.angularRates.roll = 0;
     state.angularRates.yaw = 0;
     state.throttle = SPAWN_THROTTLE;
-    state.fuelFrac = 1; // nowe życie = pełny bak
     state.wepActive = false; // dopalacz wyłączony na starcie (włącza go input pilota)
     state.flapIndex = 0; // klapy schowane na starcie (wysuwa je input pilota)
     state.gearDown = false; // resetHiddenPilotState chowa też gearFrac
@@ -2190,20 +2242,11 @@ export class GameRoom {
     player.demands.rollRateRadS = 0;
     player.demands.yawRateRadS = 0;
 
-    // nowe życie: pełne HP, pełna amunicja, czysta lista napastników (kredyt asyst)
-    resetHealth(player.health, player.plane.hpPool);
-    resetFireControl(player.fire, player.plane.armament); // pełny zapas wszystkich grup + zerowanie cooldownów
-    player.damagedBy.clear();
-    // świeży płatowiec: pełna sprawność stref, brak pożaru, brak modyfikatorów (sim leci tożsamością)
-    resetDamageState(player.damage, player.plane.zones);
-    player.fireStarterId = -1;
-    player.fireFromAa = false;
-    player.fireSelfInflicted = false;
-    player.overheatAccumS = 0; // świeży silnik: licznik przegrzania od zera
-    player.overheatFailed = false;
+    this.restorePlane(player);
+    player.service.servicing = false;
+    player.service.timerS = 0;
     player.wingRole = 'none'; // koordynacja asów przydzieli rolę od nowa w assignWingRoles
     player.wingLeaderId = -1;
-    player.sim.damageLevels = null;
     // nietykalność po (re)spawnie (anty-spawn-kill); znika po czasie albo gdy gracz strzeli
     player.protectionTimerS = SPAWN_PROTECTION_S;
 
@@ -2479,7 +2522,7 @@ export class GameRoom {
         // (krok 0 step()), `p.damage` niesie bieżący onFire. Snapshot koduje aktualne poziomy bez
         // przebudowy źródeł; przy zmianie typu applyPlaneSelection przebudowuje (świeże ref damage).
         damage: { levels: p.damageLevelsBuf, fire: p.damage },
-        service: { servicing: false }, // obsługa na lotnisku dochodzi w etapie N2
+        service: p.service,
       };
     });
   }

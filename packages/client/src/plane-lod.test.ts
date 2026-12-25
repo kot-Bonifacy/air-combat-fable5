@@ -33,6 +33,23 @@ describe('buildLodPlane', () => {
     return out;
   };
 
+  it('podwozie jest schowane do setGear i nie istnieje na najdalszym LOD', () => {
+    const gearScene = new Group();
+    for (const name of ['gear', 'wells', 'stance']) {
+      const m = new Mesh(new PlaneGeometry(), new MeshStandardMaterial());
+      m.name = name;
+      gearScene.add(m);
+    }
+    const { root, setGear } = buildLodPlane(makeScene(), null, gearScene);
+    const parts = () => [...meshes(root, 'gear'), ...meshes(root, 'wells')];
+    expect(parts()).toHaveLength(4);
+    expect(parts().some((m) => m.visible)).toBe(false);
+    setGear(true);
+    expect(parts().every((m) => m.visible)).toBe(true);
+    const far = (root.children[0] as LOD).levels[2]!.object;
+    expect(far.getObjectByName('gear')).toBeUndefined();
+  });
+
   it('kręci śmigłem i zamienia łopaty w tarczę na każdym LOD', () => {
     const { root, prop } = buildLodPlane(makeScene());
     expect((root.children[0] as LOD).levels.map((l) => l.distance)).toEqual([...LOD_DISTANCES_M]);

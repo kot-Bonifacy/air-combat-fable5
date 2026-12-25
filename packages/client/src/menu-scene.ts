@@ -14,19 +14,13 @@ import {
 import { DEFAULT_PLANE_TYPE, PLANE_TYPES, type PlaneType } from '@air-combat/shared';
 import { GROUND_BOUNCE, loadGroundScene, prepareDecal } from './ground-objects';
 import { MenuCamera, type MenuView } from './menu-camera';
-import { TEXTURE_ANISOTROPY } from './plane-lod';
-import { createPlaneMesh, makeGltfLoader } from './plane-mesh';
+import { createPlaneMesh } from './plane-mesh';
 import { createSkyEnvironment } from './world';
 
 // Scena menu (docs/menu-v2.md, M5): wybrany samolot stoi na lotnisku na wysuniętym podwoziu. Wszystko, co tu dochodzi,
 // istnieje tylko w menu: `exit` zdejmuje to ze sceny, a modeli do lotu nic nie zmienia.
 
 const APRON_URL = '/models/ground/apron-v1.glb';
-const GEAR_URL: Record<PlaneType, string> = {
-  spitfire: '/models/spitfire/spitfire-gear-v1.glb',
-  bf109: '/models/bf109/bf109-gear-v1.glb',
-  zero: '/models/zero/zero-gear-v1.glb',
-};
 /** Kolejność nakładek na gruncie; lotnisko z `ground-objects.ts` ma -1. */
 const LAYER_ORDER = { apron: -0.9, apron_marks: -0.8, shadow: -0.7 };
 
@@ -90,28 +84,14 @@ async function loadApron(): Promise<Group> {
 
 async function parkPlane(type: PlaneType, apronReady: Promise<Group>): Promise<ParkedPlane> {
   const plane = createPlaneMesh(type); // śmigło stoi, dopóki nikt nie woła `update`
-  const [apron, { scene: gear }] = await Promise.all([
-    apronReady,
-    makeGltfLoader().loadAsync(GEAR_URL[type]),
-    plane.ready,
-  ]);
+  const [apron] = await Promise.all([apronReady, plane.ready]);
   if (!plane.wingTips) throw new Error('model samolotu niewczytany'); // została bryła zastępcza
   const stand = apron.getObjectByName(`${type}_stand`);
-  const stance = gear.getObjectByName('stance');
-  if (!stand || !stance) throw new Error('brak węzła stand albo stance');
-  stance.updateMatrix();
+  if (!stand || !plane.stance) throw new Error('brak węzła stand albo stance');
   new Matrix4()
-    .multiplyMatrices(stand.matrix, stance.matrix)
+    .multiplyMatrices(stand.matrix, plane.stance)
     .decompose(plane.object.position, plane.object.quaternion, plane.object.scale);
-  for (const name of ['gear', 'wells']) {
-    const part = meshOf(gear, name);
-    part.receiveShadow = true;
-    part.castShadow = name === 'gear'; // wnęka leży tuż przy poszyciu i cieniowałaby samą siebie
-    if (part.material instanceof MeshStandardMaterial)
-      for (const tex of [part.material.map, part.material.normalMap, part.material.roughnessMap])
-        if (tex) tex.anisotropy = TEXTURE_ANISOTROPY;
-    plane.object.add(part);
-  }
+  plane.setGear(true);
   plane.object.name = `menu_${type}`;
   return { object: plane.object, own: [meshOf(apron, `${type}_shadow`), meshOf(apron, `${type}_chocks`)] };
 }

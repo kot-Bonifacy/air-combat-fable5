@@ -173,7 +173,11 @@ Pozostałe poziomy bez zmian co do bitu. ⏳ user: czy Bf 109 i Zero walczą wyr
 **Lotnisko (`docs/lotnisko.md`, etapy N1–N4), N1 (fizyka i protokół, 2026-12-26, 1329 testów zielonych, BUMP protokołu v12, w grze jeszcze niewidoczne; wdrażać front+back RAZEM
 dopiero po N2):** podwozie (`physics/gear.ts`, sekcja `gear` w JSON), ruch po ziemi (`physics/ground-step.ts`, zamiast `pilotStep`, gdy `state.onGround`), decyzja o przyziemieniu
 (`world/touchdown.ts`) i obszary lotniska (`world/airfield.ts`). Prosty pilot ląduje i startuje każdym samolotem; lot ze schowanym podwoziem bez zmian co do bitu.
-Sonda: `testing/landing-probe.ts`. Klawisz G, obsługa i boty dochodzą w N2.
+Sonda: `testing/landing-probe.ts`.
+**N2 (serwer i grywalna wersja, 2026-12-26, 1359 testów zielonych, BEZ zmiany protokołu — v12; można wdrożyć front+back RAZEM):** klawisz G, 30 s bez ruchu w obszarze obsługi
+odnawia amunicję, paliwo i części (`server/airfield-service.ts`), broń na ziemi zablokowana, boty nie biorą stojącego na cel, rozłączony samolot stoi na hamulcach albo trzyma wysokość.
+Klient milczy do pierwszego snapshotu i przejmuje z niego gaz i podwozie (`adoptControls`). HUD: `client/landing-hud.ts`; podwozie pokazuje się bez animacji (`setGear`). Walki bez lądowania
+bez zmian co do bitu. ⏳ user: czy da się wylądować myszą i klawiaturą, czy 30 s nie nudzi, czy gra z botami nie jest za łatwa.
 
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),

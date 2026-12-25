@@ -1,6 +1,6 @@
 # Lotnisko: lądowanie, obsługa na ziemi i ponowny start
 
-**Status: N1 gotowe (2026-12-26, „Wynik N1” niżej), następny N2.** Realizacja w etapach **N1–N4**, jeden etap = jedna sesja od `/clear`.
+**Status: N1 i N2 gotowe (2026-12-26, „Wynik N2” niżej), następny N3, a przed nim warto zagrać.** Realizacja w etapach **N1–N4**, jeden etap = jedna sesja od `/clear`.
 Protokół rośnie do **v12**, więc wdrożenie to front i back razem. Najwcześniej można wdrażać po N2, a docelowo po N4.
 
 ---
@@ -212,6 +212,28 @@ danych z instrukcji. Limit 260 km/h jest w grze nie do użycia: z 350 km/h podwo
 - zerwanie połączenia na postoju i powrót: samolot stoi, obsługa się kończy,
 - walki botów bez lądowania identyczne co do bitu jak przed etapem,
 - pełny cykl w przeglądarce, dwie karty: druga widzi lądowanie, postój i start.
+
+#### Wynik N2 (2026-12-26)
+1359 testów zielonych, protokół dalej v12. Da się grać: **G** wysuwa podwozie, a wdrożenie wymaga frontu i backendu razem.
+
+- **Pełny cykl działa każdym samolotem**, w teście `GameRoom` i w przeglądarce na dwóch kartach. Obsługa trwała 30,0 s, a druga karta widziała lądowanie, postój i start.
+  Latał prosty pilot z N1, nie człowiek; próba w przeglądarce zaczynała się 2,2 km przed pasem.
+- **Powrót do meczu:** strona odświeżona w trakcie obsługi, samolot nie przesunął się ani o milimetr, naprawa skończyła się na czas.
+- **Boty:** 20 prób na poziom, zero rozbić i zero strzałów po przyziemieniu; stojący nie jest już na liście celów. Raz as zderzył się z lądującym, który w tej próbie był niezniszczalny.
+- **Kto zostanie na lotnisku sam przeciw botowi, przegrywa strefą po 223–238 s**, na każdym poziomie. Ukrywanie się na ziemi się nie opłaca.
+- **Walki bez lądowania identyczne co do bitu:** 8 walk botów i 9 lotów człowieka, 88 tys. ticków.
+
+**Zmiany względem projektu:**
+- Rozłączony samolot w podejściu trzyma teraz wysokość, na pełnym gazie i z podwoziem. Dawny autopilot opadał 4–6 m/s i rozbijał się w kilkanaście sekund.
+- Po powrocie klient bierze ze snapshotu także gaz, nie tylko podwozie. Domyślne 0,8 ruszyłoby stojący samolot.
+- Uszkodzony samolot nie dymi poniżej 15 m/s, bo na postoju dym zasłaniał graczowi cały widok.
+- HUD podpowiada w rozbiegu „celownik wyżej albo S”, gdy samolot mógłby już lecieć.
+
+**Do oceny w grze:**
+- **Boty nie atakują nisko.** Poniżej ok. 140 m nad gruntem włącza im się unikanie ziemi, więc końcówka podejścia i chwila po starcie są od nich wolne. D2 zakładało, że tam atakują. To dawne
+  zachowanie botów, nie skutek lądowania.
+- **Bf 109 z lekko uszkodzonym silnikiem** nie utrzyma wysokości na pełnych klapach i z podwoziem, nawet na pełnym gazie. Na klapach „bojowych” ląduje.
+- Samolot na ziemi nie rzuca cienia (tak ustalono w grafice G3), więc na postoju wygląda, jakby wisiał nad piaskiem. Do rozważenia w N3.
 
 ### N3. Obraz i dźwięk
 **Zakres:**
