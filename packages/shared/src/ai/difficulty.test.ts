@@ -40,6 +40,11 @@ function validRaw(): Record<string, unknown> {
   };
 }
 
+/** Pokrętła ataku z docs/bot-as-v2.md, A3: decyzją usera (D2) tylko as. */
+const ACE_ATTACK_KNOBS = [
+  'fullGunSolution', 'noseLeadS', 'presentTimeHits', 'attackDiveRad', 'chaseRangeM', 'slopeEscape', 'knowsAmmo', 'targetHoldS',
+] as const;
+
 describe('loadBotConfig', () => {
   it('BOT_CONFIG ładuje się i ma wszystkie poziomy', () => {
     for (const lvl of DIFFICULTY_LEVELS) {
@@ -101,6 +106,7 @@ describe('loadBotConfig', () => {
       expect(BOT_CONFIG.levels[lvl].useWep).toBe(0);
       // niższe poziomy NIE kompensują grawitacji (pociski padają pod cel na dalekim dystansie)
       expect(BOT_CONFIG.levels[lvl].leadGravityFrac).toBe(0);
+      for (const key of ACE_ATTACK_KNOBS) expect(BOT_CONFIG.levels[lvl][key]).toBe(0);
     }
     // nowy instruktor (fizyka v3, L3) tylko u trudnego i asa: słabsze poziomy nie mają strzelać celniej
     expect(BOT_CONFIG.levels.latwy.steadyAimFrac).toBe(0);
@@ -117,6 +123,7 @@ describe('loadBotConfig', () => {
     expect(as.regainTurnRad).toBeGreaterThan(0);
     expect(as.useWep).toBeGreaterThan(0);
     expect(as.rollAuthorityMinFrac).toBeGreaterThan(0);
+    for (const key of ACE_ATTACK_KNOBS) expect(as[key]).toBeGreaterThan(0);
     expect(as.leadGravityFrac).toBeGreaterThan(0); // as celuje z uwzględnieniem grawitacji
     expect(as.aimErrorRad).toBeLessThan(BOT_CONFIG.levels.trudny.aimErrorRad);
     expect(as.reactionTimeS).toBeLessThan(BOT_CONFIG.levels.trudny.reactionTimeS);

@@ -3,6 +3,7 @@ import {
   ZONE_ROLES,
   angleBetweenRad,
   getForward,
+  isCriticalDamage,
   nearestToroidalImage,
   toroidalDistanceSqM,
   type PlaneState,
@@ -111,7 +112,10 @@ export function aceDuels(a: PlaneType, b: PlaneType, seeds: readonly number[]): 
         }
         planes.forEach((p, i) => {
           const enemy = planes[1 - i];
-          if (enemy && p.state.life === 'alive' && enemy.state.life === 'alive') watches[i]?.step(p.state, enemy.state);
+          if (enemy && p.state.life === 'alive' && enemy.state.life === 'alive') {
+            // ciężko uszkodzony as ucieka celowo (D4), więc jego ogon się nie liczy
+            if (!isCriticalDamage(p.damage.levels, p.damage.fire.onFire)) watches[i]?.step(p.state, enemy.state);
+          }
           // zestrzelony przechodzi przez 'dying'; wprost do 'dead' idzie tylko rozbity o ziemię
           if (wasAlive[i] && p.state.life === 'dead') {
             if (p.damage.levels[ENGINE_ZONE] === DEAD_ZONE_LEVEL) stats.deadEngineCrashes++;

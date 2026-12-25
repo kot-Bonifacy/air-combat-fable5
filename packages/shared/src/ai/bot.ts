@@ -6,7 +6,7 @@ import { getForward, getRight, getUp } from '../math/frame';
 import { Instructor, type PilotDemands } from '../instructor/instructor';
 import { aileronStiffnessFrac } from '../physics/envelope';
 import type { PlaneState } from '../physics/state';
-import type { PlaneConfig } from '../planes/loader';
+import type { PlaneConfig, WeaponGroup } from '../planes/loader';
 import { nearestToroidalImage, toroidalDistanceSqM } from '../world/arena';
 import {
   angleBetweenRad,
@@ -16,6 +16,7 @@ import {
 } from './geometry';
 import { createLeadSolution, solveLead, type LeadSolution } from './lead';
 import { aileronsStiffened, pullOutLossM } from './pull-out';
+import { AttackAim, attackDiveLimitRad, chaseThrottle, mainGun, type GroupAmmo } from './attack';
 import { BreakTurn, headOnAim, regainSpeedAim } from './defense';
 import { effectiveTuning, type BotDifficulty, type BotTuning } from './difficulty';
 import { nextBotState, type BotPerception, type BotStateName } from './fsm';
@@ -37,6 +38,8 @@ import { assessThreat, createThreat } from './threat';
 export interface BotEnvironment {
   /** Wysokość terenu/morza pod botem [m] (liczona przez wołającego). */
   surfaceHeightM: number;
+  /** Najwyższy teren na drodze w poziomym kierunku (`dirX`, `dirZ`) [m]; as szuka nim zejścia ze zbocza. */
+  surfaceAlong?: (dirX: number, dirZ: number) => number;
 }
 
 /** Otoczenie taktyczne (poziom „as", 2026-07-12): pełne listy żywych stanów do skanu
@@ -47,6 +50,8 @@ export interface BotSituation {
   enemies: readonly PlaneState[];
   /** Żywe stany wszystkich INNYCH samolotów, TAKŻE sojuszników (separacja antykolizyjna). */
   traffic: readonly PlaneState[];
+  /** Zapas amunicji grup broni bota, w kolejności `armament.groups`; bez niego bot zakłada, że ma czym strzelać. */
+  ammo?: readonly GroupAmmo[];
 }
 
 /** Rozkaz koordynacji lider/skrzydłowy (poziom „as", 2026-07-19). Arbitraż ról robi SERWER
@@ -127,6 +132,14 @@ const ESCAPE_HEADING_FRAC = 0.4;
 /** Wróg dalej od nosa niż pierwszy kąt [rad]: as skręca na niego ostrym zakrętem, aż zejdzie poniżej drugiego. */
 const TURN_FIGHT_ENTER_RAD = 1.2;
 const TURN_FIGHT_EXIT_RAD = 1.0;
+/** Kierunki ucieczki ze zbocza, względem obecnego [rad], i koszt skrętu: tyle metrów wyższego terenu za radian. */
+const SLOPE_ESCAPE_RAD = [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8];
+const SLOPE_TURN_COST_M = 80;
+/** Pościg: as leci za celem (kąt od jego ogona) [rad]. Tylko wtedy nurkuje stromo; przy spotkaniu dwa asy ciągnęły w dół na
+ *  siebie i zderzały się. */
+const CHASE_ASPECT_RAD = Math.PI / 2;
+/** Poniżej tej części `chaseRangeM` as przestaje celować i przechodzi za ogonem celu. */
+const PASS_BEHIND_FRAC = 0.5;
 // bufory koordynacji skrzydłowego (2026-07-19): pozycja/nos lidera i punkt trzymania standoff
 const scratchLeaderPos = new Vector3();
 const scratchLeaderFwd = new Vector3();
@@ -220,6 +233,7 @@ export class Bot {
   /** Najgroźniejszy wróg z ostatniej decyzji (awarenessRangeM>0). */
   private readonly threat = createThreat();
   private readonly breakTurn: BreakTurn;
+  private readonly attackAim = new AttackAim();
   /** Trwający unik czołówki: w górę czy w dół, wybrane raz na zbliżenie (bez dygotania). */
   private headOnActive = false;
   private headOnUp = true;
@@ -256,6 +270,7 @@ export class Bot {
     this.threat.enemy = null;
     this.breakTurn.end();
     this.headOnActive = false;
+    this.attackAim.reset();
     this.burstTimerS = 0;
   }
 
@@ -309,6 +324,10 @@ export class Bot {
     const defending = this.isDefending(self, target, situation);
     if (defending) target = this.threat.enemy;
 
+    // Bez nabojów as nie ma po co siadać na ogonie: broni się, a poza tym leci do strefy (A3, T3)
+    const gun = mainGun(plane.armament, this.difficulty.knowsAmmo > 0 ? situation?.ammo : undefined);
+    if (!gun && !defending) target = null;
+
     // Koordynacja skrzydłowego (as, wingmanRangeM>0): domyślnie trzyma dystans od WSPÓLNEGO wroga
     // (standoff — nie odbiera liderowi strzału), ale gdy wróg wchodzi LIDEROWI na ogon, przełącza
     // cel na tego napastnika i atakuje go normalnie (aktywne ubezpieczanie). Podmiana `target` musi
@@ -342,19 +361,7 @@ export class Bot {
         target.velocity,
         this.geom,
       );
-      solveLead(
-        self.position,
-        self.velocity,
-        tgtPos,
-        target.velocity,
-        // wyprzedzenie liczone dla broni głównej (jedna prędkość wylotowa); rachunek pomija
-        // opór, więc reprezentatywna grupa wystarcza (faza 19)
-        primaryGroup(plane.armament).muzzleVelocityMs,
-        this.lead,
-        // kompensacja opadu grawitacyjnego (as: leadGravityFrac=1 → celuje z uwzględnieniem
-        // grawitacji; niższe poziomy 0 → pocisk pada pod cel na dalekim dystansie, jak dotąd)
-        GRAVITY_MS2 * this.difficulty.leadGravityFrac,
-      );
+      this.solveGun(self, plane, target, tgtPos, gun, dtS);
       this.perception.hasTarget = true;
       this.perception.rangeM = this.geom.rangeM;
       this.perception.attackerOffBoresightRad = this.geom.attackerOffBoresightRad;
@@ -362,6 +369,7 @@ export class Bot {
       this.perception.aspectRad = this.geom.aspectRad;
       this.perception.iasMs = self.iasMs;
     } else {
+      this.attackAim.reset(); // po przerwie stara prędkość celu dałaby fałszywe przyspieszenie
       this.perception.hasTarget = false;
     }
     // niezależne od celu — krytycznie uszkodzony bot ucieka także w patrolu (często trafiany bez
@@ -395,11 +403,15 @@ export class Bot {
             fire = false;
             break;
           }
+          const chasing = this.difficulty.chaseRangeM > 0 && this.isChasing();
           if (this.isTurningFight()) {
             this.steerBreakTurn(self, plane, target, env, dtS, aimDir);
           } else {
             this.breakTurn.end();
-            this.steerEngage(self, env, aimDir);
+            this.steerEngage(self, env, dtS, aimDir);
+            if (chasing && this.geom.closureMs > 0 && this.geom.rangeM < PASS_BEHIND_FRAC * this.difficulty.chaseRangeM) {
+              this.attackAim.passBehind(self, scratchTargetPos, aimDir);
+            }
           }
           throttle =
             this.geom.rangeM < this.tuning.minRangeM
@@ -407,9 +419,14 @@ export class Bot {
               : this.difficulty.throttle;
           throttle = this.applyManeuverThrottle(self, plane, throttle);
           throttle = this.applyOvershootThrottle(self, target, situation, throttle);
+          const { rangeM, closureMs } = this.geom;
+          // w kłębowisku nadmiar prędkości to przewaga (decyzja usera), więc tam gaz schodzi dopiero przed zderzeniem
+          if (chasing && (rangeM < this.difficulty.chaseRangeM || !this.hasOtherEnemyNear(self, target, situation))) {
+            throttle = Math.min(throttle, chaseThrottle(rangeM, closureMs, this.difficulty.chaseRangeM));
+          }
           // w czołówce as nie naciska spustu (nos i tak schodzi z celu; strzał czołowy
           // to zaproszenie do wymiany, której unik ma właśnie zapobiec)
-          fire = this.shouldFire() && !this.headOnActive;
+          fire = gun !== null && this.shouldFire() && !this.headOnActive;
           // krótkie serie na dalekim dystansie (burstFireRangeM>0): pulsuj ogień, by nie
           // wystrzelać zapasu, gdy strzał i tak mniej pewny; blisko progu ogień ciągły
           fire = this.applyBurstDiscipline(fire);
@@ -471,6 +488,27 @@ export class Bot {
     return { state: this.state, throttle, fire, wep: this.updateWep(throttle) };
   }
 
+  /** Rozwiązanie ogniowe na cel (`this.lead`). `gun` null = bez nabojów, wtedy liczy się tylko kierunek. */
+  private solveGun(
+    self: PlaneState,
+    plane: PlaneConfig,
+    target: PlaneState,
+    targetPos: Vector3,
+    gun: WeaponGroup | null,
+    dtS: number,
+  ): void {
+    // kompensacja opadu: słabsze poziomy mają 0, więc z daleka strzelają pod cel
+    const gravityMs2 = GRAVITY_MS2 * this.difficulty.leadGravityFrac;
+    const primary = primaryGroup(plane.armament);
+    if (this.difficulty.fullGunSolution > 0) {
+      this.attackAim.solve(self, target, targetPos, gun ?? primary, gravityMs2, dtS, this.lead);
+    } else {
+      solveLead(
+        self.position, self.velocity, targetPos, target.velocity, primary.muzzleVelocityMs, this.lead, gravityMs2,
+      );
+    }
+  }
+
   // --- sterowanie per stan (zapis do `aim`, świat, jednostkowy) ---
 
   private steerPatrol(self: PlaneState, aim: Vector3): void {
@@ -491,9 +529,10 @@ export class Bot {
     aim.normalize();
   }
 
-  private steerEngage(self: PlaneState, env: BotEnvironment, aim: Vector3): void {
+  private steerEngage(self: PlaneState, env: BotEnvironment, dtS: number, aim: Vector3): void {
     // wyprzedzenie (lead.aimDir fallbackuje do LOS gdy cel ucieka szybciej niż pocisk)
     aim.copy(this.lead.aimDir);
+    if (this.difficulty.noseLeadS > 0) this.attackAim.leadNose(aim, scratchSelfFwd, this.difficulty.noseLeadS, dtS);
 
     // unik czołówki (as, headOnAvoidRangeM>0): oba nosy na siebie + szybkie zbliżanie =
     // zamiast grać w cykora, celuj OBOK celu i po minięciu wracaj do pościgu. Wyższy idzie w górę,
@@ -523,6 +562,10 @@ export class Bot {
     }
     if (!this.headOnActive) return;
     headOnAim(self.position, scratchTargetPos, this.headOnUp, aim);
+  }
+
+  private isChasing(): boolean {
+    return this.geom.aspectRad < CHASE_ASPECT_RAD;
   }
 
   /** Wróg z boku i blisko: as dokręca tym samym zakrętem co w zrywie. Ciągnięcie prosto na niego prowadziło przez plecy
@@ -943,8 +986,13 @@ export class Bot {
     // frac ujemne (poniżej podłogi / poniżej grani z przodu) → wznoszenie tym
     // stromsze, im głębiej; cap blisko pionu (sin 80°) by aim pozostał sensowny
     const frac = clamp((effAglM - lo) / (hi - lo), -2, 1);
+    // w ataku as nurkuje za celem stromiej; ziemi pilnuje prognoza wyrwania w `effAglM`
+    const maxDiveRad =
+      this.state === 'engage' && this.difficulty.attackDiveRad > 0 && this.isChasing()
+        ? attackDiveLimitRad(plane, self.iasMs, this.difficulty.attackDiveRad)
+        : this.tuning.maxDiveRad;
     const minAimY = clamp(
-      Math.sin(this.tuning.groundClimbRad) * (1 - frac) - Math.sin(this.tuning.maxDiveRad) * frac,
+      Math.sin(this.tuning.groundClimbRad) * (1 - frac) - Math.sin(maxDiveRad) * frac,
       -1,
       0.985,
     );
@@ -963,7 +1011,9 @@ export class Bot {
       scratchEscape
         .set(scratchSelfFwd.x + diveSin * scratchSelfUp.x, 0, scratchSelfFwd.z + diveSin * scratchSelfUp.z);
       if (scratchEscape.lengthSq() > 1e-6) {
-        scratchHoriz.lerp(scratchEscape.normalize(), escape);
+        scratchEscape.normalize();
+        if (this.difficulty.slopeEscape > 0 && env.surfaceAlong) this.turnDownSlope(env.surfaceAlong, scratchEscape);
+        scratchHoriz.lerp(scratchEscape, escape);
         if (scratchHoriz.lengthSq() < 1e-6) scratchHoriz.copy(scratchEscape);
         scratchHoriz.normalize();
       }
@@ -971,6 +1021,23 @@ export class Bot {
     const horizLen = Math.sqrt(Math.max(0, 1 - minAimY * minAimY));
     aim.set(scratchHoriz.x * horizLen, minAimY, scratchHoriz.z * horizLen).normalize();
     return aglM < this.tuning.groundSafetyMarginM || effAglM < lo;
+  }
+
+  /** Obraca kierunek ucieczki tam, gdzie teren jest niżej: słaby albo powolny samolot nie przeskoczy zbocza samym
+   *  zadarciem nosa, tylko traci na nim prędkość. */
+  private turnDownSlope(surfaceAlong: (dirX: number, dirZ: number) => number, dir: Vector3): void {
+    const { x, z } = dir;
+    let bestCost = Infinity;
+    for (const turnRad of SLOPE_ESCAPE_RAD) {
+      const cos = Math.cos(turnRad);
+      const sin = Math.sin(turnRad);
+      const dirX = x * cos + z * sin;
+      const dirZ = z * cos - x * sin;
+      const cost = surfaceAlong(dirX, dirZ) + SLOPE_TURN_COST_M * Math.abs(turnRad);
+      if (cost >= bestCost) continue;
+      bestCost = cost;
+      dir.set(dirX, 0, dirZ);
+    }
   }
 
   /** Gaz przy ratowaniu się przed ziemią: w nurkowaniu przy sztywnych lotkach zdjęty, bo prędkość usztywnia je dalej. */

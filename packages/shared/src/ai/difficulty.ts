@@ -101,6 +101,24 @@ export interface BotDifficulty {
   /** Przy małej prędkości bot odzyskuje ją w zakręcie na wroga, najwyżej o tyle od kursu [rad]; 0 = odlatuje od wroga
    *  i pokazuje mu ogon (O4). Ciężko uszkodzony ucieka zawsze. */
   regainTurnRad: number;
+  /** Wyprzedzenie asa (A3): 1 = liczone dla najgroźniejszej broni, z oporem pocisku i zakrętem celu; 0 = dla kaemów,
+   *  bez oporu i po prostej (`solveLead`). */
+  fullGunSolution: number;
+  /** O ile sekund ruchu punktu celowania bot prowadzi przed nim nos [s]; 0 = nos zostaje za skręcającym celem (T1). */
+  noseLeadS: number;
+  /** Pociski bota sprawdzane z bieżącą pozycją celu: 1. Zero = jak dotąd z cofniętą o 250 ms, bo bot nie potwierdza ticków
+   *  i kompensacja opóźnień bierze go za gracza z najgorszym łączem. */
+  presentTimeHits: number;
+  /** Najstromsze nurkowanie za celem [rad]; 0 = wspólne `tuning.maxDiveRad` (T5). */
+  attackDiveRad: number;
+  /** Odległość, na której as kończy zbliżanie do ogona celu [m]; 0 = dochodzi na pełnym gazie aż do `minRangeM`. */
+  chaseRangeM: number;
+  /** 1 = nisko nad zboczem bot skręca tam, gdzie teren opada; 0 = tylko zadziera nos. */
+  slopeEscape: number;
+  /** 1 = bot bez nabojów nie atakuje, tylko broni się i leci do strefy (T3); 0 = nie wie, że nie ma czym strzelać. */
+  knowsAmmo: number;
+  /** Wybór celu (T4): odległość, kąt, uszkodzenia i zagrożenie, a wybrany cel trzymany tyle [s]; 0 = zawsze najbliższy. */
+  targetHoldS: number;
   /** WEP bota: >0 = dopalacz ZAWSZE przy pełnym gazie (decyzja usera 2026-07-12 — as lata
    *  na WEP bez limitu; boty są immune na obrażenia z przegrzania, decyzja 2026-06-30);
    *  0 = bot nigdy nie włącza WEP. */
@@ -223,6 +241,14 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   jinkRangeM: [0, 1500],
   reverseRangeM: [0, 1500],
   regainTurnDeg: [0, 90],
+  fullGunSolution: [0, 1],
+  noseLeadS: [0, 3],
+  presentTimeHits: [0, 1],
+  attackDiveDeg: [0, 85],
+  chaseRangeM: [0, 500],
+  slopeEscape: [0, 1],
+  knowsAmmo: [0, 1],
+  targetHoldS: [0, 20],
   useWep: [0, 1],
   rollAuthorityMinFrac: [0, 1],
   overshootGuardClosureMs: [0, 200],
@@ -343,6 +369,14 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       jinkRangeM: optNum(l, 'jinkRangeM', prefix, problems, 0),
       reverseRangeM: optNum(l, 'reverseRangeM', prefix, problems, 0),
       regainTurnRad: optNum(l, 'regainTurnDeg', prefix, problems, 0) * DEG_TO_RAD,
+      fullGunSolution: optNum(l, 'fullGunSolution', prefix, problems, 0),
+      noseLeadS: optNum(l, 'noseLeadS', prefix, problems, 0),
+      presentTimeHits: optNum(l, 'presentTimeHits', prefix, problems, 0),
+      attackDiveRad: optNum(l, 'attackDiveDeg', prefix, problems, 0) * DEG_TO_RAD,
+      chaseRangeM: optNum(l, 'chaseRangeM', prefix, problems, 0),
+      slopeEscape: optNum(l, 'slopeEscape', prefix, problems, 0),
+      knowsAmmo: optNum(l, 'knowsAmmo', prefix, problems, 0),
+      targetHoldS: optNum(l, 'targetHoldS', prefix, problems, 0),
       useWep: optNum(l, 'useWep', prefix, problems, 0),
       rollAuthorityMinFrac: optNum(l, 'rollAuthorityMinFrac', prefix, problems, 0),
       overshootGuardClosureMs: optNum(l, 'overshootGuardClosureMs', prefix, problems, 0),

@@ -279,6 +279,23 @@ describe('serwer — koordynacja skrzydłowych botów „as" (2026-07-19)', () =
     expect(room.wingLeaderOf(ace1)).toBe(ace2);
   });
 
+  it('role liczą się z celów, które asy naprawdę wybrały, a nie z najbliższych wrogów', () => {
+    const { room, ace1, ace2, enemy, host } = wingRoom();
+    // za plecami asa nr 1 jest bliższy wróg, ale oba asy mają przed nosem tego samego dalszego
+    const hold = (): void => {
+      repose(room, enemy, [0, 5000, 900]);
+      repose(room, ace1, [0, 5000, 300]);
+      repose(room, ace2, [0, 5000, 100]);
+      repose(room, host, [0, 5000, -150], true);
+    };
+    for (let i = 0; i < 12; i++) {
+      hold();
+      room.step(FIXED_DT_S);
+    }
+    expect(room.wingRoleOf(ace1)).toBe('leader'); // wg najbliższego wroga (host) liderem byłby as nr 2
+    expect(room.wingRoleOf(ace2)).toBe('wingman');
+  });
+
   it('FFA: asy NIE koordynują się (są rywalami, nie sojusznikami)', () => {
     const room = new GameRoom('FFA0');
     const host = addHuman(room, 'host');

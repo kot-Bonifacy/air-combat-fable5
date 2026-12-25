@@ -26,6 +26,8 @@ export interface GunneryStats {
   kills: number;
   /** Łączny czas, w którym cel żył [s]. */
   exposureS: number;
+  /** Czas każdego zestrzelenia od początku starcia [s]. */
+  killTimesS: number[];
 }
 
 /** Trafienia na minutę życia celu: miara zagrożenia, jakie bot stwarza graczowi. */
@@ -33,7 +35,7 @@ export function hitsPerMinute(s: GunneryStats): number {
   return (60 * s.hits) / s.exposureS;
 }
 
-const MAX_TICKS = Math.round(40 / FIXED_DT_S);
+const TIME_LIMIT_S = 40;
 const TARGET_SPEED_MS = 110;
 export const START_ALTITUDE_M = 3000;
 /** Nurkujący cel wyrównuje na tej wysokości, żeby starcia nie kończyła ziemia. */
@@ -105,12 +107,15 @@ export function gunneryProbe(
   shooterType: PlaneType,
   maneuver: TargetManeuver,
   seeds: readonly number[],
+  timeLimitS = TIME_LIMIT_S,
 ): GunneryStats {
-  const stats: GunneryStats = { engagements: 0, shots: 0, hits: 0, kills: 0, exposureS: 0 };
+  const stats: GunneryStats = { engagements: 0, shots: 0, hits: 0, kills: 0, exposureS: 0, killTimesS: [] };
+  const maxTicks = Math.round(timeLimitS / FIXED_DT_S);
   for (const seed of seeds) {
     const rng = createRng(seed * 7919);
     const room = new GameRoom('CEL', 1);
     let shooterId = -1;
+    let ticks = 0;
     const member: RoomMember = {
       sendControl() {},
       sendSnapshotBytes(bytes) {
@@ -121,6 +126,7 @@ export function gunneryProbe(
           else if (ev.kind === 'muzzle' && ev.ownerId === shooterId) stats.shots += ev.groupShots[0] + ev.groupShots[1];
           else if (ev.kind === 'kill' && ev.killerId === shooterId) {
             stats.kills++;
+            stats.killTimesS.push(ticks * FIXED_DT_S);
             stats.hits++; // trafienie dobijające przychodzi jako 'kill', nie jako 'hit'
           }
         }
@@ -155,8 +161,7 @@ export function gunneryProbe(
       5000 - 350 - rng() * 350,
       TARGET_SPEED_MS + 10,
     );
-    let ticks = 0;
-    while (ticks < MAX_TICKS && target.life === 'alive' && room.state === 'playing') {
+    while (ticks < maxTicks && target.life === 'alive' && room.state === 'playing') {
       steerTarget(target, maneuver, ticks * FIXED_DT_S, input);
       input.sequence++;
       room.applyInput(targetId, input);

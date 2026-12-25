@@ -161,6 +161,10 @@ Pozostałe poziomy bez zmian co do bitu. ⏳ user: czy reakcja na wejście na og
 w górę i trzyma prędkość zakrętu zamiast spirali w dół (`BreakTurn` w `ai/defense.ts`); as zmienia płaszczyznę pod ostrzałem i odzyskuje prędkość, skręcając na wroga.
 Z trudnym na ogonie ginie 0–3 razy na 30 przeciw każdemu samolotowi (było 1–13), a Spitfire'owi sam wychodzi na ogon w 18–26 próbach. Pojedynki asów prawie zawsze
 kończą się remisem (437 z 480). ⏳ user: czy trzeba się napracować, żeby go trafić, i czy po obronie wraca do walki.
+**A3 (atak na cel, który się broni, 2026-12-25, 1238 testów zielonych, BEZ protokołu — v11, deploy samego backendu razem z A1 i A2):** as trafia cele w wirażu,
+nożycach, beczce i ostrym wirażu w 17–20 próbach na 20 (było 0–17): wyprzedzenie dla działka z oporem i zakrętem celu, nos prowadzony przed celem, strome nurkowanie, wyrównanie
+prędkości za ogonem, amunicja i wybór celu (`ai/attack.ts`). **Serwer rozliczał trafienia botów z pozycji celu sprzed 250 ms** (bot nie potwierdza ticków, więc dostawał największe cofnięcie
+lag-comp); naprawione tylko dla asa (`presentTimeHits`). Pozostałe poziomy bez zmian co do bitu. ⏳ user: czy asa da się pokonać i czy naprawić trafienia także słabszym botom.
 
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),

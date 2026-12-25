@@ -425,6 +425,8 @@ export class GameRoom {
   private readonly botManager = new BotManager();
   /** Scratch listy celów bota (żywe stany innych uczestników) — zero alokacji per decyzja. */
   private readonly botTargetScratch: PlaneState[] = [];
+  /** Część wytrzymałości kolejnych wrogów z `botTargetScratch`. */
+  private readonly botTargetHealthScratch: number[] = [];
   /** Ruch dla separacji asa: wszyscy INNI żywi, TAKŻE sojusznicy (osobny bufor, bo
    *  botTargetScratch filtruje frakcję). */
   private readonly botTrafficScratch: PlaneState[] = [];
@@ -1496,6 +1498,7 @@ export class GameRoom {
           critical,
           this.collectBotTraffic(player),
           this.wingOrdersFor(player),
+          { ammo: player.fire.groups, enemyHealthFracs: this.botTargetHealthScratch },
         );
       }
       const control = this.botManager.controlOf(player.id);
@@ -1532,10 +1535,12 @@ export class GameRoom {
    *  (bot nie bierze na cel sojuszników, parytet z SP enemyCandidates). */
   private collectBotTargets(self: ServerPlayer): readonly PlaneState[] {
     this.botTargetScratch.length = 0;
+    this.botTargetHealthScratch.length = 0;
     for (const p of this.players.values()) {
       if (p === self || p.sim.state.life !== 'alive') continue;
       if (this.mode === 'team' && p.faction === self.faction) continue;
       this.botTargetScratch.push(p.sim.state);
+      this.botTargetHealthScratch.push(p.health.hp / p.health.maxHp);
     }
     return this.botTargetScratch;
   }
@@ -1552,7 +1557,7 @@ export class GameRoom {
   }
 
   /**
-   * Najbliższy żywy WRÓG danego bota — TA SAMA selekcja co think (wg frakcji w trybie drużynowym,
+   * Najbliższy żywy WRÓG danego bota, zanim as wybierze cel sam (wg frakcji w trybie drużynowym,
    * w FFA każdy inny; torus, w zasięgu spotting). Zwraca ServerPlayer (nie surowy stan), bo arbitraż
    * ról potrzebuje id i amunicji, których `PlaneState` nie niesie.
    */
@@ -1573,9 +1578,17 @@ export class GameRoom {
     return best;
   }
 
+  /** Wróg, z którym as właśnie walczy wg własnego wyboru celu; null przed pierwszą decyzją. */
+  private engagedEnemyOf(self: ServerPlayer): ServerPlayer | null {
+    const target = this.botManager.targetOf(self.id);
+    if (!target) return null;
+    for (const p of this.players.values()) if (p.sim.state === target) return p;
+    return null;
+  }
+
   /**
    * Arbitraż ról lider/skrzydłowy dla botów-asów (koordynacja 2026-07-19; wołany raz na tick PRZED
-   * ruchem). Grupuje SOJUSZNICZE asy (ta sama frakcja) mające tego samego najbliższego wroga; w
+   * ruchem). Grupuje SOJUSZNICZE asy (ta sama frakcja) mające ten sam cel; w
    * grupie ≥2 jeden jest liderem (atakuje), reszta skrzydłowymi (trzymają dystans + ubezpieczają).
    * Lider = najbliższy wrogowi as Z AMUNICJĄ, z histerezą: obecny lider trzyma rolę, dopóki ma
    * amunicję i jest ≤ WING_LEADER_HANDOFF_RANGE_M od wroga — dzięki temu skrzydłowy przejmuje atak
@@ -1588,7 +1601,7 @@ export class GameRoom {
     for (const p of this.players.values()) {
       if (!p.isBot || p.sim.state.life !== 'alive') continue;
       if (BOT_CONFIG.levels[p.botDifficulty].wingmanRangeM <= 0) continue;
-      const enemy = this.nearestEnemyOf(p);
+      const enemy = this.engagedEnemyOf(p) ?? this.nearestEnemyOf(p);
       if (!enemy) {
         p.wingRole = 'none';
         p.wingLeaderId = -1;
@@ -1703,6 +1716,9 @@ export class GameRoom {
    * stronę (serwer→klient→serwer), mierzony echem ticku bez synchronizacji zegarów (faza 11).
    */
   private computeRewindTicks(player: ServerPlayer): number {
+    // bot widzi bieżący stan świata, więc nie ma czego cofać. Słabsze boty zostają przy dawnym błędzie: nie potwierdzają
+    // ticków, więc dostają największe cofnięcie i nie trafiają skręcających celów (docs/bot-as-v2.md, A3 i D2)
+    if (player.isBot && BOT_CONFIG.levels[player.botDifficulty].presentTimeHits > 0) return 0;
     const sinceAck = (this.tick - player.lastAckServerTick) >>> 0;
     const rewind = sinceAck + INTERP_DELAY_TICKS;
     return rewind > MAX_REWIND_TICKS ? MAX_REWIND_TICKS : rewind;

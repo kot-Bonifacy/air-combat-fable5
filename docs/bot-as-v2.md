@@ -1,6 +1,6 @@
 # Bot „as” v2: obrona, atak i walka manewrowa
 
-**Status: A1 ✅, A2 ✅ (2026-12-25), następny A3.** Realizacja w etapach **A1–A4**, jeden etap = jedna sesja od `/clear`.
+**Status: A1 ✅, A2 ✅, A3 ✅ (2026-12-25), następny A4.** Realizacja w etapach **A1–A4**, jeden etap = jedna sesja od `/clear`.
 Zmiany dotyczą tylko poziomu „as”. Bez zmiany protokołu (zostaje v11) i bez zmian w kliencie: **deploy samego backendu**.
 
 ---
@@ -275,6 +275,62 @@ Nie sprawdzono w przeglądarce ani z człowiekiem.
 
 Trafienia w cel lecący prosto nie spadają o więcej niż 10 %. Kryteria A1 i A2 nadal spełnione.
 
+#### Wynik A3 (2026-12-25)
+
+1238 testów zielonych, bez zmiany protokołu (v11), **deploy samego backendu, razem z A1 i A2**.
+
+Zestrzelenia na 20 prób (Spitfire jako cel, 40 s, ostry wiraż 60 s), po A2 → po A3. W nawiasie kryterium:
+
+| Cel | Spitfire | Bf 109 | Zero |
+|---|---|---|---|
+| prosto | 20 → 20 | 20 → 20 | 20 → 20 |
+| wiraż | 5 → **20** (15) | 17 → **20** (15) | 2 → **20** (8) |
+| nożyce | 1 → **20** (15) | 8 → **20** (10) | 5 → **20** (10) |
+| beczka | 14 → **20** (15) | 12 → **19** (12) | 9 → **19** (10) |
+| ostry wiraż | 0 → **19** (8) | 2 → **19** (8) | 0 → **17** (8) |
+| nurkowanie | 11 → 19, mediana **7 s** (20 s) | 14 → 15, mediana **6 s** (20 s) | 1 → 13 |
+
+Na ziarnach 21–40 wynik był taki sam z dokładnością do 4 prób.
+
+| Pozostałe warunki | Wynik |
+|---|---|
+| Trudny za ogonem (A2, najwyżej 3 na 30) | 0–3 w każdej parze; ze Spitfire'em na ogonie as sam wychodzi na ogon w 18 / 24 / 26 próbach |
+| Rozbicia sprawnych asów, pojedynki, ziarna 1–80 | 0 na 480 walk (2 upadki z przestrzelonym silnikiem) |
+| Zderzenia przy pierwszym spotkaniu | 0 na 480 |
+| Tyłem do wroga przy małej prędkości, ≤ 5 % | najwyżej 3,1 % (po A2 4,9 %) |
+| Krok pokoju z 7 asami | 16,0 µs, było 15,2 µs (+5 %) |
+| Łatwy, normalny, trudny | tory lotu identyczne co do bitu (96 walk) |
+
+**Najważniejsze odkrycie: serwer źle rozliczał trafienia botów.** Kompensacja opóźnień cofa cel do chwili, którą strzelec widział na ekranie, i liczy ją z potwierdzeń
+ticków. Bot ich nie wysyła, więc dostawał największe cofnięcie: pocisk trafiał tam, gdzie cel był 250 ms wcześniej, czyli ok. 27 m za nim. Dlatego żaden bot
+nie trafiał skręcających celów, choć celował dobrze. As jest już rozliczany z bieżącej pozycji (`presentTimeHits`).
+**Pozostałe poziomy mają ten błąd nadal** (D2). Po naprawieniu byłyby wyraźnie groźniejsze. ⏳ Decyzja usera.
+
+**Co jeszcze zrobiono** (`attack.ts`):
+- **Wyprzedzenie** liczone dla działka zamiast kaemów, z oporem pocisku i zakrętem celu. To odpowiedź na pytanie, czemu Zero nie trafiało w zwykłym wirażu:
+  jego 20 mm leci wolniej niż kaemy, pod które as celował.
+- **Nos przed celem** o 0,7 s ruchu punktu celowania (`noseLeadS`), tyle samo dla każdego samolotu, a do tego powolne dociąganie ostatnich stopni.
+  Bez niego w nurkowaniu nos wisiał 1–2° nad celem: 432 strzały i zero trafień.
+- **Ostry wiraż (T2)** rozwiązały te same zmiany. Yo-yo ani przerywanie walki po 15 s nie były potrzebne.
+- **Nurkowanie** do 60° (`attackDiveDeg`), ale tylko za celem i coraz płycej od 87 % Vne. Bez pierwszego warunku asy zderzały się przy spotkaniu.
+- **Dochodzenie do ogona** (`chaseRangeM`): as wyrównuje prędkość 120 m za celem, a poniżej 60 m przechodzi za jego ogonem. Celny as bez tego taranował przeciwnika
+  (21 zderzeń na 160 walk). W większej walce gaz schodzi dopiero poniżej 120 m, zgodnie z wcześniejszą decyzją usera.
+- **Amunicja** (`knowsAmmo`): bez nabojów as nie atakuje, broni się i leci do strefy.
+- **Wybór celu** (`targetHoldS`): odległość, kąt, uszkodzenia i to, czy wróg w niego celuje; trzyma go co najmniej 2 s. Role lider–skrzydłowy liczą się z tego samego wyboru.
+- **Zbocza** (`slopeEscape`, spoza planu): nisko nad stokiem as skręca tam, gdzie teren opada. Wcześniej tylko zadzierał nos i wytracał prędkość.
+
+**Zmiana miary:** ciężko uszkodzony as ucieka celowo (D4), więc jego czas nie wchodzi już do „pokazywania ogona”. Po poprawce zboczy limit jest spełniony z zapasem.
+
+**Co warto wiedzieć:**
+- **As jest teraz naprawdę groźny.** Cel w zwykłym wirażu ginie zwykle po 5–7 s. Jeśli to za dużo dla człowieka, podnieść `aimErrorDeg` albo `reactionTimeS`.
+- **As za ogonem asa** (30 prób) strąca go 6–21 razy ze Spitfire'a i Bf 109 i 3–11 razy z Zero. Obrona z A2 nie zatrzymuje więc tak dobrego strzelca, ale walki się rozstrzygają.
+- **Remisów jest mniej,** na 160 walk: Spitfire–Bf 109 126 → 87, Bf 109–Zero 151 → 77, Spitfire–Zero 160 → 44. Balans jest za to jednostronny: Zero nie przegrało żadnej
+  z rozstrzygniętych walk (83 : 0 i 116 : 0), a Spitfire wygrywa z Bf 109 60 : 11. To zadanie A4.
+- W walkach sześciu asów ginie 100 samolotów na 240 (FFA) i 83 (drużynowo); po A2 43 i 18.
+- **W tych walkach asy nadal czasem rozbijają się o górę:** 6 na 240, zawsze Bf 109, prawie zawsze z uszkodzonym silnikiem (po A2: 3 na 240). Testy pojedynków tego nie widzą. Do A4.
+
+Nie sprawdzono w przeglądarce ani z człowiekiem.
+
 ### A4. Styl walki, balans i domknięcie (T6)
 **Zakres:**
 - Styl w JSON samolotu (jedna liczba: jak chętnie wchodzi w walkę kołową). Decyduje różnica między asem a celem, więc Bf 109 inaczej walczy z Zero
@@ -282,6 +338,8 @@ Trafienia w cel lecący prosto nie spadają o więcej niż 10 %. Kryteria A1 i A
 - Samolot gorszy w zakręcie: atak z prędkością, przejście obok, odejście w górę lub na dystans, nawrót. Lepszy w zakręcie: wciąganie w wiraż.
 - Sprawdzić skrzydłowych w trybie drużynowym: czy nowa obrona nie wyciąga lidera z walki i czy ktoś broni także skrzydłowego (dziś chroniony jest tylko lider).
 - Balans na 40 walkach każdej pary, raport przed/po.
+- Rozbicia Bf 109 o górę w walkach sześciu asów (6 na 240 po A3). Jedna znana droga: w patrolu as wspina się do punktu nad strefą pod kątem ok. 40°
+  i traci prędkość. Samo ograniczenie wznoszenia przy omijaniu ziemi pogorszyło wynik (13 na 240).
 
 **Kryteria:**
 - najwyżej 10 z 40 walk bez rozstrzygnięcia w 200 s (dziś 8–20) i najwyżej 2 zderzenia,
