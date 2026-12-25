@@ -15,9 +15,7 @@ import argparse
 import json
 import math
 import os
-import subprocess
 import sys
-import tempfile
 
 import bmesh
 import bpy
@@ -27,7 +25,7 @@ from mathutils import Matrix, Vector, noise
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import groundkit as gk  # noqa: E402
 from groundkit import Shape, material  # noqa: E402
-from planekit import decimate, smooth, smoothstep, srgb, to_srgb  # noqa: E402
+from planekit import decimate, smooth, smoothstep, srgb  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 OUT = os.path.join(ROOT, "assets", "models", "ground")
@@ -46,23 +44,9 @@ rng = np.random.default_rng(21)
 
 # --- teren gry ---------------------------------------------------------------------------------------
 
-work = tempfile.mkdtemp(prefix="ground-")
-subprocess.run(["node", "--import", "tsx", os.path.join("tools", "export-island.ts"), work], cwd=ROOT, check=True)
-with open(os.path.join(work, "island.json"), encoding="utf8") as f:
-    meta = json.load(f)
-N, STEP = meta["n"], meta["spacingM"]
-HALF = (N - 1) * STEP / 2
-nodes = np.fromfile(os.path.join(work, "heights.f32"), np.float32).reshape(N, N).astype(float)  # [z, x]
-SUN = Vector((meta["sunDir"][0], -meta["sunDir"][2], meta["sunDir"][1]))
-
-
-def drawn(x, z):
-    """Wysokość rysowanych trójkątów (`drawnTerrainHeightM` w kliencie)."""
-    gx, gz = (x + HALF) / STEP, (z + HALF) / STEP
-    ix, iz = int(gx), int(gz)
-    fx, fz = gx - ix, gz - iz
-    a, b, c, d = nodes[iz, ix], nodes[iz, ix + 1], nodes[iz + 1, ix], nodes[iz + 1, ix + 1]
-    return a + fx * (b - a) + fz * (c - a) if fx + fz <= 1 else d + (1 - fx) * (c - d) + (1 - fz) * (b - d)
+terrain = gk.Terrain(ROOT)
+drawn = terrain.drawn
+N, STEP, HALF, nodes = terrain.n, terrain.step, terrain.half, terrain.nodes
 
 
 # --- materiały ---------------------------------------------------------------------------------------
@@ -714,120 +698,14 @@ for name, x, z, heading, spread, count in (
 # --- nakładki na grunt: pas startowy, ścieżki, cienie --------------------------------------------------
 
 
-def patch(site, name, rect, uv_rect, steps=(), deck=None):
-    """Kawałek rysowanego terenu przycięty do prostokąta w układzie miejsca; `deck` = (prostokąt, wysokość) nabrzeża."""
-    x0, y0, x1, y1 = rect
-    inv = site.frame.inverted()
-    bm = bmesh.new()
-    pts = [site.world(x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
-    lo = [int((min(p[i] for p in pts) + HALF) / STEP) for i in (0, 1)]
-    hi = [int((max(p[i] for p in pts) + HALF) / STEP) + 1 for i in (0, 1)]
-    vert = {}
-    for iz in range(lo[1], hi[1] + 1):
-        for ix in range(lo[0], hi[0] + 1):
-            vert[ix, iz] = bm.verts.new(inv @ Vector((ix * STEP - HALF, -(iz * STEP - HALF), nodes[iz, ix])))
-    for iz in range(lo[1], hi[1]):
-        for ix in range(lo[0], hi[0]):
-            a, b, c, d = vert[ix, iz], vert[ix + 1, iz], vert[ix, iz + 1], vert[ix + 1, iz + 1]
-            bm.faces.new((a, c, b))
-            bm.faces.new((b, c, d))
-
-    def clip(co, no):
-        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no, clear_outer=True)
-
-    for co, no in (((x0, 0, 0), (-1, 0, 0)), ((x1, 0, 0), (1, 0, 0)), ((0, y0, 0), (0, -1, 0)), ((0, y1, 0), (0, 1, 0))):
-        clip(co, no)
-    if deck:  # grunt widać tylko ponad nabrzeżem i wodą
-        clip((0, 0, deck[1]), (0, 0, -1))
-        bx0, by0, bx1, by1 = deck[0]
-        bm.faces.new([bm.verts.new((x, y, deck[1] + 0.01)) for x, y in ((bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1))])
-    me = bpy.data.meshes.new(name)
-    bm.to_mesh(me)
-    bm.free()
-    o = bpy.data.objects.new(name, me)
-    bpy.context.scene.collection.objects.link(o)
-    uv = me.uv_layers.new(name="atlas")
-    (u0, v0), (u1, v1) = uv_rect
-    for l in me.loops:
-        p = me.vertices[l.vertex_index].co
-        uv.data[l.index].uv = (u0 + (p.x - x0) / (x1 - x0) * (u1 - u0), v0 + (p.y - y0) / (y1 - y0) * (v1 - v0))
-    smooth(o, 180)
-    return o
+def patch(site, name, rect, uv_rect, deck=None):
+    return gk.patch(terrain, site.frame, name, rect, uv_rect, deck)
 
 
 def shadows(site, receiver, rect, px):
-    """Ile słońca i nieba dociera do gruntu przy obiektach (1 = tyle, ile bez nich); rzut z góry."""
-    sc = bpy.context.scene
-    cam = bpy.data.objects.new("rzut", bpy.data.cameras.new("rzut"))
-    sun = bpy.data.objects.new("rzut_slonce", bpy.data.lights.new("rzut_slonce", "SUN"))
-    white = bpy.data.materials.new("rzut")
-    white.use_nodes = True
-    white.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (1, 1, 1, 1)
-    receiver.data.materials.append(white)
-    x0, y0, x1, y1 = rect
-    cam.data.type = "ORTHO"
-    cam.data.ortho_scale = max(x1 - x0, y1 - y0)
-    cam.data.clip_end = 500
-    cam.location = ((x0 + x1) / 2, (y0 + y1) / 2, 200)
-    local = site.frame.to_3x3().inverted() @ SUN
-    sun.rotation_euler = local.to_track_quat("Z", "Y").to_euler()
-    sun.data.angle = 0.02
-    for o in (cam, sun):
-        sc.collection.objects.link(o)
-    sky = bpy.data.worlds.new("rzut")
-    sky.use_nodes = True
-    sc.world, sc.camera = sky, cam
-    sc.cycles.max_bounces = 0
-    sc.cycles.use_denoising = True
-    sc.view_settings.view_transform = "Raw"
-    sc.render.resolution_x, sc.render.resolution_y = px
-    sc.render.image_settings.file_format = "OPEN_EXR"
-    hidden = [o for o in sc.objects if o.type == "MESH" and o not in site.objs and o is not receiver]
-    for o in hidden:
-        o.hide_render = True
-    layers = {}
-    for kind, sun_w, sky_w, samples in (("sun", math.pi, 0, 64), ("sky", 0, 1, 64)):
-        for with_objs in (True, False):
-            for o in site.objs:
-                o.visible_camera = False
-                o.hide_render = not with_objs
-            sun.data.energy = sun_w
-            sky.node_tree.nodes["Background"].inputs[1].default_value = sky_w
-            sky.node_tree.nodes["Background"].inputs[0].default_value = (1, 1, 1, 1)
-            sc.cycles.samples = samples
-            sc.render.filepath = os.path.join(work, "rzut.exr")
-            bpy.ops.render.render(write_still=True)
-            img = bpy.data.images.load(sc.render.filepath)
-            a = np.empty(px[0] * px[1] * 4, np.float32)
-            img.pixels.foreach_get(a)
-            bpy.data.images.remove(img)
-            layers[kind, with_objs] = a.reshape(px[1], px[0], 4)[..., 0]
-    for o in site.objs:
-        o.visible_camera = True
-        o.hide_render = False
-    for o in hidden:
-        o.hide_render = False
-    for o in (cam, sun):
-        bpy.data.objects.remove(o)
-    ratio = lambda k: np.clip(layers[k, True] / np.maximum(layers[k, False], 0.02), 0, 1)
-    return np.where(layers["sun", False] > 0.02, ratio("sun"), 1), np.where(layers["sky", False] > 0.02, ratio("sky"), 1)
-
-
-def compose(paint, cover, sun, sky):
-    """Warstwa farby o kryciu `cover`, a na niej cień jako czerń: tyle, ile światła zabierają obiekty."""
-    light = (0.7 * sky + 1.8 * 0.42 * sun) / (0.7 + 1.8 * 0.42)  # udział nieba i słońca na płaskim gruncie
-    dark = np.clip(1 - light ** 0.75, 0, 0.8)
-    alpha = 1 - (1 - cover) * (1 - dark)
-    rgb = paint * (cover * (1 - dark) / np.maximum(alpha, 1e-3))[..., None]
-    return np.concatenate([to_srgb(rgb), alpha[..., None]], -1).astype(np.float32)
-
-
-def fade_edges(a, m):
-    """Krycie do zera przy brzegu nakładki, żeby filtrowanie nie pokazało prostej krawędzi."""
-    h, w = a.shape[:2]
-    y, x = np.minimum(np.arange(h), np.arange(h)[::-1]), np.minimum(np.arange(w), np.arange(w)[::-1])
-    a[..., 3] *= np.clip((y - 1) / m, 0, 1)[:, None] * np.clip((x - 1) / m, 0, 1)[None, :]
-    return a
+    """Ile słońca i nieba dociera do gruntu przy obiektach (1 = tyle, ile bez nich)."""
+    lit, bare = (gk.light_map(terrain, site.frame, objs, receiver, rect, px) for objs in (site.objs, []))
+    return gk.light_ratio(lit, bare)
 
 
 # atlas nakładek 4096 × 1024: u góry lotnisko, na dole port i latarnia
@@ -844,34 +722,8 @@ port_decal = patch(port, "harbor_decal", PORT_RECT, uv(0, 0, PORT_PX), deck=((-4
 cape_decal = patch(cape, "lighthouse_decal", CAPE_RECT, uv(760, 0, CAPE_PX))
 
 
-def grid(rect, px):
-    x = np.linspace(rect[0], rect[2], px[0], endpoint=False) + (rect[2] - rect[0]) / px[0] / 2
-    y = np.linspace(rect[1], rect[3], px[1], endpoint=False) + (rect[3] - rect[1]) / px[1] / 2
-    return np.meshgrid(x, y)
-
-
-def road(X, Y, points, width, rough, soft=1.2):
-    """Krycie ścieżki wzdłuż łamanej, z postrzępionym brzegiem."""
-    best = np.full(X.shape, 1e9)
-    for (ax, ay), (bx, by) in zip(points, points[1:]):
-        dx, dy = bx - ax, by - ay
-        t = np.clip(((X - ax) * dx + (Y - ay) * dy) / (dx * dx + dy * dy), 0, 1)
-        best = np.minimum(best, np.hypot(X - ax - t * dx, Y - ay - t * dy))
-    return 1 - smoothstep(width - soft, width + soft, best + (rough - 0.5) * 3)
-
-
-def ruts(X, Y, points, spacing):
-    """Dwie koleiny wzdłuż łamanej."""
-    best = np.full(X.shape, 1e9)
-    for (ax, ay), (bx, by) in zip(points, points[1:]):
-        dx, dy = bx - ax, by - ay
-        t = np.clip(((X - ax) * dx + (Y - ay) * dy) / (dx * dx + dy * dy), 0, 1)
-        best = np.minimum(best, np.hypot(X - ax - t * dx, Y - ay - t * dy))
-    return np.exp(-(((best - spacing) / 0.45) ** 2))
-
-
 # lotnisko: ubity pas z koleinami, drogi kołowania i plac przed hangarami
-X, Y = grid(FIELD_RECT, FIELD_PX)
+X, Y = gk.grid(FIELD_RECT, FIELD_PX)
 rough, fine = gk.value_noise(X.shape, 26, rng), gk.value_noise(X.shape, 5, rng, 3)
 wide = gk.value_noise(X.shape, 170, rng)
 edge = lambda d, soft: smoothstep(-soft, soft, d + (rough - 0.5) * 6)
@@ -880,9 +732,9 @@ TAXI = [
     [(-530, 0), (-505, -30), (-460, -38), (-190, -38), (-150, -38), (-100, -44), (-46, -52), (6, -44), (60, -44), (128, -38), (172, -38), (460, -38), (505, -30), (530, 0)],
     [(-190, -38), (-190, -60)], [(-150, -38), (-150, -60)], [(128, -38), (128, -60)], [(172, -38), (172, -60)], [(-46, -52), (-46, -4)],
 ]
-taxi = np.maximum.reduce([road(X, Y, t, 5.5, rough) for t in TAXI])
+taxi = np.maximum.reduce([gk.road(X, Y, t, 5.5, rough) for t in TAXI])
 apron = np.minimum(edge(15 - np.abs(Y + 64), 2), edge(34 - np.abs(X + 46), 3))
-trail = np.maximum.reduce([road(X, Y, t, 1.9, rough, 0.8) for t in ([(-100, -46), (-98, -68)], [(20, -46), (26, -68), (60, -68), (64, -82)], [(4, -50), (4, -80)], [(26, -68), (26, -100), (60, -98)])])
+trail = np.maximum.reduce([gk.road(X, Y, t, 1.9, rough, 0.8) for t in ([(-100, -46), (-98, -68)], [(20, -46), (26, -68), (60, -68), (64, -82)], [(4, -50), (4, -80)], [(26, -68), (26, -100), (60, -98)])])
 worn = np.maximum.reduce([strip * 0.92, taxi * 0.85, apron * 0.8, trail * 0.62])
 cover = worn * (0.74 + 0.3 * rough)
 light_soil, dark_soil = np.array(srgb(178, 156, 118)), np.array(srgb(124, 104, 74))
@@ -895,7 +747,7 @@ for _ in range(44):  # ślady startów i lądowań: długie, prawie równoległe
     for w in (-0.95, 0.95):
         tracks = np.maximum(tracks, 0.65 * on * np.exp(-(((Y - line - w) / 0.32) ** 2)))
 for t in TAXI:
-    tracks = np.maximum(tracks, 0.55 * ruts(X, Y, t, 1.1) * (0.5 + rough))
+    tracks = np.maximum(tracks, 0.55 * gk.ruts(X, Y, t, 1.1) * (0.5 + rough))
 oil = np.zeros(X.shape)
 for x, y in ((-58, -70), (-34, -70), (-190, -52), (-150, -52), (172, -52), (-100, -58), (-40, -60), (-20, -62)):
     oil = np.maximum(oil, 0.6 * np.exp(-(((X - x) / 2.6) ** 2 + ((Y - y) / 2.0) ** 2)) * (0.6 + rough))
@@ -907,13 +759,13 @@ for x in (-RUNWAY[0] + 20, RUNWAY[0] - 20):
         cross = np.maximum(cross, (np.abs(X - x) < 6) * (np.abs(Y - y) < 1.1) * (0.6 + 0.4 * fine))
 paint = paint * (1 - cross[..., None]) + np.array(srgb(222, 216, 198)) * cross[..., None]
 sun, sky = shadows(field, field_decal, FIELD_RECT, FIELD_PX)
-decal[DH - FIELD_PX[1] :, :] = fade_edges(compose(paint, np.clip(cover, 0, 1), sun, sky), 6)
+decal[DH - FIELD_PX[1] :, :] = gk.fade_edges(gk.compose(paint, np.clip(cover, 0, 1), sun, sky), 6)
 
 # port: ścieżka między domami na stoku, cienie na nabrzeżu i zboczu
-X, Y = grid(PORT_RECT, PORT_PX)
+X, Y = gk.grid(PORT_RECT, PORT_PX)
 rough = gk.value_noise(X.shape, 30, rng)
 PATHS = [[(-34, -8), (-29, -14), (-8, -15), (4, -14), (22, -15), (40, -15), (56, -16)], [(4, -14), (5, -24), (2, -38), (12, -39), (30, -40)], [(-29, -14), (-33, -26), (-34, -32)], [(40, -15), (40, -26), (36, -38), (30, -40)]]
-path = np.maximum.reduce([road(X, Y, t, 1.5, rough, 0.7) for t in PATHS]) * (Y < -4)
+path = np.maximum.reduce([gk.road(X, Y, t, 1.5, rough, 0.7) for t in PATHS]) * (Y < -4)
 yards = np.zeros(X.shape)
 for o in placed:
     if o["on"] == "skirt" and o["z"] > 2000:
@@ -922,14 +774,14 @@ for o in placed:
 cover = np.maximum(path * 0.85, yards * 0.6)
 paint = np.array(srgb(158, 138, 104)) * (0.75 + 0.4 * rough)[..., None]
 sun, sky = shadows(port, port_decal, PORT_RECT, PORT_PX)
-decal[: PORT_PX[1], : PORT_PX[0]] = fade_edges(compose(paint, cover, sun, sky), 4)
+decal[: PORT_PX[1], : PORT_PX[0]] = gk.fade_edges(gk.compose(paint, cover, sun, sky), 4)
 
-X, Y = grid(CAPE_RECT, CAPE_PX)
+X, Y = gk.grid(CAPE_RECT, CAPE_PX)
 rough = gk.value_noise(X.shape, 40, rng)
-cover = np.maximum(road(X, Y, [(4, 9), (-3, 4), (-9, -4), (-12, -20)], 1.1, rough, 0.7), 0.7 * (1 - smoothstep(5.5, 8.5, np.hypot(X - 4, Y - 12) + 3 * (rough - 0.5)))) * 0.8
+cover = np.maximum(gk.road(X, Y, [(4, 9), (-3, 4), (-9, -4), (-12, -20)], 1.1, rough, 0.7), 0.7 * (1 - smoothstep(5.5, 8.5, np.hypot(X - 4, Y - 12) + 3 * (rough - 0.5)))) * 0.8
 paint = np.array(srgb(168, 150, 116)) * (0.75 + 0.4 * rough)[..., None]
 sun, sky = shadows(cape, cape_decal, CAPE_RECT, CAPE_PX)
-decal[: CAPE_PX[1], 760 : 760 + CAPE_PX[0]] = fade_edges(compose(paint, cover, sun, sky), 4)
+decal[: CAPE_PX[1], 760 : 760 + CAPE_PX[0]] = gk.fade_edges(gk.compose(paint, cover, sun, sky), 4)
 
 # --- scalenie i eksport ------------------------------------------------------------------------------
 
@@ -955,7 +807,7 @@ for o in models.values():
 gk.export(exported, os.path.join(OUT, "ground-v1.glb"))
 with open(os.path.join(OUT, "ground.json"), "w", encoding="utf8", newline="\n") as f:
     rows = ",\n".join("    " + json.dumps(p) for p in placed)
-    f.write('{\n  "key": "%s",\n  "skirtM": %s,\n  "placed": [\n%s\n  ]\n}\n' % (meta["key"], SKIRT, rows))
+    f.write('{\n  "key": "%s",\n  "skirtM": %s,\n  "placed": [\n%s\n  ]\n}\n' % (terrain.key, SKIRT, rows))
 
 if args.preview:
     os.makedirs(args.preview, exist_ok=True)

@@ -1,6 +1,6 @@
 # Menu v2 — hangar zamiast strony WWW
 
-**Status: M1–M3 gotowe (2026-12-25), następny M4.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
+**Status: M1–M4 gotowe (2026-12-25), następny M5.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
 Etapy M1–M4 to Blender, M5–M8 to kod klienta. Całość jest czysto kliencka: bez protokołu (zostaje v11), bez serwera
 i bez `packages/shared`. Deploy samego frontu.
 
@@ -252,6 +252,41 @@ Przeczytać: `groundkit.py` i z `ground.py` tylko fragment o terenie i nakładka
 4. Test skrótu terenu jak w `ground-models.test.ts`.
 
 **Odbiór:** każdy samolot stoi, a nie wisi; grunt jest ostry w całym kadrze menu. **Zależy od M1–M3.**
+
+#### Wynik M4 (2026-12-25)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów | ⏳ user |
+| Samolot stoi, a nie wisi | ✅ trzy maszyny dotykają rysowanego terenu trzema kołami (± 1 cm), cień i zacienienie wypieczone osobno dla każdej |
+| Grunt ostry w kadrze menu | ✅ 43 × 34 m, 3 mm na piksel tekstury; dalej, od ok. 25 m od kamery, zostaje rozmyty piasek z G6 |
+| Budżet §5 | ✅ 9352 trójkątów, 1,25 MB, 5 draw calli przy jednym samolocie (w pliku 9 siatek) |
+| Klatka, 1080p, Radeon z procesora | ✅ 11,5 ms na presecie niskim (samo stanowisko 2,6 ms), 15,5 ms na średnim; z bliska 13,7 i 16,9 ms. Kadr z §3.2 z Zero, próbna scena ze światem z gry |
+
+Plik: `blender --background --python-exit-code 1 --python tools/blender/apron.py` (ok. 35 s) → `apron-v1.glb` i `apron.json`. Kontrakt:
+`scripts/apron-model.test.ts`. Puścić od nowa po zmianie terenu, słońca, `ground.py`, modelu samolotu albo podwozia.
+
+| Węzeł | Co zawiera |
+| ----- | ---------- |
+| `apron` | ubity piasek z powtarzalną teksturą 3,2 m; krycie w wierzchołkach, brzeg wtapia się w plażę |
+| `apron_marks` | cienie rekwizytów, hangarów i ciężarówki, ślady opon i butów, olej |
+| `props` | wózek rozruchowy, drabinka, beczki, skrzynki z amunicją, skrzynka z narzędziami |
+| `<samolot>_shadow`, `<samolot>_chocks` | cień ze śladami kół i podstawki; widoczne tylko u wybranego samolotu |
+| `<samolot>_stand` | pusty: miejsce w świecie |
+
+**Dla M5:**
+- Samolot i podwozie ustawia iloczyn `<samolot>_stand` · `stance` z pliku podwozia. Pozycji ani obrotu nie trzeba liczyć.
+- Wczytać przez `loadGroundScene`. Węzły `apron`, `apron_marks` i `*_shadow` traktować jak `*_decal` w `ground-objects.ts` (przezroczyste, bez zapisu
+  głębi, z `DECAL_PULL`) i rysować w tej kolejności, po nakładce lotniska: `renderOrder` −0,9, −0,8, −0,7.
+- Rekwizytom i podstawkom nie włączać cieni: słońce i cień mają wypieczone w teksturze, z mapą cienia byłyby podwójne.
+- Wokół samolotu stoją rekwizyty, najdalej ok. 9 m od niego, więc kamera nie może zejść bliżej z ich strony.
+
+Decyzje i pułapki:
+- **Wymiar 43 × 34 zamiast 30 × 24 m**, bo kadr menu sięga dalej. Przy powtarzalnej teksturze większe pole prawie nic nie kosztuje.
+- **Piasek nie ma mapy normalnych**: światło kamyków i nierówności jest wypieczone, bo słońce stoi w miejscu.
+- **Krycie nakładki zaokrąglone do 64 poziomów.** WebP zapisuje je bezstratnie i sam szum wypieku ważył ok. 0,5 MB.
+- **Nakładki leżą 1 i 2 mm nad piaskiem.** Bez tego po kwantyzacji siatek przy podstawkach prześwitywała jasna kreska.
+- Teren, nakładki i wypiek cienia przeniesione z `ground.py` do `groundkit.py`. Próbna budowa daje te same siatki i listę obiektów, pliku `ground-v1.glb` nie ruszano.
 
 ### M5 — Scena menu (kod)
 
