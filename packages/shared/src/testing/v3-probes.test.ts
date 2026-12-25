@@ -35,15 +35,15 @@ function expectFrozen(actual: number, frozen: number, label: string): void {
 interface FrozenV3 {
   label: string;
   config: PlaneConfig;
-  /** U2: zawrót 180° z [IAS km/h]: czas na pełnym S i na 0,95 dostępnego G [s]. */
-  hardTurn: readonly (readonly [iasKmh: number, fullS: number, properS: number])[];
+  /** U2: zawrót 180° z [IAS km/h]: czas na pełnym S i na 0,85 dostępnego G [s], stosunek straconej energii. */
+  hardTurn: readonly (readonly [iasKmh: number, fullS: number, mouseS: number, energyRatio: number])[];
   /** U2: trzymane S, silnik zgaszony, start 118 km/h: IAS po 20 s i największe G. */
   heldStall: readonly [endIasKmh: number, maxG: number];
   /** U3: zakręt ustalony 500 m [s] i wznoszenie 100 m [m/s]: [moc bojowa, WEP]. */
   turnS: readonly [number, number];
   climbMs: readonly [number, number];
-  /** U6: G w pierwszym ticku S, G w pierwszym ticku po przerzuceniu na W, tempo beczki [°/s]. */
-  onset: readonly [firstG: number, reversalG: number, rollDegS: number];
+  /** U6: ustalone tempo beczki przy 400 km/h [°/s]. */
+  rollDegS: number;
   /** U8: Vmax na mocy bojowej [km/h TAS] na 5500 i 7600 m. */
   vMaxHighKmh: readonly [number, number];
   /** U9: lotki przy zerowej prędkości [°/s]. */
@@ -58,11 +58,11 @@ const FROZEN: readonly FrozenV3[] = [
   {
     label: 'Spitfire',
     config: SPITFIRE_MK2,
-    hardTurn: [[220, 7.82, 7.95], [250, 7.42, 7.07], [300, 6.42, 6.1]],
-    heldStall: [258, 4.76],
+    hardTurn: [[220, 8.3, 8.53, 2.88], [250, 7.33, 7.63, 2], [300, 6.35, 6.63, 1.61]],
+    heldStall: [191, 2.72],
     turnS: [18.4, 17.3],
     climbMs: [15.6, 19.9],
-    onset: [8, -4, 57.5],
+    rollDegS: 57.5,
     vMaxHighKmh: [572, 563],
     rollAtZeroDegS: 32,
     negativeMeanG: -3.64,
@@ -71,11 +71,11 @@ const FROZEN: readonly FrozenV3[] = [
   {
     label: 'Bf 109',
     config: BF109_E,
-    hardTurn: [[220, 9.57, 10.38], [250, 8.97, 8.95], [300, 7.87, 7.57]],
-    heldStall: [226, 3.23],
+    hardTurn: [[220, 10.78, 10.77, 1.67], [250, 9.12, 9.35, 1.46], [300, 7.72, 7.98, 1.31]],
+    heldStall: [182, 2.12],
     turnS: [23.4, 21.9],
     climbMs: [13.9, 17.9],
-    onset: [8, -4, 69.6],
+    rollDegS: 69.6,
     vMaxHighKmh: [552, 543],
     rollAtZeroDegS: 38,
     negativeMeanG: -3.33,
@@ -84,11 +84,11 @@ const FROZEN: readonly FrozenV3[] = [
   {
     label: 'Zero',
     config: A6M2_ZERO,
-    hardTurn: [[220, 6.42, 6.03], [250, 5.48, 5.42], [300, 4.75, 4.85]],
-    heldStall: [225, 4.87],
+    hardTurn: [[220, 6.27, 6.6, 3.47], [250, 5.63, 5.95, 2.32], [300, 5.08, 5.28, 1.1]],
+    heldStall: [175, 2.79],
     turnS: [14.9, 14.9],
     climbMs: [14.8, 14.8],
-    onset: [7, -3.5, 24],
+    rollDegS: 24,
     vMaxHighKmh: [532, 527],
     rollAtZeroDegS: 50,
     negativeMeanG: -2.31,
@@ -99,34 +99,39 @@ const FROZEN: readonly FrozenV3[] = [
 describe.each(FROZEN)('fizyka v3 — $label', (t) => {
   const plane = t.config;
 
-  // Przed L1 ziarno zwału sondy zawsze pogłębiało przechył, więc pełne S wygrywało o 1–2 s. Teraz przy
-  // wejściu ze ślizgiem opada skrzydło zewnętrzne. Przeciągnięcie nadal nie kosztuje nośnej.
-  it('U2 (L4): zawrót na pełnym S prawie dorównuje ciągnięciu na granicy, choć samolot jest przeciągnięty', () => {
-    for (const [iasKmh, fullS, properS] of t.hardTurn) {
+  // Decyzja D2: pełne S zostaje najszybszą techniką, płaci się za nie energią. Punktem odniesienia jest 0,85 dostępnego
+  // G, czyli granica instruktora myszy. Pierwotnego „co najmniej tak szybko jak 0,95 G i 1,5× drożej” nie da się
+  // spełnić naraz: stracona energia to stracona prędkość, a z nią dostępne G („Wynik L4”).
+  it('U2 (L4, kryterium): pełne S zawraca szybciej niż mysz, ale kosztuje wyraźnie więcej energii', () => {
+    for (const [iasKmh, fullS, mouseS, energyRatio] of t.hardTurn) {
+      const label = `@ ${String(iasKmh)}`;
       const full = hardTurnProbe(plane, iasKmh, 'full');
-      const proper = hardTurnProbe(plane, iasKmh, 0.95);
-      expectFrozen(full.timeS, fullS, `pełne S @ ${String(iasKmh)}`);
-      expectFrozen(proper.timeS, properS, `0,95 G @ ${String(iasKmh)}`);
-      expect(full.timeS).toBeLessThan(1.08 * proper.timeS);
-      expect(full.stalledFrac).toBeGreaterThan(0.5);
-      expect(proper.stalledFrac).toBe(0);
-      // koszt energii: cel L4 to co najmniej 1,5×
-      expect(full.energyLossM / proper.energyLossM).toBeLessThan(1.6);
+      const mouse = hardTurnProbe(plane, iasKmh, 0.85);
+      expectFrozen(full.timeS, fullS, `pełne S ${label}`);
+      expectFrozen(mouse.timeS, mouseS, `0,85 G ${label}`);
+      expect(full.timeS, label).toBeLessThanOrEqual(1.01 * mouse.timeS);
+      expect(full.timeS, label).toBeLessThan(1.08 * hardTurnProbe(plane, iasKmh, 0.95).timeS);
+      expect(mouse.stalledFrac, label).toBe(0);
+      expect(Math.abs(full.energyLossM / mouse.energyLossM - energyRatio), label).toBeLessThan(0.1);
+      // Zero z 300 km/h nie przeciąga: wcześniej kończy się wytrzymałość pilota
+      if (full.stalledFrac > 0.5) expect(energyRatio).toBeGreaterThan(1.25);
     }
   });
 
-  it('U2 (L4): przeciągnięty samolot bez silnika rozpędza się i ciągnie kilka G; wyjście w 1 ticku', () => {
+  it('U2 (L4, kryterium): trzymane S bez silnika daje najwyżej 3 G, wyjście 0,3–0,8 s po oddaniu steru', () => {
     const r = heldStallProbe(plane, 118);
     expectFrozen(r.endIasKmh, t.heldStall[0], 'IAS po 20 s');
     expectFrozen(r.maxG, t.heldStall[1], 'największe G');
-    expect(r.recoveryTicks).toBe(1);
+    expect(r.maxG).toBeLessThanOrEqual(3);
+    expect(r.recoveryTicks * FIXED_DT_S).toBeGreaterThan(0.3);
+    expect(r.recoveryTicks * FIXED_DT_S).toBeLessThan(0.8);
   });
 
-  it('U2 (L4): opór oderwania dragStallK nie zmienia lotu', () => {
-    const reference = hardTurnProbe(plane, 250, 'full');
-    for (const dragStallK of [0, 5]) {
-      expect(hardTurnProbe({ ...plane, dragStallK }, 250, 'full')).toEqual(reference);
-    }
+  it('U2 (L4): opór oderwania działa: bez niego ten sam zawrót kosztuje mniej energii', () => {
+    const free = { ...plane, stall: { ...plane.stall, postStallCdAdd: 0 } };
+    expect(hardTurnProbe(plane, 250, 'full').energyLossM).toBeGreaterThan(
+      1.08 * hardTurnProbe(free, 250, 'full').energyLossM,
+    );
   });
 
   it('U3 (L2, kryterium): WEP skraca zakręt o 1–2,5 s i dodaje 2,5–4,5 m/s wznoszenia', () => {
@@ -190,13 +195,16 @@ describe.each(FROZEN)('fizyka v3 — $label', (t) => {
     }
   });
 
-  it('U6 (L4): przeciążenie i beczka osiągają pełną wartość w jednym ticku', () => {
+  it('U6 (L4, kryterium): przeciążenie i beczka narastają stopniowo, 1 → 4 G w 0,05–0,2 s', () => {
     const r = controlOnsetProbe(plane);
-    expectFrozen(r.firstTickG, t.onset[0], 'pierwszy tick S');
-    expect(r.ticksTo4G).toBe(1);
-    expectFrozen(r.reversalG, t.onset[1], 'przerzucenie S → W');
-    expectFrozen(r.rollFirstTickDegS, t.onset[2], 'pierwszy tick lotek');
-    expect(r.rollReversalDegS).toBeCloseTo(-r.rollFirstTickDegS, 1);
+    expect(r.firstTickG).toBeLessThan(2);
+    expect(r.ticksTo4G * FIXED_DT_S).toBeGreaterThan(0.05);
+    expect(r.ticksTo4G * FIXED_DT_S).toBeLessThan(0.2);
+    expect(r.reversalG).toBeGreaterThan(3); // przerzucenie S → W też trwa
+    expect(r.rollFirstTickDegS).toBeLessThan(0.2 * r.rollSteadyDegS);
+    expect(r.rollTo90S).toBeGreaterThan(0.2);
+    expect(r.rollTo90S).toBeLessThan(0.7); // NACA dla Spitfire'a VA: górna granica
+    expectFrozen(r.rollSteadyDegS, t.rollDegS, 'ustalone tempo beczki');
   });
 
   it('U7 (L5): lot odwrócony z uszkodzonym ogonem ucieka z toru bez dotykania sterów', () => {

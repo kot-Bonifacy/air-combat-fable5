@@ -1,5 +1,10 @@
 import type { PlaneConfig } from '../planes/loader';
 
+/** Ten sam samolot bez bezwładności sterów (v3 L4): pełna odpowiedź w pierwszym ticku, do testów jednego kroku. */
+export function withoutInertia(plane: PlaneConfig): PlaneConfig {
+  return { ...plane, pitchResponseTauS: 0, rollResponseTauS: 0 };
+}
+
 /**
  * Samolot testowy o okrągłych liczbach — do testów jednostkowych sił,
  * gdzie asercje liczone są ręcznie. NIE jest to konfiguracja gameplayowa
@@ -14,7 +19,6 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
     oswaldE: 0.8,
     cd0: 0.02,
     dragHighClK: 0, // fikstura: czysta biegunowa paraboliczna (asercje liczone ręcznie)
-    dragStallK: 0,
     clMax: 1.5,
     clAlphaPerRad: 5,
     enginePowerW: 600_000,
@@ -66,6 +70,8 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
     },
     propEffect: { yawBiasMaxRadS: 0, rollBiasMaxRadS: 0, fadeKmh: 200 },
     alignTauS: 0.4,
+    pitchResponseTauS: 0.15,
+    rollResponseTauS: 0.15,
     weathervaneMaxRateDegS: 120,
     sideslipDampingS: 0.5,
     sideslipMaxAccelG: 0.3,
@@ -97,6 +103,9 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
       aileronEffectiveness: 0.3,
       wingDropDelayS: 1.0,
       wingDropRateDegS: 40,
+      onsetTauS: 0.3,
+      recoveryTauS: 0.5,
+      postStallCdAdd: 0.2,
     },
     gTolerance: {
       onsetG: 4,

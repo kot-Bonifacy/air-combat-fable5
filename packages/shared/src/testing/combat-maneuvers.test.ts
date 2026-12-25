@@ -30,7 +30,8 @@ function expectFrozen(actual: number, frozen: number, label: string, frac = TOL)
 interface FrozenBaseline {
   label: string;
   config: PlaneConfig;
-  /** Zawrócenie 180° max-rate @ 100 m: [IAS wejścia km/h, czas s] (pełny pipeline). */
+  /** Zawrócenie 180° max-rate @ 100 m: [IAS wejścia km/h, czas s] (pełny pipeline).
+   *  Zawroty i beczki dłuższe o 0,1–0,4 s od fizyki v3 L4: przechył i przeciążenie mają bezwładność. */
   turn180: readonly (readonly [iasKmh: number, timeS: number])[];
   /** Pełna beczka 360° @ 1000 m: [IAS km/h, czas s] (nasycenie robi koperta). */
   roll360: readonly (readonly [iasKmh: number, timeS: number])[];
@@ -50,12 +51,12 @@ const FROZEN: readonly FrozenBaseline[] = [
     config: SPITFIRE_MK2,
     turn180: [
       [250, 7.3],
-      [350, 5.7],
-      [450, 6.9],
+      [350, 5.8],
+      [450, 7.2],
     ],
     roll360: [
-      [250, 4.6],
-      [400, 6.5],
+      [250, 4.7],
+      [400, 6.6],
     ],
     loop300S: 13.5,
     // 9.4 (R1: 9.5) — R4 op. indukowany (oswaldE 0.87→0.78); koszt beczek ~bez ruchu (ctrlDragK stały)
@@ -67,13 +68,13 @@ const FROZEN: readonly FrozenBaseline[] = [
     label: 'Bf 109 E-3 (DB 601A)',
     config: BF109_E,
     turn180: [
-      [250, 9.1],
+      [250, 8.9],
       [350, 6.8],
-      [450, 6.3],
+      [450, 6.7],
     ],
     roll360: [
-      [250, 3.9],
-      [400, 5.3],
+      [250, 4.1],
+      [400, 5.4],
     ],
     // 16.1 s (R1: 33) — R4: modelowanie SLOTÓW krawędziowych E-3 (§5.2: buffetOnsetRatio 0.9→0.92,
     // wingDropDelayS 1.0→1.3) + clMax 2.0→2.1 (stall 123) sprawia, że Bf domyka teraz pętlę z 300
@@ -89,11 +90,11 @@ const FROZEN: readonly FrozenBaseline[] = [
     config: A6M2_ZERO,
     turn180: [
       [250, 5.7],
-      [350, 5.7],
-      [450, 8.3],
+      [350, 6.0],
+      [450, 8.7],
     ],
     roll360: [
-      [250, 4.3],
+      [250, 4.5],
       // 34.6 s pełnej beczki @ 400 km/h — zabetonowane lotki (testy Kogi); roll nietykany w R4,
       // drobny ruch (35.4→34.6) od niższej mocy bojowej (mniej rozpędza się w spirali beczki).
       [400, 34.6],

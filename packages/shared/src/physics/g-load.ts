@@ -51,6 +51,12 @@ export class GLoadMachine {
     this.reserve = reserve;
   }
 
+  /** Sufit dodatniego przeciążenia [G] z bieżącej rezerwy: pełna → nMaxG (chwilowe G), pusta → onsetG. */
+  limitG(plane: PlaneConfig): number {
+    const { onsetG } = plane.gTolerance;
+    return onsetG + this.reserve * (plane.nMaxG - onsetG);
+  }
+
   /**
    * Jeden tick. `nClampedG` = przeciążenie po kopercie (struktura + n_avail),
    * PRZED limitem od pilota. Metoda liczy sufit z bieżącej rezerwy, obcina do
@@ -60,9 +66,7 @@ export class GLoadMachine {
    */
   update(nClampedG: number, plane: PlaneConfig, dtS: number, effects: GLoadEffects): GLoadEffects {
     const cfg = plane.gTolerance;
-    // sufit liczony z rezerwy SPRZED zużycia: pełna rezerwa → nMaxG (chwilowe G),
-    // pusta → onsetG (sustained). Liniowo między nimi.
-    const gLimitG = cfg.onsetG + this.reserve * (plane.nMaxG - cfg.onsetG);
+    const gLimitG = this.limitG(plane); // z rezerwy SPRZED zużycia
     const nLimitedG = nClampedG > gLimitG ? gLimitG : nClampedG;
 
     // rezerwa ZAWSZE częściowo wraca, a nadwyżka G ją zżera. Równowaga przy

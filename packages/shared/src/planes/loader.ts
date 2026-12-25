@@ -23,12 +23,6 @@ export interface PlaneConfig {
    * zakręcie — koryguje zaniżenie oporu wysokiego Cl przez stałe K (drag.ts).
    */
   dragHighClK: number;
-  /**
-   * Współczynnik oporu oderwania: człon dragStallK·(|Cl_wym|−Cl_max)²₊ dodany do Cd,
-   * gdy żądany Cl przekracza Cl_max (over-pull w buffet/przeciągnięciu). Karze energetycznie
-   * szarpanie za drążek na granicy koperty; 0 = brak kary (stary model). Patrz drag.ts.
-   */
-  dragStallK: number;
   clMax: number;
   clAlphaPerRad: number;
   enginePowerW: number;
@@ -123,6 +117,10 @@ export interface PlaneConfig {
   powerCurve?: readonly (readonly [altitudeM: number, frac: number])[];
   /** Stała czasowa weathervaningu nosa do toru lotu [s] (rozdz. 6.4). */
   alignTauS: number;
+  /** Stała czasowa narastania przeciążenia po ruchu steru wysokości [s] (fizyka v3 L4). */
+  pitchResponseTauS: number;
+  /** Stała czasowa rozpędzania i hamowania beczki [s] (fizyka v3 L4). */
+  rollResponseTauS: number;
   /**
    * Limit tempa weathervaningu [°/s] — przy dużym błędzie nos↔tor (tailslide,
    * błąd ~180°) kąt/τ dawałby setki °/s; limit robi z tego płynny przewrót.
@@ -345,6 +343,12 @@ export interface StallConfig {
   wingDropDelayS: number;
   /** Tempo przewrotu wing dropu [°/s]. */
   wingDropRateDegS: number;
+  /** Stała czasowa odrywania strug przy ciągnięciu ponad clMax [s]. */
+  onsetTauS: number;
+  /** Stała czasowa powrotu opływu po oddaniu steru [s]. */
+  recoveryTauS: number;
+  /** Dodatkowy Cd w pełnym przeciągnięciu: główna kara za trzymanie steru do oporu (decyzja D2). */
+  postStallCdAdd: number;
 }
 
 /** Parametry instruktora mouse-aim (fizyka-lotu.md rozdz. 7). */
@@ -426,7 +430,6 @@ const NUMERIC_RANGES: Record<NumericKey, readonly [min: number, max: number]> = 
   oswaldE: [0.1, 1],
   cd0: [0.001, 0.2],
   dragHighClK: [0, 0.1],
-  dragStallK: [0, 3],
   clMax: [0.5, 5],
   clAlphaPerRad: [1, 10],
   enginePowerW: [10_000, 100_000_000],
@@ -445,6 +448,8 @@ const NUMERIC_RANGES: Record<NumericKey, readonly [min: number, max: number]> = 
   nMaxG: [1, 20],
   nMinG: [-10, 0],
   alignTauS: [0.05, 5],
+  pitchResponseTauS: [0, 1], // 0 = natychmiast (próby kontrolne w testach)
+  rollResponseTauS: [0, 1],
   weathervaneMaxRateDegS: [10, 720],
   sideslipDampingS: [0.05, 5],
   sideslipMaxAccelG: [0.05, 2],
@@ -470,6 +475,9 @@ const STALL_RANGES: Record<keyof StallConfig, readonly [min: number, max: number
   aileronEffectiveness: [0, 1],
   wingDropDelayS: [0.1, 10],
   wingDropRateDegS: [1, 180],
+  onsetTauS: [0.05, 5],
+  recoveryTauS: [0.05, 5],
+  postStallCdAdd: [0, 1],
 };
 
 const G_TOLERANCE_RANGES: Record<keyof GToleranceConfig, readonly [min: number, max: number]> = {

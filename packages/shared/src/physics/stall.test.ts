@@ -1,9 +1,10 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { FIXED_DT_S } from '../constants';
+import { FIXED_DT_S, MS_TO_KMH } from '../constants';
 import { getRight } from '../math/frame';
 import { createRng } from '../math/rng';
 import { BF109_E, SPITFIRE_MK2 } from '../planes/loader';
+import { createSimPlane, pilotStep } from './pilot-step';
 import { createPlaneState, type PlaneState } from './state';
 import { StallMachine, createStallEffects, createStallState, wingDropDirection } from './stall';
 
@@ -11,6 +12,19 @@ const plane = SPITFIRE_MK2;
 
 function machineAt(): { machine: StallMachine; effects: ReturnType<typeof createStallEffects> } {
   return { machine: new StallMachine(), effects: createStallEffects() };
+}
+
+/** Trzyma zadany clRatio przez `seconds`. */
+function hold(
+  machine: StallMachine,
+  effects: ReturnType<typeof createStallEffects>,
+  clRatio: number,
+  seconds: number,
+  dropDirection: -1 | 1 = 1,
+): void {
+  for (let i = 0; i < Math.round(seconds / FIXED_DT_S); i++) {
+    machine.update(clRatio, dropDirection, plane, FIXED_DT_S, effects);
+  }
 }
 
 describe('RNG mulberry32', () => {
@@ -59,12 +73,19 @@ describe('maszyna stanów przeciągnięcia (6.5)', () => {
     expect(effects.buffetIntensity).toBeGreaterThan(0.9);
   });
 
-  it('przekroczenie clMax → stalled: lotki ~30%, pełny buffet, brak wymuszania nosa', () => {
+  it('przekroczenie clMax: przeciągnięcie narasta w ułamku sekundy, lotki słabną stopniowo, brak wymuszania nosa', () => {
     const { machine, effects } = machineAt();
     machine.update(1.1, 1, plane, FIXED_DT_S, effects);
-    expect(effects.phase).toBe('stalled');
+    expect(effects.phase).toBe('buffet'); // jeden tick to dopiero drgania
     expect(effects.buffetIntensity).toBe(1);
-    expect(effects.aileronFactor).toBe(plane.stall.aileronEffectiveness);
+    expect(effects.aileronFactor).toBeGreaterThan(0.95);
+    hold(machine, effects, 1.1, 0.2);
+    expect(effects.phase).toBe('stalled');
+    const half = effects.aileronFactor;
+    hold(machine, effects, 1.1, 1);
+    expect(effects.depth).toBeGreaterThan(0.95);
+    expect(effects.aileronFactor).toBeLessThan(half);
+    expect(effects.aileronFactor).toBeCloseTo(plane.stall.aileronEffectiveness, 1);
     // przed wingDropDelayS żaden "twardy" obrót nie jest wymuszany (nos opada
     // naturalnie za torem, nie skryptem)
     expect(effects.rollRateOffsetRadS).toBe(0);
@@ -72,28 +93,24 @@ describe('maszyna stanów przeciągnięcia (6.5)', () => {
 
   it('wing drop dopiero po wingDropDelayS trzymania przeciągnięcia', () => {
     const { machine, effects } = machineAt();
-    // margines 2 ticków z obu stron progu — akumulacja dt jest zmiennoprzecinkowa
-    const ticksToDelay = Math.ceil(plane.stall.wingDropDelayS / FIXED_DT_S);
-    for (let i = 0; i < ticksToDelay - 2; i++) {
-      machine.update(1.2, 1, plane, FIXED_DT_S, effects);
-    }
-    expect(effects.rollRateOffsetRadS).toBe(0); // tuż przed progiem — jeszcze nie
-    for (let i = 0; i < 4; i++) machine.update(1.2, 1, plane, FIXED_DT_S, effects);
-    expect((effects.rollRateOffsetRadS * 180) / Math.PI).toBeCloseTo(plane.stall.wingDropRateDegS, 6);
+    hold(machine, effects, 1.2, plane.stall.wingDropDelayS);
+    expect(effects.rollRateOffsetRadS).toBe(0); // opóźnienie liczy się od fazy 'stalled', nie od pociągnięcia
+    hold(machine, effects, 1.2, 0.5);
+    expect((effects.rollRateOffsetRadS * 180) / Math.PI).toBeCloseTo(plane.stall.wingDropRateDegS, 1);
   });
 
   it('strona zwału ustala się przy wejściu i nie zmienia się w trakcie przeciągnięcia', () => {
     const { machine, effects } = machineAt();
-    const ticks = Math.ceil(plane.stall.wingDropDelayS / FIXED_DT_S) + 5;
-    machine.update(1.2, -1, plane, FIXED_DT_S, effects);
-    for (let i = 0; i < ticks; i++) machine.update(1.2, 1, plane, FIXED_DT_S, effects);
+    hold(machine, effects, 1.2, 0.3, -1);
+    expect(effects.phase).toBe('stalled');
+    hold(machine, effects, 1.2, plane.stall.wingDropDelayS + 0.5, 1);
     expect(effects.rollRateOffsetRadS).toBeLessThan(0);
   });
 
   it('zapis i przywrócenie stanu: dalszy przebieg identyczny', () => {
     const { machine, effects } = machineAt();
     const saved = createStallState();
-    for (let i = 0; i < 40; i++) machine.update(1.2, -1, plane, FIXED_DT_S, effects);
+    hold(machine, effects, 1.2, plane.stall.wingDropDelayS, -1);
     machine.saveState(saved);
     const run = (): number[] => {
       const out: number[] = [];
@@ -107,25 +124,34 @@ describe('maszyna stanów przeciągnięcia (6.5)', () => {
     expect(run()).toEqual(first);
   });
 
-  it('procedura "oddać drążek": spadek żądania → wyjście z przeciągnięcia i reset timera', () => {
+  it('procedura "oddać drążek": wyjście z przeciągnięcia trwa 0,3–0,8 s, potem pełne lotki i licznik zwału od zera', () => {
     const { machine, effects } = machineAt();
-    for (let i = 0; i < 30; i++) machine.update(1.3, 1, plane, FIXED_DT_S, effects);
-    machine.update(0.7, 1, plane, FIXED_DT_S, effects);
-    expect(effects.phase).toBe('normal');
-    expect(effects.aileronFactor).toBe(1);
+    hold(machine, effects, 1.3, plane.stall.wingDropDelayS + 1);
+    expect(effects.rollRateOffsetRadS).toBeGreaterThan(0);
+    let ticks = 0;
+    while (effects.phase === 'stalled') {
+      machine.update(0.7, 1, plane, FIXED_DT_S, effects);
+      ticks++;
+    }
+    expect(ticks * FIXED_DT_S).toBeGreaterThan(0.3);
+    expect(ticks * FIXED_DT_S).toBeLessThan(0.8);
     expect(effects.rollRateOffsetRadS).toBe(0);
+    hold(machine, effects, 0.7, 4);
+    expect(effects.phase).toBe('normal');
+    expect(effects.depth).toBe(0); // zanik dochodzi do zera, nie wisi w nieskończoność
+    expect(effects.aileronFactor).toBe(1);
 
-    // ponowne wejście: timer wing dropu liczy od zera
-    for (let i = 0; i < 30; i++) machine.update(1.3, 1, plane, FIXED_DT_S, effects);
+    hold(machine, effects, 1.3, plane.stall.wingDropDelayS);
     expect(effects.rollRateOffsetRadS).toBe(0);
   });
 
   it('przeciągnięcie na ujemnym Cl (pchanie): pełne skutki symetrycznie (|clRatio|)', () => {
     const { machine, effects } = machineAt();
-    machine.update(-1.1, 1, plane, FIXED_DT_S, effects);
+    const pulled = machineAt();
+    hold(machine, effects, -1.1, 0.5);
+    hold(pulled.machine, pulled.effects, 1.1, 0.5);
     expect(effects.phase).toBe('stalled');
-    expect(effects.buffetIntensity).toBe(1);
-    expect(effects.aileronFactor).toBe(plane.stall.aileronEffectiveness);
+    expect(effects).toEqual(pulled.effects);
   });
 
   it('buffet działa też na ujemnym Cl (progi na |clRatio|)', () => {
@@ -138,9 +164,11 @@ describe('maszyna stanów przeciągnięcia (6.5)', () => {
 
   it('q→0 (zawiśnięcie na śmigle): clRatio=∞ → stalled bez NaN', () => {
     const { machine, effects } = machineAt();
-    machine.update(Infinity, 1, plane, FIXED_DT_S, effects);
+    hold(machine, effects, Infinity, 0.5);
     expect(effects.phase).toBe('stalled');
-    expect(Number.isFinite(effects.rollRateOffsetRadS)).toBe(true);
+    for (const value of [effects.depth, effects.buffetIntensity, effects.aileronFactor, effects.rollRateOffsetRadS]) {
+      expect(Number.isFinite(value)).toBe(true);
+    }
   });
 });
 
@@ -178,5 +206,29 @@ describe('strona zwału ze stanu samolotu (v3 L1)', () => {
 
   it('zerowa prędkość nie daje NaN', () => {
     expect(wingDropDirection(createPlaneState(), plane)).toBe(-1);
+  });
+});
+
+describe('przeciągnięcie w pełnym kroku (v3 L4)', () => {
+  /** Zakręt na pełnym S od `iasKmh`; zwraca, czy samolot się przeciągnął, zanim zwolnił do `untilKmh`. */
+  function stallsAbove(iasKmh: number, untilKmh: number): boolean {
+    const sim = createSimPlane();
+    sim.state.position.set(0, 1000, 0);
+    sim.state.velocity.set(0, 0, iasKmh / MS_TO_KMH / 0.953);
+    sim.state.iasMs = iasKmh / MS_TO_KMH;
+    sim.state.throttle = 0.5;
+    sim.state.orientation.setFromAxisAngle(new Vector3(0, 0, 1), (75 * Math.PI) / 180);
+    const demands = { nDemandG: plane.nMaxG, rollRateRadS: 0, yawRateRadS: 0 };
+    for (let i = 0; i < 20 / FIXED_DT_S && sim.state.iasMs * MS_TO_KMH > untilKmh; i++) {
+      pilotStep(sim, plane, demands, FIXED_DT_S);
+      if (sim.state.stalled) return true;
+    }
+    return false;
+  }
+
+  it('zmęczony pilot, który nie wyciąga już pełnego G, nie przeciąga skrzydła z zapasem nośnej', () => {
+    // przy 300 km/h skrzydło daje 6,6 G, a pilot po kilku sekundach najwyżej ok. 5 G
+    expect(stallsAbove(450, 290)).toBe(false);
+    expect(stallsAbove(240, 150)).toBe(true);
   });
 });

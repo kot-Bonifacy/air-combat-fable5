@@ -1,6 +1,6 @@
 # Fizyka lotu v3: poprawki po weryfikacji
 
-**Status: L0–L3 ukończone, decyzje z §5 zatwierdzone (2026-12-24). Następny etap: L4.** Realizacja w etapach **L0–L6**,
+**Status: L0–L4 ukończone (2026-12-25), decyzje z §5 zatwierdzone. Następny etap: L5.** Realizacja w etapach **L0–L6**,
 jeden etap = jedna sesja. Dokument uzupełnia `docs/fizyka-lotu.md` (konwencje, wzory) i
 `docs/fizyka-v2-rekalibracja.md` (cele liczbowe §5, relacje §5.4). Bez zmiany protokołu: zostaje v10.
 
@@ -491,6 +491,56 @@ Złagodzenie to jedna liczba w `difficulty.json`: u normalnego 0,15 dawało ok. 
 - przy zgaszonym silniku i trzymanym S przeciążenie nie przekracza 3 G (dziś 4,9 G); przy małym spadku nośnej musi to dać sam opór, więc próg do sprawdzenia pomiarem,
 - 1 → 4 G w 0,05–0,2 s,
 - kryteria L1 i L3 nadal spełnione; w razie kołysania ponownie dostroić instruktora.
+
+#### Wynik L4 (2026-12-25)
+Kryteria spełnione poza jednym, które okazało się wewnętrznie sprzeczne (niżej). Protokół v10 bez zmian. **Deploy frontu i backendu razem.**
+
+| Kryterium | Spitfire | Bf 109 | Zero |
+|---|---|---|---|
+| Trzymane S bez silnika, największe G, przed → po | 4,8 → **2,7 G** | 3,2 → **2,1 G** | 4,9 → **2,8 G** |
+| Wyjście z przeciągnięcia po oddaniu steru | 1 tick → **0,53 s** | 1 tick → **0,53 s** | 1 tick → **0,53 s** |
+| 1 → 4 G | 1 tick → **0,10 s** | 1 tick → **0,12 s** | 1 tick → **0,10 s** |
+| Beczka do 90 % tempa | 1 tick → 0,37 s | 1 tick → 0,33 s | 1 tick → 0,38 s |
+
+**Sprzeczne kryterium zawrotu.** Pełne S nie może być zarazem równie szybkie jak 0,95 dostępnego G i 1,5 raza droższe w energii: stracona energia
+to stracona prędkość, a wolniejszy samolot ciągnie mniej G. Pierwszeństwo dostała decyzja D2, a punktem odniesienia jest teraz 0,85 dostępnego G,
+czyli granica, na której zatrzymuje się instruktor myszy.
+
+| Zawrót 180°, 1000 m | Pełne S | Mysz (0,85) | Energia: S do myszy | S wobec 0,95: czas, energia |
+|---|---|---|---|---|
+| Spitfire 220 / 250 / 300 km/h | 8,3 / 7,3 / 6,4 s | 8,5 / 7,6 / 6,6 s | 2,9 / 2,0 / 1,6 | +3–5 %, 1,3–1,7× |
+| Bf 109 220 / 250 / 300 km/h | 10,8 / 9,1 / 7,7 s | 10,8 / 9,4 / 8,0 s | 1,7 / 1,5 / 1,3 | +3–6 %, 1,1–1,2× |
+| Zero 220 / 250 / 300 km/h | 6,3 / 5,6 / 5,1 s | 6,6 / 5,9 / 5,3 s | 3,5 / 2,3 / 1,1 | 0–3 %, 1,0–2,0× |
+
+Zero z 300 km/h w ogóle nie przeciąga: wcześniej kończy się wytrzymałość pilota. Bf 109 traci względnie najmniej, bo sam zakręt kosztuje go najwięcej.
+
+**Co się zmieniło:**
+- `stallDepth` (w `StallMachine`): narasta ze stałą 0,3 s, zanika 0,5 s; skaluje opór, osłabienie lotek i tempo zwału. Martwy `dragStallK` usunięty.
+- **Bez spadku nośnej.** Już 4 % mniej wydłużało zawrót o 1–3 %, więc całą karą jest opór: `postStallCdAdd` 0,08 / 0,06 / 0,10
+  (Spitfire / Bf 109 / Zero). To mniej niż planowane 0,15–0,30, przy których Spitfire i Bf 109 na pełnym S przegrywały także z myszą.
+- **Zwał łagodniejszy:** po 2–2,5 s zamiast 1–1,4 s, 10–15°/s zamiast 30–40°/s, a lotki zachowują 50–60 % skuteczności, więc da się go skontrować.
+- **Zmęczony pilot nie przeciąga.** Dotąd przy 320 km/h gra ogłaszała przeciągnięcie, choć pilot wyciągał już tylko 5 z 8 dostępnych G.
+- Drgania Spitfire'a zaczynają się od 0,8 dostępnego G (było 0,9), Zero od 0,85. Mysz na granicy lekko więc drży w Spitfirze.
+- Bezwładność: `pitchResponseTauS` 0,15 / 0,18 / 0,13 s, `rollResponseTauS` 0,16 / 0,14 / 0,16 s.
+- Instruktor hamuje beczkę z wyprzedzeniem o jej wybieg. Bez tego cel 5° w bok przestrzeliwał o 0,8°, a cel 60° o 6°.
+- Prognoza wyprowadzenia u botów (`pull-out.ts`) dolicza bezwładność.
+
+**Kryteria L1 i L3 po zmianie:**
+- Klient–serwer bez strat: największa korekta 0,02°. Pominięcie któregokolwiek z trzech nowych stanów w `HiddenPilotState` wywraca 9–29 testów.
+- Cel 2–5° w bok: najgorzej 1,95 s (Zero przy 550 km/h 2,98 s), przestrzelenie zerowe. Cel 15° w bok przestrzeliwuje tylko Bf 109 przy 250 km/h (1,2°).
+- Rozbicia asów: 0 na 480 walk (ziarna 1–80). Na ziarnach 81–120 jedno na 240: Bf 109 wznosi się powoli prosto w zbocze góry. To przypadek
+  opisany już w „Wyniku L3”, bez związku z przeciągnięciem.
+- Celność łatwego i normalnego bez zmian w granicach szumu, trudny i as do 20 % mniej trafień w cel lecący esami.
+- Pojedynki asów (80 walk na parę): Spitfire–Zero 34 : 45 (było 24 : 50), Bf 109–Zero 3 : 55 (4 : 53), Spitfire–Bf 109 16 : 20 (22 : 26).
+  W ostatniej parze walk nierozstrzygniętych w 200 s jest 44 zamiast 32.
+
+**Złote testy** przeszły bez zmiany celów. Zakręt ustalony mierzymy bez bezwładności: na sam zakręt nie wpływa (start już w przechyle daje 15,27 s
+z nią i bez niej), ale wydłuża wejście, którego prosty regulator pomiaru nie umie wyrównać. Zamrożone zawroty i beczki są w większości dłuższe o 0,1–0,4 s.
+
+**Sprawdzone w przeglądarce** (skrypt wejścia, trzy samoloty): G narasta w kilku tickach, Bf 109 na trzymanym S pokazuje „PRZECIĄGNIĘCIE” przy 222 km/h
+i 3,1 G, zmęczony pilot Spitfire'a tylko „BUFFET”, brak błędów na stronie. Czucia, dźwięku i drgań kamery nie oceniałem.
+
+**Do playtestu:** surowość kary to jedna liczba na samolot (`postStallCdAdd`). Przy 0,12 Spitfire traci o ok. 10 % więcej energii, a pełne S prawie zrównuje się z myszą.
 
 ### L5. Uszkodzenia, wraki i stery na skrajach (U7, U9)
 **Pliki:** `shared/combat/damage-model.ts`, `shared/physics/{pilot-step,envelope}.ts`, JSON-y.

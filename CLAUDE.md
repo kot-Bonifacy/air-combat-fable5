@@ -105,10 +105,14 @@ a Spitfire-as przegrywa z Zero 14:50 (było 44:11), liczby w „Wynik L2”.
 **L3 (instruktor i boty, 2026-12-24, 1018 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** cel do 8° od nosa instruktor dochodzi
 skoordynowanym zakrętem (bez kołysania: 2–5° w bok w 0,6–1,8 s, Zero przy 550 km/h do 2,9 s), sztywne lotki nie blokują już ciągnięcia, boty przewidują stratę wysokości
 (`ai/pull-out.ts`): rozbicia asów 33 na 240 walk → 0 na 480. Łatwy i normalny celują po staremu (`steadyAimFrac` 0 w `difficulty.json`), trudny i as
-dużo celniej. Miara celności: `server/gunnery-probe.ts`. Następny etap: **L4** (przeciągnięcie i bezwładność).
+dużo celniej. Miara celności: `server/gunnery-probe.ts`.
+**L4 (przeciągnięcie i bezwładność, 2026-12-25, 1019 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** przeciągnięcie ma głębokość
+(narasta 0,3 s, zanika 0,5 s) i kosztuje opór `postStallCdAdd`, nie nośną: pełne S zawraca nieco szybciej niż mysz, ale traci 1,3–3,5× więcej energii,
+bez silnika najwyżej 2,8 G (było 4,9). Zwał łagodniejszy i do skontrowania lotkami. Przeciążenie i beczka narastają stopniowo (4 G w 0,1 s), instruktor to
+wyprzedza. Testy jednego ticku: `withoutInertia(plane)`. Następny etap: **L5** (uszkodzenia, wraki, stery na skrajach).
 Decyzje D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),
-L3 (nos staje na celu bez kołysania? trudny i as nie za celni?).
+L3 (nos staje na celu bez kołysania? trudny i as nie za celni?), L4 (czuć granicę zakrętu po drganiach? klawiatura nadal przyjemna?).
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym

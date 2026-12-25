@@ -23,7 +23,7 @@ import {
   weathervaneRates,
 } from './envelope';
 import { GLoadMachine, createGLoadEffects, type GLoadEffects } from './g-load';
-import { pitchRateForLoadFactor, stepPlane, type PlaneTickResult } from './plane-step';
+import { nDemandForPitchRate, pitchRateForLoadFactor, stepPlane, type PlaneTickResult } from './plane-step';
 import { StallMachine, createStallEffects, wingDropDirection, type StallEffects } from './stall';
 import { createPlaneState, type AngularRates, type PlaneState } from './state';
 
@@ -113,8 +113,10 @@ export interface PilotTickResult extends PlaneTickResult {
 
 /**
  * Jeden tick z pełnym pipeline'em sterowania. Kolejność jest częścią kontraktu:
- * 1. koperta: clamp n (struktura + n_avail), clamp roll z krzywej IAS
- * 2. maszyna przeciągnięcia na surowym żądaniu (clRatio = n_demand/n_avail)
+ * 1. maszyna przeciągnięcia na surowym żądaniu (clRatio = n_demand/n_avail) → jej głębokość
+ *    dodaje opór i osłabia lotki
+ * 2. koperta: clamp n (struktura + n_avail), bezwładność ciągnięcia, limit pilota (G-LOC);
+ *    clamp roll z krzywej IAS i bezwładność beczki
  * 3. rates: pitch z n (nos podąża za torem) + weathervane — przeciągnięcie NIE
  *    wymusza nosa, tor sam opada przy obciętym Cl (gracz wyprowadza nurkując);
  *    roll po kopercie × sterowność lotek + wing drop; yaw + weathervane
@@ -182,14 +184,36 @@ export function pilotStep(
   const nCapLo = Math.min(-1, effPlane.nMinG * pitchAuthIas);
   const nDemandCapped = Math.min(nCapHi, Math.max(nCapLo, nDemandAdj));
 
-  // (1) koperta — clMax (a więc nAvail) i clamp n liczone na EFEKTYWNYM configu (uszkodzone
-  // skrzydło → mniejsze clMax → mniejsze dostępne n). Krzywa roll rate nie jest modyfikowana.
+  // (1) przeciągnięcie — próg na ŻĄDANIU obciętym strukturalnie I autorytetem steru
+  // (R1: ster, który fizycznie nie da rady, nie wciąga w buffet — over-pull przy
+  // dużej IAS jest ograniczony siłą na drążku, nie aerodynamiką skrzydła):
+  // koperta n_avail z definicji nie pozwala przekroczyć clMax, a maszyna
+  // ma wykrywać właśnie "chcę więcej, niż fizyka daje". Żądanie ogranicza
+  // też tolerancja pilota (v3 L4): zmęczony, który ciągnie 5 G tam, gdzie skrzydło daje 8, nie przeciąga.
+  // clRatio liczymy ze znakiem tylko po to, by przy q→0 (nAvail=0) ±Infinity
+  // zachowało sens dla obu kierunków
   const nAvail = nAvailG(qPa, effPlane);
+  const nPulledG = Math.min(
+    effPlane.nMaxG,
+    sim.gLoadMachine.limitG(plane),
+    Math.max(effPlane.nMinG, nDemandCapped),
+  );
+  const clRatio =
+    nAvail > 0
+      ? nPulledG / nAvail
+      : nPulledG === 0
+        ? 0
+        : Infinity * Math.sign(nPulledG);
+  sim.stallMachine.update(clRatio, wingDropDirection(state, plane), plane, dtS, sim.stallEffects);
+  const stall = sim.stallEffects;
+
+  // (2) koperta — clMax (a więc nAvail) i clamp n liczone na EFEKTYWNYM configu (uszkodzone
+  // skrzydło → mniejsze clMax → mniejsze dostępne n). Krzywa roll rate nie jest modyfikowana.
   const nEnvelopeG = clampLoadFactorG(nDemandCapped, qPa, effPlane);
   const maxRoll = maxRollRateRadS(state.iasMs, plane);
   const rollClamped = Math.min(maxRoll, Math.max(-maxRoll, demands.rollRateRadS));
 
-  // (1a) opór manewrowy sterów (fizyka v2 R1, §6.1): Cd_ctrl = k_ail·δa + k_rud·δr.
+  // (2a) opór manewrowy sterów (fizyka v2 R1, §6.1): Cd_ctrl = k_ail·δa + k_rud·δr.
   // δa = REALNE wychylenie lotek: |roll żądany po kopercie| / SZCZYT krzywej rolla —
   // powyżej szczytu sztywnienie samo redukuje wychylenie (rollClamped ≤ maxRoll(IAS)),
   // więc Zero z betonem lotek przy 400+ km/h nie płaci oporem za pełny drążek.
@@ -201,26 +225,27 @@ export function pilotStep(
   const rudderFrac = maxYawRadS > 0 ? Math.min(1, Math.abs(demands.yawRateRadS) / maxYawRadS) : 0;
   const ctrlCd = plane.ctrlDragK.aileron * aileronFrac + plane.ctrlDragK.rudder * rudderFrac;
 
-  // (1b) tolerancja przeciążenia pilota (G-LOC): sufit dodatniego n opada przy
+  // (2b) bezwładność ciągnięcia (fizyka v3 L4): nadwyżka ponad lot po prostej narasta ze stałą czasową.
+  // Filtrujemy nadwyżkę, nie całe n: składowa równoważąca grawitację zmienia się z przechyłem i jej
+  // opóźnienie zaginałoby tor w każdej beczce. Koperta obowiązuje także PO filtrze.
+  const nStraightG = nDemandForPitchRate(state, 0);
+  const pullG =
+    state.pullResponseG +
+    (nEnvelopeG - nStraightG - state.pullResponseG) * -Math.expm1(-dtS / plane.pitchResponseTauS);
+  const nResponseG = clampLoadFactorG(nStraightG + pullG, qPa, effPlane);
+
+  // (2c) tolerancja przeciążenia pilota (G-LOC): sufit dodatniego n opada przy
   // UTRZYMYWANIU wysokiego G — chwilowe szarpnięcie do nMaxG przechodzi, ale
   // wieczny max zakręt nie (decyzja 2026-06-14). Maszyna zużywa rezerwę z n PO
   // limicie i zwraca nLimitedG; od tej pory to ono jest "n po kopercie".
-  const gLoad = sim.gLoadMachine.update(nEnvelopeG, plane, dtS, sim.gLoadEffects);
+  const gLoad = sim.gLoadMachine.update(nResponseG, plane, dtS, sim.gLoadEffects);
   const nClampedG = gLoad.nLimitedG;
+  state.pullResponseG = nClampedG - nStraightG;
 
-  // (2) przeciągnięcie — próg na ŻĄDANIU obciętym strukturalnie I autorytetem steru
-  // (R1: ster, który fizycznie nie da rady, nie wciąga w buffet — over-pull przy
-  // dużej IAS jest ograniczony siłą na drążku, nie aerodynamiką skrzydła):
-  // koperta n_avail z definicji nie pozwala przekroczyć clMax, a maszyna
-  // ma wykrywać właśnie "chcę więcej, niż fizyka daje". Maszyna patrzy na
-  // |clRatio| (znak bez znaczenia — przeciągnięcie i pchanie symetryczne);
-  // liczymy go ze znakiem tylko po to, by przy q→0 (nAvail=0) ±Infinity
-  // zachowało sens dla obu kierunków
-  const nStructG = Math.min(effPlane.nMaxG, Math.max(effPlane.nMinG, nDemandCapped));
-  const clRatio =
-    nAvail > 0 ? nStructG / nAvail : nStructG === 0 ? 0 : Infinity * Math.sign(nStructG);
-  sim.stallMachine.update(clRatio, wingDropDirection(state, plane), plane, dtS, sim.stallEffects);
-  const stall = sim.stallEffects;
+  // (2d) bezwładność beczki: lotki (słabsze w przeciągnięciu) i zwał rozpędzają samolot stopniowo
+  state.rollResponseRadS +=
+    (rollClamped * stall.aileronFactor + stall.rollRateOffsetRadS - state.rollResponseRadS) *
+    -Math.expm1(-dtS / plane.rollResponseTauS);
 
   // (3) kinematyczne prędkości kątowe; α_implied liczona z n PO kopercie
   // (ten sam wzór co w lift.ts — tu potrzebna PRZED stepPlane dla weathervane)
@@ -234,7 +259,7 @@ export function pilotStep(
   weathervaneRates(state, alphaImpliedRad, plane, sim.weathervane);
   state.angularRates.pitch = pathPitchRate + sim.weathervane.pitch;
   // bias roll z asymetrii skrzydeł (faza 22): stały offset, który gracz MUSI kontrować lotką
-  state.angularRates.roll = rollClamped * stall.aileronFactor + stall.rollRateOffsetRadS + rollBias;
+  state.angularRates.roll = state.rollResponseRadS + rollBias;
   state.angularRates.yaw = yawDemandAdj + sim.weathervane.yaw;
 
   // (4) fizyka translacji
@@ -258,8 +283,9 @@ export function pilotStep(
   }
 
   // siły (nośna/opór/ciąg) na EFEKTYWNYM configu — degradacja silnika i skrzydeł działa tu;
-  // ctrlCd = opór wychylonych sterów (R1 §6.1) dodawany do biegunowej w dragForce
-  const tick = stepPlane(state, effPlane, nClampedG, dtS, ctrlCd);
+  // do biegunowej dochodzi opór wychylonych sterów (R1 §6.1) i oderwanych strug (v3 L4)
+  const separationCd = plane.stall.postStallCdAdd * stall.depth;
+  const tick = stepPlane(state, effPlane, nClampedG, dtS, ctrlCd + separationCd);
   state.stalled = stall.phase === 'stalled';
 
   // (5) koordynacja yaw

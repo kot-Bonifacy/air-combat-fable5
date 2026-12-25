@@ -9,7 +9,7 @@ import type { PlaneConfig } from '../planes/loader';
 
 const STEP_S = 0.25;
 const MAX_STEPS = 80;
-/** Czas, zanim bot zacznie manewr: decyzje 10 Hz, wygładzanie żądań, rozpędzenie beczki [s]. */
+/** Czas, zanim bot zacznie manewr: decyzje 10 Hz i wygładzanie żądań [s]; bezwładność samolotu dochodzi osobno. */
 const REACTION_S = 0.5;
 /** Przechył, przy którym instruktor już ciągnie [rad]. */
 const PULL_BANK_RAD = 0.5;
@@ -35,10 +35,12 @@ export function pullOutLossM(
   let pathRad = Math.asin(Math.max(-1, verticalSpeedMs / speedMs));
   let bank = Math.abs(bankRad);
   let lossM = 0;
+  // v3 L4: beczka i przeciążenie narastają ze stałą czasową, więc obrót zaczyna się później o ich sumę
+  const startS = REACTION_S + plane.rollResponseTauS + plane.pitchResponseTauS;
   for (let i = 0; i < MAX_STEPS && pathRad < 0; i++) {
     const qPa = dynamicPressurePa(rhoKgM3, v);
     const iasMs = tasToIasMs(v, rhoKgM3);
-    if (i * STEP_S >= REACTION_S) bank = Math.max(0, bank - maxRollRateRadS(iasMs, plane) * STEP_S);
+    if (i * STEP_S >= startS) bank = Math.max(0, bank - maxRollRateRadS(iasMs, plane) * STEP_S);
     // zanim skrzydła wrócą, instruktor trzyma nośną bazową cosφ: tor dalej opada
     const pullG =
       bank > PULL_BANK_RAD

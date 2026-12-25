@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Fizyka v3, L4 — przeciągnięcie i bezwładność](project_fizyka_v3_l4_decisions.md) — czas zawrotu i energia to jedno kryterium, filtr nadwyżki n zamiast całego n, wybieg beczki w instruktorze, testy jednego ticku przez `withoutInertia`
 - [Fizyka v3, L3 — instruktor i boty](project_fizyka_v3_l3_decisions.md) — kołysanie jako ukryty poziom trudności, prognoza wyrwania krokami, ziarna spoza strojenia, `ROLL_OUT_MARGIN` przed L4
 - [Fizyka v3, L2 — ciąg, WEP, wysokość](project_fizyka_v3_l2_decisions.md) — uszkodzenia a limit ciągu, koniec `powerCurve` = wysokość krytyczna, 10 ziaren pojedynków to za mało, porównanie wersji przez worktree z aliasem
 - [Fizyka v3, L1 — zgodność klient–serwer](project_fizyka_v3_l1_decisions.md) — nowy akumulator = wpis w `HiddenPilotState`, zwał bez RNG, strona zwału a czas zawrotu (przed L4), nowe życie po snapshocie, IAS na spawnie

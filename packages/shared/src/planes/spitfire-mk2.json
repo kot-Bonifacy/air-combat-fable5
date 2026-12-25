@@ -6,7 +6,6 @@
   "oswaldE": 0.78,
   "cd0": 0.02,
   "dragHighClK": 0.0026,
-  "dragStallK": 0.8,
   "clMax": 1.85,
   "clAlphaPerRad": 5.0,
   "enginePowerW": 977000,
@@ -68,6 +67,8 @@
     "fadeKmh": 200
   },
   "alignTauS": 0.4,
+  "pitchResponseTauS": 0.15,
+  "rollResponseTauS": 0.16,
   "weathervaneMaxRateDegS": 120,
   "sideslipDampingS": 0.5,
   "sideslipMaxAccelG": 0.3,
@@ -101,10 +102,13 @@
     ]
   },
   "stall": {
-    "buffetOnsetRatio": 0.9,
-    "aileronEffectiveness": 0.3,
-    "wingDropDelayS": 1.0,
-    "wingDropRateDegS": 40
+    "buffetOnsetRatio": 0.8,
+    "aileronEffectiveness": 0.5,
+    "wingDropDelayS": 2.0,
+    "wingDropRateDegS": 15,
+    "onsetTauS": 0.3,
+    "recoveryTauS": 0.5,
+    "postStallCdAdd": 0.08
   },
   "gTolerance": {
     "onsetG": 4.0,

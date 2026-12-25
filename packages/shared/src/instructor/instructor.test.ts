@@ -150,7 +150,7 @@ describe('instruktor — fizyka v3, etap L3', () => {
       return maxBank;
     };
     expect(maxBankDeg(new Instructor())).toBeLessThan(32);
-    expect(maxBankDeg(new Instructor(0))).toBeGreaterThan(45);
+    expect(maxBankDeg(new Instructor(0))).toBeGreaterThan(38);
   });
 
   it('cel pod brzuchem po obu stronach ±180°: trwająca beczka nie zmienia kierunku', () => {

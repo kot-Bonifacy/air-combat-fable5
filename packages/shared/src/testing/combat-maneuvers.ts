@@ -341,7 +341,7 @@ export function psBleedTest(
 
   const nEffectiveG = Math.min(nG, plane.nMaxG, nAvailG(qPa, plane));
   const lift = liftForce(state, plane, nEffectiveG, qPa);
-  const dragN = dragForce(state, plane, qPa, lift.cl, lift.clRequired).force.length();
+  const dragN = dragForce(state, plane, qPa, lift.cl).force.length();
   const thrustN = thrustForce(state, plane).force.length();
   return {
     psMs: (tasMs * (thrustN - dragN)) / (plane.massKg * GRAVITY_MS2),

@@ -59,6 +59,8 @@ export interface PilotCommand {
 export interface HiddenPilotState {
   gReserve: number;
   engineHeatFrac: number;
+  pullResponseG: number;
+  rollResponseRadS: number;
   stall: StallState;
   instructor: InstructorState;
 }
@@ -67,6 +69,8 @@ export function createHiddenPilotState(): HiddenPilotState {
   return {
     gReserve: 1,
     engineHeatFrac: 0,
+    pullResponseG: 0,
+    rollResponseRadS: 0,
     stall: createStallState(),
     instructor: createInstructorState(),
   };
@@ -76,6 +80,8 @@ export function createHiddenPilotState(): HiddenPilotState {
 export function saveHiddenPilotState(sim: SimPlane, instructor: Instructor, out: HiddenPilotState): void {
   out.gReserve = sim.gLoadMachine.saveState();
   out.engineHeatFrac = sim.state.engineHeatFrac;
+  out.pullResponseG = sim.state.pullResponseG;
+  out.rollResponseRadS = sim.state.rollResponseRadS;
   sim.stallMachine.saveState(out.stall);
   instructor.saveState(out.instructor);
 }
@@ -83,6 +89,8 @@ export function saveHiddenPilotState(sim: SimPlane, instructor: Instructor, out:
 export function restoreHiddenPilotState(sim: SimPlane, instructor: Instructor, from: HiddenPilotState): void {
   sim.gLoadMachine.restoreState(from.gReserve);
   sim.state.engineHeatFrac = from.engineHeatFrac;
+  sim.state.pullResponseG = from.pullResponseG;
+  sim.state.rollResponseRadS = from.rollResponseRadS;
   sim.stallMachine.restoreState(from.stall);
   instructor.restoreState(from.instructor);
 }
@@ -97,6 +105,8 @@ export function resetHiddenPilotState(sim: SimPlane, instructor: Instructor, pla
   Object.assign(sim.gLoadEffects, createGLoadEffects());
   sim.stallMachine.reset();
   Object.assign(sim.stallEffects, createStallEffects());
+  sim.state.pullResponseG = 0;
+  sim.state.rollResponseRadS = 0;
   sim.state.engineHeatFrac = engineHeatEquilibrium(sim.state.throttle, sim.state.iasMs, plane);
   instructor.reset();
 }

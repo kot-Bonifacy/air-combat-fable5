@@ -67,17 +67,15 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
 - `L = q · S · Cl` wzdłuż `liftDir`. Przy locie odwróconym/nożowym wzór działa bez przypadków specjalnych.
 
 ### 5.2 Opór
-- Biegunowa oporu: `Cd = Cd0 + K · Cl² + dragHighClK · Cl⁴ + dragStallK · (|Cl_wym| − Cl_max)²₊`,
+- Biegunowa oporu: `Cd = Cd0 + K · Cl² + dragHighClK · Cl⁴ + postStallCdAdd · depth + Cd_ctrl`,
   gdzie `K = 1/(π · e · AR)`.
   - `K · Cl²` — opór indukowany (biegunowa paraboliczna).
   - `dragHighClK · Cl⁴` — **zagięcie biegunowej przy wysokim Cl** (kalibracja 2026-06-26):
     znikome przy małym Cl (V_max/wznoszenie/nurkowanie nietknięte), istotne w ciasnym
     zakręcie. Stałe K zaniżało opór wysokiego Cl → zakręty „za tanie" energetycznie
     (samoloty trzymały energię w ciasnym manewrze zbyt dobrze).
-  - `dragStallK · (excess)²` — **opór oderwania** po przekroczeniu Cl_max (over-pull w
-    buffet/przeciągnięciu): nośna siedzi na Cl_max, ale strugi się odrywają i opór skacze.
-    Liczony z `clRequired` (nieobciętego), nadwyżka nasycana do Cl_max (skrzydło w pełni
-    oderwane → Cd plateau + strażnik NaN przy q→0).
+  - `postStallCdAdd · depth` — **opór oderwania** (v3 L4), proporcjonalny do głębokości przeciągnięcia z 6.5.
+    Zastąpił `dragStallK`, który nigdy nie działał: do modułu oporu trafiało żądanie już obcięte do Cl_max.
   - `Cd_ctrl = ctrlDragK.aileron · δa + ctrlDragK.rudder · δr` — **opór manewrowy sterów**
     (v2 R1, §6.1 rekalibracji): wychylenie lotek/steru kosztuje energię. `δa = |roll po
     kopercie| / szczyt krzywej rolla` (REALNE wychylenie — sztywnienie lotek samo redukuje
@@ -152,10 +150,13 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
 - Próg: `n_demand > n_avail` (równoważnie `α_implied > α_stall`).
 - Skutki, narastająco: (1) buffet — drganie kamery + ostrzeżenie HUD ~10% przed progiem,
   (2) Cl obcięty do Cl_max → nośna nie utrzymuje toru: tor (a za nim nos) opada mimo
-  ciągnięcia, (3) sterowność lotek spada do ~30%, (4) wing drop: powolny przewrót, jeśli gracz
-  trzyma przeciągnięcie > 1 s. Strona wynika ze stanu w chwili wejścia (v3 L1): opada skrzydło
+  ciągnięcia, (3) opór oderwanych strug zjada prędkość, (4) sterowność lotek spada do 50–60 %, (5) wing drop:
+  powolny przewrót po 2–2,5 s trzymania, do opanowania lotkami. Strona wynika ze stanu w chwili wejścia (v3 L1): opada skrzydło
   przeciwne do kierunku ślizgu, bez ślizgu niższe, a w locie symetrycznym decyduje moment śmigła.
   Bez losowania, bo klient odtwarza przeciągnięcie przy każdym snapshocie i musi trafić w tę samą stronę.
+- **Głębokość przeciągnięcia `depth`** 0..1 (v3 L4) narasta ze stałą `onsetTauS` 0,3 s i zanika z `recoveryTauS` 0,5 s; skaluje
+  skutki (3)–(5). Samolot uchodzi za przeciągnięty od 0,35, więc wyjście po oddaniu steru trwa ok. 0,5 s. Nośna zostaje na
+  Cl_max: karą za S do oporu jest energia, nie wolniejszy zakręt (decyzja D2). Żądanie ogranicza też zmęczenie pilota (6.6).
 - **Brak wymuszonego (skryptowanego) opadania nosa i auto-wyprowadzenia** (decyzja 2026-06-14):
   samolot ma naturalnie tracić sterowność, a wyprowadzenie jest zadaniem gracza. Nos opada
   sam, bo obcięty Cl nie zakrzywia toru w górę — nie dokładamy do tego żadnego „autopilota"
@@ -165,6 +166,11 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
 - Wyjście: oddać drążek / skierować nos w dół i nabrać prędkości — klasyczna procedura;
   trzymanie ciągnięcia utrzymuje przeciągnięcie (mush), bo n siedzi na n_avail.
 - Pełny korkociąg: backlog (faza 22 ma uproszczony po utracie skrzydła).
+
+### 6.5a Bezwładność ciągnięcia i beczki (v3 L4)
+- Nadwyżka n ponad lot po prostej i tempo beczki dochodzą do żądania ze stałymi `pitchResponseTauS` i `rollResponseTauS`
+  (0,13–0,18 s). Filtrowana jest nadwyżka, nie całe n, bo składowa równoważąca grawitację zmienia się z przechyłem.
+- Oba stany leżą w `PlaneState` i `HiddenPilotState`. Na zakręt ustalony nie wpływają, wydłużają tylko wejście w manewr.
 
 ### 6.6 Tolerancja przeciążenia pilota (G-LOC, decyzja 2026-06-14)
 - Problem: koperta (6.1) ogranicza n tylko strukturalnie (`n_max`) i aerodynamicznie
@@ -201,6 +207,7 @@ instruktor zamienia to na `n_demand`, `rollRate_demand`, `yaw_demand`:
    dla PID nad fizyką momentową). Parametry: `aggressiveness`, `bankThreshold`, `smoothing`.
    Od fizyki v3 (L3) punkty wyżej dotyczą celu dalekiego (od `aimFarDeg`). Blisko nosa (do `aimNearDeg`) instruktor robi skoordynowany
    zakręt, `φ = atan(V·ψ̇/g)`, a wzmocnienie ciągnięcia rośnie z prędkością; opis w `docs/fizyka-v3-poprawki.md`, „Wynik L3”.
+   Od L4 beczka ma bezwładność, więc regulator odejmuje kąt, o który samolot obróci się jeszcze po cofnięciu lotek.
 4. Klawiatura (WSAD/QE) omija instruktora: bezpośrednie żądania rate'ów (nadal przez kopertę).
 5. **Boty używają dokładnie tego interfejsu** (cel + throttle) — nie umieją złamać koperty.
 
@@ -229,7 +236,6 @@ instruktor zamienia to na `n_demand`, `rollRate_demand`, `yaw_demand`:
 | `oswaldE` | e (do K) | 0.87 (k≈1.15, Ackroyd/Salisbury) |
 | `cd0` | opór pasożytniczy | 0.020 (Collar/RAE 1940) |
 | `dragHighClK` | zagięcie biegunowej przy wysokim Cl (człon Cl⁴) | 0.0026 (kalibracja energii ciasnego zakrętu 2026-06-26) |
-| `dragStallK` | opór oderwania po przekroczeniu Cl_max (człon (excess)²) | 0.8 |
 | `clMax` | maks. wsp. nośnej | 1.85 (gameplay: stall 117 km/h przy 2744 kg) |
 | `clAlphaPerRad` | nachylenie Cl(α) | 5.0 |
 | `enginePowerW` | P0 | 977000 (1310 KM, Merlin III @ +12 lb) |
@@ -239,10 +245,11 @@ instruktor zamienia to na `n_demand`, `rollRate_demand`, `yaw_demand`:
 | `nMaxG` / `nMinG` | limity przeciążeń | 8 / −4 |
 | `rollRateCurve` | punkty [IAS km/h, °/s] (lotki płócienne: szczyt nisko, zapaść przy dużej IAS) | [[120,32],[240,80],[320,75],[480,40],[640,14]] |
 | `alignTauS` | stała czasowa nosa | 0.4 |
+| `pitchResponseTauS` / `rollResponseTauS` | bezwładność ciągnięcia i beczki (v3 L4) | 0.15 / 0.16 |
 | `weathervaneMaxRateDegS` | limit tempa weathervaningu (tailslide) | 120 |
 | `sideslipDampingS` | wygaszanie ślizgu | 0.5 |
 | `sideslipMaxAccelG` | limit siły bocznej kadłuba | 0.3 |
-| `stall.*` | buffet/lotki/wing drop (bez wymuszania nosa) | rozdz. 6.5 |
+| `stall.*` | buffet/lotki/wing drop, narastanie i opór przeciągnięcia (bez wymuszania nosa) | rozdz. 6.5 |
 | `gTolerance.*` | tolerancja przeciążenia pilota / G-LOC (onsetG 4, toleranceGS 6, recoveryRatePerS 0.17, greyoutReserve 0.7 → sufit ~5 G) | rozdz. 6.6 |
 | `instructor.*` | parametry mouse-aim (aggressivenessPitch w G/rad!) | rozdz. 7 |
 

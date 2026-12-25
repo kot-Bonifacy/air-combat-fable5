@@ -12,6 +12,7 @@ import { validatePlaneState } from '../physics/nan-guard';
 import { createSimPlane, pilotStep } from '../physics/pilot-step';
 import { nDemandForPitchRate, stepPlane } from '../physics/plane-step';
 import { createPlaneState, type PlaneState } from '../physics/state';
+import { withoutInertia } from './fixtures';
 
 // Harness manewrów (fizyka-lotu.md rozdz. 11.5): skryptowane scenariusze
 // sterujące stanem bez renderera. Złote testy osiągów porównują wyniki
@@ -115,7 +116,7 @@ function steadyClimbAt(
     state.velocity.set(0, Math.sin(gammaRad), Math.cos(gammaRad)).multiplyScalar(tasMs);
     alignNoseToVelocity(state);
     const lift = liftForce(state, plane, Math.cos(gammaRad), qPa);
-    const dragN = dragForce(state, plane, qPa, lift.cl, lift.clRequired).force.length();
+    const dragN = dragForce(state, plane, qPa, lift.cl).force.length();
     const thrustN = thrustForce(state, plane).force.length();
     const sinGamma = Math.min(1, Math.max(-1, (thrustN - dragN) / weightN));
     const next = Math.asin(sinGamma);
@@ -300,6 +301,9 @@ export function sustainedTurnTest(
   const targetBankRad = Math.acos(1 / best.n);
 
   // --- symulacja w czasie ---
+  // Bez bezwładności sterów (v3 L4): na ustalony zakręt nie wpływa, ale przy wejściu n spóźnia się za
+  // przechyłem, a powstałego opadania ten prosty regulator nie wyrówna i mierzylibyśmy spiralę w dół.
+  const steadyPlane = withoutInertia(plane);
   const sim = createSimPlane();
   const { state } = sim;
   state.position.set(0, altitudeM, 0);
@@ -332,7 +336,7 @@ export function sustainedTurnTest(
     // analitycznym — sprzężenie od vy kusi, ale na tylnej stronie krzywej mocy
     // odpowiada odwrotnie (mniej n → mniej oporu → nadmiar ciągu wznosi bardziej)
     demands.nDemandG = Math.min(best.n, 1 / Math.max(liftDir.y, 0.2));
-    pilotStep(sim, plane, demands, FIXED_DT_S);
+    pilotStep(sim, steadyPlane, demands, FIXED_DT_S);
     validatePlaneState(state, 'sustainedTurnTest');
 
     const headingRad = Math.atan2(state.velocity.x, state.velocity.z);

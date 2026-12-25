@@ -46,6 +46,8 @@ function placeFlying(s: PlaneState, x: number, y: number, z: number, speedMs: nu
   s.angularRates.pitch = 0;
   s.angularRates.roll = 0;
   s.angularRates.yaw = 0;
+  s.pullResponseG = 0;
+  s.rollResponseRadS = 0;
 }
 
 /** Klawisze celu: przechył wg manewru, wysokość trzymana sterem wysokości. */

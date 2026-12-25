@@ -69,6 +69,13 @@ export interface PlaneState {
    * do 0 przy (re)spawnie i we wraku.
    */
   flapIndex: number;
+  /**
+   * Bezwładność sterów (fizyka v3 L4): faktyczne ciągnięcie ponad lot po prostej [G] i tempo beczki od lotek
+   * [rad/s]. Dochodzą do żądania ze stałymi `pitchResponseTauS` i `rollResponseTauS`. Poza snapshotem, więc klient
+   * cofa je razem z resztą ukrytego stanu (HiddenPilotState).
+   */
+  pullResponseG: number;
+  rollResponseRadS: number;
   /** Prędkość wskazywana [m/s] (pochodna, liczona od fazy 2). */
   iasMs: number;
   /** Bieżące przeciążenie [G] (pochodne, liczone od fazy 2). */
@@ -90,6 +97,8 @@ export function createPlaneState(): PlaneState {
     engineHeatFrac: 0,
     wepActive: false,
     flapIndex: 0,
+    pullResponseG: 0,
+    rollResponseRadS: 0,
     iasMs: 0,
     loadFactor: 1,
     stalled: false,
@@ -111,6 +120,8 @@ export function copyPlaneState(src: PlaneState, dst: PlaneState): PlaneState {
   dst.engineHeatFrac = src.engineHeatFrac;
   dst.wepActive = src.wepActive;
   dst.flapIndex = src.flapIndex;
+  dst.pullResponseG = src.pullResponseG;
+  dst.rollResponseRadS = src.rollResponseRadS;
   dst.iasMs = src.iasMs;
   dst.loadFactor = src.loadFactor;
   dst.stalled = src.stalled;

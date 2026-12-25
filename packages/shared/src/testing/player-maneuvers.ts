@@ -609,7 +609,7 @@ export interface PlayerStallRecoveryResult {
 
 /**
  * Przeciągnięcie z wyprowadzeniem: w wolnym locie pilot szarpie pełne
- * ciągnięcie z KLAWIATURY (n_demand ≫ n_avail → stall + wing drop po 1 s),
+ * ciągnięcie z KLAWIATURY (n_demand ≫ n_avail → stall + wing drop),
  * po czym oddaje drążek i MYSZĄ podąża za torem aż do nabrania prędkości,
  * wreszcie wyrównuje. Klasyczna procedura ma działać (fizyka-lotu.md 6.5).
  */
@@ -632,11 +632,11 @@ export function playerStallRecoveryTest(
   const state = pilot.state;
   const y0 = state.position.y;
 
-  // szarpnięcie: pełne ciągnięcie przez 1.6 s (> wingDropDelayS) — trzymamy stall
+  // szarpnięcie: pełne ciągnięcie dłużej niż wingDropDelayS — trzymamy stall aż do zwału
   pilot.deflections.pitchUp = 1;
   let sawStall = false;
   let maxBankDeg = 0;
-  for (let i = 0; i < Math.round(1.6 * PHYSICS_HZ); i++) {
+  for (let i = 0; i < Math.round((plane.stall.wingDropDelayS + 1) * PHYSICS_HZ); i++) {
     const tick = pilot.tick(FIXED_DT_S, 'playerStallRecoveryTest/szarpnięcie');
     sawStall ||= tick.stall.phase === 'stalled';
     const bankDeg =

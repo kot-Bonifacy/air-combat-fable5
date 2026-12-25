@@ -53,7 +53,7 @@ function rollDeadzoneGate(thetaRad: number, deadzoneRad: number): number {
 
 /**
  * Maksymalny clRatio (n_demand / n_avail), do którego instruktor dawkuje G przy
- * wzmocnieniu wykładniczym. Poniżej progu buffetu (0.9) i przeciągnięcia (1.0),
+ * wzmocnieniu wykładniczym. Poniżej przeciągnięcia (1.0); Spitfire lekko tu drży (próg drgań 0,8, v3 L4),
  * więc daleki kursor ciągnie aż do granicy koperty — mocniej, gdy jest zapas
  * prędkości/G — ale samolot nie departuje przy płynnym śledzeniu (fizyka-lotu.md
  * rozdz. 7; por. „pilot dawkuje G wg HUD clRatio 0.85" w testach manewrów).
@@ -96,14 +96,14 @@ const SLOW_ROLL_START_S = 1.5;
 /** Błąd przechylenia, od którego trwająca beczka nie zmienia kierunku. */
 const ROLL_REVERSAL_RAD = 140 * DEG_TO_RAD;
 /** Część tempa beczki, na którą liczymy przy wyprowadzaniu z przechyłu (zapas na filtr i zakręt nośną). */
-const ROLL_OUT_MARGIN = 0.6;
+const ROLL_OUT_MARGIN = 0.52;
 /**
  * Martwa strefa rolla w strategii bliskiej, jako część `aimRollDeadzoneDeg`. Przechył jest tu proporcjonalny do
  * błędu, więc nie ma osobliwości przy nosie; pełna strefa zostawiałaby ostatnie pół stopnia samemu sterowi kierunku.
  */
 const NEAR_DEADZONE_FRAC = 0.5;
 /** Najmniejszy cos(przechyłu) w bilansie nośnej: ogranicza żądanie G w bardzo głębokim przechyle. */
-const MIN_BANK_COS = 0.3;
+const MIN_BANK_COS = 0.5;
 
 function smoothstep01(x: number): number {
   const t = Math.min(1, Math.max(0, x));
@@ -217,12 +217,15 @@ export class Instructor {
       cfg.aggressivenessPitch *
       pullErrorRad *
       expoPullGainFactor(pullErrorRad, cfg.aimExpo, expoRefRad);
-    let rawRollUnclamped = cfg.aggressivenessRoll * rollErrorRad;
+    // beczka ma bezwładność: samolot obróci się jeszcze o tyle, zanim lotki go zatrzymają. Bez tego
+    // wyprzedzenia regulator hamuje za późno i nos przestrzeliwuje cel
+    const rollCoastRad = state.rollResponseRadS * (plane.rollResponseTauS + cfg.smoothingTauS);
+    let rawRollUnclamped = cfg.aggressivenessRoll * (rollErrorRad - rollCoastRad);
 
     // cel blisko nosa: skoordynowany zakręt zamiast „przechyl tak, by cel był nad nosem”
     const near = this.nearStrategyFrac * this.nearWeight(state, cfg, thetaTotalRad);
     if (near > 0) {
-      this.updateNear(state, plane, targetDirWorld, maxRoll);
+      this.updateNear(state, plane, targetDirWorld, maxRoll, rollCoastRad);
       rawRollUnclamped += (this.nearRollRadS - rawRollUnclamped) * near;
       rawPullG += (this.nearPullG - rawPullG) * near;
     }
@@ -283,6 +286,7 @@ export class Instructor {
     plane: PlaneConfig,
     targetDirWorld: Vector3,
     maxRollRadS: number,
+    rollCoastRad: number,
   ): void {
     const cfg = plane.instructor;
     const speedMs = Math.max(state.velocity.length(), 1);
@@ -302,14 +306,19 @@ export class Instructor {
       NEAR_DEADZONE_FRAC * cfg.aimRollDeadzoneDeg * DEG_TO_RAD,
     );
     const coordinatedRad = Math.atan((speedPerG * Math.abs(headingErr)) / cfg.aimResponseTauS);
-    // przechył, z którego lotki zdążą wrócić do poziomu, zanim nos minie cel:
-    // kurs zebrany podczas wyrównywania z tempem p to ∫ g·tanφ/(V·p) dφ = −(g/(V·p))·ln cosφ
-    const rollOutRad = Math.acos(
-      Math.exp(-speedPerG * maxRollRadS * ROLL_OUT_MARGIN * Math.abs(headingErr)),
-    );
-    const bankTargetRad = Math.sign(headingErr) * gate * Math.min(coordinatedRad, rollOutRad);
     const bankRad = Math.atan2(-getRight(state.orientation, scratchRight).y, scratchUp.y);
-    this.nearRollRadS = cfg.aggressivenessRoll * (bankTargetRad - bankRad);
+    // przechył, z którego lotki zdążą wrócić do poziomu, zanim nos minie cel:
+    // kurs zebrany podczas wyrównywania z tempem p to ∫ g·tanφ/(V·p) dφ = −(g/(V·p))·ln cosφ,
+    // a do tego kurs zebrany, zanim samolot w ogóle zacznie się prostować (bezwładność beczki)
+    const turnRateRadS = ((scratchUp.y + state.pullResponseG) * Math.sin(bankRad)) / speedPerG;
+    const rollLagS = plane.rollResponseTauS + cfg.smoothingTauS;
+    const rollOutErrRad = Math.max(
+      0,
+      Math.abs(headingErr) - Math.max(0, turnRateRadS * Math.sign(headingErr)) * rollLagS,
+    );
+    const rollOutRad = Math.acos(Math.exp(-speedPerG * maxRollRadS * ROLL_OUT_MARGIN * rollOutErrRad));
+    const bankTargetRad = Math.sign(headingErr) * gate * Math.min(coordinatedRad, rollOutRad);
+    this.nearRollRadS = cfg.aggressivenessRoll * (bankTargetRad - bankRad - rollCoastRad);
 
     // nośna: utrzymanie toru w przechyle plus domknięcie błędu wzniesienia
     const gainPerRad = Math.min(

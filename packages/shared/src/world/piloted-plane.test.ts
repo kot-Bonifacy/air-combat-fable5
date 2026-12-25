@@ -154,7 +154,10 @@ describe('HiddenPilotState (v3 L1): stan spoza snapshotu do cofnięcia przed rep
     expect(stalled).toBe(true);
     saveHiddenPilotState(a.sim, a.instructor, saved);
     copyPlaneState(a.sim.state, b.sim.state); // część znana ze snapshotu
-    b.sim.state.engineHeatFrac = 0; // poza snapshotem: musi wrócić z ukrytego stanu
+    // poza snapshotem: muszą wrócić z ukrytego stanu
+    b.sim.state.engineHeatFrac = 0;
+    b.sim.state.pullResponseG = 0;
+    b.sim.state.rollResponseRadS = 0;
     restoreHiddenPilotState(b.sim, b.instructor, saved);
     for (let t = saveAt; t < saveAt + 120; t++) {
       step(a, t);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MS_TO_KMH } from '../constants';
 import { createPilotDemands } from '../instructor/instructor';
 import { A6M2_ZERO, BF109_E, SPITFIRE_MK2, type PlaneConfig } from '../planes/loader';
-import { createTestPlane } from '../testing/fixtures';
+import { createTestPlane, withoutInertia } from '../testing/fixtures';
 import { clampLoadFactorG, pitchAuthorityFrac } from './envelope';
 import { airDensityKgM3, dynamicPressurePa } from './atmosphere';
 import { createSimPlane, pilotStep, type PilotTickResult } from './pilot-step';
@@ -12,7 +12,7 @@ import { createSimPlane, pilotStep, type PilotTickResult } from './pilot-step';
 // Kryterium etapu R1: „wyrwanie @ 650 km/h ograniczone autorytetem" + historyczna
 // asymetria (Spitfire ster lekki > Bf 109 ciężki > Zero beton).
 
-/** Jeden tick pełnego pipeline'u w locie poziomym @ zadanej IAS na poziomie morza (IAS=TAS). */
+/** Jeden tick (bez bezwładności) pełnego pipeline'u w locie poziomym @ zadanej IAS na poziomie morza (IAS=TAS). */
 function tickAtIas(plane: PlaneConfig, iasKmh: number, nDemandG: number): PilotTickResult {
   const iasMs = iasKmh / MS_TO_KMH;
   const sim = createSimPlane();
@@ -22,7 +22,7 @@ function tickAtIas(plane: PlaneConfig, iasKmh: number, nDemandG: number): PilotT
   sim.state.throttle = 1;
   const demands = createPilotDemands();
   demands.nDemandG = nDemandG;
-  return pilotStep(sim, plane, demands, 1 / 60);
+  return pilotStep(sim, withoutInertia(plane), demands, 1 / 60);
 }
 
 describe('autorytet pitch (R1 §6.2) — pełny pipeline', () => {

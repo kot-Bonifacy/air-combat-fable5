@@ -10,15 +10,26 @@ import type { PlaneState } from './state';
 // pchanie, wykrywane symetrycznie). Maszyna celowo NIE wymusza obrotu nosa:
 // wyjście z przeciągnięcia jest naturalne — obcięcie Cl do clMax (n→n_avail
 // w kopercie) sprawia, że nośna nie utrzymuje toru, tor (a za nim nos) opada,
-// a pilot odzyskuje prędkość nurkując. Maszyna dokłada tylko skutki "miękkie"
-// reprezentujące UTRATĘ sterowności: buffet, osłabienie lotek, wing drop.
+// a pilot odzyskuje prędkość nurkując.
+//
+// Głębokość przeciągnięcia `depth` 0..1 (fizyka v3 L4) to udział oderwanych strug: narasta, gdy pilot żąda
+// więcej, niż daje skrzydło, i zanika po oddaniu steru, więc wejście i wyjście nie dzieją się w jednym ticku.
+// Skaluje opór oderwania, osłabienie lotek i tempo zwału. Nośna zostaje na clMax: karą za ciągnięcie do oporu
+// jest energia, nie wolniejszy zakręt (decyzja D2).
 
 const DEG_TO_RAD = Math.PI / 180;
 
 export type StallPhase = 'normal' | 'buffet' | 'stalled';
 
+/** Głębokość, od której samolot uznajemy za przeciągnięty (faza, HUD, odliczanie do zwału). */
+const STALLED_DEPTH = 0.35;
+/** Poniżej tej głębokości opływ jest w pełni przyklejony: bez tego zanik wykładniczy nigdy by się nie skończył. */
+const MIN_DEPTH = 1e-3;
+
 export interface StallEffects {
   phase: StallPhase;
+  /** Głębokość przeciągnięcia 0..1: udział oderwanych strug (mnoży opór oderwania). */
+  depth: number;
   /** 0..1 — narasta liniowo od progu buffetu do progu przeciągnięcia (drganie kamery/HUD). */
   buffetIntensity: number;
   /** Mnożnik żądania roll pilota (utrata sterowności lotek w przeciągnięciu). */
@@ -30,6 +41,7 @@ export interface StallEffects {
 export function createStallEffects(): StallEffects {
   return {
     phase: 'normal',
+    depth: 0,
     buffetIntensity: 0,
     aileronFactor: 1,
     rollRateOffsetRadS: 0,
@@ -62,17 +74,19 @@ export function wingDropDirection(state: PlaneState, plane: PlaneConfig): -1 | 1
 /** Stan maszyny przeciągnięcia do zapisu i przywrócenia (historia predyktora klienta). */
 export interface StallState {
   phase: StallPhase;
+  depth: number;
   stalledTimeS: number;
   /** Strona zwału: −1 lewe skrzydło, +1 prawe; 0 = jeszcze nie było przeciągnięcia. */
   wingDropSign: number;
 }
 
 export function createStallState(): StallState {
-  return { phase: 'normal', stalledTimeS: 0, wingDropSign: 0 };
+  return { phase: 'normal', depth: 0, stalledTimeS: 0, wingDropSign: 0 };
 }
 
 export class StallMachine {
   private phase: StallPhase = 'normal';
+  private depth = 0;
   private stalledTimeS = 0;
   /** Strona zwału ustalona przy wejściu w przeciągnięcie, stała do wyjścia. */
   private wingDropSign = 0;
@@ -80,18 +94,21 @@ export class StallMachine {
   /** Po (re)spawnie: opływ przyklejony. */
   reset(): void {
     this.phase = 'normal';
+    this.depth = 0;
     this.stalledTimeS = 0;
     this.wingDropSign = 0;
   }
 
   saveState(out: StallState): void {
     out.phase = this.phase;
+    out.depth = this.depth;
     out.stalledTimeS = this.stalledTimeS;
     out.wingDropSign = this.wingDropSign;
   }
 
   restoreState(from: StallState): void {
     this.phase = from.phase;
+    this.depth = from.depth;
     this.stalledTimeS = from.stalledTimeS;
     this.wingDropSign = from.wingDropSign;
   }
@@ -111,35 +128,33 @@ export class StallMachine {
   ): StallEffects {
     const stall = plane.stall;
     const ratioAbs = Math.abs(clRatio);
-    const stalledNow = ratioAbs > 1;
 
+    const separating = ratioAbs > 1;
+    const tauS = separating ? stall.onsetTauS : stall.recoveryTauS;
+    this.depth += ((separating ? 1 : 0) - this.depth) * -Math.expm1(-dtS / tauS);
+    if (!separating && this.depth < MIN_DEPTH) this.depth = 0;
+
+    const stalledNow = this.depth >= STALLED_DEPTH;
     if (stalledNow && this.phase !== 'stalled') {
       this.stalledTimeS = 0;
       this.wingDropSign = dropDirection;
     }
-    this.phase = stalledNow ? 'stalled' : ratioAbs >= stall.buffetOnsetRatio ? 'buffet' : 'normal';
+    const buffeting = this.depth > 0 || ratioAbs >= stall.buffetOnsetRatio;
+    this.phase = stalledNow ? 'stalled' : buffeting ? 'buffet' : 'normal';
+    this.stalledTimeS = stalledNow ? this.stalledTimeS + dtS : 0;
 
-    if (this.phase === 'stalled') {
-      this.stalledTimeS += dtS;
-      effects.buffetIntensity = 1;
-      effects.aileronFactor = stall.aileronEffectiveness;
-      // bez wymuszonego nose dropu — nos opada naturalnie za torem (obcięty Cl);
-      // jedyny "twardy" skutek to wing drop po przetrzymaniu przeciągnięcia
-      effects.rollRateOffsetRadS =
-        this.stalledTimeS > stall.wingDropDelayS
-          ? this.wingDropSign * stall.wingDropRateDegS * DEG_TO_RAD
-          : 0;
-    } else {
-      this.stalledTimeS = 0;
-      effects.buffetIntensity =
-        this.phase === 'buffet'
-          ? Math.min(1, (ratioAbs - stall.buffetOnsetRatio) / (1 - stall.buffetOnsetRatio))
-          : 0;
-      effects.aileronFactor = 1;
-      effects.rollRateOffsetRadS = 0;
-    }
-
+    // drgania: przed przeciągnięciem z zapasu do clMax, po oddaniu steru z tego, ile strug jest jeszcze oderwanych
+    const byRatio = Math.max(0, (ratioAbs - stall.buffetOnsetRatio) / (1 - stall.buffetOnsetRatio));
     effects.phase = this.phase;
+    effects.depth = this.depth;
+    effects.buffetIntensity = Math.min(1, Math.max(byRatio, this.depth / STALLED_DEPTH));
+    effects.aileronFactor = 1 - (1 - stall.aileronEffectiveness) * this.depth;
+    // bez wymuszonego nose dropu — nos opada naturalnie za torem (obcięty Cl);
+    // jedyny "twardy" skutek to wing drop po przetrzymaniu przeciągnięcia
+    effects.rollRateOffsetRadS =
+      this.stalledTimeS > stall.wingDropDelayS
+        ? this.wingDropSign * stall.wingDropRateDegS * DEG_TO_RAD * this.depth
+        : 0;
     return effects;
   }
 }

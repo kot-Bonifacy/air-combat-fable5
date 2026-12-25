@@ -13,6 +13,7 @@ import { createSimPlane, pilotStep, stepWreck, type SimPlane } from '../physics/
 import { createPlaneState } from '../physics/state';
 import type { PlaneConfig } from '../planes/loader';
 import { tasForIasMs } from './combat-maneuvers';
+import { withoutInertia } from './fixtures';
 
 // Sondy fizyki v3 (docs/fizyka-v3-poprawki.md §10): zachowanie na SKRAJACH koperty, którego nie
 // widzą złote testy osiągów. Każda sonda mierzy, niczego nie ocenia; zamrożone wartości i cele
@@ -56,8 +57,8 @@ export interface HardTurnResult {
 
 /**
  * Zawrót 180° na pełnym gazie. `pull` = ułamek dostępnego G albo `'full'` = klawisz S do oporu.
- * Przechył jak w turn180Test; S włączane po osiągnięciu 80 % docelowego przechyłu (wcześniej
- * ciągnięcie zamieniałoby zawrót w świecę).
+ * Przechył równoważy ciężar przy nośnej, którą dana technika naprawdę daje; S włączane po osiągnięciu
+ * 80 % docelowego przechyłu (wcześniej ciągnięcie zamieniałoby zawrót w świecę).
  */
 export function hardTurnProbe(
   plane: PlaneConfig,
@@ -76,15 +77,19 @@ export function hardTurnProbe(
 
   for (let i = 1; i <= 60 * PHYSICS_HZ; i++) {
     const qPa = dynamicPressurePa(airDensityKgM3(state.position.y), state.velocity.length());
-    const margin = pull === 'full' ? 0.85 : pull;
-    const nTarget = Math.min(plane.nMaxG, Math.max(1.05, margin * nAvailG(qPa, plane)));
+    const margin = pull === 'full' ? 1 : pull;
+    const nTarget = Math.min(
+      sim.gLoadMachine.limitG(plane),
+      Math.max(1.05, margin * nAvailG(qPa, plane)),
+    );
     const bankTargetRad = Math.acos(1 / nTarget);
     if (!liftDirection(state, liftDir)) {
       throw new PhysicsError('hardTurnProbe: zdegenerowany kierunek nośnej');
     }
     const bankRad = Math.acos(clampUnit(liftDir.y));
     const progress = Math.min(1, bankRad / Math.max(0.05, bankTargetRad));
-    demands.rollRateRadS = 3 * (bankTargetRad - bankRad);
+    // duże wzmocnienie: pilot kontruje zwał lotkami, a nie leci z przechyłem przesuniętym o jego tempo
+    demands.rollRateRadS = 8 * (bankTargetRad - bankRad);
     demands.nDemandG =
       pull === 'full' && progress >= 0.8 ? plane.nMaxG : 1 + (nTarget - 1) * progress;
     const tick = pilotStep(sim, plane, demands, FIXED_DT_S);
@@ -228,9 +233,11 @@ export interface ControlOnsetResult {
   ticksTo4G: number;
   /** Przeciążenie w pierwszym ticku po przerzuceniu S na W [G]. */
   reversalG: number;
-  /** Tempo beczki w pierwszym ticku pełnych lotek i w pierwszym po ich przerzuceniu [°/s]. */
+  /** Tempo beczki w pierwszym ticku pełnych lotek i ustalone po sekundzie [°/s]. */
   rollFirstTickDegS: number;
-  rollReversalDegS: number;
+  rollSteadyDegS: number;
+  /** Czas od wychylenia lotek do 90 % ustalonego tempa [s]. */
+  rollTo90S: number;
 }
 
 /** Skokowe wychylenia z klawiatury w locie poziomym. */
@@ -253,14 +260,20 @@ export function controlOnsetProbe(plane: PlaneConfig, iasKmh = 400): ControlOnse
 
   const rollSim = levelSim(plane, iasKmh, 1000, 0.8);
   run(rollSim, 0, 1);
-  const rollFirst = rollSim.state.angularRates.roll;
-  run(rollSim, 0, -1);
+  const rollRates = [rollSim.state.angularRates.roll];
+  while (rollRates.length < PHYSICS_HZ) {
+    run(rollSim, 0, 1);
+    rollRates.push(rollSim.state.angularRates.roll);
+  }
+  const rollFirst = rollRates[0]!;
+  const rollSteady = rollRates.at(-1)!;
   return {
     firstTickG,
     ticksTo4G,
     reversalG: pitchSim.state.loadFactor,
     rollFirstTickDegS: rollFirst * RAD_TO_DEG,
-    rollReversalDegS: rollSim.state.angularRates.roll * RAD_TO_DEG,
+    rollSteadyDegS: rollSteady * RAD_TO_DEG,
+    rollTo90S: (rollRates.findIndex((r) => r >= 0.9 * rollSteady) + 1) * FIXED_DT_S,
   };
 }
 
@@ -287,13 +300,14 @@ export interface InvertedFlightResult {
   pathDeviationDeg: number;
 }
 
-/** Lot odwrócony bez dotykania sterów (klawiatura na zero trzyma tor prosty). */
+/** Lot odwrócony bez dotykania sterów (klawiatura na zero trzyma tor prosty). Bez bezwładności: mierzymy żądanie. */
 export function invertedHandsOffProbe(
-  plane: PlaneConfig,
+  realPlane: PlaneConfig,
   levels: number[] | null,
   iasKmh = 350,
   seconds = 3,
 ): InvertedFlightResult {
+  const plane = withoutInertia(realPlane);
   const sim = levelSim(plane, iasKmh, 3000, 0.8);
   sim.state.orientation.copy(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI));
   sim.damageLevels = levels;
@@ -364,13 +378,14 @@ export interface ControlRatesResult {
   yawDegS: number;
 }
 
-/** Tempo obrotu od pełnych lotek i pełnego steru kierunku przy zadanej IAS (pierwszy tick, bez zwału). */
+/** Tempo obrotu od pełnych lotek i pełnego steru kierunku przy zadanej IAS (jeden tick bez bezwładności i zwału). */
 export function controlRatesProbe(
-  plane: PlaneConfig,
+  realPlane: PlaneConfig,
   iasKmh: number,
   throttle = 0,
   levels: number[] | null = null,
 ): ControlRatesResult {
+  const plane = withoutInertia(realPlane);
   const demands = createPilotDemands();
   const rates = (rollRight: number, yawRight: number): ControlRatesResult => {
     const sim = levelSim(plane, iasKmh, 1000, throttle);
