@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Menu M5 — scena menu](project_menu_m5_decisions.md) — odsłonięty canvas łapie mysz, efekty stoją poza meczem, rozrzut pomiarów na Radeonie, Lambert zamiast PBR na nakładkach
 - [Menu v2 M4 — stanowisko postojowe](project_menu_m4_decisions.md) — farba w cieniu mieszana w sRGB, wzór piasku widać tylko z góry, buźka na wózku, skąd czas budowy
 - [Menu v2 M3 — decyzje](project_menu_m3_decisions.md) — podział zlanej siatki Zero, płaskie blachy pękają przy decimate, próbna scena three.js przez Vite i CDP
 - [Menu v2 M2 — decyzje](project_menu_m2_decisions.md) — podwozie Bf 109: limit 10 tys. trójkątów (user), prawą wnękę oglądać osobno, promień obręczy a prześwit przy piaście, `--shots` do prób

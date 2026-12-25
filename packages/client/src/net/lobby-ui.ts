@@ -1041,13 +1041,12 @@ const LOBBY_CSS = `
   font: 16px/1.5 monospace; color: #eaf3ff;
 }
 .lobby-screen.show { display: flex; }
-.lobby-entry {
-  background: radial-gradient(circle at 50% 30%, #16314a 0%, #070d15 78%);
-}
+/* tłem jest scena menu (menu-scene.ts): ekrany stoją z lewej, a mysz poza kontrolkami obraca kamerę */
+.lobby-root, .lobby-screen { pointer-events: none; }
+.lobby-screen > *, .lobby-help { pointer-events: auto; }
+.lobby-screen { right: auto; width: 50vw; min-width: 640px; }
+.lobby-entry { background: linear-gradient(90deg, rgba(7,13,21,0.8), rgba(7,13,21,0.7) 60%, transparent); }
 .lobby-waiting {
-  /* tło poczekalni: grafika dogfight (assets/ serwowane pod /) */
-  background: #070d15 center/cover no-repeat;
-  background-image: linear-gradient(rgba(7,13,21,0.55), rgba(7,13,21,0.78)), url('/dogfight-splash.jpg');
   /* zakotwiczenie panelu U GÓRY (stabilizacja 2026-07-18): centrowanie w pionie (.lobby-screen) re-centrowało
      panel przy każdej zmianie wysokości (dodanie/usunięcie bota) → skok w pionie. Flex-start trzyma górę panelu
      w miejscu, a rosnący (przeniesiony na dół) roster rozwija się w dół. Ekran wejściowy zostaje wyśrodkowany. */

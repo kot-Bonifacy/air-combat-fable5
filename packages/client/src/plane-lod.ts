@@ -39,7 +39,7 @@ const LOD_HYSTERESIS = 0.05;
 /** Obroty tarczy rozmycia [obr./s]: wolny, stały połysk zamiast strobowania prawdziwych obrotów. */
 const DISC_REV_S = 1.3;
 /** Anizotropia tekstur — linie blach widziane pod kątem nie rozmywają się i nie migoczą. */
-const TEXTURE_ANISOTROPY = 8;
+export const TEXTURE_ANISOTROPY = 8;
 
 /** Klucz w userData: mesha nie zwęglać (tarcza śmigła zmieniłaby się w czarny krąg). */
 export const NO_CHAR_KEY = '__noChar';

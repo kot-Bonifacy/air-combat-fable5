@@ -1,4 +1,4 @@
-import { Color, type Group, Mesh, MeshStandardMaterial, type Object3D, type Scene } from 'three';
+import { Color, type Group, type Material, Mesh, MeshStandardMaterial, type Object3D, type Scene } from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GROUND_AMBIENT } from './world';
@@ -12,12 +12,12 @@ const TEXTURE_ANISOTROPY = 8;
 const DECAL_PULL = 0.002;
 
 /** Światło odbite od piasku i trawy; mapa otoczenia ma od dołu morze i mury w cieniu robiły się granatowe. */
-const GROUND_BOUNCE = new Color(0.36, 0.31, 0.22);
+export const GROUND_BOUNCE = new Color(0.36, 0.31, 0.22);
 
 const glslColor = (c: Color): string => `vec3(${c.toArray().map((v) => v.toFixed(4)).join(', ')})`;
 
 /** Światło rozproszone jak na gruncie zamiast mapy nieba: od góry niebo, od dołu odbicie od ziemi. */
-function lightLikeGround(material: MeshStandardMaterial, pull = 0): void {
+function lightLikeGround(material: Material, pull = 0): void {
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <lights_fragment_maps>',
@@ -56,12 +56,12 @@ export async function loadGroundScene(url: string): Promise<Group> {
 }
 
 /** Pas startowy, ścieżki i cienie leżą dokładnie na trójkątach terenu, więc bez przesunięcia by migotały. */
-function prepareDecal(mesh: Mesh): void {
-  const material = mesh.material as MeshStandardMaterial;
+export function prepareDecal(mesh: Mesh, renderOrder = -1): void {
+  const material = mesh.material as Material;
   material.transparent = true;
   material.depthWrite = false;
   lightLikeGround(material, DECAL_PULL);
-  mesh.renderOrder = -1; // przed dymem, wybuchami i chmurami, które zawsze są nad gruntem
+  mesh.renderOrder = renderOrder; // przed dymem, wybuchami i chmurami, które zawsze są nad gruntem
 }
 
 /** Dodaje ozdoby do sceny po wczytaniu; przy błędzie wyspa zostaje pusta. */

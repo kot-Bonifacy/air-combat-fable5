@@ -107,6 +107,9 @@ na modelu do lotu). 9,5 tys. trójkątów, 0,32 MB. ⏳ user: akceptacja zrzutó
 `tools/blender/apron.py`: ostry ubity piasek ze śladami opon, rekwizyty, podstawki pod koła i cień wypieczony osobno dla trzech samolotów; węzły `*_stand` stawiają je
 na rysowanym terenie. 9,4 tys. trójkątów, 1,25 MB, klatka menu 11,5 ms na Radeonie z procesora (preset niski). Po zmianie terenu, modelu lub podwozia puścić skrypt
 od nowa (teren pilnuje test skrótu). ⏳ user: akceptacja zrzutów.
+**M5 (scena menu, 2026-12-25, 1115 testów zielonych, BEZ protokołu — v11, sam front; na produkcję dopiero po M7 lub M8):** pod ekranami lobby stoi na lotnisku
+wybrany samolot na podwoziu (`menu-scene.ts`, `menu-camera.ts`), mysz obraca kamerę, kółko przybliża; stare ekrany przezroczyste i z lewej. Wejście i wyjście tylko przez
+`openMenuScene`/`closeMenuScene`, mecz po menu wygląda jak przed nim. Klatka na Radeonie z procesora (niski) najwyżej 13,1 ms. ⏳ user: akceptacja zrzutów.
 
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,

@@ -94,6 +94,7 @@ import { createSkyEnvironment, createWorld } from './world';
 import { Gunfire, type Shooter } from './gunfire';
 import { buildEmplacements, type EmplacementView } from './emplacement-mesh';
 import { addGroundObjects } from './ground-objects';
+import { createMenuScene, type MenuScene } from './menu-scene';
 import { AudioManager } from './audio/audio-manager';
 import type { EngineVoice, GunVoice, WindVoice } from './audio/voices';
 
@@ -286,6 +287,9 @@ const world = createWorld(scene, terrain, QUALITY_PRESETS[graphicsQuality]);
 
 // Ozdoby wyspy (etap G6): lotnisko, port, latarnia, skały — bez kolizji.
 addGroundObjects(scene);
+
+// Tło menu i poczekalni: samolot na lotnisku. Poza menu nie ma go w scenie.
+const menuScene = createMenuScene(scene, camera, renderer, (x, z) => drawnTerrainHeightM(terrain, x, z));
 
 // Naziemne stanowiska ogniowe (Część 2): pozycje z seeda terenu, jak serwer; lufy obracają się za ogniem.
 // Stan zniszczenia + dym + pozycyjny dźwięk serii MG trzymane równolegle do stanowisk; tracery ognia
@@ -554,7 +558,8 @@ function aimZoomActive(): boolean {
 /** Mysz-celownik aktywna tylko w kamerze pościgowej, gdy gracz żyje (nie wrak/obserwator) i nie
  *  jest otwarte menu pauzy (Esc zwalnia kursor do kliknięcia przycisków). */
 function updateMouseAimEnabled(): void {
-  const wantEnabled = cameraMode === 'pościgowa' && playerDeath === 'none' && !pauseMenuOpen;
+  const wantEnabled =
+    phase === 'playing' && cameraMode === 'pościgowa' && playerDeath === 'none' && !pauseMenuOpen;
   mouseAim.enabled = wantEnabled;
   // Ukryj systemowy kursor NAD widokiem gry przez CAŁY aktywny lot — w OBU trybach kamery (życzenie
   // usera: także w swobodnej/orbitalnej, sterowanej klawiaturą). W pościgowej mysz celuje (pointer lock
@@ -772,6 +777,7 @@ if (import.meta.env.DEV) {
       grove: () => { x: number; z: number };
       /** Funkcja ustawiająca kadr co klatkę (nadpisuje kamerę i pozy); null oddaje kamerę grze. */
       direct: (fn: (() => void) | null) => void;
+      menu: MenuScene;
       localModel: () => PlaneModel | null;
       emplacements: readonly EmplacementView[];
       aaVolley: (index: number, dir: Vector3) => void;
@@ -907,6 +913,7 @@ if (import.meta.env.DEV) {
       direct: (fn) => {
         gfxDirector = fn;
       },
+      menu: menuScene,
       localModel: () => meshes.get(net?.localPlayerId ?? -1) ?? null,
       emplacements,
       aaVolley: (index, dir) => spawnAaVolley(index, 1, 6, dir),
@@ -1170,10 +1177,7 @@ function resetGameState(): void {
   chaseCamera.reset();
   mouseAim.recenter(); // nowy mecz/reconnect: celownik na środek
   // czysty stan walki: zgaś smugacze, wybuchy, dym; wyczyść feed/marker (nowy mecz / reconnect)
-  gunfire.clear();
-  effectSprites.clear();
-  debris.clear();
-  wingVapor.clear();
+  clearEffects();
   loadFactorById.clear();
   killFeed.length = 0;
   hitMarkerTimerS = 0;
@@ -1218,6 +1222,30 @@ function resetGameState(): void {
   withdrawnToWaiting = false;
   updateMouseAimEnabled();
   hideCombatOverlays();
+}
+
+function clearEffects(): void {
+  gunfire.clear();
+  effectSprites.clear();
+  debris.clear();
+  wingVapor.clear();
+}
+
+/** Scena menu pod ekranami lobby. Wołać po ustawieniu `phase`. */
+function openMenuScene(): void {
+  clearEffects(); // poza meczem czas efektów stoi, więc dym wisiałby nad lotniskiem
+  menuScene.enter();
+  chaseCamera.enabled = false;
+  document.body.classList.add('in-menu');
+  updateMouseAimEnabled();
+}
+
+function closeMenuScene(): void {
+  menuScene.exit();
+  camera.fov = BASE_FOV; // od razu, bez dojazdu widocznego na początku meczu
+  camera.updateProjectionMatrix();
+  chaseCamera.enabled = true;
+  document.body.classList.remove('in-menu');
 }
 
 /** Chowa nakładki walki (markery, roster, celownik, alert, szarzenie, horyzont) — poza meczem. */
@@ -2099,6 +2127,7 @@ function enterLobby(): void {
   roomView = null;
   matchResultsShown = false;
   resetGameState();
+  openMenuScene();
   scoreboard.hide();
   results.hide();
   lobby.showEntry();
@@ -2119,7 +2148,7 @@ function enterWaiting(view: WaitingView): void {
   scoreboard.hide();
   results.hide();
   hideCombatOverlays(); // z meczu do poczekalni: zgaś markery/roster/horyzont/alert (render staje)
-  renderer.domElement.style.cursor = ''; // poczekalnia: przywróć kursor (enterWaiting omija resetGameState)
+  openMenuScene(); // przywraca też kursor (enterWaiting omija resetGameState)
   lobby.showWaiting(view);
   document.getElementById('loading')?.classList.add('hidden');
 }
@@ -2133,6 +2162,7 @@ function enterPlaying(): void {
   // Parytet z SP (P5.1): spawnCombatant resetuje gaz do 0.8 przy każdym wejściu do gry —
   // bez tego rewanż dziedziczyłby ostatni gaz gracza zamiast startować na połowie mocy.
   keyboard.throttle = 0.8;
+  closeMenuScene();
   resetGameState();
   scoreboard.hide();
   results.hide();
@@ -2741,7 +2771,7 @@ renderer.setAnimationLoop(() => {
   // Przybliżenie PPM (luneta): płynnie prowadź FOV do celu i skaluj czułość celowania myszą wprost
   // proporcjonalnie do FOV. Liczone co klatkę (także poza 'playing'), by zoom zawsze wracał do bazy.
   const targetFov = aimZoomActive() ? ZOOM_FOV : BASE_FOV;
-  if (camera.fov !== targetFov) {
+  if (!menuScene.active && camera.fov !== targetFov) {
     camera.fov += (targetFov - camera.fov) * -Math.expm1(-frameDtS / ZOOM_FOV_TAU_S);
     if (Math.abs(camera.fov - targetFov) < 0.05) camera.fov = targetFov;
     camera.updateProjectionMatrix();
@@ -2911,6 +2941,10 @@ renderer.setAnimationLoop(() => {
     updateEmplacements(frameDtS); // stanowiska naziemne: głosy broni + dym zniszczonych
     updateHud(frameDtS);
     updateHudOverlays();
+  } else {
+    const mine = roomView?.players.find((p) => p.id === roomView?.youId);
+    if (mine) menuScene.show(mine.planeType);
+    menuScene.update(frameDtS);
   }
 
   if (import.meta.env.DEV) {
@@ -2918,7 +2952,8 @@ renderer.setAnimationLoop(() => {
     if (gfxEffectsStaged) updateEffects(0); // czas stoi, ale sortowanie i wstęgi zależą od kamery ujęcia
   }
   const viewedId = (isSpectating() ? currentSpectateId() : null) ?? net?.localPlayerId ?? -1;
-  world.update(camera, meshes.get(viewedId)?.object.position ?? null, effectSprites.center);
+  const viewedPos = meshes.get(viewedId)?.object.position ?? menuScene.planePosition;
+  world.update(camera, viewedPos, effectSprites.center);
   updateConnOverlay();
   if (net) {
     overlay.update({
@@ -2954,6 +2989,7 @@ if (savedToken) {
   // brak tokenu: pokaż ekran wejściowy od razu (bez przebłysku pustki), a w tle połącz się, by
   // pobrać listę pokoi i pokazać auto-wykrytą otwartą grę (onWelcome → enterLobby startuje polling).
   // Nick z hello jest aktualny; gdy gracz go zmieni przed akcją, withConnection łączy ponownie.
+  openMenuScene();
   lobby.showEntry();
   withConnection((c) => c.requestRoomList());
 }

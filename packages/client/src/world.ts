@@ -347,13 +347,14 @@ function createSkyDome(): Mesh {
 
 /**
  * Mapa otoczenia (odbicia i światło rozproszone samolotów, drzew, stanowisk) z tego samego nieba, które
- * widać w grze: u góry gradient ze słońcem, u dołu morze jaśniejące ku horyzontowi. Liczona raz, bez plików.
+ * widać w grze: u góry gradient ze słońcem, u dołu morze jaśniejące ku horyzontowi (albo `below`, gdy samolot stoi na
+ * ziemi). Liczona raz, bez plików.
  */
-export function createSkyEnvironment(renderer: WebGLRenderer): Texture {
+export function createSkyEnvironment(renderer: WebGLRenderer, below = new Color(OCEAN_COLOR)): Texture {
   const envScene = new Scene();
   const material = new ShaderMaterial({
     side: BackSide,
-    uniforms: { ...skyUniforms(), waterColor: { value: new Color(OCEAN_COLOR) } },
+    uniforms: { ...skyUniforms(), waterColor: { value: below } },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {

@@ -58,6 +58,8 @@ export class ChaseCamera {
   private initialized = false;
   /** Mnożnik dystansu kamery (kółko myszy). Trwa w obrębie sesji — reset() go NIE rusza. */
   private zoom = 1;
+  /** Kółko działa tylko w meczu; w menu przybliża kamerę menu. */
+  enabled = false;
 
   constructor(
     private readonly camera: PerspectiveCamera,
@@ -68,6 +70,7 @@ export class ChaseCamera {
     dom.addEventListener(
       'wheel',
       (event) => {
+        if (!this.enabled) return;
         event.preventDefault(); // bez tego strona by się przewijała
         const factor = event.deltaY > 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
         this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.zoom * factor));

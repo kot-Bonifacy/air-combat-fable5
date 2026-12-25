@@ -169,8 +169,8 @@ async function screenshot(page, file) {
   writeFileSync(join(outDir, file), Buffer.from(data, 'base64'));
 }
 
-/** Lobby → mecz FFA danym samolotem z `bots` łatwymi botami; czeka na modele i las. */
-async function startMatch(page, plane, bots) {
+/** Wczytuje grę od nowa i czeka na ekran wejściowy. */
+async function openLobby(page) {
   // czysty zapis przeglądarki PRZED wczytaniem strony: stary token wznowiłby poprzedni mecz
   const origin = `http://localhost:${CLIENT_PORT}`;
   await page.send('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' });
@@ -187,6 +187,28 @@ async function startMatch(page, plane, bots) {
     );
   });
   await sleep(300);
+}
+
+const forestPlanted = () => {
+  let trees = 0;
+  window.__acDebug.gfx.scene.traverse((o) => {
+    if (o.name.startsWith('forest_')) trees++;
+  });
+  return trees > 0;
+};
+
+/** Ukrywa HUD i nakładki: w kadrze zostają same piksele gry. */
+const hideUi = (page) =>
+  page.evaluate(() => {
+    const css = document.createElement('style');
+    css.textContent =
+      'body > *:not(#app) { visibility: hidden !important; } #app > *:not(canvas) { visibility: hidden !important; }';
+    document.head.append(css);
+  });
+
+/** Mecz FFA danym samolotem z `bots` łatwymi botami; czeka na modele i las. */
+async function startMatch(page, plane, bots) {
+  await openLobby(page);
   await page.evaluate(() =>
     [...document.querySelectorAll('.lobby-entry > .lobby-btn')]
       .find((b) => /załóż/i.test(b.textContent))
@@ -214,24 +236,48 @@ async function startMatch(page, plane, bots) {
   await until('samolot gracza', () => page.evaluate(() => !!window.__acDebug.gfx.localMesh()));
   await until(
     'modele i las',
-    () =>
-      page.evaluate(() => {
-        let trees = 0;
-        window.__acDebug.gfx.scene.traverse((o) => {
-          if (o.name.startsWith('forest_')) trees++;
-        });
-        return trees > 0 && document.getElementById('loading').classList.contains('hidden');
-      }),
+    async () =>
+      (await page.evaluate(forestPlanted)) &&
+      page.evaluate(() => document.getElementById('loading').classList.contains('hidden')),
     60_000,
   );
-  await page.evaluate(() => {
-    // same piksele gry: HUD i nakładki poza kadrem
-    const css = document.createElement('style');
-    css.textContent =
-      'body > *:not(#app) { visibility: hidden !important; } #app > *:not(canvas) { visibility: hidden !important; }';
-    document.head.append(css);
-  });
+  await hideUi(page);
   await sleep(1000); // tekstury terenu i wody
+}
+
+/**
+ * Ujęcia menu (docs/menu-v2.md, M5): `view` = ujęcie z menu-camera.ts, `turn` = obrót i pochylenie [°], `zoom` = ząbki
+ * kółka, `ui` = z ekranem wejściowym.
+ */
+const MENU_SHOTS = {
+  menuekran: { view: 'main', ui: true },
+  menu: { view: 'main' },
+  menusamoloty: { view: 'planes' },
+  menublisko: { view: 'main', zoom: -20 },
+  menuplus: { view: 'main', turn: [0, 0] },
+  menuminus: { view: 'main', turn: [360, 0] },
+  menubok: { view: 'main', turn: [180, 4] },
+  menugora: { view: 'main', turn: [150, 90], zoom: 20 },
+};
+
+/** Ustawia samolot i kamerę menu bez wolnego ruchu. */
+async function applyMenuShot(page, plane, shot) {
+  await page.evaluate((type) => window.__acDebug.gfx.menu.show(type), plane);
+  await until(`samolot ${plane} w menu`, () =>
+    page.evaluate((type) => window.__acDebug.gfx.menu.shown === type, plane),
+  );
+  await page.evaluate((s) => {
+    const { gfx } = window.__acDebug;
+    const { camera } = gfx.menu;
+    camera.setView(s.view);
+    if (s.turn) camera.turnTo(...s.turn);
+    camera.zoomBy(s.zoom ?? 0);
+    gfx.direct(() => {
+      camera.snap(); // co klatkę, żeby stała w miejscu
+      gfx.menu.update(0);
+    });
+  }, shot);
+  await sleep(700); // las dobiera kafle co 0,5 s
 }
 
 /**
@@ -830,6 +876,17 @@ async function measureTreeLod(page) {
   return result;
 }
 
+const gpuName = (page) =>
+  page.evaluate(() => {
+    const gl = window.__acDebug.gfx.renderer.getContext();
+    return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
+  });
+const bufferSize = (page) =>
+  page.evaluate(() => {
+    const c = window.__acDebug.gfx.renderer.domElement;
+    return `${c.width}x${c.height}`;
+  });
+
 const outDir = resolve(args.out);
 mkdirSync(outDir, { recursive: true });
 const profileDir = mkdtempSync(join(tmpdir(), 'gfx-shots-'));
@@ -838,20 +895,37 @@ let page;
 try {
   page = await openPage(profileDir);
   const report = { opcje: args, gpu: null, wyniki: {} };
-  for (const plane of args.planes.split(',')) {
+  const wanted = args.shots?.split(',') ?? [...Object.keys(MENU_SHOTS), ...Object.keys(SHOTS)];
+  const [menuNames, names] = [MENU_SHOTS, SHOTS].map((set) => wanted.filter((n) => n in set));
+  const menuRows = {};
+  if (menuNames.length) {
+    await openLobby(page);
+    await until('las', () => page.evaluate(forestPlanted), 60_000);
+    await sleep(1000); // tekstury terenu i wody
+    // najpierw ujęcia z ekranem: `hideUi` działa do końca strony
+    menuNames.sort((a, b) => (MENU_SHOTS[b].ui ?? 0) - (MENU_SHOTS[a].ui ?? 0));
+    let uiShown = true;
+    for (const name of menuNames) {
+      const shot = MENU_SHOTS[name];
+      if (uiShown && !shot.ui) {
+        await hideUi(page);
+        uiShown = false;
+      }
+      for (const plane of args.planes.split(',')) {
+        await applyMenuShot(page, plane, shot);
+        const row = ((menuRows[plane] ??= {})[name] = await counters(page));
+        if (args.ms) Object.assign(row, await measureMs(page));
+        if (!args['no-images']) await screenshot(page, `${name}-${plane}.jpg`);
+        console.log(plane, name, JSON.stringify(row));
+      }
+    }
+    report.menu = menuRows;
+  }
+  for (const plane of names.length || args.linie || args.lod || args.brzeg ? args.planes.split(',') : []) {
     await startMatch(page, plane, Number(args.bots));
-    report.gpu ??= await page.evaluate(() => {
-      const gl = window.__acDebug.gfx.renderer.getContext();
-      return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
-    });
-    report.buforPx ??= await page.evaluate(() => {
-      const c = window.__acDebug.gfx.renderer.domElement;
-      return `${c.width}x${c.height}`;
-    });
     const rows = (report.wyniki[plane] = {});
     // ujęcia krajobrazu nie zależą od typu samolotu — wystarczą z pierwszego
     const first = Object.keys(report.wyniki).length === 1;
-    const names = args.shots?.split(',') ?? Object.keys(SHOTS);
     for (const name of names) {
       const shot = SHOTS[name];
       if (!first && (shot.world || shot.forest)) continue;
@@ -878,6 +952,8 @@ try {
     report.migotaniePikseliNaKlatke = await measureShore(page);
     console.log('migotanie brzegu [px/klatkę]:', JSON.stringify(report.migotaniePikseliNaKlatke));
   }
+  report.gpu ??= await gpuName(page);
+  report.buforPx ??= await bufferSize(page);
   report.bledyKonsoli = page.errors;
   writeFileSync(
     join(outDir, `raport-${args.planes.replaceAll(',', '-')}.json`),

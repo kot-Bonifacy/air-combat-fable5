@@ -194,6 +194,10 @@
         pointer-events: none;
         opacity: 0;
       }
+      /* menu leży na żywej scenie, więc resztki HUD z meczu nie mogą na niej zostać */
+      body.in-menu > :is(#hud, #stall-warning, #hit-marker, #kill-feed) {
+        display: none;
+      }
       #hit-marker.kill {
         color: #ff5a3c;
         font-size: 40px;

@@ -179,7 +179,7 @@ interface ModelRefs {
  * zewnętrznego CDN. Po bumpie `three` odśwież te pliki (patrz `assets/draco/README.md`).
  */
 let sharedDracoLoader: DRACOLoader | null = null;
-function makeGltfLoader(): GLTFLoader {
+export function makeGltfLoader(): GLTFLoader {
   if (!sharedDracoLoader) {
     sharedDracoLoader = new DRACOLoader();
     sharedDracoLoader.setDecoderPath('/draco/');

@@ -1,6 +1,6 @@
 # Menu v2 — hangar zamiast strony WWW
 
-**Status: M1–M4 gotowe (2026-12-25), następny M5.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
+**Status: M1–M5 gotowe (2026-12-25), następny M6.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
 Etapy M1–M4 to Blender, M5–M8 to kod klienta. Całość jest czysto kliencka: bez protokołu (zostaje v11), bez serwera
 i bez `packages/shared`. Deploy samego frontu.
 
@@ -299,6 +299,34 @@ Przeczytać: `online-main.ts` (start, pętla renderu, `enterLobby`, `enterWaitin
 4. Stare ekrany na razie zostają, tylko z przezroczystym tłem. Ujęcia menu w `tools/gfx-shots.mjs`.
 
 **Odbiór:** budżet klatki z §5, trzy maszyny w kadrze, mecz przed menu i po nim wygląda tak samo.
+
+#### Wynik M5 (2026-12-25)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów | ⏳ user |
+| Trzy maszyny w kadrze | ✅ całe, w prawej części ekranu; dla Zero kamera stoi o 12 % dalej, a na ekranie węższym niż 16:9 odjeżdża |
+| Klatka, 1080p, Radeon z procesora | ✅ preset niski 11,6–12,3 ms, ujęcie „Samoloty” 11,9–13,1 ms (Spitfire i Zero); średni 14,6–15,5 i 15,6–17,7 ms |
+| Mecz przed menu i po nim | ✅ dwa mecze przedzielone menu: ten sam stan kamery, świateł i sceny, na zrzutach las i plaża co do piksela |
+| Podmiana samolotu | ✅ dopiero po wczytaniu, najdłuższa klatka 52 ms (RTX); gdy pliku brak, zostaje poprzedni samolot |
+
+Kod: `menu-scene.ts` (stanowisko, samolot, mysz) i `menu-camera.ts` (sama logika kamery). Testy: `menu-camera.test.ts` oraz `scripts/menu-camera.test.ts`,
+który sprawdza na prawdziwych siatkach, że kamera w całym zakresie w nic nie wjeżdża. Zrzuty: `node tools/gfx-shots.mjs --shots menu,menusamoloty,…`
+(lista w `MENU_SHOTS`).
+
+**Dla M6:**
+- Ekran „Samoloty” włącza swoje ujęcie przez `menuScene.setView('planes')`, powrót to `setView('main')`. Samolot zmienia `menuScene.show(typ)`;
+  w pokoju `online-main.ts` robi to sam według wyboru z serwera.
+- Kontener ekranów ma `pointer-events: none`, a kontrolki `auto`. Dzięki temu mysz poza nimi obraca kamerę; nowe ekrany muszą to zachować.
+- `openMenuScene` i `closeMenuScene` to jedyne wejście i wyjście. Klasa `in-menu` na `body` chowa resztki HUD.
+- Pierwszy samolot pojawia się na pustym lotnisku dopiero po wczytaniu. Zasłoni to ekran pierwszego wczytania z M8.
+
+Decyzje i pułapki:
+- **Obrót kamery 105–250°**: dalej w jedną stronę samolot zasłania ciężarówka, w drugą są hangary.
+- **Osobna mapa otoczenia w menu, z piaskiem od dołu.** Z morzem opony, golenie i spód skrzydeł były granatowe.
+- **Piasek i nakładki mają w menu materiał Lamberta.** Z pełnym PBR ujęcie „Samoloty” z Zero wychodziło ponad budżet (17,2 ms).
+- **Stare ekrany przesunięte na lewą połowę**, żeby było widać samolot. Przy 1280×720 trzecia karta samolotu spada przez to do drugiego rzędu, do czasu M7.
+- Przy systemowym „ogranicz ruch” kamera stoi w miejscu.
 
 ### M6 — Styl, menu główne, ustawienia, pełny ekran (kod)
 
