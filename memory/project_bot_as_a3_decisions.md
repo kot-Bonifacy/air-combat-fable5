@@ -2,7 +2,7 @@
 
 Wynik i liczby: `docs/bot-as-v2.md`, sekcja „Wynik A3”. Tu tylko to, czego nie widać z kodu.
 
-- **Boty nie potwierdzają ticków, więc lag-comp cofał im cel o pełne 250 ms.** Łatwy, normalny i trudny mają to nadal (decyzja D2). Wcześniejsze pomiary celności botów
+- **Boty nie potwierdzają ticków, więc lag-comp cofał im cel o pełne 250 ms.** Łatwy, normalny i trudny mają to nadal i tak ma zostać (user, 2026-12-25). Wcześniejsze pomiary celności botów
   (L3, A1, A2) są z tym błędem, także „trudny” jako napastnik w pościgu.
 - **Niską celność rozkładać na składowe, a nie zgadywać.** Rozstrzygnęło dopiero zliczanie, o ile i w którą stronę każdy pocisk mija cel.
 - **Pokój połyka NaN** (loguje i odradza samolot), więc sonda pokazuje wtedy wiarygodnie wyglądające, tylko gorsze wyniki. Do sond w `GameRoom` podawać `onError` i liczyć błędy.

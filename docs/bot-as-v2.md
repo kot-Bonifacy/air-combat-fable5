@@ -304,7 +304,7 @@ Na ziarnach 21–40 wynik był taki sam z dokładnością do 4 prób.
 **Najważniejsze odkrycie: serwer źle rozliczał trafienia botów.** Kompensacja opóźnień cofa cel do chwili, którą strzelec widział na ekranie, i liczy ją z potwierdzeń
 ticków. Bot ich nie wysyła, więc dostawał największe cofnięcie: pocisk trafiał tam, gdzie cel był 250 ms wcześniej, czyli ok. 27 m za nim. Dlatego żaden bot
 nie trafiał skręcających celów, choć celował dobrze. As jest już rozliczany z bieżącej pozycji (`presentTimeHits`).
-**Pozostałe poziomy mają ten błąd nadal** (D2). Po naprawieniu byłyby wyraźnie groźniejsze. ⏳ Decyzja usera.
+**Pozostałe poziomy mają ten błąd nadal** (D2). Po naprawieniu byłyby wyraźnie groźniejsze. **Decyzja usera (2026-12-25): nie naprawiać.**
 
 **Co jeszcze zrobiono** (`attack.ts`):
 - **Wyprzedzenie** liczone dla działka zamiast kaemów, z oporem pocisku i zakrętem celu. To odpowiedź na pytanie, czemu Zero nie trafiało w zwykłym wirażu:
