@@ -113,8 +113,12 @@ wybrany samolot na podwoziu (`menu-scene.ts`, `menu-camera.ts`), mysz obraca kam
 **M6 (menu główne, 2026-12-25, 1130 testów zielonych, BEZ protokołu — v11, sam front; na produkcję dopiero po M7 lub M8):** ekrany tytułowy, główny,
 Samoloty, Ustawienia, Sterowanie i Autorzy w `packages/client/src/menu/`, cała obsługa z klawiatury, własne kroje, nazwa DOGFIGHT i ikona karty. Pełny ekran
 (`fullscreen.ts`) włącza się z pierwszym klawiszem; w Chrome Esc i Ctrl+W należą w nim do gry, w Firefoksie Esc otwiera pauzę, a kliknięcie przywraca pełny ekran.
-„Walka z botami” i „Gra wieloosobowa” prowadzą do starych ekranów lobby (do M7). Osiągi na ekranie „Samoloty” pilnuje `scripts/plane-facts.test.ts`:
+Osiągi na ekranie „Samoloty” pilnuje `scripts/plane-facts.test.ts`:
 po strojeniu fizyki poprawić `plane-facts.ts`. Nowy asset CC-BY dopisać też w `menu/credits.ts`. ⏳ user: ocena stylu na zrzutach.
+**M7 (walka z botami i gra wieloosobowa, 2026-12-25, 1142 testy zielone, BEZ protokołu — v11, sam front; można wdrożyć teraz albo po M8):** walka z botami startuje
+jednym przyciskiem bez poczekalni i po meczu wraca do swoich ustawień, lista pokoi, wejście po kodzie, poczekalnia w stylu menu z obsługą z klawiatury
+(`room-screen.ts`, `rooms-screen.ts`, `solo-setup.ts`, `room-view.ts`); `lobby-ui.ts` usunięty. Pokój solo zna tylko klient (`inSoloRoom`).
+Ekran z danymi z serwera ma być `LiveScreen`, inaczej odświeżenie przerywa pisanie. ⏳ user: akceptacja zrzutów i gra we dwóch.
 
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,

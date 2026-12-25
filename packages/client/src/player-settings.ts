@@ -1,4 +1,5 @@
 import { DEFAULT_PLANE_TYPE, PLANE_TYPES, sanitizeNick, type PlaneType } from '@air-combat/shared';
+import { sanitizeSolo, type SoloSetup } from './menu/solo-setup';
 
 // Ustawienia gracza zapisane w przeglądarce (bez protokołu). Język, jakość grafiki i głośność mają swoje moduły:
 // `i18n.ts`, `graphics-quality.ts`, `audio-manager.ts`.
@@ -11,6 +12,7 @@ const KEYS = {
   arrows: 'air-combat:offscreen-arrows',
   plane: 'air-combat:plane',
   fullscreen: 'air-combat:fullscreen',
+  solo: 'air-combat:solo',
 } as const;
 
 function read(key: string): string | null {
@@ -62,4 +64,37 @@ export function loadFullscreen(): boolean {
 
 export function saveFullscreen(enabled: boolean): void {
   write(KEYS.fullscreen, enabled ? '1' : '0');
+}
+
+export function loadSolo(): SoloSetup {
+  try {
+    return sanitizeSolo(JSON.parse(read(KEYS.solo) ?? 'null'));
+  } catch {
+    return sanitizeSolo(null); // zepsuty zapis
+  }
+}
+
+export function saveSolo(setup: SoloSetup): void {
+  write(KEYS.solo, JSON.stringify(setup));
+}
+
+/** Na czas karty przeglądarki: po F5 w walce z botami gra ma dalej wiedzieć, że nie wraca do poczekalni. */
+const SOLO_ROOM_KEY = 'air-combat:solo-room';
+
+/** Kod pokoju założonego przez „Walkę z botami”; null = zwykły pokój. */
+export function loadSoloRoom(): string | null {
+  try {
+    return sessionStorage.getItem(SOLO_ROOM_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveSoloRoom(code: string | null): void {
+  try {
+    if (code === null) sessionStorage.removeItem(SOLO_ROOM_KEY);
+    else sessionStorage.setItem(SOLO_ROOM_KEY, code);
+  } catch {
+    /* sessionStorage niedostępny (tryb prywatny) — pomiń */
+  }
 }

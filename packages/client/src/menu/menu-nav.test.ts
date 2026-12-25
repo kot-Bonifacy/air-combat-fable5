@@ -25,7 +25,7 @@ describe('nawigacja menu', () => {
   });
 
   it('w polu tekstowym litery, strzałki w bok i Backspace należą do pola', () => {
-    for (const code of ['KeyW', 'KeyA', 'ArrowLeft', 'Space', 'Backspace']) {
+    for (const code of ['KeyW', 'KeyA', 'ArrowLeft', 'Space', 'Backspace', 'Delete']) {
       expect(menuKeyOf(code, false)).not.toBeNull();
       expect(menuKeyOf(code, true)).toBeNull();
     }
@@ -38,6 +38,13 @@ describe('nawigacja menu', () => {
   it('z każdego ekranu wraca się do menu głównego, a z niego nigdzie', () => {
     expect(parentOf('main')).toBeNull();
     expect(parentOf('title')).toBeNull();
-    for (const screen of ['planes', 'settings', 'controls', 'credits'] as const) expect(parentOf(screen)).toBe('main');
+    for (const screen of ['solo', 'multiplayer', 'planes', 'settings', 'controls', 'credits'] as const) {
+      expect(parentOf(screen)).toBe('main');
+    }
+  });
+
+  it('z ustawień otwartych w pokoju wraca się do pokoju, a z pokoju nigdzie', () => {
+    expect(parentOf('settings', true)).toBe('room');
+    expect(parentOf('room', true)).toBeNull();
   });
 });

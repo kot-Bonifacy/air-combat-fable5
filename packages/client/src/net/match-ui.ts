@@ -7,7 +7,7 @@ import {
 } from '@air-combat/shared';
 import { onLangChange, t } from '../i18n';
 
-// Nakładki pętli meczu (faza 13) jako vanilla DOM nad canvasem (jak lobby-ui — Preact
+// Nakładki pętli meczu (faza 13) jako vanilla DOM nad canvasem (Preact
 // dopiero, gdy vanilla zaboli). Dwie nakładki:
 //  • ScoreboardOverlay — tabela wyników na Tab (zestrzelenia / śmierci / asysty / ping),
 //    podświetlenie własnego wiersza, zegar meczu. Dane są AUTORYTETEM serwera (standings).
@@ -284,9 +284,9 @@ export class ScoreboardOverlay {
 }
 
 export interface ResultsActions {
-  /** „Wróć do poczekalni" — zamyka tabelę i wraca do poczekalni tego pokoju (ended→waiting). */
+  /** Główny przycisk: poczekalnia tego pokoju (ended→waiting), a po walce z botami jej ustawienia. */
   onReturnToWaiting(): void;
-  /** „Opuść pokój" — wychodzi z pokoju do listy pokoi. */
+  /** „Opuść pokój", a po walce z botami „Menu główne". */
   onLeave(): void;
 }
 
@@ -296,6 +296,7 @@ export class ResultsOverlay {
   private readonly tableEl: HTMLDivElement;
   private readonly hintEl: HTMLDivElement;
   private shown = false;
+  private solo = false;
 
   private readonly titleEl: HTMLDivElement;
   private readonly waitingBtn: HTMLButtonElement;
@@ -325,17 +326,23 @@ export class ResultsOverlay {
   /** Ustawia/odświeża teksty stałe (tytuł, przyciski, podpowiedź). Baner zależy od wyniku (show()). */
   private applyStaticTexts(): void {
     this.titleEl.textContent = t('results.title');
-    this.waitingBtn.textContent = t('results.backToLobby');
-    this.leaveBtn.textContent = t('results.leaveRoom');
-    this.hintEl.textContent = t('results.hint');
+    this.waitingBtn.textContent = t(this.solo ? 'results.backToSolo' : 'results.backToLobby');
+    this.leaveBtn.textContent = t(this.solo ? 'results.mainMenu' : 'results.leaveRoom');
+    this.hintEl.textContent = t(this.solo ? 'results.hintSolo' : 'results.hint');
   }
 
   /**
    * Pokazuje ekran wyników. NIE znika sam — gracz zamyka go przyciskiem (każdy niezależnie).
    * W trybie drużynowym zwycięstwo jest DRUŻYNOWE (`winningFaction`) — baner i tabela
-   * mówią o drużynie, nie o pojedynczym pilocie.
+   * mówią o drużynie, nie o pojedynczym pilocie. `solo` = walka z botami, która nie ma poczekalni.
    */
-  show(msg: MatchEndedMessage, localId: number | null, localFaction: number, extras?: StandingExtras): void {
+  show(
+    msg: MatchEndedMessage,
+    localId: number | null,
+    localFaction: number,
+    extras: StandingExtras,
+    solo: boolean,
+  ): void {
     const { mode, winnerId, winningFaction, reason, rows } = msg;
     const reasonStr = reasonText(reason, mode);
 
@@ -364,7 +371,8 @@ export class ResultsOverlay {
 
     this.tableEl.replaceChildren(...standingsNodes(rows, localId, localFaction, mode, extras));
 
-    this.hintEl.textContent = t('results.hint');
+    this.solo = solo;
+    this.applyStaticTexts();
     this.shown = true;
     this.root.classList.add('show');
   }

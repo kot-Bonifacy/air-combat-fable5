@@ -39,7 +39,6 @@ const { values: args } = parseArgs({
   },
 });
 const [WIDTH, HEIGHT] = args.size.split('x').map(Number);
-const PLANE_CARD_INDEX = { spitfire: 0, bf109: 1, zero: 2 }; // kolejność PLANE_TYPES
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -211,29 +210,29 @@ const hideUi = (page) =>
     document.head.append(css);
   });
 
+/** Pokój z `bots` łatwymi botami. */
+async function openRoom(page, plane, bots) {
+  await page.evaluate((p) => window.__acDebug.gfx.menuUi('multiplayer', p), plane);
+  await clickItem(page, 'create');
+  await until('poczekalnia', () =>
+    page.evaluate(() => !!document.querySelector('.menu[data-screen="room"] [data-item="addBot"]')),
+  );
+  // strzałka w lewo: z „normalny” na „łatwy”
+  await page.evaluate(() => document.querySelector('[data-item="botLevel"] .menu-step').click());
+  for (let i = 0; i < bots; i++) {
+    await clickItem(page, 'addBot');
+    await sleep(100);
+  }
+  await sleep(300);
+}
+
 /** Mecz FFA danym samolotem z `bots` łatwymi botami; czeka na modele i las. */
 async function startMatch(page, plane, bots) {
   await openLobby(page);
-  await clickItem(page, 'solo');
-  await until('poczekalnia', () =>
-    page.evaluate(() => !!document.querySelector('.lobby-waiting.show .lobby-plane-card')),
-  );
-  await page.evaluate(
-    (i) => document.querySelectorAll('.lobby-plane-card')[i].click(),
-    PLANE_CARD_INDEX[plane],
-  );
-  for (let i = 0; i < bots; i++) {
-    await page.evaluate(() => {
-      const diff = document.querySelector('.lobby-add-bot-selectors select:last-child');
-      diff.value = 'latwy';
-      diff.dispatchEvent(new Event('change'));
-      document.querySelector('.lobby-add-bot').click();
-    });
-    await sleep(250);
-  }
+  await openRoom(page, plane, bots);
   if (!args['no-images'] && plane === args.planes.split(',')[0])
     await screenshot(page, 'poczekalnia.jpg');
-  await page.evaluate(() => document.querySelector('.lobby-action-row .lobby-btn-primary').click());
+  await clickItem(page, 'primary');
   await until('samolot gracza', () => page.evaluate(() => !!window.__acDebug.gfx.localMesh()));
   await until(
     'modele i las',
@@ -253,6 +252,8 @@ async function startMatch(page, plane, bots) {
 const MENU_SHOTS = {
   ekrantytul: { view: 'main', ui: 'title' },
   ekranglowny: { view: 'main', ui: 'main' },
+  ekranwalka: { view: 'main', ui: 'solo' },
+  ekranwielu: { view: 'main', ui: 'multiplayer' },
   ekransamoloty: { view: 'planes', ui: 'planes' },
   ekranustawienia: { view: 'main', ui: 'settings' },
   ekransterowanie: { view: 'main', ui: 'controls' },

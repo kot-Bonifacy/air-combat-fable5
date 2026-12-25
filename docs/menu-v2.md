@@ -1,6 +1,6 @@
 # Menu v2 — hangar zamiast strony WWW
 
-**Status: M1–M6 gotowe (2026-12-25), następny M7.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
+**Status: M1–M7 gotowe (2026-12-25), następny M8.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
 Etapy M1–M4 to Blender, M5–M8 to kod klienta. Całość jest czysto kliencka: bez protokołu (zostaje v11), bez serwera
 i bez `packages/shared`. Deploy samego frontu.
 
@@ -381,6 +381,47 @@ Decyzje i pułapki:
 4. Usunięcie starego `lobby-ui.ts`.
 
 **Odbiór:** dwie karty przeglądarki grają razem po kodzie; solo startuje jednym przyciskiem; żadna funkcja starej poczekalni nie zginęła.
+
+#### Wynik M7 (2026-12-25)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów | ⏳ user |
+| Dwie karty grają razem po kodzie | ✅ sprawdzone skryptem w dwóch oddzielnych profilach Chrome, od tytułu do meczu i z powrotem; kod działa też w trwającym meczu |
+| Solo jednym przyciskiem | ✅ Enter na „Start”, poczekalnia ani razu nie mignęła; po meczu, przerwaniu i F5 wraca ekran walki |
+| Funkcje starej poczekalni | ✅ lista niżej |
+| Rozmiary i języki | ✅ 8 rozmiarów od 1024×768 do 3840×2160, PL i EN, pokój pełny (także 1 na 7) |
+| Klatka, 1080p, Radeon z procesora, preset niski | ✅ 12,4–12,6 ms na nowych ekranach, tyle co menu główne; pokoju nie mierzono osobno |
+
+| Stara poczekalnia | Teraz |
+| ----------------- | ----- |
+| Tryb, drużyny, zmiana drużyny | wiersze w pokoju; dwie kolumny drużyn |
+| „Gotów” i licznik gotowych | duży przycisk gościa, licznik pod startem gospodarza |
+| Boty: dodawanie, poziom, przenoszenie, usuwanie | mysz albo klawisze: ◂ ▸ poziom, Enter druga drużyna, Delete usuwa |
+| Czat | na dole, Enter wysyła; przycisku „Wyślij” nie ma |
+| Rozłączeni, trwający mecz, blokada pustej drużyny | ✅ jak było |
+| Strzałki i jakość grafiki | „Ustawienia” otwierane z pokoju; Esc wraca do pokoju |
+| Opisy i uzbrojenie na kartach samolotów | ekran „Samoloty”; w pokoju jest sama nazwa i samolot na lotnisku |
+
+Kod w `packages/client/src/menu/`: `room-screen.ts`, `rooms-screen.ts`, `menu-parts.ts` oraz logika bez DOM z testami: `solo-setup.ts` i `room-view.ts`.
+Nazwy trybów, drużyn i poziomów są w `labels.ts`. `lobby-ui.ts` i jego teksty usunięte.
+
+**Dla M8:**
+- Walka z botami to zwykły pokój; że nie ma poczekalni, wie tylko klient (`inSoloRoom`, kod pokoju w `sessionStorage`). Tabela wyników i pauza dostają `solo`
+  i mają wtedy inne przyciski i podpowiedzi.
+- Utratę połączenia w pokoju pokazuje stara nakładka `#conn-overlay`.
+- Pola `trait`, `traitIcon` i `blurb` w `plane-type.ts` (shared) nie są już używane przez klienta.
+
+Decyzje i pułapki:
+- **Lista pokazuje same poczekalnie, bez kolumny „Stan” z §4.1.** Serwer nie mówi, czy trwający mecz jest czyjąś walką solo, a takich na liście ma nie być.
+- **Samoloty botów w solo losuje klient.** Serwer losuje je z numeru bota, więc w każdym nowym pokoju wychodził ten sam skład.
+- **Ekran, którego dane się zmieniają, nie jest budowany od zera** (`LiveScreen`): pola tekstowe zostają w drzewie. Inaczej wejście drugiego gracza
+  przerywałoby pisanie na czacie, a następna litera kasowałaby tekst.
+- **„Dodaj bota” w pełnym pokoju zostaje jako „Pokój pełny”.** Gdyby znikało, kolejny Enter trafiałby w start meczu.
+- **Esc w pokoju najpierw zaznacza „Opuść pokój”**, wychodzi dopiero drugi raz.
+- **Zmiany widać od razu, przed odpowiedzią serwera** (`withPlayer`), bo przy szybkim naciskaniu strzałek kolejne kroki liczyłyby się od starej wartości.
+- **Komunikat czatu o ustawieniach pokoju** serwer pisze tylko po polsku i podaje w nim domyślny poziom botów zamiast ich własnych. Do poprawy przy okazji
+  zmian serwera: backlog.
 
 ### M8 — Ekrany w meczu i domknięcie (kod)
 

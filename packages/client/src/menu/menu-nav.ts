@@ -1,7 +1,16 @@
 // Nawigacja menu bez DOM: klawisze, zaznaczenie, zmiana wartości i powroty między ekranami.
 
-export type MenuScreen = 'title' | 'main' | 'planes' | 'settings' | 'controls' | 'credits';
-export type MenuKey = 'up' | 'down' | 'left' | 'right' | 'confirm' | 'back';
+export type MenuScreen =
+  | 'title'
+  | 'main'
+  | 'solo'
+  | 'multiplayer'
+  | 'room'
+  | 'planes'
+  | 'settings'
+  | 'controls'
+  | 'credits';
+export type MenuKey = 'up' | 'down' | 'left' | 'right' | 'confirm' | 'back' | 'remove';
 
 const KEY_OF_CODE: Record<string, MenuKey> = {
   ArrowUp: 'up',
@@ -15,6 +24,7 @@ const KEY_OF_CODE: Record<string, MenuKey> = {
   Enter: 'confirm',
   NumpadEnter: 'confirm',
   Space: 'confirm',
+  Delete: 'remove',
   Escape: 'back',
   Backspace: 'back', // w Firefoksie Esc zamyka pełny ekran i do strony nie dociera
 };
@@ -26,9 +36,10 @@ export function menuKeyOf(code: string, typing: boolean): MenuKey | null {
   return KEY_OF_CODE[code] ?? null;
 }
 
-/** Ekran, do którego prowadzi „Wróć”; null = nie ma dokąd. */
-export function parentOf(screen: MenuScreen): MenuScreen | null {
-  return screen === 'title' || screen === 'main' ? null : 'main';
+/** Ekran, do którego prowadzi „Wróć”; null = nie ma dokąd (z pokoju wychodzi się, a nie wraca). */
+export function parentOf(screen: MenuScreen, inRoom = false): MenuScreen | null {
+  if (screen === 'title' || screen === 'main' || screen === 'room') return null;
+  return inRoom ? 'room' : 'main';
 }
 
 /** Zaznaczenie po ruchu w górę (-1) lub w dół (1); lista się zawija. */

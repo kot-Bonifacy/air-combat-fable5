@@ -46,6 +46,9 @@
   --ink: #12140f;
   --paper: #ece3cd;
   --dim: #b9b09a;
+  --start: #c43a2b;
+  --team-a: #7fb2dc;
+  --team-b: #eaa160;
   --display: 'League Gothic', 'Arial Narrow', Impact, sans-serif;
   position: fixed;
   inset: 0;
@@ -80,10 +83,13 @@
 .menu[data-screen='credits'] {
   --shade: 100rem;
 }
+.menu[data-screen='room'] {
+  --shade: 130rem;
+}
 .menu :is(h1, h2, h3, p, dl, dd) {
   margin: 0;
 }
-.menu :is(button, a, input, .menu-row, .menu-tabs, .menu-credit) {
+.menu :is(button, a, input, .menu-row, .menu-tabs, .menu-credit, .menu-pilot, .menu-chat-log) {
   pointer-events: auto;
   outline: none;
 }
@@ -170,6 +176,38 @@
   color: var(--ink);
 }
 
+/* --- start gry: jedyna czerwień w menu --- */
+.menu .menu-start,
+.menu .menu-ready {
+  padding: 0.4rem 2.4rem 0.3rem;
+  background: var(--start);
+  font: 400 3.1rem/1.1 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.menu .menu-ready {
+  background: rgb(236 227 205 / 0.2);
+}
+.menu .menu-ready.is-on {
+  background: var(--dim);
+  color: var(--ink);
+}
+.menu :is(.menu-start, .menu-ready).is-selected {
+  outline: 0.22rem solid var(--paper);
+  outline-offset: 0.22rem;
+}
+.menu .menu-start.is-selected {
+  background: var(--start);
+  color: var(--paper);
+}
+.menu .menu-start.is-off {
+  background: rgb(236 227 205 / 0.14);
+  color: var(--dim);
+}
+.menu-rows + .menu-start {
+  margin-top: 2.2rem;
+}
+
 /* --- wiersze ustawień --- */
 .menu-rows {
   width: 41rem;
@@ -218,6 +256,276 @@
 }
 .is-selected .menu-input {
   border-color: var(--ink);
+}
+
+/* --- gra wieloosobowa --- */
+.menu-rooms {
+  width: 41rem;
+}
+.menu[data-screen='multiplayer'] .menu-row {
+  width: 33rem;
+}
+.menu-rooms {
+  min-height: 8rem;
+}
+.menu .menu-room-row {
+  display: grid;
+  box-sizing: border-box;
+  grid-template-columns: 9rem 1fr 8rem;
+  align-items: center;
+  width: calc(100% + 2rem);
+  min-height: 2.9rem;
+  padding: 0 1rem;
+  margin-left: -1rem;
+  font-size: 1.55rem;
+  text-align: left;
+}
+.menu-room-row b {
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.menu .menu-rooms-head {
+  min-height: 2.2rem;
+  color: var(--dim);
+  font-size: 1.2rem;
+}
+.menu-rooms-empty {
+  width: 32rem;
+  font-size: 1.55rem;
+}
+.menu-rooms-more {
+  margin-top: 0.4rem !important;
+  color: var(--dim);
+}
+.menu[data-screen='multiplayer'] .menu-list {
+  margin: 1.6rem 0 1.2rem;
+}
+.menu .menu-code-input {
+  width: 9rem;
+  margin-left: auto;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.menu .menu-join {
+  padding: 0.3rem 0.8rem;
+  margin-left: 0.8rem;
+  font-weight: 600;
+}
+.menu-join:hover {
+  opacity: 0.6;
+}
+
+/* --- pokój: stałe miejsca, żeby dochodzące boty niczego nie przesuwały --- */
+.menu[data-screen='room'] .menu-body {
+  top: 3rem;
+  bottom: 4.6rem;
+  display: grid;
+  grid-template: auto auto 1fr auto / 24rem 1fr;
+  column-gap: 2rem;
+  width: 62rem;
+}
+.menu-room-head,
+.menu-room-settings,
+.menu-room-roster {
+  grid-column: 1 / -1;
+}
+.menu-room-head {
+  display: flex;
+  align-items: baseline;
+  gap: 2rem;
+}
+.menu-room-head .menu-heading {
+  margin-bottom: 0.9rem !important;
+  font-size: 4.4rem;
+}
+.menu-room-share {
+  color: var(--dim);
+}
+.menu-room-settings,
+.menu-room-roster {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  column-gap: 3rem;
+}
+.menu-room-settings {
+  margin-bottom: 1.1rem;
+}
+.menu-room-settings .menu-row {
+  min-height: 2.7rem;
+  font-size: 1.35rem;
+}
+.menu-room-settings .menu-picker {
+  width: 15rem;
+}
+.menu-room-settings .menu-step {
+  width: 2.2rem;
+  height: 2.6rem;
+}
+.menu-fixed {
+  width: 15rem;
+  font-weight: 600;
+  text-align: center;
+}
+.menu-pilots h3 {
+  padding-bottom: 0.25rem;
+  border-bottom: 2px solid var(--dim);
+  font: 400 1.9rem/1.2 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.menu-pilots[data-team='0'] h3 {
+  border-color: var(--team-a);
+  color: var(--team-a);
+}
+.menu-pilots[data-team='1'] h3 {
+  border-color: var(--team-b);
+  color: var(--team-b);
+}
+.menu .menu-add-bot {
+  display: block;
+  width: calc(100% + 2rem);
+  padding: 0.25rem 1rem;
+  margin: 0.2rem 0 0 -1rem;
+  font-weight: 600;
+  text-align: left;
+}
+.menu .menu-add-bot.is-off {
+  color: var(--dim);
+}
+.menu .menu-add-bot.is-off.is-selected {
+  color: var(--ink);
+}
+.menu-pilot {
+  display: flex;
+  align-items: center;
+  min-height: 2.15rem;
+  padding: 0 0.4rem 0 1rem;
+  margin: 0 -1rem;
+  font-size: 1.25rem;
+}
+.menu-pilot-nick {
+  flex: 1;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-pilot-plane {
+  width: 5.4rem;
+}
+.menu-pilot-state {
+  /* tyle, co kontrolki bota */
+  width: 12.4rem;
+  color: var(--dim);
+  text-align: center;
+}
+.menu-pilot.is-away {
+  opacity: 0.5;
+}
+.menu-pilot .menu-picker {
+  width: 8.6rem;
+  font-weight: 400;
+}
+.menu-pilot .menu-step {
+  width: 1.7rem;
+  height: 2rem;
+}
+.menu .menu-icon-button {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 2rem;
+}
+.menu-icon-button:hover {
+  opacity: 0.6;
+}
+.menu-icon {
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+}
+.menu-room-roster.is-ffa .menu-pilot-state {
+  width: 10.5rem;
+}
+/* bez drużyn jest jedna lista: po czterech pilotów w kolumnie */
+.menu-room-roster.is-ffa .menu-pilots {
+  grid-column: 1 / -1;
+}
+.menu-room-roster.is-ffa .menu-pilot-list {
+  display: grid;
+  grid-template: repeat(4, auto) / calc(50% - 1.5rem) calc(50% - 1.5rem);
+  grid-auto-flow: column;
+  column-gap: 3rem;
+}
+.menu-room-roster.is-ffa .menu-add-bot {
+  width: calc(50% + 0.5rem);
+}
+.menu-room-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.menu-room-note {
+  min-height: 1.9rem;
+  margin: 0.7rem 0 0.3rem !important;
+  line-height: 1.2;
+}
+.menu .menu-minor {
+  padding: 0.2rem 1rem 0.1rem;
+  margin-left: -1rem;
+  font: 400 1.9rem/1.2 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.menu-chat {
+  display: flex;
+  flex-direction: column;
+  align-self: end;
+}
+.menu-chat-log {
+  height: 7.6rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) transparent;
+  user-select: text;
+}
+.menu-chat-log p {
+  overflow-wrap: anywhere;
+}
+.menu-chat-log b {
+  margin-right: 0.3rem;
+  color: var(--dim);
+  font-weight: 600;
+}
+.menu-chat-log b.is-own {
+  color: var(--paper);
+}
+.menu-chat-system {
+  color: var(--dim);
+}
+.menu .menu-chat-input {
+  box-sizing: border-box;
+  padding: 0.35rem 0.6rem;
+  margin-top: 0.4rem;
+  border: 0;
+  border-radius: 0;
+  background: rgb(236 227 205 / 0.12);
+  color: inherit;
+  font: inherit;
+  user-select: text;
+}
+.menu .menu-chat-input.is-selected {
+  background: var(--paper);
+  color: var(--ink);
+}
+.menu-chat-input::placeholder {
+  color: var(--dim);
+}
+.menu-chat-input.is-selected::placeholder {
+  color: #6d6654;
 }
 
 .menu-arrow {

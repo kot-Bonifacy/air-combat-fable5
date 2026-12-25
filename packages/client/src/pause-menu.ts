@@ -23,6 +23,7 @@ export class PauseMenu {
   private shown = false;
   /** Ostatni kontekst z show() — do odświeżenia etykiety akcji/podpowiedzi przy zmianie języka. */
   private lastOtherHumans = false;
+  private lastSolo = false;
 
   /** `onResume` — wróć do gry (zamknij menu); `onEnd` — zakończ misję / wróć do poczekalni
    *  (wybór akcji zależny od kontekstu rozstrzyga wywołujący — patrz endMissionContextual). */
@@ -65,14 +66,15 @@ export class PauseMenu {
       this.hint.textContent = t('pause.hintHumans');
     } else {
       this.endBtn.textContent = t('pause.end');
-      this.hint.textContent = t('pause.hintBots');
+      this.hint.textContent = t(this.lastSolo ? 'pause.hintSolo' : 'pause.hintBots');
     }
   }
 
   /** Pokazuje menu; `otherHumansPresent` dobiera akcję końca: same boty → zakończenie meczu,
-   *  inni ludzie → powrót do poczekalni bez kończenia gry pozostałym. */
-  show(otherHumansPresent: boolean): void {
-    this.lastOtherHumans = otherHumansPresent;
+   *  inni ludzie → powrót do poczekalni bez kończenia gry pozostałym. `solo` = walka z botami bez poczekalni. */
+  show(otherHumansPresent: boolean, solo: boolean): void {
+    this.lastOtherHumans = otherHumansPresent && !solo;
+    this.lastSolo = solo;
     this.applyStaticTexts();
     this.root.style.display = 'flex';
     this.shown = true;
