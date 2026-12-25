@@ -40,6 +40,8 @@ export interface MenuScene {
   show(type: PlaneType): void;
   /** Typ samolotu, który widać; null, zanim wczyta się pierwszy. */
   readonly shown: PlaneType | null;
+  /** Pierwszy samolot już stoi albo nie udało się go wczytać. */
+  readonly settled: boolean;
   setView(view: MenuView): void;
   /** Wołać co klatkę przed `world.update`. */
   update(dtS: number): void;
@@ -133,6 +135,7 @@ export function createMenuScene(
   let environment: Texture | null = null;
   let wanted: PlaneType | null = null;
   let shown: PlaneType | null = null;
+  let settled = false;
   let onStand: ParkedPlane | null = null;
   let apron: Promise<Group> | null = null;
   const parked = new Map<PlaneType, Promise<ParkedPlane | null>>();
@@ -156,7 +159,10 @@ export function createMenuScene(
 
   const load = async (type: PlaneType): Promise<void> => {
     const next = await parkedPlane(type);
-    if (!next || !apron) return;
+    if (!next || !apron) {
+      settled = true;
+      return;
+    }
     const ground = await apron;
     // shadery kompilują się poza klatką, więc podmiana nie zacina obrazu
     await renderer.compileAsync(next.object, camera, scene);
@@ -171,6 +177,7 @@ export function createMenuScene(
     const first = shown === null;
     onStand = next;
     shown = type;
+    settled = true;
     orbit.setPlane(type);
     if (first) {
       orbit.snap();
@@ -238,6 +245,9 @@ export function createMenuScene(
     show,
     get shown() {
       return shown;
+    },
+    get settled() {
+      return settled;
     },
     setView: (view) => orbit.setView(view),
     update(dtS) {

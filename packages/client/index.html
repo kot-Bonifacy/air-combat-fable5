@@ -6,6 +6,7 @@
     <title>DOGFIGHT</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/league-gothic-latin.woff2" />
+    <link rel="preload" as="image" href="/dogfight-splash.jpg" />
     <style>
       /* 1rem = 1% szerokości okna 16:9; skaluje menu (src/menu/menu.css) */
       html {
@@ -200,9 +201,9 @@
         pointer-events: none;
         opacity: 0;
       }
-      /* menu leży na żywej scenie, więc resztki HUD z meczu nie mogą na niej zostać */
-      body.in-menu > :is(#hud, #stall-warning, #hit-marker, #kill-feed) {
-        display: none;
+      /* pod menu, pauzą i wynikami widać scenę, ale bez HUD */
+      body.panel-open > :not(#app, #loading, .menu) {
+        visibility: hidden;
       }
       #hit-marker.kill {
         color: #ff5a3c;
@@ -224,116 +225,79 @@
         text-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
         pointer-events: none;
       }
-      /* nakładka stanu połączenia: łączenie / błąd / rozłączono */
-      #conn-overlay {
-        position: fixed;
-        inset: 0;
-        z-index: 48;
-        display: none;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 16px;
-        text-align: center;
-        padding: 24px;
-        box-sizing: border-box;
-        background: rgba(7, 13, 21, 0.82);
-        color: #cde;
-        font: 16px/1.5 monospace;
-      }
-      #conn-overlay.show {
-        display: flex;
-      }
-      #conn-overlay .head {
-        font: 700 24px monospace;
-        color: #ff6a4a;
-      }
-      #conn-overlay .msg {
-        max-width: 540px;
-        color: #cdd;
-      }
-      #conn-overlay button {
-        font: 600 15px/1 monospace;
-        padding: 10px 20px;
-        cursor: pointer;
-        color: #cde;
-        background: rgba(40, 60, 80, 0.9);
-        border: 1px solid #4a6c8c;
-        border-radius: 6px;
-      }
+      /* ekran wczytywania; styl jest tutaj, bo ma być widoczny, zanim wczyta się reszta */
       #loading {
         position: fixed;
         inset: 0;
         z-index: 50;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 22px;
-        background: radial-gradient(circle at 50% 38%, #16314a 0%, #070d15 75%);
-        color: #cde;
-        font: 600 18px/1.4 monospace;
-        letter-spacing: 1px;
+        background: #12140f url('/dogfight-splash.jpg') 50% 0 / cover;
+        color: #ece3cd;
       }
-      /* przejście TYLKO przy chowaniu (na .hidden, nie na bazie): pokazanie ekranu ładowania
-         przy starcie meczu musi być NATYCHMIASTOWE — fade-in 0,4 s odsłaniał na chwilę bryły
-         zastępcze samolotu (jeszcze bez wczytanego .glb) przez półprzezroczystą nakładkę.
-         Chowanie zostaje płynne (wszystkie modele już gotowe → odsłania oteksturowany samolot). */
+      #loading::before {
+        content: '';
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        width: 45rem;
+        height: 14rem;
+        background: radial-gradient(farthest-side at 0 100%, rgb(18 20 15 / 0.9), rgb(18 20 15 / 0));
+      }
+      #loading.match {
+        background: #12140f;
+      }
+      /* przejście tylko przy chowaniu: pokazanie na starcie meczu musi być natychmiastowe, inaczej na chwilę
+         widać bryły zastępcze samolotów */
       #loading.hidden {
         opacity: 0;
         pointer-events: none;
         transition: opacity 0.4s ease;
       }
-      #loading .title {
-        font-size: 26px;
-        color: #ffd24a;
-        letter-spacing: 2px;
+      #loading.hidden > * {
+        display: none; /* napisy nie mogą przebijać przez HUD */
       }
-      #loading .spinner {
-        width: 46px;
-        height: 46px;
-        border: 4px solid rgba(143, 208, 255, 0.25);
-        border-top-color: #8fd0ff;
-        border-radius: 50%;
-        animation: spin 0.9s linear infinite;
+      #loading-title {
+        position: absolute;
+        top: 4.5rem;
+        left: 5.5rem;
+        margin: 0;
+        font: 400 5rem/1 'League Gothic', 'Arial Narrow', Impact, sans-serif;
+        text-transform: uppercase;
       }
-      @keyframes spin {
+      #loading-status {
+        position: absolute;
+        bottom: 2.6rem;
+        left: 5.5rem;
+        margin: 0;
+        font: 400 1.35rem/1.4 'Barlow Semi Condensed', 'Arial Narrow', Arial, sans-serif;
+      }
+      #loading-bar {
+        position: absolute;
+        bottom: 1.8rem;
+        left: 5.5rem;
+        width: 24rem;
+        height: 0.3rem;
+        overflow: hidden;
+        background: rgb(236 227 205 / 0.2);
+      }
+      /* sam transform: rusza się także wtedy, gdy budowa świata zajmuje wątek strony */
+      #loading-bar i {
+        display: block;
+        width: 100%;
+        height: 100%;
+        background: #ece3cd;
+        transform-origin: 0 0;
+        transform: scaleX(0.25);
+        animation: loading-wait 1.6s ease-in-out infinite alternate;
+      }
+      #loading-bar.is-known i {
+        animation: none;
+        transform: scaleX(var(--done));
+        transition: transform 0.2s ease-out;
+      }
+      @keyframes loading-wait {
         to {
-          transform: rotate(360deg);
+          transform: translateX(75%) scaleX(0.25);
         }
-      }
-      #webgl-error {
-        position: fixed;
-        inset: 0;
-        z-index: 60;
-        display: none;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 14px;
-        padding: 24px;
-        box-sizing: border-box;
-        text-align: center;
-        background: rgba(7, 13, 21, 0.96);
-        color: #cde;
-        font: 15px/1.5 monospace;
-      }
-      #webgl-error.show {
-        display: flex;
-      }
-      #webgl-error .head {
-        font: 700 22px monospace;
-        color: #ff6a4a;
-      }
-      #webgl-error button {
-        font: 600 15px/1 monospace;
-        padding: 10px 20px;
-        margin-top: 6px;
-        cursor: pointer;
-        color: #cde;
-        background: rgba(40, 60, 80, 0.9);
-        border: 1px solid #4a6c8c;
-        border-radius: 6px;
       }
     </style>
   </head>
@@ -351,19 +315,10 @@
     <div id="hit-marker">✕</div>
     <div id="kill-feed"></div>
     <div id="damage-hud"></div>
-    <div id="conn-overlay"></div>
     <div id="loading">
-      <div class="title">DOGFIGHT</div>
-      <div class="spinner"></div>
-      <div id="loading-status">Łączenie z serwerem…</div>
-    </div>
-    <div id="webgl-error">
-      <div class="head" id="webgl-error-head">Grafika 3D niedostępna</div>
-      <div id="webgl-error-body">
-        Przeglądarka utraciła kontekst WebGL albo go nie obsługuje. Sprawdź, czy włączona jest
-        akceleracja sprzętowa, i odśwież stronę.
-      </div>
-      <button onclick="location.reload()" id="webgl-error-refresh">Odśwież</button>
+      <h2 id="loading-title"></h2>
+      <p id="loading-status"></p>
+      <div id="loading-bar"><i></i></div>
     </div>
     <script type="module" src="/src/online-main.ts"></script>
   </body>

@@ -105,7 +105,9 @@ export class MouseAim {
 
   /** Przejmij mysz (pointer lock), jeśli aktywne sterowanie myszą i jeszcze nie przejęta. */
   requestLock(): void {
-    if (this.enabled && !this.locked) void this.dom.requestPointerLock();
+    if (!this.enabled || this.locked) return;
+    // Chrome odmawia tuż po tym, jak gracz sam zwolnił mysz klawiszem Esc; wystarczy wtedy kliknąć
+    Promise.resolve(this.dom.requestPointerLock()).catch(() => {});
   }
 
   /** Bieżący promień okręgu ograniczającego [px] (z wysokości kadru). */

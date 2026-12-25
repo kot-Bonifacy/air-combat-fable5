@@ -119,6 +119,10 @@ po strojeniu fizyki poprawić `plane-facts.ts`. Nowy asset CC-BY dopisać też w
 jednym przyciskiem bez poczekalni i po meczu wraca do swoich ustawień, lista pokoi, wejście po kodzie, poczekalnia w stylu menu z obsługą z klawiatury
 (`room-screen.ts`, `rooms-screen.ts`, `solo-setup.ts`, `room-view.ts`); `lobby-ui.ts` usunięty. Pokój solo zna tylko klient (`inSoloRoom`).
 Ekran z danymi z serwera ma być `LiveScreen`, inaczej odświeżenie przerywa pisanie. ⏳ user: akceptacja zrzutów i gra we dwóch.
+**M8 (ekrany w meczu, 2026-12-25, 1145 testów zielonych, BEZ protokołu — v11, deploy samego frontu; to był ostatni etap menu v2):** pauza, wyniki,
+tabela pod Tab, pasek po zestrzeleniu, komunikaty o połączeniu i wczytywanie w stylu menu, grafika tytułowa przy pierwszym wczytaniu. Każdy ekran z klawiaturą
+to klasa po `Panel` (`menu/panel.ts`): widać tylko najwyższą warstwę, a zużyty klawisz ma `defaultPrevented`, więc nie rusza samolotem.
+⏳ user: akceptacja zrzutów i ocena w grze.
 
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,

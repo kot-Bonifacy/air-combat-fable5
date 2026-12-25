@@ -1,6 +1,6 @@
 # Menu v2 — hangar zamiast strony WWW
 
-**Status: M1–M7 gotowe (2026-12-25), następny M8.** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
+**Status: M1–M8 gotowe (2026-12-25), całość można wdrożyć (sam front).** Realizacja w etapach **M1–M8**, jeden etap = jedna sesja od `/clear`.
 Etapy M1–M4 to Blender, M5–M8 to kod klienta. Całość jest czysto kliencka: bez protokołu (zostaje v11), bez serwera
 i bez `packages/shared`. Deploy samego frontu.
 
@@ -430,6 +430,36 @@ Decyzje i pułapki:
 3. Martwe style i teksty usunięte, `CLAUDE.md` i `LICENSES.md` uzupełnione, pomiary końcowe.
 
 **Odbiór:** w całej grze nie ma już starego wyglądu; mecz z botami i we dwóch przechodzi od tytułu do wyników.
+
+#### Wynik M8 (2026-12-25)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów | ⏳ user |
+| Mecz z botami od tytułu do wyników | ✅ samą klawiaturą, sprawdzone skryptem: pauza, tabela pod Tab, strata samolotu, wyniki, powrót do ustawień walki |
+| Mecz we dwóch | ✅ dwa profile Chrome, tryb drużynowy, PL i EN; każdy zamyka wyniki sam, wyjście z drugiego meczu nie przerywa go drugiemu graczowi |
+| Utrata połączenia | ✅ zerwanie na 2 s wraca do meczu; po 12 s komunikat, a „Spróbuj ponownie” wraca do trwającego meczu |
+| Rozmiary i języki | ✅ 8 rozmiarów od 1024×768 do 3840×2160, PL i EN, ośmiu pilotów z długimi nazwami |
+| Klatka menu, 1080p, Radeon z procesora, preset niski | ✅ 12,5 ms w menu głównym, 12,6–14,1 ms w „Samolotach”, czyli bez zmian |
+| Pierwsze wczytanie, 20 Mbit/s, bez pamięci podręcznej | grafika tytułowa po 0,5 s, menu po 5,6 s |
+
+Bez starego wyglądu zostały też okno „brak WebGL” i oba komunikaty o połączeniu. HUD i panel sieci (N) są zgodnie z planem bez zmian.
+
+Kod w `packages/client/src/menu/`: `panel.ts` (klawiatura, mysz, podpowiedzi i warstwy, wspólne dla wszystkich ekranów), `pause-screen.ts`,
+`results-screen.ts`, `message-screen.ts`, `score-table.ts`, `downed-overlay.ts`, `match-outcome.ts` (wynik słowami, z testem), a obok `loading-screen.ts`.
+Usunięte: `pause-menu.ts`, `net/match-ui.ts`, panel dźwięku w `audio-manager.ts` i nieużywane opisy samolotów w `plane-type.ts`.
+
+Decyzje i pułapki:
+- **Widać i słucha klawiszy zawsze jeden panel**, ten z najwyższej warstwy (`PANEL_LAYER`). Nowy ekran to klasa po `Panel` z metodą `build`.
+- **Klawisz zużyty przez ekran ma `defaultPrevented`**, a sterowanie lotem takie pomija. Bez tego strzałki w pauzie ruszałyby sterem, a Spacja strzelała.
+- **Wyniki i komunikaty przez pierwszą sekundę nie przyjmują Entera ani Spacji**, bo wyskakują w locie, a Spacja to ogień.
+- **Pod pauzą i wynikami HUD jest schowany** (`panel-open` na `body`), żeby nie prześwitywał przez napisy.
+- **Zwycięzca nie miał kursora na tabeli wyników**, bo mysz była dalej przejęta. Teraz ekran ją zwalnia, a „Wróć do gry” w pauzie od razu przejmuje z powrotem.
+- **Esc po końcu meczu pokazuje wyniki od razu**, bez czekania 5 s. Wcześniej otwierał pauzę, zasłoniętą przez tabelę.
+- **Pasek po stracie samolotu nie jest panelem**: wrakiem dalej steruje się z klawiatury. Ma tylko Enter (obserwuj) i Tab (tabela).
+- **Grafika tytułowa czeka na samolot na lotnisku**, najdłużej 12 s od wczytania strony. Klawisze w tym czasie nie działają.
+- **Zacięcie ok. 2 s z M6 nie wróciło**: przez 38 s po wczytaniu ani jednej klatki powyżej 120 ms. Długie klatki są teraz pod grafiką tytułową,
+  a później pojawiają się tylko w pomiarze bez limitu klatek. Mierzone w Chrome bez okna.
 
 ### Kolejność
 

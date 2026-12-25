@@ -1,7 +1,6 @@
 import { Audio, AudioListener, AudioLoader, Object3D, PerspectiveCamera, PositionalAudio, Vector3 } from 'three';
 import type { PlaneType } from '@air-combat/shared';
 import { EngineVoice, GunVoice, WindVoice } from './voices';
-import { onLangChange, t } from '../i18n';
 
 // Faza 21 — dźwięk. Web Audio przez klasy Three.js (AudioListener na kamerze → 3D pozycyjne
 // automatycznie z grafu sceny; PositionalAudio na meshu wroga panuje/tłumi się z odległością).
@@ -250,51 +249,6 @@ export class AudioManager {
   /** Świst opływającego powietrza + buffet przeciągnięcia (tylko własny samolot, niepozycyjne). */
   createWind(): WindVoice {
     return new WindVoice(this);
-  }
-
-  // --- panel ustawień (montowany w menu pauzy) ---
-
-  /** Buduje widżet „głośność + wycisz" związany z tym managerem (zapis do localStorage w setterach). */
-  createSettingsPanel(): HTMLElement {
-    const wrap = document.createElement('div');
-    wrap.style.cssText =
-      'display:flex;align-items:center;gap:10px;margin-top:14px;font:13px monospace;color:#cdd;';
-
-    const muteBtn = document.createElement('button');
-    muteBtn.style.cssText =
-      'font:600 13px monospace;padding:7px 12px;cursor:pointer;color:#eef;' +
-      'background:rgba(20,32,46,0.95);border:1px solid #4a6c8c;border-radius:6px;min-width:90px;';
-
-    const slider = document.createElement('input');
-    slider.type = 'range';
-    slider.min = '0';
-    slider.max = '100';
-    slider.step = '1';
-    slider.style.cssText = 'width:150px;cursor:pointer;';
-
-    const pct = document.createElement('span');
-    pct.style.cssText = 'min-width:3em;text-align:right;';
-
-    const label = document.createElement('span');
-    const sync = (): void => {
-      muteBtn.textContent = this.muted ? t('audio.muted') : t('audio.sound');
-      label.textContent = t('audio.volume');
-      slider.value = String(Math.round(this.volume * 100));
-      pct.textContent = `${Math.round((this.muted ? 0 : this.volume) * 100)}%`;
-    };
-    muteBtn.addEventListener('click', () => {
-      this.toggleMute();
-      sync();
-    });
-    slider.addEventListener('input', () => {
-      this.setVolume(parseInt(slider.value, 10) / 100);
-      sync();
-    });
-
-    wrap.append(muteBtn, label, slider, pct);
-    sync();
-    onLangChange(sync); // odśwież etykiety panelu przy zmianie języka
-    return wrap;
   }
 }
 

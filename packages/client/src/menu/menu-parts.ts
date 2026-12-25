@@ -1,6 +1,6 @@
 import type { MessageKey } from '../i18n';
 
-// Wspólne cegiełki ekranów menu: elementy DOM i to, co ekran dostaje od `MenuUI`.
+// Wspólne cegiełki ekranów: elementy DOM i to, co ekran dostaje od `Panel`.
 
 /** Pozycja, którą można zaznaczyć. */
 export interface Item {
@@ -62,6 +62,10 @@ export function text<K extends keyof HTMLElementTagNameMap>(
   const node = el(tag, className);
   node.textContent = content;
   return node;
+}
+
+export function heading(content: string): HTMLElement {
+  return text('h2', 'menu-heading', content);
 }
 
 export function button(className: string, label: string, onClick: () => void): HTMLButtonElement {

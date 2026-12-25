@@ -44,7 +44,8 @@ export class KeyboardInput {
       // gdy fokus jest w polu tekstowym (nick, czat poczekalni) NIE przechwytuj klawiszy
       // sterowania — inaczej WSAD/QE itp. są zjadane przez preventDefault i nie da się ich
       // wpisać (gracz traci litery „wsadqe", a przechodzą tylko klawisze spoza CAPTURED_CODES).
-      if (CAPTURED_CODES.has(event.code) && !isEditingText()) {
+      // `defaultPrevented`: klawisz zużył już ekran na wierzchu (pauza, wyniki), więc nie może ruszyć samolotem
+      if (CAPTURED_CODES.has(event.code) && !event.defaultPrevented && !isEditingText()) {
         event.preventDefault(); // strzałki/spacja scrollują stronę
         // zbocze klapy: tylko świeże wciśnięcie F (nie auto-repeat trzymania)
         if (event.code === 'KeyF' && !this.held.has('KeyF')) this.flapCyclePending = true;

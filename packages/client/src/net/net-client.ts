@@ -179,13 +179,13 @@ export class NetClient {
       case 'serverShutdown':
         // pokaż komunikat (nie spinner): status 'error' utrzyma się mimo następującego close
         this.status = 'error';
-        this.statusMessage = msg.message;
+        this.statusMessage = t('conn.msg.shutdown');
         this.onServerShutdown?.(msg);
         break;
       case 'error':
         if (msg.code === 'version') {
           this.status = 'error';
-          this.statusMessage = msg.message;
+          this.statusMessage = t('error.version');
         } else {
           this.onLobbyError?.(msg.code, msg.message);
         }

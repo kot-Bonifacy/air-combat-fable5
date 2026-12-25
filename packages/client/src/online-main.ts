@@ -51,8 +51,13 @@ import {
   type StandingsMessage,
 } from '@air-combat/shared';
 import { ChaseCamera } from './chase-camera';
-import { DownedOverlay } from './downed-overlay';
-import { PauseMenu } from './pause-menu';
+import { LoadingScreen } from './loading-screen';
+import { DownedOverlay } from './menu/downed-overlay';
+import { MessageScreen } from './menu/message-screen';
+import { setClickSound } from './menu/panel';
+import { PauseScreen } from './menu/pause-screen';
+import { ResultsScreen } from './menu/results-screen';
+import { Scoreboard, type StandingExtra } from './menu/score-table';
 import { EnemyMarker } from './enemy-marker';
 import { Debris } from './debris';
 import { EffectSprites, loadEffectAtlas } from './effect-sprites';
@@ -68,7 +73,6 @@ import { NetClient, defaultServerUrl } from './net/net-client';
 import { SnapshotInterpolator, createInterpolatedState } from './net/interpolation';
 import { NetDebugOverlay } from './net/net-debug-overlay';
 import { Predictor } from './net/prediction';
-import { ResultsOverlay, ScoreboardOverlay, type StandingExtra } from './net/match-ui';
 import type { NetConditionsPanel } from './net/net-conditions-panel';
 import { RosterOverlay, type RosterRow } from './roster-overlay';
 import { ZoneBar, type ZoneBarState } from './zone-bar';
@@ -206,14 +210,23 @@ function requireEl(id: string): HTMLElement {
   return el;
 }
 
+const loading = new LoadingScreen();
+const message = new MessageScreen();
+/** Karta graficzna przestała rysować; ten komunikat jest ważniejszy niż stan połączenia. */
+let webglLost = false;
+
 function showWebglError(): void {
-  document.getElementById('webgl-error')?.classList.add('show');
-  document.getElementById('loading')?.classList.add('hidden');
+  webglLost = true;
+  loading.hide();
+  message.set({
+    title: t('webgl.head'),
+    text: t('webgl.body'),
+    action: { label: t('webgl.refresh'), run: () => location.reload() },
+  });
 }
 
 const app = requireEl('app');
 const hudEl = requireEl('hud');
-const connEl = requireEl('conn-overlay');
 
 /**
  * Bufor głębi. Zwykły (24 bity, zasięg 30 km) migocze na styku brzegu z oceanem. Odwrócony usuwa to bez
@@ -253,7 +266,8 @@ renderer.domElement.addEventListener('webglcontextlost', (event) => {
   showWebglError();
 });
 renderer.domElement.addEventListener('webglcontextrestored', () => {
-  document.getElementById('webgl-error')?.classList.remove('show');
+  webglLost = false;
+  message.set(null);
 });
 
 // Przybliżenie pod prawym przyciskiem myszy (tylko tryb sterowania myszą = kamera pościgowa):
@@ -284,9 +298,6 @@ let prevLocalLife: LifePhase = 'alive';
 // kolizji (faza 'dying'), false dla rozbicia prosto w ziemię (alive→dead) — wtedy nie ma czym
 // sterować, więc DownedOverlay chowa podpowiedź o wraku. Zob. updateDeathState.
 let downedFlyableWreck = true;
-// Menu pauzy (Esc, 2026-06-23): zakończenie misji / powrót do poczekalni w trakcie meczu. Świat
-// żyje dalej (serwer autorytatywny) — flaga tylko bramkuje ogień/celowanie i zwalnia kursor.
-let pauseMenuOpen = false;
 // Gracz wycofał się z trwającego meczu, zostając w pokoju (leaveMatch): ogląda poczekalnię, choć
 // pokój wciąż 'playing'. Blokuje wciągnięcie z powrotem do gry przez roomUpdate i ekran wyników;
 // znika, gdy pokój wróci do 'waiting' (koniec bieżącego meczu) albo przy pełnym wyjściu/nowym meczu.
@@ -329,6 +340,7 @@ const scratchEmplacementSmoke = new Vector3();
 // (≈180 KB), AudioContext odblokowujemy pierwszym gestem (autoplay policy) — patrz audio-manager.
 const audio = new AudioManager(camera, scene);
 void audio.load();
+setClickSound(() => audio.uiClick());
 const unlockAudio = (): void => audio.unlock();
 window.addEventListener('pointerdown', unlockAudio);
 window.addEventListener('keydown', unlockAudio);
@@ -437,9 +449,9 @@ window.addEventListener('blur', () => {
   rmbZoomHeld = false;
 });
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space') triggerKey = true;
+  if (e.code === 'Space' && !e.defaultPrevented) triggerKey = true;
   // Tab: w trakcie meczu / podczas spadania (przed odsłonięciem wyników) PRZYTRZYMANIE podgląda tabelę
-  // wyników; po odsłonięciu ekranu „KONIEC MECZU" wciśnięcie CHOWA/PRZYWRACA go (toggle — odsłania widok).
+  // wyników; po odsłonięciu ekranu wyników wciśnięcie CHOWA/PRZYWRACA go (toggle — odsłania widok).
   // Blokujemy domyślną zmianę fokusu.
   if (e.code === 'Tab') {
     e.preventDefault();
@@ -458,7 +470,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 function triggerHeld(): boolean {
-  if (pauseMenuOpen) return false; // menu pauzy otwarte — nie strzelaj (kursor klika przyciski)
+  if (screenOpen()) return false;
   return (mouseAim.locked && triggerMouse && !suppressFireUntilRelease) || triggerKey;
 }
 
@@ -483,11 +495,11 @@ function setOrbitCamera(active: boolean): void {
   }
   // powrót do sterowania myszą: przejmij ją od razu (puszczenie Alta to gest) — bez tego kursor
   // Windows zostawał widoczny aż do kliknięcia. Pomiń, gdy menu pauzy zwolniło kursor.
-  if (!active && !pauseMenuOpen) mouseAim.requestLock();
+  if (!active && !screenOpen()) mouseAim.requestLock();
 }
 window.addEventListener('keydown', (e) => {
   // e.repeat odsiewa autopowtarzanie keydown podczas trzymania (inaczej requestLock w kółko).
-  if (e.code === 'AltLeft' && !e.repeat && phase === 'playing' && !pauseMenuOpen) {
+  if (e.code === 'AltLeft' && !e.repeat && phase === 'playing' && !screenOpen()) {
     e.preventDefault(); // Alt sam z siebie aktywuje pasek menu przeglądarki (Firefox) / gubi fokus
     setOrbitCamera(true);
   }
@@ -506,37 +518,38 @@ window.addEventListener('blur', () => {
   if (phase === 'playing' && cameraMode === 'orbitalna') setOrbitCamera(false);
 });
 
-// Esc (2026-06-23): menu pauzy w trakcie meczu — zakończenie misji / powrót do poczekalni. Świat
-// leci dalej (serwer autorytatywny). Ignorujemy podczas pisania (np. czat poczekalni) i poza grą.
-window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Escape' || phase !== 'playing' || isEditingText()) return;
-  e.preventDefault();
-  if (e.repeat) return; // przytrzymany Esc zamyka pełny ekran, a menu ma zostać otwarte
-  togglePauseMenu();
-});
-
-/** Otwiera/zamyka menu pauzy (Esc). Otwarcie zwalnia pointer lock i gasi celowanie myszą, by
- *  dało się kliknąć przyciski; zamknięcie przywraca stan myszy wg trybu kamery i życia gracza. */
-function togglePauseMenu(): void {
-  if (phase !== 'playing') return;
-  if (pauseMenuOpen) {
-    pauseMenuOpen = false;
-    pauseMenu.hide();
-    updateMouseAimEnabled();
-  } else openPauseMenu();
+/** Czy na meczu leży ekran, do którego należą mysz i klawisze. */
+function screenOpen(): boolean {
+  return pause.visible || matchResultsShown;
 }
 
-function openPauseMenu(): void {
-  pauseMenuOpen = true;
-  pauseMenu.show(otherHumansPresent(), inSoloRoom());
-  mouseAim.enabled = false;
-  if (document.pointerLockElement) document.exitPointerLock();
+// Esc w meczu otwiera pauzę; gdy jest już otwarta, klawisz zużywa ona sama (`defaultPrevented`).
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' || e.defaultPrevented || phase !== 'playing') return;
+  e.preventDefault();
+  if (!e.repeat) openPause(); // przytrzymany Esc zamyka pełny ekran, a pauza ma zostać
+});
+
+/** Mecz leci dalej, pauza tylko oddaje mysz i klawisze przyciskom. Po meczu zamiast niej są od razu wyniki. */
+function openPause(): void {
+  if (matchEndData) {
+    showResults();
+    return;
+  }
+  pause.open(inSoloRoom() ? 'solo' : otherHumansPresent() ? 'humans' : 'bots');
+  updateMouseAimEnabled();
+}
+
+function resume(): void {
+  pause.hide();
+  updateMouseAimEnabled();
+  mouseAim.requestLock(); // bez tego celownik wracałby dopiero po dodatkowym kliknięciu
 }
 
 /** Zmiana pełnego ekranu; `lost` = zamknęła go przeglądarka (Esc w Firefoksie), a nie gra. */
 function onFullscreenChange(lost: boolean): void {
   menu.refresh();
-  if (lost && phase === 'playing' && !pauseMenuOpen && !matchResultsShown) openPauseMenu();
+  if (lost && phase === 'playing' && !screenOpen()) openPause();
 }
 
 /** Czy w pokoju jest co najmniej JEDEN inny człowiek (poza nami) — decyduje o trybie zakończenia:
@@ -552,11 +565,10 @@ function otherHumansPresent(): boolean {
  * Zakończenie misji wg kontekstu (życzenie usera 2026-06-23): gdy w grze są SAME boty — host kończy
  * cały mecz (endMatch → serwer wraca pokojem do 'waiting' → poczekalnia przez roomUpdate); gdy grają
  * inni ludzie — wycofujemy się z meczu bez kończenia go pozostałym (leaveMatch) i od razu pokazujemy
- * poczekalnię. Walka z botami wraca do swojego ekranu ustawień. Wołane z menu pauzy oraz z nakładki po zestrzeleniu (DownedOverlay).
+ * poczekalnię. Walka z botami wraca do swojego ekranu ustawień. Wołane z pauzy oraz z paska po zestrzeleniu (DownedOverlay).
  */
 function endMissionContextual(): void {
-  pauseMenuOpen = false;
-  pauseMenu.hide();
+  pause.hide();
   if (inSoloRoom()) leaveToMenu('solo');
   else if (otherHumansPresent()) {
     net?.leaveMatch();
@@ -575,29 +587,29 @@ function enterWaitingFromWithdraw(): void {
 }
 
 /** Czy aktywne jest przybliżenie PPM (luneta): tylko w kamerze pościgowej (mysz steruje samolotem),
- *  gdy gracz żyje i nie ma menu pauzy. W kamerze orbitalnej PPM służy do obrotu kamery → zoom OFF. */
+ *  gdy gracz żyje i nie leży na meczu żaden ekran. W kamerze orbitalnej PPM służy do obrotu kamery → zoom OFF. */
 function aimZoomActive(): boolean {
   return (
     rmbZoomHeld &&
     cameraMode === 'pościgowa' &&
     phase === 'playing' &&
     playerDeath === 'none' &&
-    !pauseMenuOpen
+    !screenOpen()
   );
 }
 
 /** Mysz-celownik aktywna tylko w kamerze pościgowej, gdy gracz żyje (nie wrak/obserwator) i nie
- *  jest otwarte menu pauzy (Esc zwalnia kursor do kliknięcia przycisków). */
+ *  leży na meczu żaden ekran (pauza i wyniki potrzebują kursora). */
 function updateMouseAimEnabled(): void {
   const wantEnabled =
-    phase === 'playing' && cameraMode === 'pościgowa' && playerDeath === 'none' && !pauseMenuOpen;
+    phase === 'playing' && cameraMode === 'pościgowa' && playerDeath === 'none' && !screenOpen();
   mouseAim.enabled = wantEnabled;
   // Ukryj systemowy kursor NAD widokiem gry przez CAŁY aktywny lot — w OBU trybach kamery (życzenie
   // usera: także w swobodnej/orbitalnej, sterowanej klawiaturą). W pościgowej mysz celuje (pointer lock
   // sam chowa kursor; to zasłania luki tuż po spawnie/utracie fokusu), w orbitalnej mysz przeciąga widok.
   // Ustawiamy na CANVAS, nie na całej stronie — nakładki (menu pauzy/wyniki/poczekalnia) to osobne
   // elementy DOM z własnym kursorem, więc pozostają klikalne. Kursor wraca po śmierci/pauzie (UI/wrak).
-  const hideCursor = phase === 'playing' && playerDeath === 'none' && !pauseMenuOpen;
+  const hideCursor = phase === 'playing' && playerDeath === 'none' && !screenOpen();
   renderer.domElement.style.cursor = hideCursor ? 'none' : '';
   // Pointer lock trzymamy przez CAŁY aktywny lot — w OBU trybach kamery (życzenie usera 2026-07-12:
   // kursor nie może wyjeżdżać na zakładki/UI przeglądarki). Zwalniamy dopiero, gdy kursor ma być
@@ -1157,35 +1169,23 @@ function ensureMesh(id: number, type: PlaneType): PlaneModel {
     // zanim asynchroniczne wczytanie .glb zdążyło się domknąć (m.ready domyka się też po błędzie)
     const gen = modelGen;
     modelsTotal++;
-    updateLoadingStatus();
+    loading.setModels(modelsReady, modelsTotal);
     void m.ready.then(() => {
       if (gen !== modelGen) return;
       modelsReady++;
-      updateLoadingStatus();
+      loading.setModels(modelsReady, modelsTotal);
       maybeHideLoading();
     });
   }
   return m;
 }
 
-/** Aktualizuje tekst postępu na ekranie ładowania (liczba gotowych modeli / wszystkich). */
-function updateLoadingStatus(): void {
-  const statusEl = document.getElementById('loading-status');
-  if (!statusEl) return;
-  statusEl.textContent =
-    modelsTotal === 0
-      ? t('loading.world')
-      : t('loading.models', { ready: modelsReady, total: modelsTotal });
-}
-
 /** Chowa ekran ładowania, gdy świat gotowy: jesteśmy w grze, predykcja ruszyła i wczytały się
  *  modele 3D wszystkich samolotów meczu (inaczej widać bryły zastępcze). Wykonuje się raz. */
 function maybeHideLoading(): void {
-  if (loadingHidden) return;
-  if (phase !== 'playing' || !predictor.ready) return;
+  if (!loading.visible || phase !== 'playing' || !predictor.ready) return;
   if (modelsTotal === 0 || modelsReady < modelsTotal) return;
-  document.getElementById('loading')?.classList.add('hidden');
-  loadingHidden = true;
+  loading.hide();
 }
 
 function clearMeshes(): void {
@@ -1260,9 +1260,8 @@ function resetGameState(): void {
   spectatedValid = false;
   cameraMode = 'pościgowa';
   orbit.enabled = false; // start meczu w pościgowej — OrbitCamera nie łapie myszy (nie blokuje pointer locka)
-  // świeży mecz / wyjście: zamknij menu pauzy i wyczyść stan wycofania (nowy mecz wciąga z powrotem)
-  pauseMenuOpen = false;
-  pauseMenu.hide();
+  // świeży mecz / wyjście: zamknij pauzę i wyczyść stan wycofania (nowy mecz wciąga z powrotem)
+  pause.hide();
   withdrawnToWaiting = false;
   updateMouseAimEnabled();
   hideCombatOverlays();
@@ -1281,7 +1280,6 @@ function openMenuScene(): void {
   menuScene.show(loadPlane());
   menuScene.enter();
   chaseCamera.enabled = false;
-  document.body.classList.add('in-menu');
   updateMouseAimEnabled();
 }
 
@@ -1290,7 +1288,6 @@ function closeMenuScene(): void {
   camera.fov = BASE_FOV; // od razu, bez dojazdu widocznego na początku meczu
   camera.updateProjectionMatrix();
   chaseCamera.enabled = true;
-  document.body.classList.remove('in-menu');
 }
 
 /** Chowa nakładki walki (markery, roster, celownik, alert, szarzenie, horyzont) — poza meczem. */
@@ -1554,22 +1551,6 @@ function localizeLobbyError(code: string, serverMessage: string): string {
   return key ? t(key) : serverMessage;
 }
 
-/** Ustawia teksty statycznych elementów z index.html (ekran ładowania, błąd WebGL) wg języka.
- *  Wołane raz przy starcie i przy każdej zmianie języka (elementy nie są przebudowywane). */
-function applyStaticDomTexts(): void {
-  document.documentElement.lang = getLang();
-  const loadingStatus = document.getElementById('loading-status');
-  // ustawiamy tylko, gdy nadal wisi domyślny „łączenie" (nie nadpisuj postępu ładowania modeli)
-  if (loadingStatus && modelsTotal === 0) loadingStatus.textContent = t('loading.connecting');
-  const set = (id: string, key: MessageKey): void => {
-    const elx = document.getElementById(id);
-    if (elx) elx.textContent = t(key);
-  };
-  set('webgl-error-head', 'webgl.head');
-  set('webgl-error-body', 'webgl.body');
-  set('webgl-error-refresh', 'webgl.refresh');
-}
-
 /**
  * Dane dodatkowe wierszy tabeli wyników (2026-07-19): „Samolot" + zwarta „Info". StandingRow ich nie
  * niesie, więc łączymy po id z rosterem poczekalni (roomView.players — odświeżany też w trakcie meczu):
@@ -1757,7 +1738,6 @@ const menu = new MenuUI({
     menuScene.setView(screen === 'planes' ? 'planes' : 'main');
     menuScene.show(loadPlane());
   },
-  onClick: () => audio.uiClick(),
   get nick() {
     return loadNick();
   },
@@ -1810,10 +1790,10 @@ function updateMenuStatus(): void {
   menu.setStatus(parts.join('  ·  '));
 }
 
-// --- nakładki pętli meczu (faza 13): scoreboard (Tab) + ekran wyników z rewanżem ---
-const scoreboard = new ScoreboardOverlay();
-const results = new ResultsOverlay({
-  onReturnToWaiting: () => returnToWaitingFromResults(), // każdy zamyka tabelę SAM → poczekalnia
+// --- tabela pod Tab i ekran końca meczu (faza 13) ---
+const scoreboard = new Scoreboard();
+const results = new ResultsScreen({
+  onReturn: () => returnToWaitingFromResults(), // każdy zamyka tabelę SAM → poczekalnia
   onLeave: () => leaveToMenu(inSoloRoom() ? 'main' : 'multiplayer'),
 });
 
@@ -1891,17 +1871,22 @@ const downedOverlay = new DownedOverlay(
   () => endMissionContextual(), // „zakończ misję" = koniec meczu (same boty) lub powrót do poczekalni (są ludzie)
 );
 
-// menu pauzy (Esc): te same akcje kontekstowe co DownedOverlay, dostępne w dowolnym momencie meczu
-const pauseMenu = new PauseMenu(
-  () => togglePauseMenu(), // „wróć do gry" — menu jest otwarte, więc toggle je zamyka
-  () => endMissionContextual(),
-);
-// suwak głośności + wycisz w menu pauzy (faza 21); klawisz M przełącza mute w dowolnym momencie
-pauseMenu.mount(audio.createSettingsPanel());
+/** Głośność w ustawieniach i w pauzie; wyciszenie (klawisz M) czyta się jako 0. */
+const pause = new PauseScreen({
+  resume,
+  end: () => endMissionContextual(),
+  get volume() {
+    return audio.isMuted ? 0 : audio.masterVolume;
+  },
+  set volume(v) {
+    audio.setVolume(v);
+  },
+});
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'KeyM' || isEditingText()) return;
   audio.toggleMute();
   menu.refresh();
+  pause.refresh();
 });
 
 /** Wejście w stan śmierci gracza. `flyableWreck` = true dla zestrzelenia/kolizji (steruje spadającym
@@ -2181,8 +2166,8 @@ function onMatchEnded(msg: MatchEndedMessage): void {
   // wycofany do poczekalni gracz (phase 'lobby') NIE dostaje ekranu wyników — jest już w poczekalni
   // i nie przerywamy mu tego widoku; po powrocie pokoju do 'waiting' wróci normalnym uczestnikiem.
   if (phase !== 'playing') return;
-  pauseMenuOpen = false;
-  pauseMenu.hide(); // gdyby gracz trzymał otwarte menu pauzy w chwili naturalnego końca meczu
+  pause.hide(); // gracz mógł mieć otwartą pauzę
+  updateMouseAimEnabled();
   const localId = net?.localPlayerId ?? null;
   // własna frakcja z finalnej tabeli (robustnie — gdyby standings nie dotarły tuż przed końcem)
   const localFac = msg.rows.find((r) => r.id === localId)?.faction ?? localFaction;
@@ -2203,29 +2188,25 @@ function maybeRevealResults(): void {
   const life = predictor.ready ? predictor.sim.state.life : 'alive';
   if (life === 'dying') return; // wciąż spada — czekaj na uderzenie (Tab podejrzy)
   if (sinceLocalImpactS !== null && sinceLocalImpactS < RESULTS_AFTER_IMPACT_S) return; // odczekaj 5 s od uderzenia
-  matchResultsShown = true;
-  scoreboard.hide();
-  results.show(
-    matchEndData.msg,
-    matchEndData.localId,
-    matchEndData.localFaction,
-    buildStandingExtras(matchEndData.msg.rows, true), // koniec meczu → wyszarzenie po deaths (świat zamrożony)
-    inSoloRoom(),
-  );
+  showResults();
 }
 
-/** Tab w fazie wyników: chowa/przywraca ekran „KONIEC MECZU" (odsłania widok bez utraty danych). */
-function toggleResultsVisible(): void {
+function showResults(): void {
   if (!matchEndData) return;
+  matchResultsShown = true;
+  scoreboard.hide();
+  results.open({
+    ...matchEndData,
+    extras: buildStandingExtras(matchEndData.msg.rows, true), // koniec meczu → wyszarzenie po deaths (świat zamrożony)
+    solo: inSoloRoom(),
+  });
+  updateMouseAimEnabled(); // zwycięzca ma jeszcze przejętą mysz, a potrzebuje kursora
+}
+
+/** Tab w fazie wyników: chowa i przywraca ekran, żeby było widać świat. */
+function toggleResultsVisible(): void {
   if (results.visible) results.hide();
-  else
-    results.show(
-      matchEndData.msg,
-      matchEndData.localId,
-      matchEndData.localFaction,
-      buildStandingExtras(matchEndData.msg.rows, true), // koniec meczu → wyszarzenie po deaths (świat zamrożony)
-      inSoloRoom(),
-    );
+  else showResults();
 }
 
 function onRoomJoined(msg: RoomJoinedMessage): void {
@@ -2302,7 +2283,6 @@ function enterMenu(screen: MenuScreen = 'main'): void {
   results.hide();
   menu.open(screen);
   startRoomPolling();
-  document.getElementById('loading')?.classList.add('hidden');
 }
 
 function enterWaiting(view: RoomView): void {
@@ -2319,12 +2299,12 @@ function enterWaiting(view: RoomView): void {
   // pętle audio grają dalej w poczekalni (render bramkuje audio przez phase==='playing', ale pętle żyją same).
   // NIE wołamy pełnego resetGameState (zeruje withdrawnToWaiting, ustawiane przed enterWaiting w wycofaniu).
   clearMeshes();
+  pause.hide(); // mecz mógł zakończyć gospodarz
   scoreboard.hide();
   results.hide();
   hideCombatOverlays(); // z meczu do poczekalni: zgaś markery/roster/horyzont/alert (render staje)
   openMenuScene(); // przywraca też kursor (enterWaiting omija resetGameState)
   menu.openRoom(view);
-  document.getElementById('loading')?.classList.add('hidden');
 }
 
 function enterPlaying(): void {
@@ -2342,10 +2322,9 @@ function enterPlaying(): void {
   scoreboard.hide();
   results.hide();
   menu.hide();
-  // pokaż ekran ładowania na czas pobierania modeli 3D (znika w maybeHideLoading, gdy wszystkie gotowe)
-  loadingHidden = false;
-  document.getElementById('loading')?.classList.remove('hidden');
-  updateLoadingStatus();
+  // na czas pobierania modeli 3D (znika w maybeHideLoading, gdy wszystkie gotowe)
+  loading.startMatch(inSoloRoom() ? t('menu.solo') : t('room.title', { code: roomView?.code ?? '' }));
+  loading.setModels(modelsReady, modelsTotal);
 }
 
 // --- pętla wejścia (60 Hz, niezależnie od fps renderu) ---
@@ -2578,36 +2557,29 @@ function hudExtraLines(): string[] {
   return lines;
 }
 
-function updateConnOverlay(): void {
+function updateConnMessage(): void {
+  if (webglLost) return;
   if (reconnecting) {
-    // auto-powrót do meczu w toku: banner z odliczaniem zamiast twardej nakładki „Rozłączono"
+    // auto-powrót do meczu w toku: odliczanie zamiast „Rozłączono"
     const leftS = Math.max(0, Math.ceil((reconnectDeadlineMs - performance.now()) / 1000));
-    connEl.classList.add('show');
-    connEl.innerHTML = `<div class="head">${escapeHtml(t('conn.reconnecting'))}</div><div class="msg">${escapeHtml(t('conn.reconnectingMsg', { s: leftS }))}</div>`;
+    message.set({ title: t('conn.reconnecting'), text: t('conn.reconnectingMsg', { s: leftS }) });
     return;
   }
-  // samo menu działa bez serwera i pokazuje stan na dolnym pasku; nakładka dopiero, gdy gracz czegoś chciał
+  // samo menu działa bez serwera i pokazuje stan na dolnym pasku; komunikat dopiero, gdy gracz czegoś chciał
   if (!net || (menu.visible && !roomView && !pendingAction && !soloStarting)) {
-    connEl.classList.remove('show');
+    message.set(null);
     return;
   }
-  switch (net.status) {
-    case 'error':
-      connEl.classList.add('show');
-      connEl.innerHTML = `<div class="head">${escapeHtml(t('conn.errorHead'))}</div><div class="msg">${escapeHtml(net.statusMessage)}</div><button onclick="location.reload()">${escapeHtml(t('conn.tryAgain'))}</button>`;
-      break;
-    case 'closed':
-      connEl.classList.add('show');
-      connEl.innerHTML = `<div class="head">${escapeHtml(t('conn.closedHead'))}</div><div class="msg">${escapeHtml(net.statusMessage)}</div><button onclick="location.reload()">${escapeHtml(t('conn.reconnect'))}</button>`;
-      break;
-    default:
-      connEl.classList.remove('show');
-      break;
+  const broken = net.status === 'error' || net.status === 'closed';
+  if (!broken) {
+    message.set(null);
+    return;
   }
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+  const [title, label]: [MessageKey, MessageKey] =
+    net.status === 'error' ? ['conn.errorHead', 'conn.tryAgain'] : ['conn.closedHead', 'conn.reconnect'];
+  if (phase === 'playing') loading.hide(); // zerwanie w trakcie wczytywania meczu
+  message.set({ title: t(title), text: net.statusMessage, action: { label: t(label), run: () => location.reload() } });
+  if (document.pointerLockElement) document.exitPointerLock();
 }
 
 // --- render walki (faza 11): hit marker, kill feed ---
@@ -2773,8 +2745,8 @@ function updateHudOverlays(): void {
     alertEl.textContent = spectatableCount() > 1 ? t('alert.spectateSwitch', { who }) : who;
     alertEl.className = 'crash';
     alertEl.style.opacity = '1';
-  } else if (wreck) {
-    alertEl.style.opacity = '0'; // komunikat i akcje są w nakładce u dołu
+  } else if (wreck || downedOverlay.visible) {
+    alertEl.style.opacity = '0'; // komunikat i akcje są na pasku u dołu
   } else if (!localAlive) {
     alertEl.textContent = deathLabel(localDeathCause, localDeathModule); // +moduł krytyczny (faza 22 cz.4)
     alertEl.className = 'crash';
@@ -2790,16 +2762,14 @@ function updateHudOverlays(): void {
     }
   }
 
-  // nakładka decyzji po zestrzeleniu (steruj wrakiem / obserwator / tabela / opuść pokój) —
-  // dopóki gracz nie wrócił do gry (wrak lub czeka na respawn) i nie ogląda tabeli/wyników. Po
+  // pasek po zestrzeleniu (obserwator / tabela / zakończenie misji) — dopóki gracz nie wrócił do gry
+  // (wrak lub czeka na respawn) i nie leży na meczu inny ekran. Po
   // KOŃCU meczu (matchEndData) chowamy ją także w oknie odliczania, by widok upadku był czysty
   // (wyniki i tak nadejdą; akcje końca są bez sensu w zamrożonym pokoju 'ended').
   if (
     playerDeath === 'wreck' &&
-    !scoreboard.visible &&
-    !matchResultsShown &&
-    !matchEndData &&
-    !pauseMenuOpen
+    !screenOpen() &&
+    !matchEndData
   ) {
     const levels = localId !== null ? damageById.get(localId)?.levels : undefined;
     const wingLost = (levels?.[WING_L_ZONE] ?? 0) >= 3 || (levels?.[WING_R_ZONE] ?? 0) >= 3;
@@ -2906,10 +2876,13 @@ window.addEventListener('keydown', (event) => {
 // --- pętla renderu ---
 let lastMs = performance.now();
 let inputAccumS = 0;
-let loadingHidden = false;
 // ping w HUD odświeżany rzadko (mniej migotania liczby) — wartość pokazywana, nie surowy net.rttMs
 const PING_REFRESH_S = 1;
 let displayedPingMs = 0;
+/** Menu z samolotem poszło już na ekran pod grafiką tytułową. */
+let menuPainted = false;
+/** Najdłużej tyle [ms] od wczytania strony grafika czeka na samolot; potem menu pokazuje się bez niego. */
+const MENU_LOADING_MAX_MS = 12_000;
 let pingRefreshAccumS = PING_REFRESH_S; // pierwsza klatka od razu ustawia świeżą wartość
 // ekran ładowania (decyzja użytkownika 2026-06-21): trzyma się, aż wczytają się modele 3D
 // WSZYSTKICH samolotów meczu (teren generuje się natychmiast; sekundy zajmuje pobranie .glb,
@@ -3121,6 +3094,11 @@ renderer.setAnimationLoop(() => {
     const mine = roomView?.players.find((p) => p.id === roomView?.youId);
     if (mine && !soloStarting) menuScene.show(mine.planeType);
     menuScene.update(frameDtS);
+    if (loading.visible && menu.visible) {
+      // grafika tytułowa znika, gdy samolot stoi na lotnisku i był już raz narysowany
+      if (menuPainted) loading.hide();
+      menuPainted = menuScene.settled || now > MENU_LOADING_MAX_MS;
+    }
   }
 
   if (import.meta.env.DEV) {
@@ -3130,7 +3108,7 @@ renderer.setAnimationLoop(() => {
   const viewedId = (isSpectating() ? currentSpectateId() : null) ?? net?.localPlayerId ?? -1;
   const viewedPos = meshes.get(viewedId)?.object.position ?? menuScene.planePosition;
   world.update(camera, viewedPos, effectSprites.center);
-  updateConnOverlay();
+  updateConnMessage();
   updateMenuStatus();
   if (net) {
     overlay.update({
@@ -3147,10 +3125,11 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 
-// teksty statycznych elementów z index.html (ekran ładowania, błąd WebGL) wg języka + odświeżanie
-// przy przełączeniu języka w pierwszym oknie (pozostałe moduły UI same rejestrują onLangChange)
-applyStaticDomTexts();
-onLangChange(applyStaticDomTexts);
+const applyPageLang = (): void => {
+  document.documentElement.lang = getLang();
+};
+applyPageLang();
+onLangChange(applyPageLang);
 
 // --- start: wróć do meczu po odświeżeniu strony (token z poprzedniej sesji) albo pokaż ekran tytułowy ---
 const savedToken = loadToken();
@@ -3158,6 +3137,7 @@ connectedNick = loadNick();
 if (savedToken) {
   // ekran ładowania zostaje do odpowiedzi serwera: `onRoomJoined` prowadzi do meczu, `onWelcome` z nowym tokenem do menu
   attemptingResume = true;
+  loading.setStatus(t('loading.connecting'));
   net = createNet(connectedNick, savedToken);
   setTimeout(() => {
     if (phase === 'lobby' && !roomView && !menu.visible) enterMenu('title'); // serwer milczy

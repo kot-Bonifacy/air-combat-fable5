@@ -186,7 +186,10 @@ async function openLobby(page) {
     );
     if (broken) throw new Error(broken);
     return page.evaluate(
-      () => !!document.querySelector('.menu.show') && !!window.__acDebug?.gfx,
+      () =>
+        !!document.querySelector('.menu.show') &&
+        !!window.__acDebug?.gfx &&
+        document.getElementById('loading').classList.contains('hidden'), // pod grafiką tytułową menu nie słucha
     );
   });
   await page.evaluate(() => document.fonts.ready.then(() => window.dispatchEvent(new Event('pointerdown'))));

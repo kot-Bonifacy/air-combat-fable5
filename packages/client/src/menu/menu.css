@@ -42,7 +42,7 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122;
 }
 
-.menu {
+:root {
   --ink: #12140f;
   --paper: #ece3cd;
   --dim: #b9b09a;
@@ -50,12 +50,15 @@
   --team-a: #7fb2dc;
   --team-b: #eaa160;
   --display: 'League Gothic', 'Arial Narrow', Impact, sans-serif;
+  --text: 'Barlow Semi Condensed', 'Arial Narrow', Arial, sans-serif;
+}
+
+.menu {
   position: fixed;
   inset: 0;
-  z-index: 45;
-  display: none;
+  display: none; /* warstwę ustawia panel.ts */
   color: var(--paper);
-  font: 400 1.35rem/1.4 'Barlow Semi Condensed', 'Arial Narrow', Arial, sans-serif;
+  font: 400 1.35rem/1.4 var(--text);
   /* mysz poza kontrolkami obraca kamerę sceny */
   pointer-events: none;
   user-select: none;
@@ -86,7 +89,17 @@
 .menu[data-screen='room'] {
   --shade: 130rem;
 }
-.menu :is(h1, h2, h3, p, dl, dd) {
+.menu[data-screen='results'] {
+  --shade: 130rem;
+}
+.menu[data-screen='message'] {
+  background: rgb(18 20 15 / 0.94);
+}
+/* w meczu kliknięcie obok przycisku nie może trafić w grę */
+.menu.menu-modal {
+  pointer-events: auto;
+}
+:is(.menu, .menu-scoreboard, .menu-downed) :is(h1, h2, h3, p, dl, dd) {
   margin: 0;
 }
 .menu :is(button, a, input, .menu-row, .menu-tabs, .menu-credit, .menu-pilot, .menu-chat-log) {
@@ -660,6 +673,178 @@
 }
 .menu-credits ~ .menu-note + .menu-note {
   margin-top: 0.4rem !important;
+}
+
+/* --- pauza, komunikaty --- */
+.menu[data-screen='pause'] .menu-list {
+  margin-top: 0;
+}
+.menu[data-screen='pause'] .menu-rows {
+  margin-top: 1.3rem;
+}
+.menu[data-screen='message'] .menu-text {
+  margin-bottom: 2rem;
+}
+
+/* --- tabela wyników: w trakcie meczu i na końcu --- */
+.menu[data-screen='results'] .menu-body {
+  top: 3rem;
+  width: 66rem;
+}
+.menu[data-screen='results'] .menu-heading {
+  margin-bottom: 0 !important;
+}
+.menu[data-screen='results'] .menu-list {
+  margin-top: 1.4rem;
+}
+.menu .menu-results-reason {
+  margin-bottom: 1.2rem;
+  color: var(--dim);
+  font-size: 1.55rem;
+}
+.menu-scoreboard {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 44;
+  display: none;
+  box-sizing: border-box;
+  width: 72rem;
+  padding: 1.6rem 3rem 2.2rem;
+  transform: translate(-50%, -54%);
+  background: rgb(18 20 15 / 0.86);
+  color: var(--paper);
+  font: 400 1.35rem/1.4 var(--text);
+  pointer-events: none;
+}
+.menu-scoreboard.show {
+  display: block;
+}
+.menu-score-title {
+  display: flex;
+  align-items: baseline;
+  gap: 1.6rem;
+}
+.menu-scoreboard .menu-heading {
+  margin-bottom: 0.6rem !important;
+  font-size: 3.4rem;
+}
+.menu-score-title p {
+  color: var(--dim);
+}
+.menu-score-row {
+  display: grid;
+  grid-template-columns: 2rem 1fr 3rem 3rem 3rem 7.5rem 11rem 5rem 5rem 4.5rem;
+  align-items: center;
+  min-height: 2.15rem;
+  padding: 0 1rem;
+  margin: 0 -1rem;
+}
+.menu-score-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* samolot stoi zaraz za kolumną wyrównaną do prawej */
+.menu-score-num + span:not(.menu-score-num) {
+  padding-left: 1.6rem;
+}
+.menu-score-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.menu-score-nick {
+  font-weight: 600;
+}
+.menu-score-head {
+  color: var(--dim);
+  border-bottom: 2px solid var(--dim);
+}
+.menu-score-row.is-own {
+  background: rgb(236 227 205 / 0.16);
+}
+.menu-score-row.is-lost > span {
+  opacity: 0.5;
+}
+.menu-score-team {
+  margin-top: 0.5rem;
+  font-weight: 600;
+}
+.menu-score-team[data-team='0'] {
+  color: var(--team-a);
+}
+.menu-score-team[data-team='1'] {
+  color: var(--team-b);
+}
+.menu-score-team-name {
+  grid-column: 1 / 3;
+  font: 400 1.7rem/1.2 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* --- po stracie samolotu --- */
+.menu-downed {
+  position: fixed;
+  bottom: 3rem;
+  left: 50%;
+  z-index: 40;
+  display: none;
+  width: 62rem;
+  padding: 0.9rem 0 0.7rem;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    90deg,
+    rgb(18 20 15 / 0),
+    rgb(18 20 15 / 0.8) 16%,
+    rgb(18 20 15 / 0.8) 84%,
+    rgb(18 20 15 / 0)
+  );
+  color: var(--paper);
+  font: 400 1.35rem/1.4 var(--text);
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+.menu-downed.show {
+  display: block;
+}
+.menu-downed-title {
+  font: 400 3.4rem/1.1 var(--display);
+  letter-spacing: 0.02em;
+}
+.menu-downed-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 0.8rem;
+}
+.menu-downed-button {
+  padding: 0.35rem 1.1rem 0.25rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 400 2.1rem/1.2 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.menu-downed-button:hover {
+  background: var(--paper);
+  color: var(--ink);
+}
+.menu-downed-button[hidden] {
+  display: none;
+}
+.menu-downed-button kbd {
+  margin-right: 0.6rem;
+  color: var(--dim);
+  font: 600 1.2rem/1 var(--text);
+  text-transform: none;
+}
+.menu-downed-button:hover kbd {
+  color: inherit;
 }
 
 /* --- dolny pasek --- */

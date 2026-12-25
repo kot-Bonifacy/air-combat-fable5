@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Menu v2 M8 — decyzje](project_menu_m8_decisions.md) — kolejność słuchaczy klawiatury, ekrany meczu bez meczu, test zerwania sieci, pomiar z vsync
 - [Menu v2 M7 — decyzje](project_menu_m7_decisions.md) — test dwóch graczy w jednym Chrome, fokus pól przy odświeżaniu ekranu, porzucanie czekającej akcji sieciowej
 - [Menu v2 M6 — decyzje](project_menu_m6_decisions.md) — menu główne i pełny ekran: testowanie Esc klawiszem z Windows, `e.repeat` w przełącznikach, kolejność pełny ekran/pointer lock
 - [Menu M5 — scena menu](project_menu_m5_decisions.md) — odsłonięty canvas łapie mysz, efekty stoją poza meczem, rozrzut pomiarów na Radeonie, Lambert zamiast PBR na nakładkach
