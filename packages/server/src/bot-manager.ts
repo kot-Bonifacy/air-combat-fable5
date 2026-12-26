@@ -91,6 +91,8 @@ export interface BotCombatInfo {
   enemyHealthFracs: readonly number[];
   /** Samoloty kolejnych kandydatów na cel (styl walki, A4). */
   enemyPlanes: readonly PlaneConfig[];
+  /** Czy kolejnymi kandydatami steruje człowiek (czołówki asa). */
+  enemyHumans: readonly boolean[];
   /** Żywi sojusznicy bota; w FFA pusta lista. */
   allies: readonly PlaneState[];
 }
@@ -249,6 +251,7 @@ export class BotManager {
         ? {
             enemies: candidates,
             enemyPlanes: combat.enemyPlanes,
+            enemyHumans: combat.enemyHumans,
             traffic,
             allies: combat.allies,
             ammo: combat.ammo,

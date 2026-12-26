@@ -122,6 +122,7 @@ Ekran z danymi z serwera ma być `LiveScreen`, inaczej odświeżenie przerywa pi
 **M8 (ekrany w meczu, 2026-12-25, 1145 testów zielonych, BEZ protokołu — v11, deploy samego frontu; to był ostatni etap menu v2):** pauza, wyniki,
 tabela pod Tab, pasek po zestrzeleniu, komunikaty o połączeniu i wczytywanie w stylu menu, grafika tytułowa przy pierwszym wczytaniu. Każdy ekran z klawiaturą
 to klasa po `Panel` (`menu/panel.ts`): widać tylko najwyższą warstwę, a zużyty klawisz ma `defaultPrevented`, więc nie rusza samolotem.
+Od 2026-12-26 w menu głównym jest „Wyjdź z gry”: zamyka pełny ekran i wraca do tytułu (sam front, BEZ protokołu).
 ⏳ user: akceptacja zrzutów i ocena w grze.
 
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
@@ -182,6 +183,10 @@ Sonda: `server/level-probe.ts`, szczegóły: `docs/bot-as-v2.md` §12. ⏳ user:
 (`ai/matchup.ts`); z przewagą co najmniej 2,6 leci na wroga, strzela od 900 m i odbija 1,5 s przed zderzeniem. Dziś dotyczy to tylko Bf 109 ze Spitfire'em (decyzja usera: kruche Zero i samoloty o podobnej sile ognia dalej
 unikają; bliskie minięcie z graczem jest w porządku). Bf 109 z trudnym Spitfire'em traci 17 : 91 zamiast 58 : 26, ale Spitfire asa przegrywa z Bf 109 asa 26 : 117. Po zmianie broni lub `hpPool` sprawdzić `matchup.test.ts`.
 Szczegóły: `docs/bot-as-v2.md` §13. ⏳ user: czy czołówka z Bf 109 jest uczciwa, gdy lecisz Spitfire'em.
+
+**As: czołówka z człowiekiem (2026-12-26, 1458 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko backend):** wobec człowieka as nie schodzi z czołówki także bez przewagi (decyzja usera: remis z graczem to dobry
+wynik); ustępuje tylko, gdy gracz ma wyraźnie większą siłę ognia (`headOnHumanFirepower` 0,9), czyli Spitfire przed Bf 109 i Zerem oraz as bez nabojów do działek. Czołówki z botami bez zmian.
+Szczegóły: `docs/bot-as-v2.md` §14. ⏳ user: czy as na czołówce nie jest zbyt celny.
 
 **Lotnisko (`docs/lotnisko.md`, etapy N1–N4), N1 (fizyka i protokół, 2026-12-26, 1329 testów zielonych, BUMP protokołu v12, w grze jeszcze niewidoczne; wdrażać front+back RAZEM
 dopiero po N2):** podwozie (`physics/gear.ts`, sekcja `gear` w JSON), ruch po ziemi (`physics/ground-step.ts`, zamiast `pilotStep`, gdy `state.onGround`), decyzja o przyziemieniu

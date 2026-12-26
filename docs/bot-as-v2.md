@@ -549,3 +549,31 @@ Bliskie minięcie z graczem jest akceptowane: gdy wróg przeżyje i leci prosto,
 
 Łatwy, normalny i trudny latają bez zmian co do bitu (32 walki na poziom). Sonda: `server/head-on-probe.ts`. 1450 testów zielonych, bez zmiany protokołu (v12), zmienił się tylko backend.
 Nie sprawdzono w przeglądarce ani z człowiekiem.
+
+## 14. As: czołówka z człowiekiem (2026-12-26)
+
+**Zgłoszenie usera.** Zero asa lecące czołowo na gracza w Zerze nie strzelało: przy równej sile as schodził z drogi od 1200 m, a strzelać wolno mu było od 550 m.
+
+**Decyzja usera:** z graczem as idzie na czołówkę także bez przewagi, bo remis w pojedynku z graczem to dobry wynik. Unika jej tylko wtedy, gdy gracz ma przewagę siły ognia.
+
+**Co zrobiono** (tylko poziom „as”): serwer mówi botowi, którym wrogiem steruje człowiek (`enemyHumans`). Wobec człowieka liczy się sama siła ognia z bieżącą amunicją asa
+(`firepowerRatio` w `ai/matchup.ts`), bez wytrzymałości. As ustępuje poniżej 0,9 (`headOnHumanFirepower`), a nie 1, bo Zero ma o 3 % mniejszą siłę ognia niż Bf 109.
+Reguła działa w każdym trybie i dotyczy celu, nie liczby samolotów. Bez zmian: ogień od 900 m, odbicie 1,5 s przed zderzeniem, ucieczka po ciężkim uszkodzeniu. Czołówki z botami dalej według §13.
+
+| As kontra człowiek | Spitfire | Bf 109 | Zero |
+|---|---|---|---|
+| Spitfire | czołówka | ustępuje | ustępuje |
+| Bf 109 | czołówka | czołówka | czołówka |
+| Zero | czołówka | czołówka | czołówka |
+
+As bez nabojów do działek ustępuje samolotom z działkami.
+
+**Pomiar** (`humanHeadOnProbe`, po 40 przelotów na parę; człowiek z symulacji leci prosto na asa i nie ustępuje):
+
+| Pary, w których as idzie na czołówkę | Dawniej | Teraz |
+|---|---|---|
+| Zero z Zerem: as oddał strzał | 0 na 40 | 40 na 40 |
+| Gracz nie strzela (wszystkie 7 par) | ginął tylko Spitfire przed Bf 109 | gracz ginie 40 na 40, as nigdy |
+| Gracz strzela od 550 m lub od 900 m (wszystkie 7 par) | poza parą Bf 109 ze Spitfire'em as ginął 0–7 razy, gracz nigdy | giną obaj, poza jednym przelotem, w którym zginął tylko gracz |
+
+Człowiek z sondy celuje bardzo dobrze, więc z prawdziwym graczem as powinien wygrywać częściej. Nie sprawdzono w przeglądarce ani z człowiekiem.

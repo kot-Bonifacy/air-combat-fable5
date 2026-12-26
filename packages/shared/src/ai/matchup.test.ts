@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { A6M2_ZERO, BF109_E, SPITFIRE_MK2, type PlaneConfig } from '../planes/loader';
 import { BOT_CONFIG } from './difficulty';
 import { createGeometry, type AirCombatGeometry } from './geometry';
-import { firepowerDps, headOnEdge, isHeadOnCourse } from './matchup';
+import { firepowerDps, firepowerRatio, headOnEdge, isHeadOnCourse } from './matchup';
 
 // docs/bot-as-v2.md, §13: as porównuje siłę ognia i wytrzymałość obu samolotów, zanim zdecyduje się na czołówkę.
 
@@ -11,7 +11,7 @@ const ammoOf = (plane: PlaneConfig): { ammoRemaining: number }[] =>
   plane.armament.groups.map(() => ({ ammoRemaining: 60 }));
 
 describe('przewaga w czołówce', () => {
-  it('na czołówkę idzie tylko Bf 109 ze Spitfire’em (decyzje usera 2026-12-26)', () => {
+  it('na czołówkę z botem idzie tylko Bf 109 ze Spitfire’em (decyzje usera 2026-12-26)', () => {
     const goes: string[] = [];
     for (const [ownName, own] of Object.entries({ spitfire: SPITFIRE_MK2, bf109: BF109_E, zero: A6M2_ZERO })) {
       for (const [enemyName, enemy] of Object.entries({ spitfire: SPITFIRE_MK2, bf109: BF109_E, zero: A6M2_ZERO })) {
@@ -42,6 +42,27 @@ describe('przewaga w czołówce', () => {
 
   it('nieznany typ wroga = brak przewagi', () => {
     expect(headOnEdge(BF109_E, undefined)).toBe(0);
+  });
+});
+
+describe('czołówka z człowiekiem (§14)', () => {
+  const MIN_FIREPOWER = BOT_CONFIG.levels.as.headOnHumanFirepower;
+
+  it('as ustępuje tylko w Spitfirze samolotom z działkami', () => {
+    const yields: string[] = [];
+    for (const [ownName, own] of Object.entries({ spitfire: SPITFIRE_MK2, bf109: BF109_E, zero: A6M2_ZERO })) {
+      for (const [enemyName, enemy] of Object.entries({ spitfire: SPITFIRE_MK2, bf109: BF109_E, zero: A6M2_ZERO })) {
+        if (firepowerRatio(own, enemy) < MIN_FIREPOWER) yields.push(`${ownName}-${enemyName}`);
+      }
+    }
+    expect(yields).toEqual(['spitfire-bf109', 'spitfire-zero']);
+  });
+
+  it('bez nabojów do działek as ustępuje takiemu samemu samolotowi', () => {
+    const ammo = ammoOf(A6M2_ZERO);
+    expect(firepowerRatio(A6M2_ZERO, A6M2_ZERO, ammo)).toBeCloseTo(1, 9);
+    ammo[A6M2_ZERO.armament.groups.findIndex((g) => g.damagePerHit > 10)] = { ammoRemaining: 0 };
+    expect(firepowerRatio(A6M2_ZERO, A6M2_ZERO, ammo)).toBeLessThan(MIN_FIREPOWER);
   });
 });
 

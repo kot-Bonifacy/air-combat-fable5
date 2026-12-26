@@ -20,7 +20,7 @@ import { Approach } from './approach';
 import { AttackAim, attackDiveLimitRad, avoidCrossing, chaseThrottle, mainGun, type GroupAmmo } from './attack';
 import { BreakTurn, headOnAim, regainSpeedAim, turnSpeedMs } from './defense';
 import { effectiveTuning, type BotDifficulty, type BotTuning } from './difficulty';
-import { headOnEdge, isHeadOnCourse } from './matchup';
+import { firepowerRatio, headOnEdge, isHeadOnCourse } from './matchup';
 import { nextBotState, type BotPerception, type BotStateName } from './fsm';
 import { Breakaway, cruiseClimbRad, prefersSpeed, staysInTurn, turnFightEdge } from './style';
 import { assessThreat, createThreat } from './threat';
@@ -53,6 +53,8 @@ export interface BotSituation {
   enemies: readonly PlaneState[];
   /** Samoloty kolejnych wrogów z `enemies`; od typu celu zależy styl walki (A4). */
   enemyPlanes?: readonly PlaneConfig[];
+  /** Czy kolejnymi wrogami z `enemies` steruje człowiek: na niego as idzie czołowo także bez przewagi (§14). */
+  enemyHumans?: readonly boolean[];
   /** Żywe stany wszystkich INNYCH samolotów, TAKŻE sojuszników (separacja antykolizyjna). */
   traffic: readonly PlaneState[];
   /** Żywe stany sojuszników (tryb drużynowy); as osłania ich ogony. */
@@ -408,7 +410,7 @@ export class Bot {
     // wypatrzenia napastnika); FSM bez celu i tak zwróci patrol, więc zaszkodzić nie może
     this.perception.criticalDamage = criticalDamage;
     this.headOnAttack =
-      hasTarget && target !== null && gun !== null && !criticalDamage && this.winsHeadOn(plane, target, situation);
+      hasTarget && target !== null && gun !== null && !criticalDamage && this.takesHeadOn(plane, target, situation);
     this.perception.rearThreat = defending && this.threat.sector === 'rear';
     this.perception.sideThreat = defending && this.threat.sector !== 'rear';
 
@@ -579,11 +581,16 @@ export class Bot {
     return edge;
   }
 
-  /** Czołówka, w której as ginie wyraźnie wolniej niż wróg: leci na niego i strzela z daleka. */
-  private winsHeadOn(plane: PlaneConfig, target: PlaneState, situation?: BotSituation): boolean {
-    const minEdge = this.difficulty.headOnAttackEdge;
+  /** Czołówka, z której as nie schodzi: strzela z daleka i odbija dopiero przed zderzeniem. Z botem tylko wtedy, gdy ginie
+   *  wyraźnie wolniej niż on, a z człowiekiem zawsze, gdy ten nie ma przewagi siły ognia. */
+  private takesHeadOn(plane: PlaneConfig, target: PlaneState, situation?: BotSituation): boolean {
+    const { headOnAttackEdge: minEdge, headOnHumanFirepower: minFirepower } = this.difficulty;
     if (minEdge <= 0 || !situation || !isHeadOnCourse(this.geom)) return false;
-    const enemyPlane = situation.enemyPlanes?.[situation.enemies.indexOf(target)];
+    const index = situation.enemies.indexOf(target);
+    const enemyPlane = situation.enemyPlanes?.[index];
+    if (minFirepower > 0 && situation.enemyHumans?.[index]) {
+      return firepowerRatio(plane, enemyPlane, situation.ammo) >= minFirepower;
+    }
     return headOnEdge(plane, enemyPlane, situation.ammo, situation.healthFrac) >= minEdge;
   }
 

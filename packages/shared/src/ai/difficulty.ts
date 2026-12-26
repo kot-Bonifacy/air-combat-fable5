@@ -93,6 +93,9 @@ export interface BotDifficulty {
   /** Bot nie schodzi z czołówki, gdy jego przewaga (`headOnEdge`: siła ognia i wytrzymałość obu samolotów) jest co najmniej
    *  taka; 0 = zawsze unika. */
   headOnAttackEdge: number;
+  /** Przeciw człowiekowi wystarcza taka siła ognia względem niego (`firepowerRatio`): wymiana samolot za samolot to dla asa
+   *  dobry wynik (decyzja usera). Nieco poniżej 1, bo Zero i Bf 109 różnią się o 3 %; 0 = człowiek traktowany jak bot. */
+  headOnHumanFirepower: number;
   /** W takiej czołówce strzela już z tej odległości [m], a odbija na tyle [s] przed zderzeniem. */
   headOnFireRangeM: number;
   headOnBreakS: number;
@@ -273,6 +276,7 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   headOnAvoidRangeM: [0, 2000],
   headOnMissM: [0, 500],
   headOnAttackEdge: [0, 20],
+  headOnHumanFirepower: [0, 20],
   headOnFireRangeM: [0, 1500],
   headOnBreakS: [0, 5],
   awarenessRangeM: [0, 3000],
@@ -416,6 +420,7 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       headOnAvoidRangeM: optNum(l, 'headOnAvoidRangeM', prefix, problems, 0),
       headOnMissM: optNum(l, 'headOnMissM', prefix, problems, 0),
       headOnAttackEdge: optNum(l, 'headOnAttackEdge', prefix, problems, 0),
+      headOnHumanFirepower: optNum(l, 'headOnHumanFirepower', prefix, problems, 0),
       headOnFireRangeM: optNum(l, 'headOnFireRangeM', prefix, problems, 0),
       headOnBreakS: optNum(l, 'headOnBreakS', prefix, problems, 0),
       awarenessRangeM: optNum(l, 'awarenessRangeM', prefix, problems, 0),

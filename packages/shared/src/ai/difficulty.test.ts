@@ -125,7 +125,7 @@ describe('loadBotConfig', () => {
 
   it('tylko as idzie na czołówkę, gdy ma przewagę (§13)', () => {
     const { latwy, normalny, trudny, as } = BOT_CONFIG.levels;
-    for (const key of ['headOnAttackEdge', 'headOnFireRangeM', 'headOnBreakS'] as const) {
+    for (const key of ['headOnAttackEdge', 'headOnHumanFirepower', 'headOnFireRangeM', 'headOnBreakS'] as const) {
       for (const level of [latwy, normalny, trudny]) expect(level[key], key).toBe(0);
       expect(as[key], key).toBeGreaterThan(0);
     }
