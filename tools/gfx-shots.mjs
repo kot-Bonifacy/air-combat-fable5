@@ -4,6 +4,7 @@
 //
 //   node tools/gfx-shots.mjs --out <katalog> [--planes spitfire,bf109,zero] [--bots 1]
 //        [--quality low|medium|high] [--ms] [--brzeg] [--igpu] [--size 1600x900] [--dpr 1]
+//        [--klatki 6]  (tyle kolejnych zrzutów każdego ujęcia: ruch wody, piany)
 //        [--query "depth=log"] [--shots poscig,wyspa] [--no-images] [--linie] [--lod]
 //
 // Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
@@ -35,6 +36,7 @@ const { values: args } = parseArgs({
     dpr: { type: 'string', default: '1' },
     query: { type: 'string', default: '' },
     shots: { type: 'string' },
+    klatki: { type: 'string', default: '1' },
     'no-images': { type: 'boolean', default: false },
   },
 });
@@ -392,6 +394,15 @@ const SHOTS = {
   plazagora: { ...VIEW, world: true, cam: [300, 500, -4500], look: [0, 0, -3500] },
   zatoka: { ...VIEW, world: true, cam: [500, 420, 3700], look: [0, 0, 2400] },
   brzegklif: { ...VIEW, world: true, cam: [3700, 120, 500], look: [2900, 20, -200] },
+  // --- woda: pod słońce, ze słońcem z tyłu, z wysokości, pionowo w dół i przy brzegu
+  wodaslonce: { ...VIEW, world: true, cam: [2600, 60, 4600], look: [5000, -160, 8800] },
+  wodanisko: { ...VIEW, world: true, cam: [2600, 9, 4600], look: [3800, -10, 5600] },
+  wodatyl: { ...VIEW, world: true, cam: [900, 60, -4600], look: [-1300, -160, -8500] },
+  wodabok: { ...VIEW, world: true, cam: [900, 250, -4600], look: [4000, -300, -6500] },
+  wodawysoko: { ...VIEW, world: true, cam: [3000, 1500, 5000], look: [6500, 0, 8500] },
+  wodapion: { ...VIEW, world: true, cam: [900, 500, -4700], look: [920, 0, -4720] },
+  wodawyspa: { ...VIEW, world: true, cam: [-2600, 1700, -5600], look: [300, 0, -2400] },
+  wodabrzeg: { ...VIEW, world: true, cam: [860, 22, -3760], look: [420, -6, -3520] },
   // w środku ławicy: chmury na całym ekranie, najgorszy przypadek dla karty
   wchmurze: { ...VIEW, world: true, cam: [-5700, 704, -9500], look: [-4700, 740, -8800] },
   chmury: { ...VIEW, world: true, cam: [-5000, 900, 3000], look: [-9000, 900, 4500] },
@@ -1015,7 +1026,9 @@ try {
       if (args.ms) Object.assign(row, await measureMs(page, shot));
       if (shot.horizon) row.horyzont = await measureHorizon(page);
       if (!args['no-images']) {
-        await screenshot(page, shot.world || shot.forest ? `${name}.jpg` : `${name}-${plane}.jpg`);
+        const file = shot.world || shot.forest ? name : `${name}-${plane}`;
+        await screenshot(page, `${file}.jpg`);
+        for (let i = 2; i <= Number(args.klatki); i++) await screenshot(page, `${file}-${i}.jpg`);
       }
       if (shot.aa) await page.evaluate((i) => window.__acDebug.gfx.emplacements[i].setDestroyed(false), shot.aa[0]);
       console.log(plane, name, JSON.stringify(row));

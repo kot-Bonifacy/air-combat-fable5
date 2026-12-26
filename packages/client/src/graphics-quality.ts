@@ -14,6 +14,8 @@ export interface QualityPreset {
   treeCount: number;
   /** Druga, oddalona skala tekstur terenu: rozbija powtarzalny wzór, ale podwaja odczyty tekstur. */
   terrainDetail: boolean;
+  /** Najdrobniejsze fale i ostrzejsze odczyty tafli pod małym kątem. */
+  waterDetail: boolean;
   /** Bok mapy cienia oglądanego samolotu [px]; 0 = bez cieni. */
   shadowMapPx: number;
   /** Mnożnik liczby kłębów dymu i odłamków. */
@@ -21,9 +23,9 @@ export interface QualityPreset {
 }
 
 export const QUALITY_PRESETS: Record<GraphicsQuality, QualityPreset> = {
-  low: { maxPixelRatio: 1, treeCount: 5_000, terrainDetail: false, shadowMapPx: 0, effectDensity: 0.5 },
-  medium: { maxPixelRatio: 1.5, treeCount: 12_000, terrainDetail: true, shadowMapPx: 1024, effectDensity: 1 },
-  high: { maxPixelRatio: 2, treeCount: 16_000, terrainDetail: true, shadowMapPx: 2048, effectDensity: 1 },
+  low: { maxPixelRatio: 1, treeCount: 5_000, terrainDetail: false, waterDetail: false, shadowMapPx: 0, effectDensity: 0.5 },
+  medium: { maxPixelRatio: 1.5, treeCount: 12_000, terrainDetail: true, waterDetail: true, shadowMapPx: 1024, effectDensity: 1 },
+  high: { maxPixelRatio: 2, treeCount: 16_000, terrainDetail: true, waterDetail: true, shadowMapPx: 2048, effectDensity: 1 },
 };
 
 function isQuality(raw: string | null): raw is GraphicsQuality {

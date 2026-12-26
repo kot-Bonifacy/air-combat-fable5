@@ -93,6 +93,9 @@ strzelających, smugacze w shaderze, iskry i wybuch 20 mm na trafionym samolocie
 `gun-flash.ts`, `bullet-tracers.ts`). Smugacz dziedziczy prędkość samolotu jak pocisk na serwerze (dotąd w wirażu 5 G mijał się z nim o 4–6,5 m
 na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mierzalnego kosztu na Radeonie z procesora.
 ⏳ user: akceptacja zrzutów i ocena w locie (celowanie po smugaczach w wirażu, czy błysk nie zasłania celu).
+**G8 (woda, 2026-12-26, 1462 testy zielone, BEZ zmiany protokołu — v12, zmienił się tylko klient):** fale z modyfikatora Ocean w Blenderze (`waves.py`: 32 klatki nachyleń
+i piany w pętli) w czterech wielkościach, droga blasku słońca po horyzont, grzywacze w podmuchach wiatru, piaszczyste dno przy brzegu (`water.ts`, `water-waves.ts`). Tafla nadal płaska,
+więc brzeg i kolizje bez zmian. Koszt 0,9–2,1 ms na Radeonie z procesora, najgorsza klatka z wodą 8 ms. ⏳ user: akceptacja zrzutów i ocena w locie.
 
 **Menu v2 (`docs/menu-v2.md`, etapy M1–M8), M1 (podwozie Spitfire'a, 2026-12-25, 1079 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane,
 nic do wdrożenia):** `spitfire-gear-v1.glb` ze skryptu `tools/blender/gear.py`: golenie, osłony i ugięte koła, otwarte wnęki zakrywające namalowane klapy

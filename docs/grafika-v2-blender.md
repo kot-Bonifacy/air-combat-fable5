@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
 **Status: wszystkie etapy G0–G6 ukończone, zrzuty zaakceptowane przez usera (ostatnie 2026-12-24). Zostaje pomiar usera
-na laptopie (§9). G7 (strzelanie, 2026-12-25) dodany później, z protokołem v11; czeka na akceptację zrzutów.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+na laptopie (§9). G7 (strzelanie, 2026-12-25) i G8 (woda, 2026-12-26) dodane później; czekają na akceptację zrzutów.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany G0–G6 są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -633,6 +633,39 @@ Decyzje i pułapki:
 - **Lufy jednej salwy błyskają z losowym opóźnieniem do 22 ms**, choć serwer strzela ze wszystkich naraz.
 - **Trafiony samolot „zjada” najbliższy pocisk strzelca**, żeby smugacz nie przelatywał na wylot.
 - Woda z symulacji gazu wychodziła jak grzyb; słupek jest z osobnych kropel lecących po paraboli.
+
+### G8 — Woda (ukończone, dodane 2026-12-26)
+
+Na życzenie usera: woda ma wyglądać lepiej. Z góry była jednolitą plamą, z bliska rozmyta, z wysokości widać było kratę
+powtórzeń, a błysk słońca był okrągłą plamą.
+
+#### Wynik G8 (2026-12-26)
+
+Czas klatki na Radeonie z procesora, 1080p, 1 bot, przed → po:
+
+| Ujęcie | niski | średni |
+| ------ | ----- | ------ |
+| 9 m nad wodą | 2,3 → 3,2 ms | 2,4 → 3,8 |
+| otwarte morze z 250 m | 1,9 → 3,2 ms | 2,0 → 4,1 |
+| pionowo w dół z 500 m | 2,0 → 3,0 ms | 2,1 → 3,5 |
+| plaża | 4,1 → 5,4 ms | 5,6 → 6,9 |
+| cała wyspa z 1700 m | 5,0 → 6,8 ms | 6,0 → 8,0 |
+
+Brzeg nie migocze (0 px na klatkę), horyzont z 500 m nadal równy mgle. Do pobrania 0,64 MB zamiast 0,25 MB.
+
+Jak powstają pliki (`tools/blender/waves.py`, razem ok. 40 s): `render --work <katalog> --part 0/2` i `--part 1/2` naraz, potem `pack`.
+Klient: `water.ts` (shader), `water-waves.ts` (animacja), `sky-shader.ts` (niebo i mgła wspólne z `world.ts`).
+Ujęcia do porównań: `woda*` w `tools/gfx-shots.mjs`; `--klatki 6` robi serię zrzutów do oceny ruchu.
+
+Decyzje i pułapki:
+- **Fale liczy modyfikator Ocean**, a gra dostaje 32 klatki nachyleń i piany w pętli. Ta sama animacja służy czterem wielkościom
+  fal (613, 137, 19 i 4,3 m), każda obrócona inaczej, a większe płyną wolniej, jak w naturze. Dlatego nie widać kraty.
+- **Tafla zostaje płaska** (fale są tylko w świetle), więc brzeg, głębia i kolizje się nie zmieniły.
+- **Fale za małe na piksel poszerzają blask słońca, zamiast znikać**: tekstura niesie też kwadrat nachylenia, a mipmapa go uśrednia.
+  Stąd droga blasku aż po horyzont. Tuż nad wodą horyzont jest teraz wyraźną linią, bo morze w oddali jest ciemniejsze od nieba.
+- **Nachylenia są w szarych pasmach, nie w RGB**, bo WebP zapisuje barwę w połowie rozdzielczości i rozmywałby fale.
+- **Preset niski** ma dwie wielkości fal i trzecią tylko do 400 m od kamery (`waterDetail` w `graphics-quality.ts`).
+- `textures/waternormals.jpg` nie jest już używana.
 
 ### Kolejność
 
