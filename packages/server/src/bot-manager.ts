@@ -10,6 +10,7 @@ import {
   ZONE_LOITER_ALT_M,
   lookaheadSurfaceM,
   selectNearestTarget,
+  surfaceHeightM,
   type BotWingOrders,
   type DifficultyLevel,
   type GroupAmmo,
@@ -243,6 +244,8 @@ export class BotManager {
         surfaceHeightM: surf,
         surfaceAlong: (dirX, dirZ) =>
           lookaheadSurfaceM(terrain, self.position.x, self.position.z, dirX, dirZ, GROUND_LOOKAHEAD_M),
+        surfaceAt: (dirX, dirZ, distM) =>
+          surfaceHeightM(terrain, self.position.x + dirX * distM, self.position.z + dirZ * distM),
       },
       dtS,
       demands,

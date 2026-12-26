@@ -131,7 +131,8 @@
       "patrolAboveM": 300,
       "approachMaxS": 25,
       "zoomSpeedEdgeMs": 45,
-      "zoomRangeM": 1200
+      "zoomRangeM": 1200,
+      "lowAttackFloorM": 60
     }
   }
 }

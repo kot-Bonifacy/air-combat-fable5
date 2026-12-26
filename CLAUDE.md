@@ -193,6 +193,10 @@ Szczegóły: `docs/bot-as-v2.md` §13. ⏳ user: czy czołówka z Bf 109 jest uc
 wynik); ustępuje tylko, gdy gracz ma wyraźnie większą siłę ognia (`headOnHumanFirepower` 0,9), czyli Spitfire przed Bf 109 i Zerem oraz as bez nabojów do działek. Czołówki z botami bez zmian.
 Szczegóły: `docs/bot-as-v2.md` §14. ⏳ user: czy as na czołówce nie jest zbyt celny.
 
+**As: cel nisko nad ziemią (2026-12-26, 1484 testy zielone, BEZ zmiany protokołu — v12, zmienił się tylko backend):** as schodzi za celem do ok. 60 m nad teren i strzela do niego (`ai/low-attack.ts`, `lowAttackFloorM`);
+wcześniej cel poniżej ok. 200 m był prawie bezpieczny. Zero rozbić na 1440 prób pięciu asów na jednego. Pozostałe poziomy bez zmian. Po zmianie terenu, sterów lub unikania ziemi puścić `low-chase.test.ts`.
+Szczegóły: `docs/bot-as-v2.md` §15. ⏳ user: czy ucieczka przy ziemi nie jest za trudna i czy as nie jest zbyt groźny dla lądującego.
+
 **Lotnisko (`docs/lotnisko.md`, etapy N1–N4), N1 (fizyka i protokół, 2026-12-26, 1329 testów zielonych, BUMP protokołu v12, w grze jeszcze niewidoczne; wdrażać front+back RAZEM
 dopiero po N2):** podwozie (`physics/gear.ts`, sekcja `gear` w JSON), ruch po ziemi (`physics/ground-step.ts`, zamiast `pilotStep`, gdy `state.onGround`), decyzja o przyziemieniu
 (`world/touchdown.ts`) i obszary lotniska (`world/airfield.ts`). Prosty pilot ląduje i startuje każdym samolotem; lot ze schowanym podwoziem bez zmian co do bitu.

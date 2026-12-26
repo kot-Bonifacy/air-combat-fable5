@@ -577,3 +577,30 @@ As bez nabojów do działek ustępuje samolotom z działkami.
 | Gracz strzela od 550 m lub od 900 m (wszystkie 7 par) | poza parą Bf 109 ze Spitfire'em as ginął 0–7 razy, gracz nigdy | giną obaj, poza jednym przelotem, w którym zginął tylko gracz |
 
 Człowiek z sondy celuje bardzo dobrze, więc z prawdziwym graczem as powinien wygrywać częściej. Nie sprawdzono w przeglądarce ani z człowiekiem.
+
+## 15. As: cel nisko nad ziemią (2026-12-26)
+
+**Zgłoszenie usera:** czy pięć asów umie długo gonić jeden samolot bez rozbijania się. Umie (0 rozbić), ale przy okazji wyszło, że as prawie nie strzela do celu niżej niż ok. 200 m nad terenem:
+zwykłe unikanie ziemi zadzierało mu nos i blokowało spust, gdy był niżej niż 400 m.
+
+**Co zrobiono** (tylko poziom „as”, `lowAttackFloorM` 60 m, moduł `ai/low-attack.ts`): w pościgu za ogonem celu as sprawdza teren do 2 km przed sobą, na bieżącym kursie i tam, dokąd skręca. Nos schodzi tak
+nisko, jak pozwala teren i wysokość potrzebna na wyrwanie, a spust zostaje wolny. Gdy zapasu brakuje albo zbocze jest za strome, działa zwykłe unikanie ziemi, jak dotąd.
+
+Pięć asów na jeden cel prowadzony po zadanym torze, 40 prób po 150 s na mapie gry, wystrzelone pociski:
+
+| Wysokość celu nad terenem | Przed | Po |
+|---|---|---|
+| 60 m | 40 | 14 420 |
+| 100 m | 0 | 20 606 |
+| 200 m | 36 | 36 510 |
+| 350 m | 8676 | 57 280 |
+
+**Rozbicia:** 0 na 1440 prób (cel 30–500 m nad terenem). Najniżej as zszedł na 20 m, zwykle trzyma ok. 55–60 m. Pierwsza wersja rozbiła jedno Zero: przy 540 km/h ma sztywne stery i wyrywa kilka sekund, a zapas był
+liczony tylko na 4 s lotu. Teraz okno zależy od czasu wyrwania.
+
+**Balans as : trudny** (ziarna 1–80, stracone samoloty): 3 na 3 119 : 348 → 109 : 401, pojedynek tym samym samolotem 87 : 203 → 85 : 245.
+
+**Znane, nieruszone:** asy goniące jeden cel czasem zderzają się ze sobą, mniej więcej raz na 1–2 godziny pościgu pięciu na jednego. Lądujący gracz jest teraz łatwiejszym celem dla asa aż do przyziemienia.
+
+Sonda: `server/low-chase-probe.ts`. Ziarno `GameRoom` zmienia też teren, więc próby na mapie gry muszą tworzyć pokój bez ziarna. 1484 testy zielone, bez zmiany protokołu (v12), zmienił się tylko backend.
+Nie sprawdzono w przeglądarce ani z człowiekiem.

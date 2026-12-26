@@ -58,6 +58,7 @@ export * from './ai/defense';
 export * from './ai/attack';
 export * from './ai/style';
 export * from './ai/approach';
+export * from './ai/low-attack';
 export * from './ai/matchup';
 export * from './ai/bot';
 export * from './net/protocol';

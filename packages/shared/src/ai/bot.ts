@@ -20,6 +20,7 @@ import { Approach } from './approach';
 import { AttackAim, attackDiveLimitRad, avoidCrossing, chaseThrottle, mainGun, type GroupAmmo } from './attack';
 import { BreakTurn, headOnAim, regainSpeedAim, turnSpeedMs } from './defense';
 import { effectiveTuning, type BotDifficulty, type BotTuning } from './difficulty';
+import { lowAttackMinAimY, type SurfaceAt } from './low-attack';
 import { firepowerRatio, headOnEdge, isHeadOnCourse } from './matchup';
 import { nextBotState, type BotPerception, type BotStateName } from './fsm';
 import { Breakaway, cruiseClimbRad, prefersSpeed, staysInTurn, turnFightEdge } from './style';
@@ -43,6 +44,8 @@ export interface BotEnvironment {
   surfaceHeightM: number;
   /** Najwyższy teren na drodze w poziomym kierunku (`dirX`, `dirZ`) [m]; as szuka nim zejścia ze zbocza. */
   surfaceAlong?: (dirX: number, dirZ: number) => number;
+  /** Teren w podanej odległości w poziomym kierunku [m]; as leci według niego za celem nisko nad ziemią. */
+  surfaceAt?: SurfaceAt;
 }
 
 /** Otoczenie taktyczne (poziom „as", 2026-07-12): pełne listy żywych stanów do skanu
@@ -1142,6 +1145,7 @@ export class Bot {
       bankRad,
     );
     const effAglM = aglM - Math.max(plannedLossM, lossM);
+    if (this.chasesLow(self, plane, env, aim, lossM)) return false;
     const lo = this.tuning.groundHardFloorM;
     const hi = this.tuning.groundSafetyMarginM * 2;
     // frac ujemne (poniżej podłogi / poniżej grani z przodu) → wznoszenie tym
@@ -1182,6 +1186,22 @@ export class Bot {
     const horizLen = Math.sqrt(Math.max(0, 1 - minAimY * minAimY));
     aim.set(scratchHoriz.x * horizLen, minAimY, scratchHoriz.z * horizLen).normalize();
     return aglM < this.tuning.groundSafetyMarginM || effAglM < lo;
+  }
+
+  /** Pościg za celem nisko nad ziemią (§15): nos schodzi tak nisko, jak pozwala teren na torze lotu, a spust zostaje wolny.
+   *  False = nie ten przypadek albo za mały zapas, wtedy obowiązuje zwykłe unikanie ziemi. */
+  private chasesLow(self: PlaneState, plane: PlaneConfig, env: BotEnvironment, aim: Vector3, lossM: number): boolean {
+    const floorM = this.difficulty.lowAttackFloorM;
+    if (floorM <= 0 || !env.surfaceAt || this.state !== 'engage' || !this.isChasing()) return false;
+    if (this.hitBreakRemainingS > 0 || self.iasMs < this.tuning.lowEnergyIasMs) return false;
+    const maxDiveRad = attackDiveLimitRad(plane, self.iasMs, this.difficulty.attackDiveRad);
+    const minAimY = lowAttackMinAimY(self.position.y, self.velocity, aim, env.surfaceAt, lossM, floorM, maxDiveRad);
+    if (minAimY === null) return false;
+    if (aim.y < minAimY) {
+      const scale = Math.sqrt(1 - minAimY * minAimY) / Math.hypot(aim.x, aim.z);
+      aim.set(aim.x * scale, minAimY, aim.z * scale);
+    }
+    return true;
   }
 
   /** Obraca kierunek ucieczki tam, gdzie teren jest niżej: słaby albo powolny samolot nie przeskoczy zbocza samym

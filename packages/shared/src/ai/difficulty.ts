@@ -201,6 +201,9 @@ export interface BotDifficulty {
    *  niezależnie od stylu samolotu; 0 = odchodzą tylko samoloty gorsze w zakręcie (`breakawayRangeM`). */
   zoomSpeedEdgeMs: number;
   zoomRangeM: number;
+  /** Najmniejsza wysokość nad terenem [m], do jakiej bot schodzi za nisko lecącym celem i strzela do niego;
+   *  0 = zwykłe unikanie ziemi także w pościgu. */
+  lowAttackFloorM: number;
 }
 
 export type DifficultyLevel = 'latwy' | 'normalny' | 'trudny' | 'as';
@@ -314,6 +317,7 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   approachMaxS: [0, 120],
   zoomSpeedEdgeMs: [0, 100],
   zoomRangeM: [0, 3000],
+  lowAttackFloorM: [0, 400],
 };
 
 function num(obj: Record<string, unknown>, key: string, prefix: string, problems: string[]): number {
@@ -458,6 +462,7 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       approachMaxS: optNum(l, 'approachMaxS', prefix, problems, 0),
       zoomSpeedEdgeMs: optNum(l, 'zoomSpeedEdgeMs', prefix, problems, 0),
       zoomRangeM: optNum(l, 'zoomRangeM', prefix, problems, 0),
+      lowAttackFloorM: optNum(l, 'lowAttackFloorM', prefix, problems, 0),
     };
   }
 
