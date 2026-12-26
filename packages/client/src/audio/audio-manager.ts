@@ -1,5 +1,6 @@
 import { Audio, AudioListener, AudioLoader, Object3D, PerspectiveCamera, PositionalAudio, Vector3 } from 'three';
 import type { PlaneType } from '@air-combat/shared';
+import { HitSpacing } from './hit-spacing';
 import { gearLockSamples, gearMotorSamples, rollingSamples, touchdownSamples } from './landing-sounds';
 import { EngineVoice, GunVoice, LandingVoice, WindVoice } from './voices';
 
@@ -22,8 +23,16 @@ const SFX_FILES = {
   'guns-mg': 'guns-mg.ogg',
   cannon: 'cannon.ogg',
   explosion: 'explosion.ogg',
-  'hit-metal': 'hit-metal.ogg',
+  'hit-bullet-0': 'hit-bullet-0.ogg',
+  'hit-bullet-1': 'hit-bullet-1.ogg',
+  'hit-bullet-2': 'hit-bullet-2.ogg',
+  'hit-bullet-3': 'hit-bullet-3.ogg',
+  'hit-shell-0': 'hit-shell-0.ogg',
+  'hit-shell-1': 'hit-shell-1.ogg',
 } as const;
+/** Nagrania uderzeń w blachę (karabin) i wybuchu w konstrukcji (20 mm); kilka wersji, żeby seria nie brzmiała jak zacięta płyta. */
+const BULLET_HITS = ['hit-bullet-0', 'hit-bullet-1', 'hit-bullet-2', 'hit-bullet-3'] as const;
+const SHELL_HITS = ['hit-shell-0', 'hit-shell-1'] as const;
 /** Dźwięki lądowania liczone przy starcie, bez pliku. */
 const SFX_SYNTHS = {
   touchdown: touchdownSamples,
@@ -36,6 +45,9 @@ export type SfxName = keyof typeof SFX_FILES | keyof typeof SFX_SYNTHS;
 const VOLUME_KEY = 'air-combat:audio-volume';
 const MUTE_KEY = 'air-combat:audio-muted';
 const DEFAULT_VOLUME = 0.7;
+
+const BULLET_HIT_GAIN = 0.8;
+const SHELL_HIT_GAIN = 1;
 
 /** Liczba pozycyjnych źródeł jednostrzałowych w puli (eksplozje, działko wrogów, ricochet). */
 const ONESHOT_POOL = 16;
@@ -52,6 +64,9 @@ export class AudioManager {
   private readonly scene: Object3D;
   private readonly pool: OneShot[] = [];
   private poolNext = 0;
+  private readonly bulletHits = new HitSpacing(0.03, 0.05);
+  private lastHit: SfxName | null = null;
+  private readonly shellHits = new HitSpacing(0.07, 0.15);
   /** Bufor szumu (2 s) współdzielony przez syntezę świstu/buffetu — generowany raz. */
   private noise: AudioBuffer | null = null;
 
@@ -68,7 +83,7 @@ export class AudioManager {
     this.applyMaster();
   }
 
-  /** Załaduj wszystkie sample (≈180 KB łącznie). Wywoływać raz przy starcie — niezależnie od unlock. */
+  /** Załaduj wszystkie sample (≈260 KB łącznie). Wywoływać raz przy starcie — niezależnie od unlock. */
   async load(base = '/audio/'): Promise<void> {
     if (this.loaded) return;
     const entries = Object.entries(SFX_FILES) as [SfxName, string][];
@@ -187,8 +202,19 @@ export class AudioManager {
     a.play();
   }
 
-  /** Nie-pozycyjny jednostrzał (trafienie WŁASNEGO samolotu, „ding" potwierdzenia) — zawsze w centrum. */
-  play(name: SfxName, volume = 1, rate = 1): void {
+  /** Trafienie we WŁASNY samolot z karabinu albo działka. */
+  hitTaken(cannon: boolean): void {
+    if (!this.ready) return;
+    const delayS = (cannon ? this.shellHits : this.bulletHits).delay(this.context.currentTime);
+    if (delayS === null) return;
+    const fresh = (cannon ? SHELL_HITS : BULLET_HITS).filter((n) => n !== this.lastHit);
+    const name = (this.lastHit = fresh[Math.floor(Math.random() * fresh.length)]!);
+    const gain = (cannon ? SHELL_HIT_GAIN : BULLET_HIT_GAIN) * (0.75 + 0.25 * Math.random());
+    this.play(name, gain, 0.88 + 0.24 * Math.random(), delayS);
+  }
+
+  /** Nie-pozycyjny jednostrzał (własny samolot) — zawsze w centrum. */
+  play(name: SfxName, volume = 1, rate = 1, delayS = 0): void {
     if (!this.ready) return;
     const buf = this.buffers.get(name);
     if (!buf) return;
@@ -197,7 +223,7 @@ export class AudioManager {
     a.setVolume(volume);
     a.setPlaybackRate(rate);
     a.onEnded = () => a.disconnect(); // zwolnij węzły po zakończeniu (jednorazówka nie jest reużywana)
-    a.play();
+    a.play(delayS);
   }
 
   private acquire(): OneShot {
@@ -218,12 +244,7 @@ export class AudioManager {
     return slot;
   }
 
-  // --- syntezy proceduralne (ding potwierdzenia + klik UI) ---
-
-  /** Cichy wysoki „ding" — potwierdzenie ZADANIA trafienia (informacja > efekciarstwo). */
-  hitConfirm(): void {
-    this.blip(1320, 0.06, 0.12);
-  }
+  // --- synteza proceduralna (klik UI) ---
 
   /** Delikatny klik interfejsu (przyciski lobby). */
   uiClick(): void {

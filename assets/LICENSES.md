@@ -31,12 +31,14 @@ w którym trafia do repo (niezmiennik nr 8 z CLAUDE.md).
 | `audio/guns-mg.ogg` | „MACHINE GUN CLEAN" / EricsSoundschmiede | https://freesound.org/people/EricsSoundschmiede/sounds/457408/ | CC0 (atrybucja niewymagana) | grzechot karabinu maszynowego (Spitfire .303 / Bf 109 MG 17 — ton różnicowany pitch'em w kodzie); pętla, mono OGG (faza 21) |
 | `audio/cannon.ogg` | „Cannon Shot" / qubodup | https://freesound.org/people/qubodup/sounds/187767/ | CC0 (atrybucja niewymagana) | dudnienie działka **20 mm MG FF** (Bf 109); pojedynczy strzał, mono OGG (faza 21) |
 | `audio/explosion.ogg` | „Nearby explosion with debris" / juskiddink | https://freesound.org/people/juskiddink/sounds/108641/ | CC-BY 4.0 | wybuch przy rozbiciu/plusku; ~3 s, mono OGG (faza 21) |
-| `audio/hit-metal.ogg` | „Bullet Hit Metal" / coolguy244e | https://freesound.org/people/coolguy244e/sounds/267893/ | CC0 (atrybucja niewymagana) | metaliczny łomot trafienia we własny kadłub; ~0,5 s, mono OGG (faza 21) |
+| `audio/hit-bullet-0…2.ogg` | „Steel_Sheet_Banging.wav" / mickyman5000 | https://freesound.org/people/mickyman5000/sounds/340495/ | CC0 (atrybucja niewymagana) | pocisk karabinowy we własny samolot: trzy osobne uderzenia w stalową blachę, 0,32 s, tempo 1,05–1,2, mono OGG |
+| `audio/hit-bullet-3.ogg` | „Kicking_Dumpster.wav" / kmyers1316 | https://freesound.org/people/kmyers1316/sounds/344592/ | CC0 (atrybucja niewymagana) | jak wyżej, kopnięty metalowy kontener, tempo 1,15 |
+| `audio/hit-shell-0…1.ogg` | „BOOMING PUNCHY EXPLOSION" / misosound; „Debris Falling on Tank 1.wav" / Richard27; blacha z 340495 i 344592 | https://freesound.org/people/misosound/sounds/251759/ ; https://freesound.org/people/Richard27/sounds/530209/ | CC0 (atrybucja niewymagana) | pocisk 20 mm we własny samolot: wybuch, rozdzierana blacha (tempo 0,72) i po 70 ms odłamki; 1,2 s, mono OGG |
 | `fonts/league-gothic-*.woff2` | League Gothic / The League of Moveable Type | https://github.com/theleagueof/league-gothic | OFL 1.1 (`fonts/league-gothic-OFL.txt`) | bez zmian; podzbiory `latin` i `latin-ext` z pakietu `@fontsource/league-gothic` 6.0.0 (menu v2 M6) |
 | `fonts/barlow-semi-condensed-*.woff2` | Barlow Semi Condensed / The Barlow Project Authors | https://github.com/jpt/barlow | OFL 1.1 (`fonts/barlow-OFL.txt`) | bez zmian; grubości 400 i 600, podzbiory `latin` i `latin-ext` z pakietu `@fontsource/barlow-semi-condensed` 6.0.0 (menu v2 M6) |
 | `favicon.svg` | Ikona karty / Tatanga (własna) | — (materiał projektu) | własny (©, all rights reserved) | sylwetka samolotu (menu v2 M6) |
 
-Świst opływu, buffet przeciągnięcia, „ding" potwierdzenia i klik UI są **syntetyzowane proceduralnie**
+Świst opływu, buffet przeciągnięcia i klik UI są **syntetyzowane proceduralnie**
 (Web Audio, bez sampli) — nie wymagają atrybucji. Wszystkie sample audio pobrane z freesound.org
 i przekonwertowane `ffmpeg` (wycinek + mono + OGG); szczegóły strojenia w `packages/client/src/audio/`.
 

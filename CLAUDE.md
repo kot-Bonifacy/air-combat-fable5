@@ -186,6 +186,11 @@ bez zmian co do bitu. ⏳ user: czy da się wylądować myszą i klawiaturą, cz
 amunicji lub paliwa, samolot jest ciężko uszkodzony albo podwozie wysunięte; jedna podpowiedź na środku ekranu w podejściu i na ziemi; przyczyna nieudanego lądowania w komunikacie o rozbiciu (`client/landing-guide.ts`).
 Sprawny samolot ze schowanym podwoziem nie widzi niczego nowego. Strojenia nie było, czeka na pierwszą grę. ⏳ user: czy da się wylądować każdym samolotem po kilku próbach, czy limit nosa +20° nie przeszkadza.
 
+**Trafienia bez sztucznych sygnałów (2026-12-26, 1413 testów zielonych, BEZ zmiany protokołu — v12, deploy front+back RAZEM z lotniskiem):** strzelec nie dostaje ani dźwięku, ani znacznika
+trafienia czy zestrzelenia (decyzja usera): widzi je tylko na samolocie wroga i na liście zestrzeleń. Uderzenia słyszy wyłącznie trafiony, osobno karabin i działko 20 mm
+(nagrania CC0 blachy i wybuchu, `hit-bullet-*`/`hit-shell-*`; wersję liczoną w kodzie user odrzucił jako „arcade z lat 80”, więc dźwięków uderzeń nie syntetyzować).
+Serwer wysyła HIT także dla trafienia dobijającego, tuż przed KILL. Dźwięki zaakceptowane przez usera. ⏳ user: czy bez znacznika widać, że się trafia.
+
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),
 L3 (nos staje na celu bez kołysania? trudny i as nie za celni?), L4 (czuć granicę zakrętu po drganiach? klawiatura nadal przyjemna?),

@@ -1038,15 +1038,11 @@ let remoteCount = 0;
 let extrapolatingCount = 0;
 
 // --- walka (faza 11): pociski są autorytatywne na serwerze; klient rysuje WYŁĄCZNIE
-//     kosmetyczne płomienie, smugacze i trafienia (`gunfire.ts`), a hit marker / kill feed
-//     z eventów HIT / KILL. Żadnej hit-detekcji po stronie klienta. ---
-const hitMarkerEl = requireEl('hit-marker');
+//     kosmetyczne płomienie, smugacze i trafienia (`gunfire.ts`), a kill feed z eventów KILL.
+//     Żadnej hit-detekcji po stronie klienta. Strzelec nie dostaje znacznika ani dźwięku trafienia:
+//     widzi je tylko na samolocie wroga (iskry, wybuch, dziury, dym). ---
 const killFeedEl = requireEl('kill-feed');
-const HIT_MARKER_S = 0.12;
-const HIT_MARKER_KILL_S = 0.5;
 const KILL_FEED_TTL_S = 6;
-let hitMarkerTimerS = 0;
-let hitMarkerKill = false;
 interface KillFeedLine {
   text: string;
   ageS: number;
@@ -1274,12 +1270,10 @@ function resetGameState(): void {
   hasPrevLocal = false;
   chaseCamera.reset();
   mouseAim.recenter(); // nowy mecz/reconnect: celownik na środek
-  // czysty stan walki: zgaś smugacze, wybuchy, dym; wyczyść feed/marker (nowy mecz / reconnect)
+  // czysty stan walki: zgaś smugacze, wybuchy, dym; wyczyść feed (nowy mecz / reconnect)
   clearEffects();
   loadFactorById.clear();
   killFeed.length = 0;
-  hitMarkerTimerS = 0;
-  hitMarkerKill = false;
   localHealthFrac = 1;
   localAmmoFrac = 1;
   localAmmoSecondaryFrac = 1;
@@ -1428,7 +1422,7 @@ function setLocalPlane(type: PlaneType): void {
   predictor = new Predictor(localPlane, terrain);
 }
 
-// --- zdarzenia walki (faza 11): MUZZLE → smugacze, HIT → marker, KILL → feed/marker ---
+// --- zdarzenia walki (faza 11): MUZZLE → smugacze, HIT → iskry i dźwięk u ofiary, KILL → feed ---
 function handleEvents(events: GameEvent[]): void {
   if (phase !== 'playing') return;
   const localId = net?.localPlayerId ?? null;
@@ -1438,11 +1432,7 @@ function handleEvents(events: GameEvent[]): void {
       if (from) gunfire.volley(ev.ownerId, planeTypeOf(ev.ownerId), from, ev.seed, ev.groupShots, camera.position);
       entityAudioById.get(ev.ownerId)?.gun.note(); // grzechot broni (per typ; Bf 109 dokłada działko)
     } else if (ev.kind === 'hit') {
-      // hit marker dopiero z potwierdzenia serwera (uczciwość > responsywność) — gdy to JA trafiłem
-      if (ev.shooterId === localId && !hitMarkerKill) hitMarkerTimerS = HIT_MARKER_S;
-      // dźwięk: oberwałem → metaliczny łomot w kadłub; trafiłem wroga → cichy „ding" potwierdzenia
-      if (ev.victimId === localId) audio.play('hit-metal', 0.85);
-      else if (ev.shooterId === localId) audio.hitConfirm();
+      if (ev.victimId === localId) audio.hitTaken(ev.cannon); // słyszy tylko trafiony
       const victim = shooterOf(ev.victimId);
       const shooterPos = meshes.get(ev.shooterId)?.object.position ?? null;
       if (victim) gunfire.hit(ev.shooterId, victim, planeTypeOf(ev.victimId), ev.zone, ev.cannon, shooterPos);
@@ -1527,7 +1517,7 @@ function onKill(killerId: number, victimId: number, cause: KillCause, localId: n
   }
   if (cause === 'air') {
     // teamkill (friendly fire ON w drużynowym) — serwer NIE kredytuje, więc oznaczamy w feedzie
-    // „(sojusznik!)" i NIE pokazujemy złotego markera zestrzelenia (parytet z SP).
+    // „(sojusznik!)".
     const teamkill = matchMode === 'team' && factionById.get(killerId) === factionById.get(victimId);
     pushKillFeed(
       t('feed.kill', {
@@ -1536,10 +1526,6 @@ function onKill(killerId: number, victimId: number, cause: KillCause, localId: n
         teamkill: teamkill ? t('feed.teammate') : '',
       }),
     );
-    if (killerId === localId && !teamkill) {
-      hitMarkerTimerS = HIT_MARKER_KILL_S;
-      hitMarkerKill = true;
-    }
   } else {
     const reasonKey: MessageKey =
       cause === 'collision'
@@ -2680,18 +2666,8 @@ function updateConnMessage(): void {
   if (document.pointerLockElement) document.exitPointerLock();
 }
 
-// --- render walki (faza 11): hit marker, kill feed ---
+// --- render walki (faza 11): kill feed ---
 function updateCombatVisuals(frameDtS: number): void {
-  if (hitMarkerTimerS > 0) {
-    const dur = hitMarkerKill ? HIT_MARKER_KILL_S : HIT_MARKER_S;
-    hitMarkerEl.className = hitMarkerKill ? 'kill' : '';
-    hitMarkerEl.style.opacity = Math.min(1, hitMarkerTimerS / dur).toFixed(2);
-    hitMarkerTimerS -= frameDtS;
-    if (hitMarkerTimerS <= 0) hitMarkerKill = false;
-  } else {
-    hitMarkerEl.style.opacity = '0';
-  }
-
   if (killFeed.length > 0) {
     for (let i = killFeed.length - 1; i >= 0; i--) {
       const line = killFeed[i]!;

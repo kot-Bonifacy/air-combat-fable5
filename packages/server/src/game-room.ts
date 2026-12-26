@@ -1882,10 +1882,10 @@ export class GameRoom {
           }
         }
 
+        const cannon = b.damage >= CANNON_DAMAGE_THRESHOLD;
         // zapłon po trafieniu (kaliber decyduje o szansie: działko >> kaem). Pożar = osobny tor
         // dobijający (DoT w stepFireDamage); zapamiętujemy podpalacza dla kredytu przy dobiciu ogniem.
         if (!target.damage.onFire) {
-          const cannon = b.damage >= CANNON_DAMAGE_THRESHOLD;
           if (maybeIgnite(target.damage, target.plane.damage, cannon, this.damageRng)) {
             target.fireStarterId = fromAa ? -1 : b.ownerId;
             target.fireFromAa = fromAa;
@@ -1893,20 +1893,18 @@ export class GameRoom {
           }
         }
 
+        // Każde trafienie, także dobijające: ofiara słyszy uderzenie, a wszyscy widzą iskry albo wybuch na poszyciu.
+        // Trafienie z ziemi niesie ownerId = EMPLACEMENT_BULLET_OWNER (0xffff → 255 na drucie u8), którego nie ma żaden gracz.
+        this.queueEvent({ kind: 'hit', shooterId: b.ownerId, victimId: target.id, zone: zoneIdx, cannon });
+
         if (healthDestroyed || criticalDestroyed) {
           // pocisk AA → zestrzelenie z ziemi (flak, bez sprawcy-gracza); inaczej zwykłe zestrzelenie
           // (także pilot kill / utrata skrzydła od ognia wroga — kredyt należy do strzelca).
           if (fromAa) this.onAaKill(target);
           else this.onAirKill(target, b.ownerId);
-        } else {
-          // zwykłe trafienie → ofiara słyszy łomot („hit-metal"), strzelec dostaje hit marker/ding.
-          // Trafienie z ziemi (AA) niesie sentinel ownerId = EMPLACEMENT_BULLET_OWNER (0xffff → 255
-          // na drucie u8): żaden gracz nie ma tego id, więc nie zapala fałszywego markera u strzelca,
-          // ale ofiara (victimId) dostaje TEN SAM odgłos trafienia co od broni samolotu (AA = karabiny).
-          const cannon = b.damage >= CANNON_DAMAGE_THRESHOLD;
-          this.queueEvent({ kind: 'hit', shooterId: b.ownerId, victimId: target.id, zone: zoneIdx, cannon });
+        } else if (target.isBot) {
           // bot trafiony, ale żywy → reakcja AI (zryw obronny na „trudnym"; niższe poziomy ignorują)
-          if (target.isBot) this.botManager.notifyHit(target.id);
+          this.botManager.notifyHit(target.id);
         }
         break; // jeden pocisk = najwyżej jedno trafienie
       }

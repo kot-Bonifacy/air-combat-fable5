@@ -626,7 +626,7 @@ Co robi co:
 
 Decyzje i pułapki:
 - **Protokół v11.** MUZZLE podaje strzały osobno dla każdej grupy broni (bajt ten sam, podzielony na pół), HIT ma dodatkowy bajt
-  ze strefą i kalibrem. Trafienie dobijające przychodzi jako KILL, więc pokazuje je wybuch, a nie iskry.
+  ze strefą i kalibrem. Trafienie dobijające przychodzi jako HIT i zaraz po nim KILL (od 2026-12-26; wcześniej samo KILL).
 - **Smugacz to nie robota dla Blendera**: kreska w shaderze ma stałą grubość na ekranie i kropkę, gdy leci prosto na kamerę.
 - **Samo dodawanie światła znika na jasnym niebie**, więc płomień, iskry i smugacz częściowo zasłaniają tło.
 - **Płomień ma dwa ujęcia** (z boku i wzdłuż lufy), mieszane według kąta patrzenia; jedno wygląda płasko z kamery pościgowej.

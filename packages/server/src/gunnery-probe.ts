@@ -127,7 +127,6 @@ export function gunneryProbe(
           else if (ev.kind === 'kill' && ev.killerId === shooterId) {
             stats.kills++;
             stats.killTimesS.push(ticks * FIXED_DT_S);
-            stats.hits++; // trafienie dobijające przychodzi jako 'kill', nie jako 'hit'
           }
         }
       },

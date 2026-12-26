@@ -126,6 +126,30 @@ describe('faza 22 — hit detection po strefach', () => {
     expect(muzzles.some((m) => m.groupShots[1] === 2)).toBe(true);
   });
 
+  it('trafienie dobijające też przychodzi jako HIT, tuż przed KILL: ofiara słyszy ostatnie uderzenie', () => {
+    const room = new GameRoom('ABCD');
+    const events: GameEvent[] = [];
+    const shooter = add(room, 'A');
+    const target = room.addPlayer('B', 'tok-dobicie', {
+      sendControl() {},
+      sendSnapshotBytes(b: Uint8Array) {
+        if (b[0] === MSG_EVENT) events.push(...decodeEvents(new DataView(b.buffer, b.byteOffset, b.byteLength)));
+      },
+    });
+    room.start();
+    room.applyInput(shooter, input({ fire: true }));
+    for (let i = 0; i < 400 && !events.some((e) => e.kind === 'kill'); i++) {
+      repose(room, shooter, [0, 5000, 235]);
+      repose(room, target, [0, 5000, 250]);
+      setHealth(room, target, 0.1); // ginie od pierwszego pocisku
+      room.step(FIXED_DT_S);
+      room.sendSnapshots(new Uint8Array(4096));
+    }
+    const fromTarget = events.filter((e) => e.kind === 'hit' || e.kind === 'kill');
+    expect(fromTarget[0]).toMatchObject({ kind: 'hit', shooterId: shooter, victimId: target });
+    expect(fromTarget[1]).toMatchObject({ kind: 'kill', killerId: shooter, victimId: target });
+  });
+
   it('utrata skrzydła (krytyk) zabija mimo dodatniej integralności i przyznaje kredyt strzelcowi', () => {
     const room = new GameRoom('ABCD');
     const shooter = add(room, 'A');

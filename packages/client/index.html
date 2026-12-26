@@ -193,26 +193,9 @@
       #damage-hud .damage-flag.pilot {
         color: #ff8a8a;
       }
-      /* znacznik trafienia w środku ekranu (faza 11) */
-      #hit-marker {
-        position: fixed;
-        left: 50%;
-        top: 50%;
-        transform: translate(-50%, -50%);
-        font: 28px/1 monospace;
-        color: rgba(255, 255, 255, 0.95);
-        text-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
-        pointer-events: none;
-        opacity: 0;
-      }
       /* pod menu, pauzą i wynikami widać scenę, ale bez HUD */
       body.panel-open > :not(#app, #loading, .menu) {
         visibility: hidden;
-      }
-      #hit-marker.kill {
-        color: #ff5a3c;
-        font-size: 40px;
-        text-shadow: 0 0 10px rgba(255, 90, 60, 0.9);
       }
       /* kill feed: kto kogo zestrzelił (faza 11) */
       #kill-feed {
@@ -316,7 +299,6 @@
       <div id="horizon-window"><img id="horizon-disc" src="/hud/horizon-card.svg" alt="" /></div>
       <img id="horizon-face" src="/hud/horizon-face.svg" alt="" />
     </div>
-    <div id="hit-marker">✕</div>
     <div id="kill-feed"></div>
     <div id="damage-hud"></div>
     <div id="loading">
