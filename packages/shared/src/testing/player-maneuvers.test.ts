@@ -123,9 +123,10 @@ describe('manewry gracza — Spitfire Mk IA przez pełny pipeline myszy/klawiatu
     expect(r.sawStall).toBe(true);
     // wing drop po przetrzymaniu > wingDropDelayS: skrzydło naprawdę poszło
     expect(r.maxBankDeg).toBeGreaterThan(8);
-    // oddanie drążka wychodzi z przeciągnięcia niemal natychmiast i bez nawrotów
-    expect(r.timeToUnstallS).toBeLessThan(0.5);
-    expect(r.stalledAfterReleaseS).toBeLessThanOrEqual(0.3);
+    // po oddaniu drążka opływ wraca w 0,3–0,8 s (fizyka v3 L4), bez nawrotów
+    expect(r.timeToUnstallS).toBeGreaterThan(0.3);
+    expect(r.timeToUnstallS).toBeLessThan(0.8);
+    expect(r.stalledAfterReleaseS).toBeLessThanOrEqual(r.timeToUnstallS);
     // wyprowadzenie kosztuje ograniczoną wysokość i kończy się w locie poziomym
     expect(r.altitudeLossM).toBeLessThan(600);
     expect(r.finalGammaDeg).toBeGreaterThanOrEqual(-3);

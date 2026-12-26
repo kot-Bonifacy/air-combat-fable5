@@ -27,6 +27,7 @@ const CAPTURED_CODES = new Set([
   'KeyQ',
   'KeyE',
   'KeyF',
+  'KeyG', // podwozie; gaz schodzi pod lewym Ctrl, a Ctrl+G otwiera w przeglądarce wyszukiwanie
   'ShiftLeft',
   'ControlLeft',
 ]);
@@ -36,6 +37,8 @@ export class KeyboardInput {
   /** Zbocze wciśnięcia F (cykl klap) — ustawiane na przejściu up→down, zjadane przez consumeFlapCycle().
    *  Osobno od `held`, bo klapy przełączają się RAZ na wciśnięcie (nie co klatkę auto-repeatu). */
   private flapCyclePending = false;
+  /** Zbocze wciśnięcia G (podwozie), jak przy klapach. */
+  private gearTogglePending = false;
   /** Przepustnica 0..1 — integrowana z LShift/LCtrl w update(). */
   throttle = 0.8;
 
@@ -44,10 +47,12 @@ export class KeyboardInput {
       // gdy fokus jest w polu tekstowym (nick, czat poczekalni) NIE przechwytuj klawiszy
       // sterowania — inaczej WSAD/QE itp. są zjadane przez preventDefault i nie da się ich
       // wpisać (gracz traci litery „wsadqe", a przechodzą tylko klawisze spoza CAPTURED_CODES).
-      if (CAPTURED_CODES.has(event.code) && !isEditingText()) {
+      // `defaultPrevented`: klawisz zużył już ekran na wierzchu (pauza, wyniki), więc nie może ruszyć samolotem
+      if (CAPTURED_CODES.has(event.code) && !event.defaultPrevented && !isEditingText()) {
         event.preventDefault(); // strzałki/spacja scrollują stronę
         // zbocze klapy: tylko świeże wciśnięcie F (nie auto-repeat trzymania)
         if (event.code === 'KeyF' && !this.held.has('KeyF')) this.flapCyclePending = true;
+        if (event.code === 'KeyG' && !this.held.has('KeyG')) this.gearTogglePending = true;
         this.held.add(event.code);
       }
     });
@@ -101,5 +106,12 @@ export class KeyboardInput {
     if (!this.flapCyclePending) return false;
     this.flapCyclePending = false;
     return true;
+  }
+
+  /** Podwozie: true RAZ na każde świeże wciśnięcie G. */
+  consumeGearToggle(): boolean {
+    const pressed = this.gearTogglePending;
+    this.gearTogglePending = false;
+    return pressed;
   }
 }

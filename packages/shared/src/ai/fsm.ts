@@ -29,10 +29,13 @@ export interface BotPerception {
   /** Krytyczne uszkodzenia (faza 22 cz.3): bot przerywa walkę i ucieka (silnik/ogień/skrzydło).
    *  Liczone przez serwer ze stanu uszkodzeń (boty są serwerowe — bez predykcji klienta). */
   criticalDamage: boolean;
-  /** Zagrożenie z tylnej półsfery od INNEGO wroga niż bieżący cel (skan check-six asa,
-   *  poziom `as` 2026-07-12). isThreatened widzi tylko cel — to pole domyka ślepą plamę
-   *  „wróg wchodzi mi na ogon, gdy gonię kogoś innego". Niższe poziomy: zawsze false. */
+  /** Zagrożenie z tyłu (ocena asa, `threat.ts`): zryw. Niższe poziomy: zawsze false, im starcza isThreatened. */
   rearThreat: boolean;
+  /** Zagrożenie z boku albo z przodu (as): skręt na napastnika, także w trakcie odbudowy energii i patrolu. */
+  sideThreat: boolean;
+  /** As wraca do walki, gdy tylko napastnik straci pozycję, i przerywa odzyskiwanie prędkości, gdy może strzelać (A2).
+   *  Niższe poziomy: zawsze false. */
+  counterattacks: boolean;
 }
 
 /** Czy cel jest na moim ogonie (zagrożenie wymuszające evade). */
@@ -61,14 +64,13 @@ export function nextBotState(
   t: BotTuning,
 ): BotStateName {
   if (!p.hasTarget) return 'patrol';
-  // rearThreat (as): zagrożenie od wroga innego niż cel jest równie pilne jak od celu —
-  // ta sama gałąź evade (sterowanie w bot.ts zrywa od pozycji NAJGROŹNIEJSZEGO wroga)
   if (isThreatened(p, t) || p.rearThreat) return 'evade';
   // krytyczne uszkodzenia (faza 22 cz.3): przerwij walkę i uciekaj — oddal się od wroga i zniżaj
   // (extend), zamiast dalej atakować. Po evade (gdy ktoś siedzi na ogonie), bo ostry break ratuje
   // skuteczniej; gdy nikt nie zagraża — extend wyprowadza z walki. Nadrzędne nad histerezą stanów
   // (zwrot tutaj pomija switch), więc raz uszkodzony bot nie wraca do engage przy odbudowie energii.
   if (p.criticalDamage) return 'extend';
+  if (p.sideThreat) return 'engage';
 
   const lowEnergy = p.iasMs < t.lowEnergyIasMs;
   const recovered = p.iasMs > t.recoveredEnergyIasMs;
@@ -84,11 +86,11 @@ export function nextBotState(
       return 'engage';
     case 'evade':
       // tu już !isThreatened (sprawdzone wyżej) — zagrożenie minęło
-      if (lowEnergy) return 'extend';
+      if (lowEnergy && !p.counterattacks) return 'extend';
       return p.rangeM < t.detectRangeM ? 'engage' : 'patrol';
     case 'extend':
       if (p.rangeM > t.disengageRangeM) return 'patrol';
-      if (recovered) return 'engage';
+      if (recovered || (p.counterattacks && isOffensive(p, t))) return 'engage';
       return 'extend';
   }
 }

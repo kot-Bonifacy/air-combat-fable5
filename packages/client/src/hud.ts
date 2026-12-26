@@ -1,5 +1,22 @@
 import { ENGINE_HEAT_REDLINE, ENGINE_HEAT_WARN, type StallPhase } from '@air-combat/shared';
 import { t } from './i18n';
+import { el, text } from './menu/menu-parts';
+
+/** Barwa z hud.css: dobrze, uwaga, źle. */
+export type HudTone = 'good' | 'warn' | 'bad';
+
+/** Wiersz przyrządów; napisy są już przetłumaczone. */
+export interface HudRow {
+  label: string;
+  value: string;
+  unit?: string;
+  /** Dopisek za wartością: ostrzeżenie albo stan. */
+  note?: string;
+  /** Barwa wartości i dopisku. */
+  tone?: HudTone;
+  /** Odstęp nad wierszem. */
+  apart?: boolean;
+}
 
 export interface HudData {
   iasKmh: number;
@@ -18,6 +35,10 @@ export interface HudData {
   gLimitG: number;
   /** Intensywność zaciemnienia 0..1 (greyout) — do ostrzeżenia tekstowego. */
   blackoutFactor: number;
+  /** Intensywność czerwienienia obrazu 0..1 od ujemnego G (redout). */
+  redoutFactor: number;
+  /** Część mocy, na jaką starcza paliwa w gaźniku (ujemne G); < 1 = silnik przerywa. */
+  feedPower01: number;
   stallPhase: StallPhase;
   buffetIntensity: number;
   /** Przechylenie [rad], + w prawo (do sztucznego horyzontu). */
@@ -56,6 +77,8 @@ export interface HudData {
   flapsLabel?: string;
   /** Czy klapy urwane (poziom uszkodzenia skrzydła) — wiersz „klapy" na czerwono. */
   flapsTorn?: boolean;
+  /** Wiersze o podwoziu i obsłudze na lotnisku (`landing-hud.ts`). */
+  statusRows: readonly HudRow[];
   /**
    * Poziom ostrzeżenia Vne (prędkość nieprzekraczalna): 0 poniżej progu, 1 zbliżanie (ostrzeżenie
    * przy IAS), 2 przekroczenie — drżenie strukturalne (flutter) urywa skrzydła. Steruje sufiksem
@@ -72,7 +95,7 @@ export interface HudData {
   secondaryAmmoMax?: number;
   /** Etykieta wiersza grupy wtórnej (np. „20 mm"). */
   secondaryLabel?: string;
-  extraLines: readonly string[];
+  extraRows: readonly HudRow[];
 }
 
 /** Poniżej tego ułamka szczytowego roll rate lotki są wyraźnie sztywne (ostrzeżenie przy IAS). */
@@ -98,7 +121,7 @@ export function vneWarning(vneLevel: 0 | 1 | 2): string {
 }
 
 /** Próg ostrzeżenia o niskiej amunicji (udział pełnego zapasu). */
-const LOW_AMMO_RATIO = 0.15;
+export const LOW_AMMO_RATIO = 0.15;
 
 /** Sufiks ostrzeżenia o stanie amunicji (puste / mało) — wspólny dla broni głównej i wtórnej. */
 function ammoWarning(ammo: number, ammoMax: number): string {
@@ -107,8 +130,13 @@ function ammoWarning(ammo: number, ammoMax: number): string {
   return '';
 }
 
+/** Czy gaźnik opróżniony ujemnym G odbiera już odczuwalną część mocy (Spitfire, Zero). */
+export function engineCutting(feedPower01: number): boolean {
+  return feedPower01 < 0.9;
+}
+
 /** Próg paliwa, poniżej którego HUD ostrzega o niskim baku (udział pełnego baku). */
-const LOW_FUEL_RATIO = 0.15;
+export const LOW_FUEL_RATIO = 0.15;
 
 /** Sufiks ostrzeżenia o stanie paliwa (silnik zgasł / mało). */
 function fuelWarning(fuel01: number): string {
@@ -123,21 +151,10 @@ function engineTempWarning(engineHeat01: number): string {
   return engineHeat01 >= ENGINE_HEAT_REDLINE ? t('hud.warn.overheat') : '';
 }
 
-/**
- * Kolor wiersza temperatury silnika (życzenie usera 2026-06-30): ŻÓŁTY od progu „gorąco" (silnik
- * zaczyna się przegrzewać), CZERWONY od czerwonej linii (przegrzany). null poniżej progu → wiersz
- * dziedziczy domyślny kolor HUD.
- */
-function engineTempColor(engineHeat01: number): string | null {
-  if (engineHeat01 >= ENGINE_HEAT_REDLINE) return '#ff5a4d';
-  if (engineHeat01 >= ENGINE_HEAT_WARN) return '#ffd24a';
-  return null;
-}
-
-/** Minimalny escape HTML — wiersze HUD trafiają do innerHTML (kolorowany wiersz temp.), a treść jest
- *  w pełni kontrolowana (liczby/etykiety), ale escapujemy defensywnie, gdyby kiedyś doszedł tekst. */
-function escHtml(s: string): string {
-  return s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
+/** Żółty od progu „gorąco” (silnik zaczyna się przegrzewać), czerwony od czerwonej linii. */
+function engineTempTone(engineHeat01: number): HudTone | undefined {
+  if (engineHeat01 >= ENGINE_HEAT_REDLINE) return 'bad';
+  return engineHeat01 >= ENGINE_HEAT_WARN ? 'warn' : undefined;
 }
 
 /** Martwa strefa wariometru [m/s] — poniżej |tego| lot ~poziomy, pokazujemy „·" zamiast
@@ -158,27 +175,31 @@ export const LOW_FPS_THRESHOLD = 30;
 const LOW_FPS_BLINK_MS = 5000;
 
 /**
- * Wiersz FPS do HUD (extraLines). Powyżej progu pokazuje samą liczbę; poniżej miga
- * NAPRZEMIENNIE (wolno, ~2,5 s na stan) liczbą klatek i ostrzeżeniem o zbyt słabej karcie
- * graficznej. fps≤0 (przed pierwszym pomiarem) → bez ostrzeżenia. Sterowane zegarem
- * (HUD odświeżany co klatkę) — bez timerów.
+ * Wiersz FPS. Poniżej progu pokazuje na zmianę (wolno, ~2,5 s na stan) liczbę klatek i ostrzeżenie o zbyt słabej
+ * karcie graficznej. fps≤0 (przed pierwszym pomiarem) → bez ostrzeżenia.
  */
-export function fpsHudLine(fps: number): string {
-  const fpsRow = hudRow('fps', String(fps));
-  if (fps <= 0 || fps >= LOW_FPS_THRESHOLD) return fpsRow;
-  return Date.now() % LOW_FPS_BLINK_MS < LOW_FPS_BLINK_MS / 2 ? fpsRow : t('hud.lowFps');
+export function fpsHudRow(fps: number): HudRow {
+  const low = fps > 0 && fps < LOW_FPS_THRESHOLD;
+  const showCount = !low || Date.now() % LOW_FPS_BLINK_MS < LOW_FPS_BLINK_MS / 2;
+  return { label: 'fps', value: showCount ? String(fps) : t('hud.lowFps'), tone: low ? 'warn' : undefined };
 }
 
 const PITCH_PX_PER_RAD = 120;
+/** Dalej karta horyzontu nie zakrywa już okna tarczy: połowa karty (156 px) minus promień okna (56 px). */
+const PITCH_MAX_PX = 100;
 
-/** Szerokość kolumny etykiety [znaki] — mieści najdłuższą („pociski") z zapasem; wartości
- *  zaczynają się w tej samej kolumnie dla każdego wiersza (monospace, white-space: pre). */
-const LABEL_W = 8;
+function ammoRow(label: string, ammo: number, ammoMax: number): HudRow {
+  const note = ammoWarning(ammo, ammoMax);
+  return { label, value: String(ammo), unit: `/ ${String(ammoMax)}`, note, tone: ammo === 0 ? 'bad' : note ? 'warn' : undefined };
+}
 
-/** Wiersz HUD: etykieta (stała szerokość) + wartość wyrównana do LEWEJ + jednostka.
- *  Lewy brzeg wartości jest wspólny dla wszystkich wierszy — także tekstowych (np. „mysz”). */
-export function hudRow(label: string, value: string, unit = ''): string {
-  return `${label.padEnd(LABEL_W)}${value}${unit ? ` ${unit}` : ''}`;
+function rowElement(row: HudRow): HTMLElement {
+  const root = el('div', `hud-row${row.apart ? ' is-apart' : ''}${row.tone ? ` is-${row.tone}` : ''}`);
+  const value = text('span', 'hud-value', row.value);
+  if (row.unit) value.append(text('span', 'hud-unit', ` ${row.unit}`));
+  if (row.note) value.append(text('span', 'hud-note', row.note));
+  root.append(text('span', 'hud-label', row.label), value);
+  return root;
 }
 
 /**
@@ -187,6 +208,8 @@ export function hudRow(label: string, value: string, unit = ''): string {
  */
 export class Hud {
   private readonly textEl: HTMLElement;
+  /** Treść ostatnio narysowanych wierszy: DOM zmienia się tylko razem z nią. */
+  private drawn = '';
   private readonly warningEl: HTMLElement;
   private readonly horizonDiscEl: HTMLElement;
 
@@ -196,89 +219,118 @@ export class Hud {
     this.horizonDiscEl = horizonDiscEl;
   }
 
-  update(data: HudData): void {
+  private instrumentRows(data: HudData): HudRow[] {
+    // Vne (rozpad konstrukcji) ma pierwszeństwo nad sztywnymi lotkami; oba wynikają z prędkości
+    const speedNote = vneWarning(data.vneLevel) || aileronWarning(data.rollAuthority01);
+    const speedBad = data.vneLevel >= 2 || (data.vneLevel === 0 && data.rollAuthority01 < AILERON_CONCRETE_FRAC);
+    const rows: HudRow[] = [
+      {
+        label: 'IAS',
+        value: data.iasKmh.toFixed(0),
+        unit: 'km/h',
+        note: speedNote,
+        tone: speedNote ? (speedBad ? 'bad' : 'warn') : undefined,
+      },
+      { label: 'TAS', value: data.tasKmh.toFixed(0), unit: 'km/h' },
+      { label: t('hud.alt'), value: data.altM.toFixed(0), unit: 'm' },
+      { label: t('hud.climb'), value: varioValue(data.verticalSpeedMs), unit: 'm/s' },
+      this.throttleRow(data),
+    ];
+    if (data.flapsLabel !== undefined)
+      rows.push({ label: t('hud.flaps'), value: data.flapsLabel, tone: data.flapsTorn ? 'bad' : undefined });
+    rows.push(
+      ...data.statusRows,
+      {
+        label: t('hud.temp'),
+        value: data.engineTempC.toFixed(0),
+        unit: '°C',
+        note: engineTempWarning(data.engineHeat01),
+        tone: engineTempTone(data.engineHeat01),
+      },
+      {
+        label: t('hud.fuel'),
+        value: (data.fuel01 * 100).toFixed(0),
+        unit: '%',
+        note: fuelWarning(data.fuel01),
+        tone: data.fuel01 <= 0 ? 'bad' : data.fuel01 <= LOW_FUEL_RATIO ? 'warn' : undefined,
+      },
+    );
     // sufit od pilota (G-LOC) pokazujemy tylko, gdy realnie ogranicza poniżej fizyki
-    const gLocText =
-      data.gLimitG < data.nAvailG - 0.1 && data.blackoutFactor > 0.02
-        ? `   G-LOC ${data.gLimitG.toFixed(1)} G`
-        : '';
-    const ammoWarn = ammoWarning(data.ammo, data.ammoMax);
-    // osobny licznik grupy wtórnej (działko 20 mm Bf 109) — tylko gdy samolot ją ma
-    const secondaryRow =
-      data.secondaryAmmo !== undefined && data.secondaryAmmoMax !== undefined
-        ? hudRow(data.secondaryLabel ?? '20 mm', String(data.secondaryAmmo), `/ ${String(data.secondaryAmmoMax)}`) +
-          ammoWarning(data.secondaryAmmo, data.secondaryAmmoMax)
-        : null;
-    // wiersz temperatury w °C — kolor (żółty/czerwony) niesie ostrzeżenie o przegrzaniu, więc renderujemy
-    // go jako kolorowany <span> (reszta HUD to zwykły tekst). Stąd cały blok idzie przez innerHTML z escape.
-    const tempLine = hudRow(t('hud.temp'), data.engineTempC.toFixed(0), '°C') + engineTempWarning(data.engineHeat01);
-    const tempColor = engineTempColor(data.engineHeat01);
-    const tempHtml = tempColor ? `<span style="color:${tempColor}">${escHtml(tempLine)}</span>` : escHtml(tempLine);
-    // wiersz gazu z markerem WEP: aktywny WEP na bursztynowo (pop = „dopalacz włączony"), a gdy samolot
-    // NIE ma WEP, a gracz PRÓBUJE go włączyć (trzyma L.Shift) — wyszarzone „bez WEP" TYLKO w tej chwili
-    // (nie stale przy 100% gazu), żeby gracz zrozumiał, że nie warto trzymać Shifta (Zero; zgł. usera)
-    const throttleBase = hudRow(t('hud.throttle'), (data.throttle01 * 100).toFixed(0), '%');
-    const throttleHtml = data.wepActive
-      ? escHtml(throttleBase) + '<span style="color:#ffd24a">   WEP</span>'
-      : !data.wepCapable && data.wepRequested
-        ? escHtml(throttleBase) + `<span style="color:#6a7a86">   ${escHtml(t('hud.noWep'))}</span>`
-        : escHtml(throttleBase);
-    // wiersz klap (R3) — tylko gdy wysunięte lub urwane; napis „urwane" na czerwono (utrata mechanizacji)
-    const flapsHtml =
-      data.flapsLabel === undefined
-        ? null
-        : data.flapsTorn
-          ? `<span style="color:#ff5a4d">${escHtml(hudRow(t('hud.flaps'), data.flapsLabel))}</span>`
-          : escHtml(hudRow(t('hud.flaps'), data.flapsLabel));
-    this.textEl.innerHTML = [
-      // Vne (rozpad konstrukcji) ma pierwszeństwo nad sztywnymi lotkami — oba wynikają z prędkości
-      escHtml(
-        hudRow('IAS', data.iasKmh.toFixed(0), 'km/h') +
-          (vneWarning(data.vneLevel) || aileronWarning(data.rollAuthority01)),
-      ),
-      escHtml(hudRow('TAS', data.tasKmh.toFixed(0), 'km/h')),
-      escHtml(hudRow(t('hud.alt'), data.altM.toFixed(0), 'm')),
-      escHtml(hudRow(t('hud.climb'), varioValue(data.verticalSpeedMs), 'm/s')),
-      throttleHtml,
-      ...(flapsHtml !== null ? [flapsHtml] : []),
-      tempHtml,
-      escHtml(hudRow(t('hud.fuel'), (data.fuel01 * 100).toFixed(0), '%') + fuelWarning(data.fuel01)),
-      escHtml(hudRow('n', data.nG.toFixed(1), 'G') + gLocText),
-      escHtml(hudRow(t('hud.ctrl'), data.controlMode === 'mysz' ? t('hud.mouse') : t('hud.keyboard'))),
-      escHtml(hudRow(t('hud.ammo'), String(data.ammo), `/ ${String(data.ammoMax)}`) + ammoWarn),
-      ...(secondaryRow !== null ? [escHtml(secondaryRow)] : []),
-      ...data.extraLines.map(escHtml),
-    ].join('\n');
+    const gLoc = data.gLimitG < data.nAvailG - 0.1 && data.blackoutFactor > 0.02;
+    rows.push(
+      {
+        label: 'n',
+        value: data.nG.toFixed(1),
+        unit: 'G',
+        note: gLoc ? `G-LOC ${data.gLimitG.toFixed(1)} G` : undefined,
+        tone: gLoc ? 'warn' : undefined,
+      },
+      { label: t('hud.ctrl'), value: t(data.controlMode === 'mysz' ? 'hud.mouse' : 'hud.keyboard') },
+      ammoRow(t('hud.ammo'), data.ammo, data.ammoMax),
+    );
+    // osobny licznik grupy wtórnej (działko 20 mm) — tylko gdy samolot ją ma
+    if (data.secondaryAmmo !== undefined && data.secondaryAmmoMax !== undefined)
+      rows.push(ammoRow(data.secondaryLabel ?? '20 mm', data.secondaryAmmo, data.secondaryAmmoMax));
+    rows.push(...data.extraRows);
+    return rows;
+  }
 
+  private throttleRow(data: HudData): HudRow {
+    const row: HudRow = { label: t('hud.throttle'), value: (data.throttle01 * 100).toFixed(0), unit: '%' };
+    if (engineCutting(data.feedPower01)) return { ...row, note: t('hud.warn.engineCut'), tone: 'bad' };
+    if (data.wepActive) return { ...row, note: 'WEP', tone: 'warn' };
+    // samolot bez WEP: dopisek tylko, gdy gracz trzyma L.Shift, żeby zrozumiał, że nie warto (zgł. usera)
+    if (!data.wepCapable && data.wepRequested) return { ...row, note: t('hud.noWep') };
+    return row;
+  }
+
+  update(data: HudData): void {
+    const rows = this.instrumentRows(data);
+    const content = JSON.stringify(rows);
+    if (content !== this.drawn) {
+      this.drawn = content;
+      this.textEl.replaceChildren(...rows.map(rowElement));
+    }
+
+    const cutting = engineCutting(data.feedPower01);
     if (data.stallPhase === 'stalled') {
       this.warningEl.textContent = t('hud.big.stall');
-      this.warningEl.className = 'stall';
+      this.warningEl.className = 'is-bad';
       // miganie sterowane czasem — bez timerów, HUD odświeżany co klatkę
       this.warningEl.style.opacity = Date.now() % 500 < 300 ? '1' : '0.25';
+    } else if (cutting && data.vneLevel < 2) {
+      // przed drganiami: samo pchanie potrafi je wywołać, a gracz ma wiedzieć, czemu zgasł silnik
+      this.warningEl.textContent = t('hud.big.engineCut');
+      this.warningEl.className = 'is-bad';
+      this.warningEl.style.opacity = Date.now() % 400 < 240 ? '1' : '0.4';
     } else if (data.stallPhase === 'buffet') {
       this.warningEl.textContent = t('hud.big.buffet');
-      this.warningEl.className = 'buffet';
+      this.warningEl.className = 'is-warn';
       this.warningEl.style.opacity = String(0.35 + 0.65 * data.buffetIntensity);
     } else if (data.vneLevel >= 2) {
       // przekroczona Vne: drżenie strukturalne urywa skrzydła (śmierć w sekundy) — najpilniejsze
       // po przeciągnięciu/buffecie (reżimy rozłączne: stall = mała V, flutter = duża V). Miga szybko.
       this.warningEl.textContent = t('hud.big.vne');
-      this.warningEl.className = 'stall';
+      this.warningEl.className = 'is-bad';
       this.warningEl.style.opacity = Date.now() % 400 < 240 ? '1' : '0.25';
     } else if (data.blackoutFactor > 0.05) {
       // szarzenie od przeciążenia (G-LOC) — stall ma priorytet (inny reżim prędkości)
       this.warningEl.textContent = t('hud.big.greyout');
-      this.warningEl.className = 'buffet';
+      this.warningEl.className = 'is-warn';
       this.warningEl.style.opacity = String(0.35 + 0.6 * data.blackoutFactor);
+    } else if (data.redoutFactor > 0.05) {
+      this.warningEl.textContent = t('hud.big.redout');
+      this.warningEl.className = 'is-warn';
+      this.warningEl.style.opacity = String(0.35 + 0.6 * data.redoutFactor);
     } else if (data.engineHeat01 >= ENGINE_HEAT_REDLINE) {
       // przegrzanie: silnik bierze realne obrażenia — zmniejsz gaz (miganie jak przy stallu)
       this.warningEl.textContent = t('hud.big.overheat');
-      this.warningEl.className = 'stall';
+      this.warningEl.className = 'is-bad';
       this.warningEl.style.opacity = Date.now() % 600 < 360 ? '1' : '0.3';
     } else if (data.fuel01 <= 0) {
       // pusty bak — silnik zgasł (najniższy priorytet ostrzeżeń, ale stale widoczne)
       this.warningEl.textContent = t('hud.big.noFuel');
-      this.warningEl.className = 'stall';
+      this.warningEl.className = 'is-bad';
       this.warningEl.style.opacity = '1';
     } else {
       this.warningEl.textContent = '';
@@ -286,7 +338,7 @@ export class Hud {
     }
 
     const bankDeg = (data.bankRad * 180) / Math.PI;
-    const pitchPx = data.pitchRad * PITCH_PX_PER_RAD;
+    const pitchPx = Math.max(-PITCH_MAX_PX, Math.min(PITCH_MAX_PX, data.pitchRad * PITCH_PX_PER_RAD));
     // dysk obraca się PRZECIWNIE do przechylenia i przesuwa zgodnie z pochyleniem
     this.horizonDiscEl.style.transform = `rotate(${(-bankDeg).toFixed(2)}deg) translateY(${pitchPx.toFixed(1)}px)`;
   }

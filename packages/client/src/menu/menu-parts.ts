@@ -1,0 +1,105 @@
+import type { MessageKey } from '../i18n';
+
+// Wspólne cegiełki ekranów: elementy DOM i to, co ekran dostaje od `Panel`.
+
+/** Pozycja, którą można zaznaczyć. */
+export interface Item {
+  /** Stały klucz: po przebudowie ekranu zaznaczenie wraca do pozycji o tym samym kluczu. */
+  id: string;
+  el: HTMLElement;
+  /** Element, który dostaje fokus, gdy nie jest to `el`. */
+  input?: HTMLInputElement;
+  /** Pole do dłuższego pisania: mysz wybiera je i opuszcza kliknięciem, a nie samym najechaniem. */
+  sticky?: boolean;
+  confirm?: () => void;
+  /** Podpowiedź przy klawiszu Enter. */
+  enter?: MessageKey;
+  side?: (step: -1 | 1) => void;
+  /** Klawisz Delete. */
+  remove?: () => void;
+  refresh?: () => void;
+}
+
+/** Klawisze, podpowiedzi i dźwięk działają same dla wszystkiego, co ekran zgłosi przez te metody. */
+export interface ScreenKit {
+  add(item: Item): void;
+  /** Dźwięk i `confirm` pozycji: dla przycisków myszy, które robią to samo co Enter. */
+  press(item: Item): void;
+  /** Pozycja w postaci przycisku; bez `className` duża, jak w menu głównym. */
+  action(id: string, label: string, confirm: () => void, look?: ActionLook): HTMLButtonElement;
+  /** Wiersz `nazwa ◂ wartość ▸`. */
+  choice(id: string, label: MessageKey, value: () => string, side: (step: -1 | 1) => void): HTMLElement;
+  /** Samo `◂ wartość ▸` zmieniające podaną pozycję. */
+  picker(item: Item, shown: HTMLElement): HTMLElement;
+  /** Przycisk dla myszy wewnątrz pozycji, z dźwiękiem. */
+  iconButton(icon: SVGElement, title: MessageKey, onClick: () => void): HTMLButtonElement;
+  notice(text: string): void;
+}
+
+export interface ActionLook {
+  className?: string;
+  enter?: MessageKey;
+}
+
+/** Ekran, którego dane zmieniają się, gdy jest otwarty: `fill` podmienia treść, a pola tekstowe zostają w drzewie. */
+export interface LiveScreen {
+  readonly elements: readonly HTMLElement[];
+  fill(kit: ScreenKit): void;
+}
+
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  return node;
+}
+
+/** Tekst zawsze przez `textContent`: pseudonimy i czat pochodzą od innych graczy. */
+export function text<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string,
+  content: string,
+): HTMLElementTagNameMap[K] {
+  const node = el(tag, className);
+  node.textContent = content;
+  return node;
+}
+
+export function heading(content: string): HTMLElement {
+  return text('h2', 'menu-heading', content);
+}
+
+export function button(className: string, label: string, onClick: () => void): HTMLButtonElement {
+  const b = text('button', className, label);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+export function link(label: string, href: string): HTMLAnchorElement {
+  const a = text('a', '', label);
+  a.href = href;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.tabIndex = -1;
+  return a;
+}
+
+export function arrow(dir: 'up' | 'down' | 'left' | 'right'): HTMLElement {
+  return el('i', `menu-arrow menu-arrow-${dir}`);
+}
+
+const ICON_PATH = {
+  swap: 'M2 5h11M10 2l3 3-3 3M14 11H3M6 8l-3 3 3 3',
+  remove: 'M3 3l10 10M13 3L3 13',
+};
+
+export function icon(name: keyof typeof ICON_PATH): SVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.classList.add('menu-icon');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', ICON_PATH[name]);
+  svg.append(path);
+  return svg;
+}

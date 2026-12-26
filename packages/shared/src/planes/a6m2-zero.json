@@ -6,26 +6,33 @@
   "oswaldE": 0.9,
   "cd0": 0.020,
   "dragHighClK": 0.0008,
-  "dragStallK": 0.8,
   "clMax": 1.95,
   "clAlphaPerRad": 5.0,
   "enginePowerW": 710000,
   "wepBoostFrac": 0,
+  "wepFullHeightM": 3500,
+  "wepZeroHeightM": 5000,
   "fullThrottleHeightM": 4550,
   "powerCurve": [
     [0, 0.91],
     [3500, 1.01],
-    [4550, 1.04],
-    [5200, 0.78],
-    [6500, 0.44]
+    [4550, 1.04]
   ],
   "propEfficiency": 0.8,
   "staticThrustN": 6200,
+  "idlePropCd": 0.008,
+  "idlePropThrottle": 0.15,
+  "carburettor": {
+    "cutBelowG": 0,
+    "cutoutS": 1,
+    "recoveryS": 2
+  },
   "vneKmh": 630,
   "flutterDamagePerS": 25,
   "flutterWarnFrac": 0.95,
   "fuelEnduranceFullThrottleS": 1500,
   "spawnSpeedMs": 95,
+  "turnFighting": 1,
   "engineThermal": {
     "wepTimeToRedlineS": 300,
     "coolTimeS": 180,
@@ -48,6 +55,7 @@
     [445, 12],
     [550, 6]
   ],
+  "controlFadeKmh": 100,
   "pitchAuthorityCurve": [
     [400, 1],
     [500, 0.55],
@@ -64,12 +72,26 @@
     ],
     "ripDamagePerS": 60
   },
+  "gear": {
+    "cd0Add": 0.06,
+    "extendTimeS": 5,
+    "maxExtendKmh": 320,
+    "standHeightM": 1.684,
+    "standPitchDeg": 11.8,
+    "wheelForwardM": 2.43,
+    "maxSinkMs": 4,
+    "brakeDecelG": 0.35,
+    "rollingDrag": 0.05
+  },
   "propEffect": {
     "yawBiasMaxRadS": -0.5,
     "rollBiasMaxRadS": -0.3,
-    "fadeKmh": 200
+    "fadeKmh": 200,
+    "rudderWashFrac": 0.5
   },
   "alignTauS": 0.4,
+  "pitchResponseTauS": 0.13,
+  "rollResponseTauS": 0.16,
   "weathervaneMaxRateDegS": 120,
   "sideslipDampingS": 0.5,
   "sideslipMaxAccelG": 0.3,
@@ -113,16 +135,21 @@
     ]
   },
   "stall": {
-    "buffetOnsetRatio": 0.9,
-    "aileronEffectiveness": 0.35,
-    "wingDropDelayS": 1.4,
-    "wingDropRateDegS": 30
+    "buffetOnsetRatio": 0.85,
+    "aileronEffectiveness": 0.5,
+    "wingDropDelayS": 2.5,
+    "wingDropRateDegS": 14,
+    "onsetTauS": 0.3,
+    "recoveryTauS": 0.5,
+    "postStallCdAdd": 0.1
   },
   "gTolerance": {
     "onsetG": 4.0,
     "toleranceGS": 6.0,
     "recoveryRatePerS": 0.17,
-    "greyoutReserve": 0.7
+    "greyoutReserve": 0.7,
+    "redoutOnsetG": -1.5,
+    "redoutToleranceGS": 4
   },
   "instructor": {
     "aggressivenessRoll": 7.0,
@@ -134,11 +161,18 @@
     "maxYawRateDegS": 10,
     "aimExpo": 1.0,
     "aimExpoRefDeg": 60,
-    "aimRollDeadzoneDeg": 0.6
+    "aimRollDeadzoneDeg": 0.6,
+    "aimNearDeg": 8,
+    "aimFarDeg": 24,
+    "aimResponseTauS": 0.6,
+    "aimPullGainMaxFactor": 3,
+    "aimNearYawGain": 2
   },
   "wreck": {
     "baseLoadG": 0.35,
-    "pitchAuthority": 0.3
+    "pitchAuthority": 0.3,
+    "spinRateDegS": 140,
+    "spinAileronAuthority": 0.1
   },
   "zones": [
     { "role": "engine", "shape": { "kind": "sphere", "center": [0, 0, 2.4], "radius": 1.3 }, "maxHp": 46 },
@@ -155,7 +189,7 @@
     "enginePowerLow": 0.3,
     "wingClMaxLossFull": 0.35,
     "wingCd0AddFull": 0.02,
-    "wingRollBiasFullRadS": 0.6,
+    "wingRollBiasFullFrac": 0.45,
     "tailAuthorityFloor": 0.35,
     "tankLeakDrainFactor": 6,
     "fireIgniteChanceMg": 0.02,

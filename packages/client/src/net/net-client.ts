@@ -43,6 +43,8 @@ export class NetClient {
   /** Token sesji z welcome — wyższa warstwa zapisuje go w localStorage (reconnect). */
   sessionToken: string | null = null;
   rttMs = 0;
+  /** Wysłane pytanie o listę pokoi [performance.now ms]; null = nic nie czeka na odpowiedź. */
+  private listAskedAt: number | null = null;
   latestSnapshot: Snapshot | undefined;
   /** Symulator warunków sieci (dev) — mutowany przez panel; domyślnie wyłączony. */
   readonly conditions: NetConditionsConfig = defaultNetConditions();
@@ -150,6 +152,9 @@ export class NetClient {
         this.onWelcome?.(msg);
         break;
       case 'roomList':
+        // poza meczem nie ma snapshotów, więc ping mierzy ta odpowiedź
+        if (this.listAskedAt !== null) this.rttMs = Math.max(1, Math.round(performance.now() - this.listAskedAt));
+        this.listAskedAt = null;
         this.onRoomList?.(msg);
         break;
       case 'roomJoined':
@@ -174,13 +179,13 @@ export class NetClient {
       case 'serverShutdown':
         // pokaż komunikat (nie spinner): status 'error' utrzyma się mimo następującego close
         this.status = 'error';
-        this.statusMessage = msg.message;
+        this.statusMessage = t('conn.msg.shutdown');
         this.onServerShutdown?.(msg);
         break;
       case 'error':
         if (msg.code === 'version') {
           this.status = 'error';
-          this.statusMessage = msg.message;
+          this.statusMessage = t('error.version');
         } else {
           this.onLobbyError?.(msg.code, msg.message);
         }
@@ -217,6 +222,8 @@ export class NetClient {
   }
 
   requestRoomList(): void {
+    if (this.status !== 'connected') return;
+    this.listAskedAt = performance.now();
     this.sendControl({ t: 'listRooms' });
   }
 

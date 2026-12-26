@@ -22,7 +22,7 @@ const lvl = (engine = 0, cockpit = 0, tank = 0, wingL = 0, wingR = 0, tail = 0):
 
 /** Sim przelotowy (1000 m, zadany IAS wzdłuż +Z), z indeksem klap i opcjonalnymi poziomami uszkodzeń. */
 function makeSim(flapIndex: number, levels: number[] | null = null, iasMs = 120) {
-  const sim = createSimPlane(123);
+  const sim = createSimPlane();
   sim.state.position.set(0, 1000, 0);
   sim.state.velocity.set(0, 0, iasMs);
   sim.state.orientation.copy(new Quaternion()); // forward = +Z
@@ -74,7 +74,7 @@ describe('pilotStep — klapy (R3 §6.4)', () => {
 
 describe('pilotStep — efekt śmigła (R3 §6.5)', () => {
   const propPlane = createTestPlane({
-    propEffect: { yawBiasMaxRadS: -0.5, rollBiasMaxRadS: -0.3, fadeKmh: 200 },
+    propEffect: { yawBiasMaxRadS: -0.5, rollBiasMaxRadS: -0.3, fadeKmh: 200, rudderWashFrac: 0.5 },
   });
 
   it('applyPropEffect=true (gracz) → nos ściągany w yaw/roll przy małej prędkości', () => {

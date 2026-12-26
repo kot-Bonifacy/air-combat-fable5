@@ -68,7 +68,7 @@ export function playerRollTest(
   altitudeM = 1000,
 ): PlayerRollResult {
   const tasMs = iasToTasMs(iasKmh / MS_TO_KMH, altitudeM);
-  const pilot = new VirtualPilot(plane, 5);
+  const pilot = new VirtualPilot(plane);
   pilot.setLevelFlight(altitudeM, tasMs, pilot.trimThrottleForLevel(altitudeM, tasMs));
   for (let i = 0; i < PHYSICS_HZ; i++) pilot.tick(FIXED_DT_S, 'playerRollTest/ustalenie');
 
@@ -129,7 +129,7 @@ export function playerLoopTest(
   altitudeM = 1500,
 ): PlayerLoopResult {
   const tasMs = iasToTasMs(entryIasKmh / MS_TO_KMH, altitudeM);
-  const pilot = new VirtualPilot(plane, 7);
+  const pilot = new VirtualPilot(plane);
   pilot.setLevelFlight(altitudeM, tasMs, 1);
   for (let i = 0; i < PHYSICS_HZ; i++) pilot.tick(FIXED_DT_S, 'playerLoopTest/ustalenie');
 
@@ -216,7 +216,7 @@ export function playerDiveTest(
   pulloutStartAltM = 1500,
 ): PlayerDiveResult {
   const tasMs = iasToTasMs(entryIasKmh / MS_TO_KMH, altitudeM);
-  const pilot = new VirtualPilot(plane, 9);
+  const pilot = new VirtualPilot(plane);
   pilot.setLevelFlight(altitudeM, tasMs, 0);
 
   const state = pilot.state;
@@ -334,7 +334,7 @@ export function playerSplitSTest(
   altitudeM = 2200,
 ): PlayerSplitSResult {
   const tasMs = iasToTasMs(entryIasKmh / MS_TO_KMH, altitudeM);
-  const pilot = new VirtualPilot(plane, 11);
+  const pilot = new VirtualPilot(plane);
   pilot.setLevelFlight(altitudeM, tasMs, pilot.trimThrottleForLevel(altitudeM, tasMs));
   for (let i = 0; i < PHYSICS_HZ; i++) pilot.tick(FIXED_DT_S, 'playerSplitSTest/ustalenie');
 
@@ -432,7 +432,7 @@ export function playerImmelmannTest(
   altitudeM = 1200,
 ): PlayerImmelmannResult {
   const tasMs = iasToTasMs(entryIasKmh / MS_TO_KMH, altitudeM);
-  const pilot = new VirtualPilot(plane, 13);
+  const pilot = new VirtualPilot(plane);
   pilot.setLevelFlight(altitudeM, tasMs, 1);
   for (let i = 0; i < PHYSICS_HZ; i++) pilot.tick(FIXED_DT_S, 'playerImmelmannTest/ustalenie');
 
@@ -535,7 +535,7 @@ export function playerMaxTurnTest(
   altitudeM = 1000,
 ): PlayerMaxTurnResult {
   const tasMs = iasToTasMs(entryIasKmh / MS_TO_KMH, altitudeM);
-  const pilot = new VirtualPilot(plane, 23);
+  const pilot = new VirtualPilot(plane);
   pilot.setLevelFlight(altitudeM, tasMs, pilot.trimThrottleForLevel(altitudeM, tasMs));
   for (let i = 0; i < PHYSICS_HZ; i++) pilot.tick(FIXED_DT_S, 'playerMaxTurnTest/ustalenie');
   pilot.state.throttle = 1;
@@ -609,7 +609,7 @@ export interface PlayerStallRecoveryResult {
 
 /**
  * Przeciągnięcie z wyprowadzeniem: w wolnym locie pilot szarpie pełne
- * ciągnięcie z KLAWIATURY (n_demand ≫ n_avail → stall + wing drop po 1 s),
+ * ciągnięcie z KLAWIATURY (n_demand ≫ n_avail → stall + wing drop),
  * po czym oddaje drążek i MYSZĄ podąża za torem aż do nabrania prędkości,
  * wreszcie wyrównuje. Klasyczna procedura ma działać (fizyka-lotu.md 6.5).
  */
@@ -623,7 +623,7 @@ export function playerStallRecoveryTest(
       (SEA_LEVEL_AIR_DENSITY_KGM3 * plane.wingAreaM2 * plane.clMax),
   );
   const entryTasMs = iasToTasMs(1.35 * stallIasMs, altitudeM);
-  const pilot = new VirtualPilot(plane, 17);
+  const pilot = new VirtualPilot(plane);
   pilot.setLevelFlight(altitudeM, entryTasMs, pilot.trimThrottleForLevel(altitudeM, entryTasMs));
   for (let i = 0; i < 2 * PHYSICS_HZ; i++) {
     pilot.tick(FIXED_DT_S, 'playerStallRecoveryTest/ustalenie');
@@ -632,11 +632,11 @@ export function playerStallRecoveryTest(
   const state = pilot.state;
   const y0 = state.position.y;
 
-  // szarpnięcie: pełne ciągnięcie przez 1.6 s (> wingDropDelayS) — trzymamy stall
+  // szarpnięcie: pełne ciągnięcie dłużej niż wingDropDelayS — trzymamy stall aż do zwału
   pilot.deflections.pitchUp = 1;
   let sawStall = false;
   let maxBankDeg = 0;
-  for (let i = 0; i < Math.round(1.6 * PHYSICS_HZ); i++) {
+  for (let i = 0; i < Math.round((plane.stall.wingDropDelayS + 1) * PHYSICS_HZ); i++) {
     const tick = pilot.tick(FIXED_DT_S, 'playerStallRecoveryTest/szarpnięcie');
     sawStall ||= tick.stall.phase === 'stalled';
     const bankDeg =

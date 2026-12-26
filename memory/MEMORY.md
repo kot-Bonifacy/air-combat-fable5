@@ -1,5 +1,29 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Lotnisko N4 — decyzje](project_lotnisko_n4_decisions.md) — przyczynę rozbicia liczy klient, progi podpowiedzi z przelotu prostego pilota, „za szybko” = zabraknie pasa, pułapka próby w przeglądarce
+- [Lotnisko N3 — decyzje](project_lotnisko_n3_decisions.md) — części podwozia wycinane z pliku menu, ruch obcych odtwarzany z bitu, cień na gruncie z głębią liczoną w pikselu, przepis na próbę dwóch kart
+- [Lotnisko N2 — decyzje](project_lotnisko_n2_decisions.md) — klient milczy do pierwszego snapshotu i przejmuje z niego gaz i podwozie, autopilot celuje o kąt natarcia wyżej, próby botów przy ziemi nie dowodzą niczego bez testu na zepsutym kodzie
+- [Lotnisko N1 — decyzje](project_lotnisko_n1_decisions.md) — koła 2 m przed środkiem zmieniają wysokość na ziemi, kontakt oceniać na kołach, start myszą wymaga celownika na kącie natarcia; pętle `while` w testach zawieszają vitest
+- [Bot as v2, A4 — decyzje](project_bot_as_a4_decisions.md) — szybszy odchodzi na ok. 1850 m (pomysł usera) i przerywa, gdy nie zyskuje dystansu; sprawdzać, czy zachowanie się włącza, nie tylko bilans; oceniać na 160 walkach
+- [Bot „as” v2 A3 — decyzje](project_bot_as_a3_decisions.md) — atak: lag-comp cofał cel botom o 250 ms (słabsze poziomy mają to nadal), wyprzedzenie dla działka z oporem, nos 0,7 s przed celem; PUŁAPKI: pokój połyka NaN, pojedynki nie widzą rozbić o górę
+- [Bot „as” v2, A2 — decyzje](project_bot_as_a2_decisions.md) — cel w poziomie to spirala w dół, zmiana kierunku zrywu kosztuje 0,6 s przy 1 G, stroić na napastniku z prowadzeniem nosa i dwóch zestawach ziaren
+- [Bot „as” v2 A1 — decyzje](project_bot_as_a1_decisions.md) — cel zrywu względem świata, typ napastnika zmienia wynik pościgu, unik w dół a ziemia, porównanie wersji przez alias vitest
+- [Menu v2 M8 — decyzje](project_menu_m8_decisions.md) — kolejność słuchaczy klawiatury, ekrany meczu bez meczu, test zerwania sieci, pomiar z vsync
+- [Menu v2 M7 — decyzje](project_menu_m7_decisions.md) — test dwóch graczy w jednym Chrome, fokus pól przy odświeżaniu ekranu, porzucanie czekającej akcji sieciowej
+- [Menu v2 M6 — decyzje](project_menu_m6_decisions.md) — menu główne i pełny ekran: testowanie Esc klawiszem z Windows, `e.repeat` w przełącznikach, kolejność pełny ekran/pointer lock
+- [Menu M5 — scena menu](project_menu_m5_decisions.md) — odsłonięty canvas łapie mysz, efekty stoją poza meczem, rozrzut pomiarów na Radeonie, Lambert zamiast PBR na nakładkach
+- [Menu v2 M4 — stanowisko postojowe](project_menu_m4_decisions.md) — farba w cieniu mieszana w sRGB, wzór piasku widać tylko z góry, buźka na wózku, skąd czas budowy
+- [Menu v2 M3 — decyzje](project_menu_m3_decisions.md) — podział zlanej siatki Zero, płaskie blachy pękają przy decimate, próbna scena three.js przez Vite i CDP
+- [Menu v2 M2 — decyzje](project_menu_m2_decisions.md) — podwozie Bf 109: limit 10 tys. trójkątów (user), prawą wnękę oglądać osobno, promień obręczy a prześwit przy piaście, `--shots` do prób
+- [Menu v2 M1 — podwozie Spitfire'a](project_menu_m1_decisions.md) — test widoczności ścian przy rogach, co spowalnia budowę, gdzie oceniać barwy, zrzuty z headless Chrome
+- [Grafika v2 G7 — strzelanie](project_grafika_g7_decisions.md) — dlaczego smugacz musi dziedziczyć prędkość, płomień z dwóch ujęć, częściowe krycie światła na niebie, klatkowanie zrzutów błysku
+- [Fizyka v3, L6 — ujemne G i śmigło](project_fizyka_v3_l6_decisions.md) — beczka to −1 G, `effectiveThrottle` zamiast `throttle`, `withInjection` do pomiaru lotek, raport przed/po, lista spraw otwartych po v3
+- [Fizyka v3, L5 — uszkodzenia, wraki, stery](project_fizyka_v3_l5_decisions.md) — ściąganie jako część lotek, sztywne a słabe lotki, zderzenia liczone jako zwycięstwa asów, wymuszanie uszkodzeń w przeglądarce
+- [Fizyka v3, L4 — przeciągnięcie i bezwładność](project_fizyka_v3_l4_decisions.md) — czas zawrotu i energia to jedno kryterium, filtr nadwyżki n zamiast całego n, wybieg beczki w instruktorze, testy jednego ticku przez `withoutInertia`
+- [Fizyka v3, L3 — instruktor i boty](project_fizyka_v3_l3_decisions.md) — kołysanie jako ukryty poziom trudności, prognoza wyrwania krokami, ziarna spoza strojenia, `ROLL_OUT_MARGIN` przed L4
+- [Fizyka v3, L2 — ciąg, WEP, wysokość](project_fizyka_v3_l2_decisions.md) — uszkodzenia a limit ciągu, koniec `powerCurve` = wysokość krytyczna, 10 ziaren pojedynków to za mało, porównanie wersji przez worktree z aliasem
+- [Fizyka v3, L1 — zgodność klient–serwer](project_fizyka_v3_l1_decisions.md) — nowy akumulator = wpis w `HiddenPilotState`, zwał bez RNG, strona zwału a czas zawrotu (przed L4), nowe życie po snapshocie, IAS na spawnie
+- [Fizyka v3, L0 — testy błędów](project_fizyka_v3_l0_decisions.md) — losowy kierunek zwału a ziarna, test celności botów niczego nie odróżnia, 10 min lotu asem nie wykrywa rozbić, jeden plik testu na parę pojedynków
 - [Grafika G4 — wyspa i chmury](project_grafika_g4_decisions.md) — render z góry zamiast wypieku UV, WebP psuje kanał B, krycie objętości bez odszumiania, wyścig zrzutów z zapisem tekstury
 - [Grafika G6 — obiekty na ziemi](project_grafika_g6_decisions.md) — wypiek scalonej siatki 7× szybszy, strona otwartych ścian z promieni, ciemne barwy a tone mapping, `kill` w Git Bash nie trafia w node
 - [Grafika G5 — uszkodzenia i efekty](project_grafika_g5_decisions.md) — `damage.py` po każdej zmianie modelu, wymuszanie zestrzeleń w teście, efekty a kamera zrzutu, Mantaflow

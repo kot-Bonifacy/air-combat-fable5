@@ -4,8 +4,11 @@ atlas (barwa z AO i normalne) oraz scalanie egzemplarzy w jedną siatkę na miej
 Bryły (`Shape`) buduje się w układzie Blendera: +Z góra, metry. „Przód” to −Y, czyli +Z gry.
 """
 
+import json
 import math
 import os
+import subprocess
+import tempfile
 
 import bmesh
 import bpy
@@ -13,7 +16,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-from planekit import dilate, select_only, smooth, srgb, to_srgb
+from planekit import dilate, select_only, smooth, smoothstep, srgb, to_srgb
 
 # --- materiały ---------------------------------------------------------------------------------------
 
@@ -310,8 +313,9 @@ def pack(objs, densities, margin_px, px):
     print(f"INFO atlas wypełniony w {area:.0%}")
 
 
-def bake(objs, px, ao_distance):
-    """Wypiek do wspólnych obrazów: barwa, AO, normalne (styczne, z wypukłościami).
+def bake_layers(objs, px, ao_distance, sun_dir=None):
+    """Wypiek do wspólnych obrazów: barwa, AO, normalne (styczne, z wypukłościami), a z `sun_dir` także słońce bez cieni
+    (`sun`) i z cieniami wszystkiego, co widać w renderze (`shaded`). `valid` = teksele zajęte przez siatkę.
 
     Obiekty są na ten czas scalone w jeden: Blender wypieka po jednym obiekcie i 30 z nich trwało prawie minutę.
     """
@@ -335,7 +339,16 @@ def bake(objs, px, ao_distance):
     sc.world = world
     mats = set(whole.data.materials)
     out = {}
-    for kind, samples in (("color", 16), ("ao", 96), ("normal", 16)):
+    passes = [("color", 16), ("ao", 96), ("normal", 16)]
+    lamp = None
+    if sun_dir:
+        passes += [("sun", 16), ("shaded", 64)]
+        world.color = (0, 0, 0)
+        lamp = bpy.data.objects.new("bake_sun", bpy.data.lights.new("bake_sun", "SUN"))
+        lamp.data.energy, lamp.data.angle = math.pi, 0.02
+        lamp.rotation_euler = sun_dir.to_track_quat("Z", "Y").to_euler()
+        sc.collection.objects.link(lamp)
+    for kind, samples in passes:
         img = bpy.data.images.new("bake_" + kind, px, px, alpha=True, float_buffer=True)
         img.colorspace_settings.name = "Non-Color"
         img.generated_color = (0, 0, 0, 0)
@@ -346,15 +359,25 @@ def bake(objs, px, ao_distance):
         select_only(whole)
         if kind == "color":
             bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"})
+        elif kind in ("sun", "shaded"):
+            lamp.data.use_shadow = kind == "shaded"
+            bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT"})
         else:
             bpy.ops.object.bake(type=kind.upper())
         a = np.empty(px * px * 4, np.float32)
         img.pixels.foreach_get(a)
         out[kind] = a.reshape(px, px, 4)
     bpy.data.objects.remove(whole)
+    if lamp:
+        bpy.data.objects.remove(lamp)
     for o in objs:
         o.hide_render = False
-    valid = out["color"][..., 3] > 0.5
+    return out, out["color"][..., 3] > 0.5
+
+
+def bake(objs, px, ao_distance):
+    """Barwa przyciemniona przez AO i normalne, gotowe na atlas."""
+    out, valid = bake_layers(objs, px, ao_distance)
     ao = np.where(valid, out["ao"][..., 0], 1)
     color = dilate(out["color"][..., :3] * (0.25 + 0.75 * ao[..., None]), valid, 10)
     normal = dilate(out["normal"][..., :3], valid, 10)
@@ -375,7 +398,8 @@ def image(name, pixels, colorspace="sRGB"):
     return img
 
 
-def final_material(name, color, normal=None, rough=0.9, alpha=False):
+def final_material(name, color, normal=None, rough=0.9, alpha=False, vertex_alpha=False):
+    """`alpha` = krycie z tekstury, `vertex_alpha` = z wierzchołków (razem z ich barwą); można łączyć."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -385,10 +409,11 @@ def final_material(name, color, normal=None, rough=0.9, alpha=False):
     bsdf.inputs["Metallic"].default_value = 0
     t = N("ShaderNodeTexImage")
     t.image = color
-    if alpha:
+    if alpha or vertex_alpha:
+        m.surface_render_method = "BLENDED"
+    if alpha and not vertex_alpha:
         L(t.outputs[0], bsdf.inputs["Base Color"])
         L(t.outputs[1], bsdf.inputs["Alpha"])
-        m.surface_render_method = "BLENDED"
     else:  # tekstura razy barwa wierzchołka, jak robi to glTF
         tint, mix = N("ShaderNodeVertexColor"), N("ShaderNodeMix")
         tint.layer_name = "Color"
@@ -398,6 +423,14 @@ def final_material(name, color, normal=None, rough=0.9, alpha=False):
         L(t.outputs[0], a)
         L(tint.outputs[0], b)
         L(next(o for o in mix.outputs if o.type == "RGBA"), bsdf.inputs["Base Color"])
+        if vertex_alpha and alpha:
+            both = N("ShaderNodeMath")
+            both.operation = "MULTIPLY"
+            L(t.outputs[1], both.inputs[0])
+            L(tint.outputs[1], both.inputs[1])
+            L(both.outputs[0], bsdf.inputs["Alpha"])
+        elif vertex_alpha:
+            L(tint.outputs[1], bsdf.inputs["Alpha"])
     if normal:
         s = N("ShaderNodeTexImage")
         s.image = normal
@@ -408,12 +441,14 @@ def final_material(name, color, normal=None, rough=0.9, alpha=False):
     return m
 
 
-def paint_vertices(o, colors):
-    """Mnożnik barwy w wierzchołkach (liniowy, 0–1)."""
+def paint_vertices(o, colors, alpha=None):
+    """Mnożnik barwy w wierzchołkach (liniowy, 0–1) i ewentualnie krycie."""
     me = o.data
     a = me.color_attributes.get("Color") or me.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
     c = np.ones((len(me.vertices), 4), np.float32)
     c[:, :3] = np.clip(colors, 0, 1)
+    if alpha is not None:
+        c[:, 3] = np.clip(alpha, 0, 1)
     a.data.foreach_set("color", c.ravel())
     me.color_attributes.active_color = a
     me.color_attributes.render_color_index = me.color_attributes.find("Color")
@@ -435,7 +470,7 @@ def clean(o, mat):
         me.attributes.remove(a)
 
 
-def export(objs, path, position_bits=16):
+def export(objs, path, position_bits=16, uv_bits=13):
     select_only(*objs)
     bpy.ops.export_scene.gltf(
         filepath=path,
@@ -449,7 +484,7 @@ def export(objs, path, position_bits=16):
         export_draco_mesh_compression_level=6,
         export_draco_position_quantization=position_bits,
         export_draco_normal_quantization=10,
-        export_draco_texcoord_quantization=13,
+        export_draco_texcoord_quantization=uv_bits,
         export_draco_color_quantization=8,
     )
     print(f"INFO {path}: {os.path.getsize(path) / 1e6:.2f} MB")
@@ -472,6 +507,189 @@ def value_noise(shape, cell, rng, octaves=4):
     return total / weight
 
 
+
+# --- teren i nakładki na grunt -----------------------------------------------------------------------
+
+
+class Terrain:
+    """Heightmapa i słońce wprost z kodu gry (`tools/export-island.ts`)."""
+
+    def __init__(self, root):
+        self.work = tempfile.mkdtemp(prefix="ground-")
+        subprocess.run(["node", "--import", "tsx", os.path.join("tools", "export-island.ts"), self.work], cwd=root, check=True)
+        with open(os.path.join(self.work, "island.json"), encoding="utf8") as f:
+            meta = json.load(f)
+        self.n, self.step, self.key = meta["n"], meta["spacingM"], meta["key"]
+        self.half = (self.n - 1) * self.step / 2
+        self.nodes = np.fromfile(os.path.join(self.work, "heights.f32"), np.float32).reshape(self.n, self.n).astype(float)  # [z, x]
+        self.sun = Vector((meta["sunDir"][0], -meta["sunDir"][2], meta["sunDir"][1]))
+
+    def drawn(self, x, z):
+        """Wysokość rysowanych trójkątów (`drawnTerrainHeightM` w kliencie)."""
+        gx, gz = (x + self.half) / self.step, (z + self.half) / self.step
+        ix, iz = int(gx), int(gz)
+        fx, fz = gx - ix, gz - iz
+        nodes = self.nodes
+        a, b, c, d = nodes[iz, ix], nodes[iz, ix + 1], nodes[iz + 1, ix], nodes[iz + 1, ix + 1]
+        return a + fx * (b - a) + fz * (c - a) if fx + fz <= 1 else d + (1 - fx) * (c - d) + (1 - fz) * (b - d)
+
+
+def patch(terrain, frame, name, rect, uv_rect, deck=None, cell=None):
+    """Kawałek rysowanego terenu przycięty do prostokąta w układzie `frame`; `deck` = (prostokąt, wysokość) nabrzeża,
+    `cell` = dodatkowy podział na oczka tej wielkości [m], pod barwę wierzchołków."""
+    x0, y0, x1, y1 = rect
+    inv = frame.inverted()
+    step, half = terrain.step, terrain.half
+    bm = bmesh.new()
+    pts = [((p := frame @ Vector((x, y, 0))).x, -p.y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    lo = [int((min(p[i] for p in pts) + half) / step) for i in (0, 1)]
+    hi = [int((max(p[i] for p in pts) + half) / step) + 1 for i in (0, 1)]
+    vert = {}
+    for iz in range(lo[1], hi[1] + 1):
+        for ix in range(lo[0], hi[0] + 1):
+            vert[ix, iz] = bm.verts.new(inv @ Vector((ix * step - half, -(iz * step - half), terrain.nodes[iz, ix])))
+    for iz in range(lo[1], hi[1]):
+        for ix in range(lo[0], hi[0]):
+            a, b, c, d = vert[ix, iz], vert[ix + 1, iz], vert[ix, iz + 1], vert[ix + 1, iz + 1]
+            bm.faces.new((a, c, b))
+            bm.faces.new((b, c, d))
+
+    def clip(co, no, clear=True):
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no, clear_outer=clear)
+
+    for co, no in (((x0, 0, 0), (-1, 0, 0)), ((x1, 0, 0), (1, 0, 0)), ((0, y0, 0), (0, -1, 0)), ((0, y1, 0), (0, 1, 0))):
+        clip(co, no)
+    if cell:
+        for x in np.arange(x0 + cell, x1 - cell / 2, cell):
+            clip((x, 0, 0), (1, 0, 0), False)
+        for y in np.arange(y0 + cell, y1 - cell / 2, cell):
+            clip((0, y, 0), (0, 1, 0), False)
+    if deck:  # grunt widać tylko ponad nabrzeżem i wodą
+        clip((0, 0, deck[1]), (0, 0, -1))
+        bx0, by0, bx1, by1 = deck[0]
+        bm.faces.new([bm.verts.new((x, y, deck[1] + 0.01)) for x, y in ((bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1))])
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    o = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(o)
+    uv = me.uv_layers.new(name="atlas")
+    (u0, v0), (u1, v1) = uv_rect
+    for l in me.loops:
+        p = me.vertices[l.vertex_index].co
+        uv.data[l.index].uv = (u0 + (p.x - x0) / (x1 - x0) * (u1 - u0), v0 + (p.y - y0) / (y1 - y0) * (v1 - v0))
+    smooth(o, 180)
+    return o
+
+
+def light_map(terrain, frame, casters, receiver, rect, px, samples=64):
+    """Słońce i niebo docierające do gruntu, gdy stoją na nim tylko `casters`; rzut z góry w układzie `frame`."""
+    sc = bpy.context.scene
+    cam = bpy.data.objects.new("rzut", bpy.data.cameras.new("rzut"))
+    sun = bpy.data.objects.new("rzut_slonce", bpy.data.lights.new("rzut_slonce", "SUN"))
+    if not receiver.data.materials:
+        white = bpy.data.materials.new("rzut")
+        white.use_nodes = True
+        white.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (1, 1, 1, 1)
+        receiver.data.materials.append(white)
+    x0, y0, x1, y1 = rect
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = max(x1 - x0, y1 - y0)
+    cam.data.clip_end = 500
+    cam.location = ((x0 + x1) / 2, (y0 + y1) / 2, 200)
+    local = frame.to_3x3().inverted() @ terrain.sun
+    sun.rotation_euler = local.to_track_quat("Z", "Y").to_euler()
+    sun.data.angle = 0.02
+    for o in (cam, sun):
+        sc.collection.objects.link(o)
+    sky = bpy.data.worlds.new("rzut")
+    sky.use_nodes = True
+    old_world, old_camera = sc.world, sc.camera
+    sc.world, sc.camera = sky, cam
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "GPU"
+    sc.cycles.max_bounces = 0
+    sc.cycles.use_denoising = True
+    sc.view_settings.view_transform = "Raw"
+    sc.render.resolution_x, sc.render.resolution_y = px
+    sc.render.image_settings.file_format = "OPEN_EXR"
+    before = {o: o.hide_render for o in sc.objects if o.type == "MESH"}
+    for o in before:
+        o.hide_render = o is not receiver and o not in casters
+    for o in casters:
+        o.visible_camera = False
+    layers = {}
+    for kind, sun_w, sky_w in (("sun", math.pi, 0), ("sky", 0, 1)):
+        sun.data.energy = sun_w
+        sky.node_tree.nodes["Background"].inputs[1].default_value = sky_w
+        sky.node_tree.nodes["Background"].inputs[0].default_value = (1, 1, 1, 1)
+        sc.cycles.samples = samples
+        sc.render.filepath = os.path.join(terrain.work, "rzut.exr")
+        bpy.ops.render.render(write_still=True)
+        img = bpy.data.images.load(sc.render.filepath)
+        a = np.empty(px[0] * px[1] * 4, np.float32)
+        img.pixels.foreach_get(a)
+        bpy.data.images.remove(img)
+        layers[kind] = a.reshape(px[1], px[0], 4)[..., 0]
+    for o in casters:
+        o.visible_camera = True
+    for o, hide in before.items():
+        o.hide_render = hide
+    for o in (cam, sun):
+        bpy.data.objects.remove(o)
+    sc.world, sc.camera = old_world, old_camera
+    return layers
+
+
+def light_ratio(lit, bare):
+    """Ile z oświetlenia `bare` zostaje w `lit` (0–1): osobno słońce i niebo."""
+    ratio = lambda k: np.where(bare[k] > 0.02, np.clip(lit[k] / np.maximum(bare[k], 0.02), 0, 1), 1)
+    return ratio("sun"), ratio("sky")
+
+
+def compose(paint, cover, sun, sky, screen=False):
+    """Warstwa farby o kryciu `cover`, a na niej cień jako czerń: tyle, ile światła zabierają obiekty.
+    `screen` miesza jak karta, w sRGB; bez tego jasna farba w głębokim cieniu wychodzi za jasna."""
+    light = (0.7 * sky + 1.8 * 0.42 * sun) / (0.7 + 1.8 * 0.42)  # udział nieba i słońca na płaskim gruncie
+    dark = np.clip(1 - light ** 0.75, 0, 0.8)
+    alpha = 1 - (1 - cover) * (1 - dark)
+    part = (cover * (1 - dark) / np.maximum(alpha, 1e-3))[..., None]
+    rgb = to_srgb(paint) * part if screen else to_srgb(paint * part)
+    return np.concatenate([rgb, alpha[..., None]], -1).astype(np.float32)
+
+
+def fade_edges(a, m):
+    """Krycie do zera przy brzegu nakładki, żeby filtrowanie nie pokazało prostej krawędzi."""
+    h, w = a.shape[:2]
+    y, x = np.minimum(np.arange(h), np.arange(h)[::-1]), np.minimum(np.arange(w), np.arange(w)[::-1])
+    a[..., 3] *= np.clip((y - 1) / m, 0, 1)[:, None] * np.clip((x - 1) / m, 0, 1)[None, :]
+    return a
+
+
+def grid(rect, px):
+    x = np.linspace(rect[0], rect[2], px[0], endpoint=False) + (rect[2] - rect[0]) / px[0] / 2
+    y = np.linspace(rect[1], rect[3], px[1], endpoint=False) + (rect[3] - rect[1]) / px[1] / 2
+    return np.meshgrid(x, y)
+
+
+def road(X, Y, points, width, rough, soft=1.2):
+    """Krycie ścieżki wzdłuż łamanej, z postrzępionym brzegiem."""
+    best = np.full(X.shape, 1e9)
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        dx, dy = bx - ax, by - ay
+        t = np.clip(((X - ax) * dx + (Y - ay) * dy) / (dx * dx + dy * dy), 0, 1)
+        best = np.minimum(best, np.hypot(X - ax - t * dx, Y - ay - t * dy))
+    return 1 - smoothstep(width - soft, width + soft, best + (rough - 0.5) * 3)
+
+
+def ruts(X, Y, points, spacing):
+    """Dwie koleiny wzdłuż łamanej."""
+    best = np.full(X.shape, 1e9)
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        dx, dy = bx - ax, by - ay
+        t = np.clip(((X - ax) * dx + (Y - ay) * dy) / (dx * dx + dy * dy), 0, 1)
+        best = np.minimum(best, np.hypot(X - ax - t * dx, Y - ay - t * dy))
+    return np.exp(-(((best - spacing) / 0.45) ** 2))
 
 
 def preview(path, eye, target, fov_deg, size=(1280, 720)):

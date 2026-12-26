@@ -1,5 +1,15 @@
 import type { PlaneConfig } from '../planes/loader';
 
+/** Ten sam samolot bez bezwładności sterów (v3 L4): pełna odpowiedź w pierwszym ticku, do testów jednego kroku. */
+export function withoutInertia(plane: PlaneConfig): PlaneConfig {
+  return { ...plane, pitchResponseTauS: 0, rollResponseTauS: 0 };
+}
+
+/** Ten sam samolot z wtryskiem (v3 L6): ujemne G w beczce nie gasi silnika, więc pomiar widzi sam płatowiec. */
+export function withInjection(plane: PlaneConfig): PlaneConfig {
+  return { ...plane, carburettor: undefined };
+}
+
 /**
  * Samolot testowy o okrągłych liczbach — do testów jednostkowych sił,
  * gdzie asercje liczone są ręcznie. NIE jest to konfiguracja gameplayowa
@@ -14,19 +24,23 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
     oswaldE: 0.8,
     cd0: 0.02,
     dragHighClK: 0, // fikstura: czysta biegunowa paraboliczna (asercje liczone ręcznie)
-    dragStallK: 0,
     clMax: 1.5,
     clAlphaPerRad: 5,
     enginePowerW: 600_000,
     wepBoostFrac: 0, // fikstura: bez WEP (thrust liczony ręcznie na mocy bojowej)
+    wepFullHeightM: 3500,
+    wepZeroHeightM: 5000,
     fullThrottleHeightM: 4000,
     propEfficiency: 0.8,
     staticThrustN: 10_000,
+    idlePropCd: 0, // fikstura: śmigło bez mocy nie hamuje, silnik z wtryskiem
+    idlePropThrottle: 0.15,
     vneKmh: 720,
     flutterDamagePerS: 15,
     flutterWarnFrac: 0.95,
     fuelEnduranceFullThrottleS: 900,
     spawnSpeedMs: 120,
+    turnFighting: 0.5,
     engineThermal: {
       wepTimeToRedlineS: 300,
       coolTimeS: 200,
@@ -47,6 +61,7 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
     // płaski autorytet + zerowy opór sterów: fikstura neutralna wobec mechanik R1
     // (testy sił/koperty liczone ręcznie nie widzą różnicy; mechaniki R1 testowane
     // na realnych JSON-ach i celowanych overrides)
+    controlFadeKmh: 100,
     pitchAuthorityCurve: [
       [0, 1],
       [1500, 1],
@@ -62,8 +77,21 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
       ],
       ripDamagePerS: 60,
     },
-    propEffect: { yawBiasMaxRadS: 0, rollBiasMaxRadS: 0, fadeKmh: 200 },
+    gear: {
+      cd0Add: 0.05,
+      extendTimeS: 5,
+      maxExtendKmh: 300,
+      standHeightM: 1.2,
+      standPitchDeg: 13,
+      wheelForwardM: 2.1,
+      maxSinkMs: 4,
+      brakeDecelG: 0.35,
+      rollingDrag: 0.05,
+    },
+    propEffect: { yawBiasMaxRadS: 0, rollBiasMaxRadS: 0, fadeKmh: 200, rudderWashFrac: 0.5 },
     alignTauS: 0.4,
+    pitchResponseTauS: 0.15,
+    rollResponseTauS: 0.15,
     weathervaneMaxRateDegS: 120,
     sideslipDampingS: 0.5,
     sideslipMaxAccelG: 0.3,
@@ -95,12 +123,17 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
       aileronEffectiveness: 0.3,
       wingDropDelayS: 1.0,
       wingDropRateDegS: 40,
+      onsetTauS: 0.3,
+      recoveryTauS: 0.5,
+      postStallCdAdd: 0.2,
     },
     gTolerance: {
       onsetG: 4,
       toleranceGS: 6,
       recoveryRatePerS: 0.35,
       greyoutReserve: 0.6,
+      redoutOnsetG: -1.5,
+      redoutToleranceGS: 4,
     },
     instructor: {
       aggressivenessRoll: 5,
@@ -113,10 +146,17 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
       aimExpo: 0, // fizyka liczona ręcznie → liniowy instruktor jak dawniej
       aimExpoRefDeg: 60,
       aimRollDeadzoneDeg: 0, // martwa strefa wyłączona w harnessie (testy używają dużych kątów)
+      aimNearDeg: 8,
+      aimFarDeg: 24,
+      aimResponseTauS: 0.6,
+      aimPullGainMaxFactor: 3,
+      aimNearYawGain: 1.5,
     },
     wreck: {
       baseLoadG: 0.35,
       pitchAuthority: 0.25,
+      spinRateDegS: 140,
+      spinAileronAuthority: 0.1,
     },
     zones: [
       { role: 'engine', shape: { kind: 'sphere', center: [0, 0, 2.3], radius: 1.3 }, maxHp: 50 },
@@ -133,7 +173,7 @@ export function createTestPlane(overrides: Partial<PlaneConfig> = {}): PlaneConf
       enginePowerLow: 0.3,
       wingClMaxLossFull: 0.35,
       wingCd0AddFull: 0.02,
-      wingRollBiasFullRadS: 0.6,
+      wingRollBiasFullFrac: 0.45,
       tailAuthorityFloor: 0.35,
       tankLeakDrainFactor: 4,
       fireIgniteChanceMg: 0.008,

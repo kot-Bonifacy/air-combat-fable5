@@ -4,6 +4,7 @@
 //
 //   node tools/gfx-shots.mjs --out <katalog> [--planes spitfire,bf109,zero] [--bots 1]
 //        [--quality low|medium|high] [--ms] [--brzeg] [--igpu] [--size 1600x900] [--dpr 1]
+//        [--klatki 6]  (tyle kolejnych zrzutów każdego ujęcia: ruch wody, piany)
 //        [--query "depth=log"] [--shots poscig,wyspa] [--no-images] [--linie] [--lod]
 //
 // Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
@@ -35,11 +36,11 @@ const { values: args } = parseArgs({
     dpr: { type: 'string', default: '1' },
     query: { type: 'string', default: '' },
     shots: { type: 'string' },
+    klatki: { type: 'string', default: '1' },
     'no-images': { type: 'boolean', default: false },
   },
 });
 const [WIDTH, HEIGHT] = args.size.split('x').map(Number);
-const PLANE_CARD_INDEX = { spitfire: 0, bf109: 1, zero: 2 }; // kolejność PLANE_TYPES
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -169,8 +170,12 @@ async function screenshot(page, file) {
   writeFileSync(join(outDir, file), Buffer.from(data, 'base64'));
 }
 
-/** Lobby → mecz FFA danym samolotem z `bots` łatwymi botami; czeka na modele i las. */
-async function startMatch(page, plane, bots) {
+/** Klika pozycję menu (`data-item` z menu-ui.ts). */
+const clickItem = (page, id) =>
+  page.evaluate((item) => document.querySelector(`.menu [data-item="${item}"]`).click(), id);
+
+/** Wczytuje grę od nowa i przechodzi przez ekran tytułowy do menu głównego. */
+async function openLobby(page) {
   // czysty zapis przeglądarki PRZED wczytaniem strony: stary token wznowiłby poprzedni mecz
   const origin = `http://localhost:${CLIENT_PORT}`;
   await page.send('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' });
@@ -183,55 +188,109 @@ async function startMatch(page, plane, bots) {
     );
     if (broken) throw new Error(broken);
     return page.evaluate(
-      () => !!document.querySelector('.lobby-entry.show') && !!window.__acDebug?.gfx,
+      () =>
+        !!document.querySelector('.menu.show') &&
+        !!window.__acDebug?.gfx &&
+        document.getElementById('loading').classList.contains('hidden'), // pod grafiką tytułową menu nie słucha
     );
   });
+  await page.evaluate(() => document.fonts.ready.then(() => window.dispatchEvent(new Event('pointerdown'))));
   await sleep(300);
-  await page.evaluate(() =>
-    [...document.querySelectorAll('.lobby-entry > .lobby-btn')]
-      .find((b) => /załóż/i.test(b.textContent))
-      .click(),
-  );
-  await until('poczekalnia', () =>
-    page.evaluate(() => !!document.querySelector('.lobby-waiting.show .lobby-plane-card')),
-  );
-  await page.evaluate(
-    (i) => document.querySelectorAll('.lobby-plane-card')[i].click(),
-    PLANE_CARD_INDEX[plane],
-  );
-  for (let i = 0; i < bots; i++) {
-    await page.evaluate(() => {
-      const diff = document.querySelector('.lobby-add-bot-selectors select:last-child');
-      diff.value = 'latwy';
-      diff.dispatchEvent(new Event('change'));
-      document.querySelector('.lobby-add-bot').click();
-    });
-    await sleep(250);
-  }
-  if (!args['no-images'] && plane === args.planes.split(',')[0])
-    await screenshot(page, 'poczekalnia.jpg');
-  await page.evaluate(() => document.querySelector('.lobby-action-row .lobby-btn-primary').click());
-  await until('samolot gracza', () => page.evaluate(() => !!window.__acDebug.gfx.localMesh()));
-  await until(
-    'modele i las',
-    () =>
-      page.evaluate(() => {
-        let trees = 0;
-        window.__acDebug.gfx.scene.traverse((o) => {
-          if (o.name.startsWith('forest_')) trees++;
-        });
-        return trees > 0 && document.getElementById('loading').classList.contains('hidden');
-      }),
-    60_000,
-  );
-  await page.evaluate(() => {
-    // same piksele gry: HUD i nakładki poza kadrem
+}
+
+const forestPlanted = () => {
+  let trees = 0;
+  window.__acDebug.gfx.scene.traverse((o) => {
+    if (o.name.startsWith('forest_')) trees++;
+  });
+  return trees > 0;
+};
+
+/** Ukrywa HUD i nakładki: w kadrze zostają same piksele gry. */
+const hideUi = (page) =>
+  page.evaluate(() => {
     const css = document.createElement('style');
     css.textContent =
       'body > *:not(#app) { visibility: hidden !important; } #app > *:not(canvas) { visibility: hidden !important; }';
     document.head.append(css);
   });
+
+/** Pokój z `bots` łatwymi botami. */
+async function openRoom(page, plane, bots) {
+  await page.evaluate((p) => window.__acDebug.gfx.menuUi('multiplayer', p), plane);
+  await clickItem(page, 'create');
+  await until('poczekalnia', () =>
+    page.evaluate(() => !!document.querySelector('.menu[data-screen="room"] [data-item="addBot"]')),
+  );
+  // strzałka w lewo: z „normalny” na „łatwy”
+  await page.evaluate(() => document.querySelector('[data-item="botLevel"] .menu-step').click());
+  for (let i = 0; i < bots; i++) {
+    await clickItem(page, 'addBot');
+    await sleep(100);
+  }
+  await sleep(300);
+}
+
+/** Mecz FFA danym samolotem z `bots` łatwymi botami; czeka na modele i las. */
+async function startMatch(page, plane, bots) {
+  await openLobby(page);
+  await openRoom(page, plane, bots);
+  if (!args['no-images'] && plane === args.planes.split(',')[0])
+    await screenshot(page, 'poczekalnia.jpg');
+  await clickItem(page, 'primary');
+  await until('samolot gracza', () => page.evaluate(() => !!window.__acDebug.gfx.localMesh()));
+  await until(
+    'modele i las',
+    async () =>
+      (await page.evaluate(forestPlanted)) &&
+      page.evaluate(() => document.getElementById('loading').classList.contains('hidden')),
+    60_000,
+  );
+  await hideUi(page);
   await sleep(1000); // tekstury terenu i wody
+}
+
+/**
+ * Ujęcia menu (docs/menu-v2.md, M5): `view` = ujęcie z menu-camera.ts, `turn` = obrót i pochylenie [°], `zoom` = ząbki
+ * kółka, `ui` = ekran menu (MenuScreen) widoczny na zrzucie; bez niego sama scena.
+ */
+const MENU_SHOTS = {
+  ekrantytul: { view: 'main', ui: 'title' },
+  ekranglowny: { view: 'main', ui: 'main' },
+  ekranwalka: { view: 'main', ui: 'solo' },
+  ekranwielu: { view: 'main', ui: 'multiplayer' },
+  ekransamoloty: { view: 'planes', ui: 'planes' },
+  ekranustawienia: { view: 'main', ui: 'settings' },
+  ekransterowanie: { view: 'main', ui: 'controls' },
+  ekranautorzy: { view: 'main', ui: 'credits' },
+  menu: { view: 'main' },
+  menusamoloty: { view: 'planes' },
+  menublisko: { view: 'main', zoom: -20 },
+  menuplus: { view: 'main', turn: [0, 0] },
+  menuminus: { view: 'main', turn: [360, 0] },
+  menubok: { view: 'main', turn: [180, 4] },
+  menugora: { view: 'main', turn: [150, 90], zoom: 20 },
+};
+
+/** Ustawia samolot i kamerę menu bez wolnego ruchu. */
+async function applyMenuShot(page, plane, shot) {
+  if (shot.ui) await page.evaluate((s, p) => window.__acDebug.gfx.menuUi(s, p), shot.ui, plane);
+  await page.evaluate((type) => window.__acDebug.gfx.menu.show(type), plane);
+  await until(`samolot ${plane} w menu`, () =>
+    page.evaluate((type) => window.__acDebug.gfx.menu.shown === type, plane),
+  );
+  await page.evaluate((s) => {
+    const { gfx } = window.__acDebug;
+    const { camera } = gfx.menu;
+    camera.setView(s.view);
+    if (s.turn) camera.turnTo(...s.turn);
+    camera.zoomBy(s.zoom ?? 0);
+    gfx.direct(() => {
+      camera.snap(); // co klatkę, żeby stała w miejscu
+      gfx.menu.update(0);
+    });
+  }, shot);
+  await sleep(700); // las dobiera kafle co 0,5 s
 }
 
 /**
@@ -335,6 +394,18 @@ const SHOTS = {
   plazagora: { ...VIEW, world: true, cam: [300, 500, -4500], look: [0, 0, -3500] },
   zatoka: { ...VIEW, world: true, cam: [500, 420, 3700], look: [0, 0, 2400] },
   brzegklif: { ...VIEW, world: true, cam: [3700, 120, 500], look: [2900, 20, -200] },
+  // --- woda: pod słońce, ze słońcem z tyłu, z wysokości, pionowo w dół i przy brzegu
+  wodaslonce: { ...VIEW, world: true, cam: [2600, 60, 4600], look: [5000, -160, 8800] },
+  wodanisko: { ...VIEW, world: true, cam: [2600, 9, 4600], look: [3800, -10, 5600] },
+  wodatyl: { ...VIEW, world: true, cam: [900, 60, -4600], look: [-1300, -160, -8500] },
+  wodabok: { ...VIEW, world: true, cam: [900, 250, -4600], look: [4000, -300, -6500] },
+  wodawysoko: { ...VIEW, world: true, cam: [3000, 1500, 5000], look: [6500, 0, 8500] },
+  wodapion: { ...VIEW, world: true, cam: [900, 500, -4700], look: [920, 0, -4720] },
+  wodawyspa: { ...VIEW, world: true, cam: [-2600, 1700, -5600], look: [300, 0, -2400] },
+  wodakilka: { ...VIEW, world: true, cam: [900, 120, -4600], look: [2600, -300, -6300] },
+  wodapion2: { ...VIEW, world: true, cam: [900, 1500, -6700], look: [920, 0, -6720] },
+  wodadaleko: { ...VIEW, world: true, cam: [900, 3000, -4600], look: [5200, 0, -8200] },
+  wodabrzeg: { ...VIEW, world: true, cam: [860, 22, -3760], look: [420, -6, -3520] },
   // w środku ławicy: chmury na całym ekranie, najgorszy przypadek dla karty
   wchmurze: { ...VIEW, world: true, cam: [-5700, 704, -9500], look: [-4700, 740, -8800] },
   chmury: { ...VIEW, world: true, cam: [-5000, 900, 3000], look: [-9000, 900, 4500] },
@@ -359,6 +430,41 @@ const SHOTS = {
   latarnia: { ...VIEW, world: true, cam: [-2560, 28, 1935], look: [-2478, 13, 1890] },
   latarniadaleko: { ...VIEW, world: true, cam: [-3300, 120, 2700], look: [-2470, 10, 1885] },
   skaly: { ...VIEW, world: true, cam: [-2960, 22, -150], look: [-2800, 0, -240] },
+  // --- G7: strzelanie. Samolot leci 115 m/s i strzela serią; `burst` = [sekundy ognia, liczba samolotów]
+  ogien: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [-3, 0, 60], effects: 'ogien', burst: [0.8, 1] },
+  ogienbok: { ...VIEW, cam: [6.5, 1.6, 7.5], look: [0.5, 0, 2.2], effects: 'ogien', burst: [0.8, 1] },
+  ogienlufy: { ...VIEW, cam: [4.6, 1.1, 5.4], look: [2.2, -0.2, 2.9], effects: 'ogien', burst: [0.8, 1] },
+  // tak widzi to ofiara: strzelec 180 m z tyłu, lekko z boku
+  ogienofiara: { ...VIEW, cam: [14, 6, 180], look: [0, 0, 0], fov: 25, effects: 'ogien', burst: [0.8, 1] },
+  ogienz600: { ...VIEW, cam: [420, 60, 430], look: [0, 0, 90], fov: 25, effects: 'ogien', burst: [0.8, 1] },
+  trafienie: { ...VIEW, cam: [-9, 7, -46], look: [0, 0, 0], fov: 30, effects: 'trafienie', atS: 0.05 },
+  trafieniedym: { ...VIEW, cam: [-9, 7, -46], look: [0, 0, 0], fov: 30, effects: 'trafienie', atS: 0.25 },
+  trafienie250: { ...VIEW, cam: [-40, 30, -245], look: [0, 0, 0], effects: 'trafienie', atS: 0.05 },
+  // nurkowanie 25°: pociski trafiają w jedno miejsce ok. 320 m przed samolotem, kamera stoi obok niego
+  pudlowoda: { ...VIEW, plane: [900, 150, -4600], pitchDeg: 25, cam: [42, -138, 285], look: [0, -146, 321], effects: 'ogien', burst: [1.3, 1] },
+  pudloziemia: { ...VIEW, plane: [40, 160, -3700], noseYawDeg: 0, pitchDeg: 25, cam: [42, -135, 285], look: [0, -146, 321], effects: 'ogien', burst: [1.3, 1] },
+  // osiem samolotów strzela naraz przed kamerą; `ogien0` = to samo bez ognia, do porównania czasu klatki
+  ogien0: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [0, 0, 60] },
+  ogien8: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [0, 0, 60], effects: 'ogien', burst: [2.5, 8] },
+  // --- lotnisko N3: `gear` = wysunięcie podwozia, `airfield` = [wzdłuż pasa, w poprzek], samolot stoi na kołach
+  // (`pitch` nosa, bez niego postój), `agl` = nad gruntem; `effects: 'toczenie'` = prędkość i siła przyziemienia
+  podwozie1: { ...VIEW, cam: [4.5, -2.6, 9], look: [0, -0.6, 1], gear: 0.35 },
+  podwozie2: { ...VIEW, cam: [4.5, -2.6, 9], look: [0, -0.6, 1], gear: 0.7 },
+  podwozie3: { ...VIEW, cam: [4.5, -2.6, 9], look: [0, -0.6, 1], gear: 1 },
+  podwozietyl: { ...VIEW, cam: [-5, -1.8, -10], look: [0, -0.6, -1], gear: 1 },
+  podwozielod0: { ...VIEW, cam: [60, -20, 130], look: [0, -0.4, 0.6], fov: 3.2, gear: 1 },
+  podwozielod1: { ...VIEW, cam: [70, -25, 150], look: [0, -0.4, 0.6], fov: 2.8, gear: 1 },
+  postoj: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], gear: 1, cam: [7, 1.8, 9], look: [0, 0, 0] },
+  postojbok: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], gear: 1, cam: [12, 1, 0], look: [0, 0, 0] },
+  postojkolo: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], gear: 1, cam: [3.4, 0.1, 5.4], look: [0.8, -0.9, 2] },
+  postojkamera: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], gear: 1, cam: [0, 4.5, -16], look: [0, 0, 60] },
+  rozbieg: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], pitch: 2, gear: 1, cam: [0, 4.5, -16], look: [0, 0, 60], effects: 'toczenie', roll: [38, 0] },
+  rozbiegbok: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], pitch: 2, gear: 1, cam: [13, 2, -9], look: [0, 0, -5], effects: 'toczenie', roll: [38, 0] },
+  przyziemienie: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], pitch: 8, gear: 1, cam: [13, 2, -9], look: [0, 0, -3], effects: 'toczenie', roll: [38, 0.35] },
+  podejscie: { ...VIEW, noseYawDeg: 86, airfield: [-300, 0], agl: 18, pitch: 5, gear: 1, cam: [5, 6, -20], look: [0, -4, 20] },
+  // wszystkie samoloty meczu przed kamerą (puścić z `--bots 7`); z `--ms` także czas bez podwozia i bez cienia na gruncie
+  osiemlot: { ...VIEW, cam: [0, 3, -18], look: [0, 0, 60], gear: 1, formation: [22, 7] },
+  osiempas: { ...VIEW, noseYawDeg: 86, airfield: [-200, 0], gear: 1, cam: [0, 4.5, -18], look: [0, 0, 60], formation: [13, 0] },
   horyzont: {
     plane: [900, 420, -4600],
     noseYawDeg: 0,
@@ -376,6 +482,15 @@ async function applyShot(page, shot) {
     if (s.ground) ground = s.ground;
     const plane = s.wreck ? new V(ground[0], gfx.groundHeightM(...ground), ground[1]) : new V(...s.plane);
     const model = gfx.localModel();
+    const landing = gfx.landing();
+    if (s.airfield) {
+      const { airfieldToWorld, planeConfigOf, wheelContactHeightM } = await import('/@id/@air-combat/shared');
+      const { x, z } = airfieldToWorld(...s.airfield);
+      const { gear } = planeConfigOf(s.type);
+      const nose = s.pitch ?? gear.standPitchDeg;
+      plane.set(x, gfx.groundHeightM(x, z) + (s.agl ?? wheelContactHeightM(planeConfigOf(s.type), (nose * Math.PI) / 180)), z);
+      s.pitchDeg = -nose;
+    }
     if (s.wreck) model.showWreck();
     else model.hideWreck();
     const yaw = (s.noseYawDeg * Math.PI) / 180;
@@ -414,8 +529,20 @@ async function applyShot(page, shot) {
         mesh.position.copy(plane);
         mesh.visible = !gun; // stoi w tym samym punkcie co działo
         mesh.quaternion.setFromAxisAngle(new V(0, 1, 0), yaw);
+        mesh.rotateX(((s.pitchDeg ?? 0) * Math.PI) / 180);
         mesh.rotateZ(((s.bankDeg ?? 0) * Math.PI) / 180);
         model.setDamage(s.levels ?? null);
+        model.setGear(s.gear ?? 0);
+        if (s.formation) {
+          const [gap, rise] = s.formation;
+          gfx.models().filter((m) => m !== model).forEach((m, i) => {
+            const [col, row] = [((i + 1) % 3) - 1, Math.floor((i + 1) / 3)];
+            m.object.position.copy(rot([col * gap * 0.8, row * rise - (rise ? 4 : 0), row * gap]));
+            m.object.quaternion.copy(mesh.quaternion);
+            m.object.visible = true;
+            m.setGear(s.gear);
+          });
+        }
         if (s.wreck) {
           const pose = gfx.wreckPose(plane, mesh.quaternion.clone());
           mesh.position.copy(pose.position);
@@ -431,7 +558,7 @@ async function applyShot(page, shot) {
       gfx.camera.updateMatrixWorld();
     });
     const still = (n) => Array.from({ length: Math.round(n * 60) }, () => () => {});
-    const { explosions, sprites, vapor } = gfx.effects();
+    const { explosions, sprites, vapor, gunfire } = gfx.effects();
     const zero = new V();
     const scenes = {
       wybuch: () => [() => explosions.spawn(plane, 1), ...still(s.atS)],
@@ -451,6 +578,62 @@ async function applyShot(page, shot) {
           from[0].update(sprites, WRECK_TIER, rot([0, 0, back - 3]), 1 / 60);
           from[1].update(sprites, FIRE_TIER, rot([0, 0.1, back + 2.1]), 1 / 60);
           from[2].update(sprites, zoneSmokeTier(2), rot([4.6, -0.1, back - 0.2]), 1 / 60);
+        });
+      },
+      ogien: () => {
+        const [seconds, planes] = s.burst;
+        const frames = Math.round(seconds * 60);
+        const turn = gfx.localMesh().quaternion.clone();
+        const velocity = new V(0, 0, 115).applyQuaternion(turn);
+        const interval = { spitfire: [60 / 1150, 9], bf109: [60 / 1200, 60 / 520], zero: [60 / 700, 60 / 520] }[s.type];
+        const shooters = Array.from({ length: planes }, (_, k) => {
+          const object = new gfx.scene.constructor(); // sam punkt i obrót; `Object3D` nie jest dostępny z tego miejsca
+          object.quaternion.copy(turn);
+          return { object, velocity, at: k ? rot([(k % 4) * 30 - 45, (k >> 2) * 16 - 6, 50 + k * 12]) : plane, wait: [0, 0] };
+        });
+        // klatkę przed końcem strzelają wszystkie lufy, żeby kadr trafił w błysk
+        return Array.from({ length: frames }, (_, i) => () => {
+          shooters.forEach((from, id) => {
+            from.object.position.copy(from.at).addScaledVector(velocity, (i + 1 - frames) / 60);
+            const shots = from.wait.map((left, g) => {
+              from.wait[g] = left - 1 / 60;
+              if (i === frames - 2) from.wait[g] = 0;
+              if (from.wait[g] > 0 || i === frames - 1) return 0;
+              from.wait[g] += interval[g];
+              return g ? (s.type === 'spitfire' ? 0 : 2) : s.type === 'spitfire' ? 8 : 2;
+            });
+            if (shots[0] + shots[1]) gunfire.volley(id + 100, s.type, from, i * 31 + id, shots, gfx.camera.position);
+          });
+        });
+      },
+      // dwa trafienia karabinowe w kadłub i ogon, jedno 20 mm w skrzydło; strzelec z tyłu
+      trafienie: () => {
+        const victim = { object: gfx.localMesh(), velocity: zero };
+        const behind = rot([0, 5, -200]);
+        return [
+          () => {
+            gunfire.hit(99, victim, s.type, 5, false, behind);
+            gunfire.hit(99, victim, s.type, 1, false, behind);
+            gunfire.hit(99, victim, s.type, 3, true, behind);
+          },
+          ...still(s.atS),
+        ];
+      },
+      // ostatnie 1,5 s toczenia; przyziemienie `after` sekund przed końcem
+      toczenie: () => {
+        const [speed, after] = s.roll;
+        const velocity = rot([0, 0, speed]).sub(plane);
+        const wheels = model.wheels;
+        const n = 90;
+        const from = { wheels, object: gfx.localMesh().clone(false) };
+        from.object.quaternion.copy(gfx.localMesh().quaternion);
+        landing.rollMs = speed;
+        return Array.from({ length: n }, (_, i) => () => {
+          const left = (n - 1 - i) / 60;
+          from.object.position.copy(plane).addScaledVector(velocity, -left);
+          if (after && left > after) return;
+          landing.touchdown = after && left + 1 / 60 > after ? 0.8 : 0;
+          landing.emit(sprites, from, velocity, 1 / 60, 1);
         });
       },
       skrzydlo: async () => {
@@ -525,8 +708,8 @@ const counters = (page) =>
  * zalana kolejka słabej karty zawieszała resztę skryptu. Kolejne wartości: cała scena, bez efektów (dym, wybuchy,
  * odłamki, para), bez obiektów naziemnych, bez drzew, bez drzew i chmur.
  */
-const measureMs = (page) =>
-  page.evaluate(() => {
+const measureMs = (page, shot) =>
+  page.evaluate((s) => {
     const { gfx } = window.__acDebug;
     const gl = gfx.renderer.getContext();
     const px = new Uint8Array(4);
@@ -534,11 +717,11 @@ const measureMs = (page) =>
     gfx.scene.traverse((o) => {
       if (o.name.startsWith('forest_') && o.visible) trees.push(o);
     });
-    const median = () => {
+    const median = (step = () => gfx.renderer.render(gfx.scene, gfx.camera)) => {
       const t = [];
       for (let i = 0; i < 11; i++) {
         const t0 = performance.now();
-        for (let k = 0; k < 8; k++) gfx.renderer.render(gfx.scene, gfx.camera);
+        for (let k = 0; k < 8; k++) step();
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
         t.push((performance.now() - t0) / 8);
       }
@@ -546,6 +729,11 @@ const measureMs = (page) =>
     };
     median(); // rozgrzewka: karta wchodzi na pełne taktowanie
     const all = median();
+    const waves = median(gfx.recomputeWaves); // wszystkie skale fal naraz; gra liczy w klatce najwyżej dwie z trzech
+    const sea = gfx.scene.getObjectByName('ocean');
+    sea.visible = false;
+    const noSea = median();
+    sea.visible = true;
     const effects = [];
     gfx.scene.traverse((o) => {
       if (/^(effect_sprites|debris|wing_vapor)$/.test(o.name) && o.visible) effects.push(o);
@@ -566,8 +754,22 @@ const measureMs = (page) =>
     for (const o of clouds) o.visible = false;
     const noClouds = median();
     for (const o of [...trees, ...clouds]) o.visible = true;
-    return { ms: all, msBezEfektow: noEffects, msBezObiektow: noGround, msBezLasu: noForest, msBezLasuIChmur: noClouds };
-  });
+    const parts = {};
+    if (s.formation) {
+      const models = gfx.models();
+      const shadows = models.map((m) => m.object.getObjectByName('ground_shadow')).filter((o) => o?.visible);
+      const [a, b] = [median(), []];
+      for (const o of shadows) o.visible = false;
+      const noShadow = median();
+      for (const m of models) m.setGear(0);
+      b.push(median());
+      for (const m of models) m.setGear(1);
+      const gearAgain = median();
+      for (const o of shadows) o.visible = true;
+      Object.assign(parts, { samoloty: models.length, msCalosc: a, msBezCienia: noShadow, msBezPodwozia: b[0], msZPodwoziem: gearAgain });
+    }
+    return { ...parts, ms: all, msFale: waves, msBezMorza: noSea, msBezEfektow: noEffects, msBezObiektow: noGround, msBezLasu: noForest, msBezLasuIChmur: noClouds };
+  }, shot);
 
 /**
  * Migotanie brzegu: ląd na czerwono, woda na niebiesko (głębia i polygonOffset jak w grze), kamera leci
@@ -594,7 +796,7 @@ const measureShore = (page) =>
     const hidden = [];
     for (const o of scene.children) {
       const u = o.material?.uniforms;
-      if (u?.uGrass || u?.uNormalMap) {
+      if (u?.uGrass || o.name === 'ocean') {
         swapped.push([o, o.material]);
         o.material = flat(u.uGrass ? 0xff0000 : 0x0000ff, o.material);
       } else if (o.visible) {
@@ -774,6 +976,17 @@ async function measureTreeLod(page) {
   return result;
 }
 
+const gpuName = (page) =>
+  page.evaluate(() => {
+    const gl = window.__acDebug.gfx.renderer.getContext();
+    return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
+  });
+const bufferSize = (page) =>
+  page.evaluate(() => {
+    const c = window.__acDebug.gfx.renderer.domElement;
+    return `${c.width}x${c.height}`;
+  });
+
 const outDir = resolve(args.out);
 mkdirSync(outDir, { recursive: true });
 const profileDir = mkdtempSync(join(tmpdir(), 'gfx-shots-'));
@@ -782,29 +995,48 @@ let page;
 try {
   page = await openPage(profileDir);
   const report = { opcje: args, gpu: null, wyniki: {} };
-  for (const plane of args.planes.split(',')) {
+  const wanted = args.shots?.split(',') ?? [...Object.keys(MENU_SHOTS), ...Object.keys(SHOTS)];
+  const [menuNames, names] = [MENU_SHOTS, SHOTS].map((set) => wanted.filter((n) => n in set));
+  const menuRows = {};
+  if (menuNames.length) {
+    await openLobby(page);
+    await until('las', () => page.evaluate(forestPlanted), 60_000);
+    await sleep(1000); // tekstury terenu i wody
+    // najpierw ujęcia z ekranem: `hideUi` działa do końca strony
+    menuNames.sort((a, b) => Number(!!MENU_SHOTS[b].ui) - Number(!!MENU_SHOTS[a].ui));
+    let uiShown = true;
+    for (const name of menuNames) {
+      const shot = MENU_SHOTS[name];
+      if (uiShown && !shot.ui) {
+        await hideUi(page);
+        uiShown = false;
+      }
+      for (const plane of args.planes.split(',')) {
+        await applyMenuShot(page, plane, shot);
+        const row = ((menuRows[plane] ??= {})[name] = await counters(page));
+        if (args.ms) Object.assign(row, await measureMs(page, shot));
+        if (!args['no-images']) await screenshot(page, `${name}-${plane}.jpg`);
+        console.log(plane, name, JSON.stringify(row));
+      }
+    }
+    report.menu = menuRows;
+  }
+  for (const plane of names.length || args.linie || args.lod || args.brzeg ? args.planes.split(',') : []) {
     await startMatch(page, plane, Number(args.bots));
-    report.gpu ??= await page.evaluate(() => {
-      const gl = window.__acDebug.gfx.renderer.getContext();
-      return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
-    });
-    report.buforPx ??= await page.evaluate(() => {
-      const c = window.__acDebug.gfx.renderer.domElement;
-      return `${c.width}x${c.height}`;
-    });
     const rows = (report.wyniki[plane] = {});
     // ujęcia krajobrazu nie zależą od typu samolotu — wystarczą z pierwszego
     const first = Object.keys(report.wyniki).length === 1;
-    const names = args.shots?.split(',') ?? Object.keys(SHOTS);
     for (const name of names) {
       const shot = SHOTS[name];
       if (!first && (shot.world || shot.forest)) continue;
-      await applyShot(page, shot);
+      await applyShot(page, { ...shot, type: plane });
       const row = (rows[name] = await counters(page));
-      if (args.ms) Object.assign(row, await measureMs(page));
+      if (args.ms) Object.assign(row, await measureMs(page, shot));
       if (shot.horizon) row.horyzont = await measureHorizon(page);
       if (!args['no-images']) {
-        await screenshot(page, shot.world || shot.forest ? `${name}.jpg` : `${name}-${plane}.jpg`);
+        const file = shot.world || shot.forest ? name : `${name}-${plane}`;
+        await screenshot(page, `${file}.jpg`);
+        for (let i = 2; i <= Number(args.klatki); i++) await screenshot(page, `${file}-${i}.jpg`);
       }
       if (shot.aa) await page.evaluate((i) => window.__acDebug.gfx.emplacements[i].setDestroyed(false), shot.aa[0]);
       console.log(plane, name, JSON.stringify(row));
@@ -822,6 +1054,8 @@ try {
     report.migotaniePikseliNaKlatke = await measureShore(page);
     console.log('migotanie brzegu [px/klatkę]:', JSON.stringify(report.migotaniePikseliNaKlatke));
   }
+  report.gpu ??= await gpuName(page);
+  report.buforPx ??= await bufferSize(page);
   report.bledyKonsoli = page.errors;
   writeFileSync(
     join(outDir, `raport-${args.planes.replaceAll(',', '-')}.json`),

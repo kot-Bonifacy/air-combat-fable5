@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AILERON_CONCRETE_FRAC, AILERON_STIFF_FRAC, aileronWarning } from './hud';
+import { AILERON_CONCRETE_FRAC, AILERON_STIFF_FRAC, aileronWarning, engineCutting } from './hud';
 
 // Ostrzeżenie o sztywnieniu lotek (2026-07-09): autorytet = maxRoll(IAS)/szczyt krzywej.
 // Progi mają odzwierciedlać charakter A6M2 (lekki <320 km/h, sztywny ~400, beton >445).
@@ -23,5 +23,14 @@ describe('aileronWarning', () => {
     expect(aileronWarning(74 / 85)).toBe('');
     expect(aileronWarning(24 / 85)).toContain('sztywne');
     expect(aileronWarning(12 / 85)).toContain('ZABETONOWANE');
+  });
+});
+
+describe('engineCutting (v3 L6)', () => {
+  it('ostrzega dopiero przy odczuwalnym spadku mocy', () => {
+    expect(engineCutting(1)).toBe(false);
+    expect(engineCutting(0.95)).toBe(false);
+    expect(engineCutting(0.5)).toBe(true);
+    expect(engineCutting(0)).toBe(true);
   });
 });

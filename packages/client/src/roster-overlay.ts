@@ -1,89 +1,115 @@
-// Lista uczestników walki na ekranie (lewy górny róg): nazwa, zestrzelenia, asysty.
-// Stały panel odświeżany co klatkę, niezależny od renderera (czysty DOM/CSS, jak HUD
-// i pozostałe nakładki). Status wyłącznie kolorem — bez tekstu: kolor frakcji = wciąż
-// w walce (żywy / spadający wrak / oczekiwanie na respawn), wyszarzenie = wyeliminowany
-// z meczu (wyczerpane życia, brak powrotu).
+import type { MatchMode } from '@air-combat/shared';
+import { t } from './i18n';
+import { pilotNameOf } from './labels';
+import { el, text } from './menu/menu-parts';
 
-// Szerokości kolumn [znaki] — wyrównanie w monospace (white-space: pre). Kolumna nazwy ma
-// szerokość auto-dopasowaną do najdłuższego nicku w składzie (między MIN a MAX), a nicki dłuższe
-// niż MAX są przycinane wielokropkiem — bez tego długie nazwiska botów (np. „[BOT] Horbaczewski")
-// rozjeżdżały liczby zestrzeleń/asyst („niewidoczna tabela" przestawała się zgadzać).
-const NAME_MIN = 11;
-const NAME_MAX = 20;
-const KILLS_PAD = 3;
-const ASSIST_PAD = 5;
-
-/** Dopasowuje nick do stałej szerokości kolumny: przycina wielokropkiem albo dopełnia spacjami. */
-function fitName(name: string, width: number): string {
-  if (name.length > width) return `${name.slice(0, width - 1)}…`;
-  return name.padEnd(width);
-}
+// Lista pilotów w locie (lewy górny róg): kto walczy, czym leci, ile ma zestrzeleń i asyst.
+// Kolor znacznika jest ten sam, co znacznika samolotu na niebie. Style: hud.css.
 
 export interface RosterRow {
-  /** Nazwa pilota (np. „Ty”, „Bot 2”, „Wróg 1”). */
+  id: number;
   name: string;
-  /** Zestrzelenia wrogów w bieżącym meczu. */
+  isBot: boolean;
+  /** Frakcja z tabeli wyników; w walce każdy z każdym u każdego inna. */
+  faction: number;
+  plane: string;
   kills: number;
-  /** Asysty (trafienie wroga, który zginął później) w bieżącym meczu. */
   assists: number;
-  /** Kolor wg frakcji (#rrggbb) — spójny z markerami i tabelą wyników. */
+  /** Kolor znacznika (#rrggbb). */
   colorCss: string;
-  /** Wiersz gracza — wyróżnienie (pogrubienie). */
   isPlayer: boolean;
-  /** true = wyeliminowany z meczu (brak żyć) → wyszarzenie. */
+  /** Samolot, z którego gracz teraz patrzy: własny albo obserwowany. */
+  isViewed: boolean;
+  /** Pilot stracił samolot i już nie wróci. */
   isLost: boolean;
 }
 
+export interface RosterGroup {
+  title: string;
+  /** Ilu pilotów grupy jeszcze walczy. */
+  inFight: number;
+  rows: readonly RosterRow[];
+}
+
+/** Drużyny (własna pierwsza) albo jedna grupa; w grupie zostaje kolejność z serwera, jak w tabeli pod Tab. */
+export function rosterGroups(rows: readonly RosterRow[], mode: MatchMode, localFaction: number): RosterGroup[] {
+  const group = (title: string, of: readonly RosterRow[]): RosterGroup => ({
+    title,
+    inFight: of.filter((r) => !r.isLost).length,
+    rows: of,
+  });
+  const groups =
+    mode === 'team'
+      ? [
+          group(t('team.own'), rows.filter((r) => r.faction === localFaction)),
+          group(t('team.enemies'), rows.filter((r) => r.faction !== localFaction)),
+        ]
+      : [group(t('roster.pilots'), rows)];
+  return groups.filter((g) => g.rows.length > 0);
+}
+
+/** Każdemu pilotowi najniższy wolny numer koloru; kto już ma numer, zachowuje go, gdy inni dochodzą i odchodzą. */
+export function assignColorSlots(slots: Map<number, number>, ids: readonly number[]): void {
+  for (const id of slots.keys()) if (!ids.includes(id)) slots.delete(id);
+  const used = new Set(slots.values());
+  for (const id of ids) {
+    if (slots.has(id)) continue;
+    let slot = 0;
+    while (used.has(slot)) slot++;
+    used.add(slot);
+    slots.set(id, slot);
+  }
+}
+
+function headRow(group: RosterGroup, first: boolean): HTMLElement {
+  const row = el('div', 'roster-row roster-head');
+  const title = el('span', 'roster-title');
+  title.append(text('b', '', group.title), ` ${String(group.inFight)}/${String(group.rows.length)}`);
+  row.append(title);
+  // nazwy kolumn raz, nad całą listą
+  if (first) row.append(text('span', 'roster-num', t('sb.col.kills')), text('span', 'roster-num', t('sb.col.assists')));
+  return row;
+}
+
+function pilotRow(row: RosterRow): HTMLElement {
+  const root = el('div', 'roster-row');
+  root.classList.toggle('is-own', row.isPlayer);
+  root.classList.toggle('is-viewed', row.isViewed);
+  root.classList.toggle('is-lost', row.isLost);
+  const mark = el('i', 'roster-mark');
+  mark.style.background = row.colorCss;
+  const pilot = el('span', 'roster-pilot');
+  pilot.append(text('span', 'roster-nick', pilotNameOf(row.name, row.isBot)));
+  if (row.isBot) pilot.append(text('span', 'roster-bot', t('roster.bot')));
+  root.append(
+    mark,
+    pilot,
+    text('span', 'roster-plane', row.plane),
+    text('span', 'roster-num', String(row.kills)),
+    text('span', 'roster-num', String(row.assists)),
+  );
+  return root;
+}
+
 export class RosterOverlay {
-  private readonly root: HTMLElement;
-  /** Wiersze DOM trzymane między klatkami — alokacja tylko przy zmianie składu. */
-  private readonly rowEls: HTMLElement[] = [];
+  private readonly root = el('div', 'roster');
+  /** Treść ostatnio narysowanej listy: `update` idzie co klatkę, a DOM zmienia się kilka razy na minutę. */
+  private drawn = '';
 
   constructor() {
-    this.root = document.createElement('div');
-    this.root.style.cssText =
-      'position:fixed;top:14px;left:14px;display:none;flex-direction:column;gap:2px;' +
-      'font:400 16px/1.4 monospace;color:#eaf3ff;white-space:pre;pointer-events:none;' +
-      'text-shadow:0 1px 2px rgba(0,0,0,0.9),0 0 6px rgba(0,0,0,0.75);';
-    document.body.appendChild(this.root);
+    document.body.append(this.root);
   }
 
-  /** Odświeża listę bieżącymi danymi (wołać co klatkę — dane są żywe). */
-  update(rows: readonly RosterRow[]): void {
-    // dopasuj liczbę wierszy DOM do danych (dodaj/usuń tylko przy zmianie składu)
-    while (this.rowEls.length < rows.length) {
-      const el = document.createElement('div');
-      this.root.appendChild(el);
-      this.rowEls.push(el);
-    }
-    while (this.rowEls.length > rows.length) {
-      const el = this.rowEls.pop();
-      if (el) this.root.removeChild(el);
-    }
-
-    // szerokość kolumny nazwy = najdłuższy nick w składzie (w granicach MIN..MAX) — liczby pod
-    // spodem zaczynają się w tej samej kolumnie dla wszystkich wierszy (wyrównanie monospace)
-    let nameWidth = NAME_MIN;
-    for (const r of rows) nameWidth = Math.max(nameWidth, r.name.length);
-    nameWidth = Math.min(NAME_MAX, nameWidth);
-
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i];
-      const el = this.rowEls[i];
-      if (!row || !el) continue;
-      el.textContent =
-        fitName(row.name, nameWidth) +
-        String(row.kills).padStart(KILLS_PAD) +
-        String(row.assists).padStart(ASSIST_PAD);
-      el.style.color = row.isLost ? '#7d8794' : row.colorCss;
-      el.style.opacity = row.isLost ? '0.55' : '1';
-      el.style.fontWeight = row.isPlayer ? '600' : '400';
-    }
-
-    this.root.style.display = rows.length > 0 ? 'flex' : 'none';
+  update(rows: readonly RosterRow[], mode: MatchMode, localFaction: number): void {
+    this.root.classList.toggle('show', rows.length > 0);
+    const groups = rosterGroups(rows, mode, localFaction);
+    const content = JSON.stringify(groups);
+    if (content === this.drawn) return;
+    this.drawn = content;
+    this.root.replaceChildren(...groups.flatMap((g, i) => [headRow(g, i === 0), ...g.rows.map(pilotRow)]));
   }
 
   hide(): void {
-    this.root.style.display = 'none';
+    this.root.classList.remove('show');
   }
 }

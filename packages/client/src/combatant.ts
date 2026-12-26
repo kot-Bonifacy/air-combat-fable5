@@ -78,10 +78,10 @@ export class Combatant {
     readonly id: number,
     readonly isPlayer: boolean,
     plane: PlaneConfig,
-    /** Seed (stallMachine + rozrzut) — rozróżnia strumienie losowe slotów. */
+    /** Seed rozrzutu — rozróżnia strumienie losowe slotów. */
     seed: number,
   ) {
-    this.sim = createSimPlane(seed);
+    this.sim = createSimPlane();
     this.health = createHealth(plane.hpPool);
     this.fire = createFireControl(plane.armament);
     this.demands = createPilotDemands();

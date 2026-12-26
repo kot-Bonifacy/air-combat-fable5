@@ -46,7 +46,7 @@ describe('opór', () => {
     state.velocity.set(0, 0, 100);
     const cl = 0.8;
     const base = dragForce(state, PLANE, Q_PA, cl).force.length();
-    const withCtrl = dragForce(state, PLANE, Q_PA, cl, cl, 0.01).force.length();
+    const withCtrl = dragForce(state, PLANE, Q_PA, cl, 0.01).force.length();
     expect(withCtrl - base).toBeCloseTo(Q_PA * PLANE.wingAreaM2 * 0.01, 6);
   });
 });

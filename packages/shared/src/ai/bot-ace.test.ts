@@ -5,13 +5,12 @@ import { createPilotDemands } from '../instructor/instructor';
 import { createPlaneState, type PlaneState } from '../physics/state';
 import { createSimPlane, pilotStep } from '../physics/pilot-step';
 import { validatePlaneState } from '../physics/nan-guard';
-import { A6M2_ZERO, SPITFIRE_MK2 } from '../planes/loader';
-import { Bot, type BotSituation, type BotWingOrders } from './bot';
+import { A6M2_ZERO, BF109_E, SPITFIRE_MK2 } from '../planes/loader';
+import { Bot, type BotOutput, type BotSituation, type BotWingOrders } from './bot';
 import { BOT_CONFIG, type DifficultyLevel } from './difficulty';
 
-// Poziom „as" (2026-07-12): świadomość sytuacyjna i antykolizja TYLKO na b.trudnym
-// (decyzja usera) — każdy test zestawia asa z poziomem „trudny" jako kontrolą, że
-// stare poziomy pozostają nietknięte (knoby 0 = zachowanie sprzed zmiany).
+// Umiejętności asa (2026-07-12). Od 2026-12-26 ma je też „trudny" (dawny as), więc kontrolą jest „normalny":
+// poziom z knobami 0 lata jak dawniej.
 
 const ENV = { surfaceHeightM: 0 };
 
@@ -34,7 +33,7 @@ function makeBot(level: DifficultyLevel, seed = 0xace): Bot {
 const FWD = new Vector3(0, 0, 1);
 const BACK = new Vector3(0, 0, -1);
 
-describe('as — check-six (wróg wchodzi na ogon, gdy gonię kogoś innego)', () => {
+describe('as — wróg z tyłu, który nie jest celem (wróg wchodzi na ogon, gdy gonię kogoś innego)', () => {
   /** Cel 500 m z przodu (ucieka), a INNY wróg 750 m za ogonem celuje we mnie. */
   function stateWithRearThreat(level: DifficultyLevel): string {
     const self = flyingState(0, 3000, 0, FWD, 130);
@@ -47,12 +46,12 @@ describe('as — check-six (wróg wchodzi na ogon, gdy gonię kogoś innego)', (
     return bot.update(self, SPITFIRE_MK2, target, ENV, FIXED_DT_S, demands, false, situation).state;
   }
 
-  it('as zrywa (evade) — trudny ślepy na wroga z tyłu, bo patrzy tylko na CEL (engage)', () => {
-    // wróg z tyłu (750 m < checkSixRangeM 800) NIE jest bieżącym celem (cel = bliższy,
-    // 500 m z przodu), więc stara percepcja w ogóle go nie ocenia — niezależnie od dystansu;
+  it('as zrywa (evade) — normalny ślepy na wroga z tyłu, bo patrzy tylko na CEL (engage)', () => {
+    // wróg z tyłu (750 m < awarenessRangeM 800) NIE jest bieżącym celem (cel = bliższy,
+    // 500 m z przodu), więc percepcja „trudnego” w ogóle go nie ocenia — niezależnie od dystansu;
     // dopiero skan asa przegląda pełną listę wrogów
     expect(stateWithRearThreat('as')).toBe('evade');
-    expect(stateWithRearThreat('trudny')).toBe('engage');
+    expect(stateWithRearThreat('normalny')).toBe('engage');
   });
 
   it('bez situation (zgodność wstecz) as zachowuje się jak dotąd — engage', () => {
@@ -69,7 +68,7 @@ describe('as — unik czołówki', () => {
   /** Czołówka idealnie kolinearna: obaj lecą na siebie 140 m/s. Cel skryptowany (prosto).
    *  Zwraca [minimalny dystans minięcia, czy padł strzał w fazie zbliżania]. */
   function headOnPass(level: DifficultyLevel): readonly [number, boolean] {
-    const sim = createSimPlane(0xace);
+    const sim = createSimPlane();
     const self = sim.state;
     Object.assign(self, {}); // stan modyfikowany przez referencję niżej
     self.position.set(0, 3000, 0);
@@ -78,14 +77,15 @@ describe('as — unik czołówki', () => {
     self.iasMs = 140;
     self.throttle = 1;
     self.life = 'alive';
-    const target = flyingState(0, 3000, 700, BACK, 140);
+    // spoza strefy uniku (headOnAvoidRangeM), żeby test obejmował całe spotkanie
+    const target = flyingState(0, 3000, 1100, BACK, 140);
     const bot = makeBot(level);
     bot.reset(self);
     const demands = createPilotDemands();
     const situation: BotSituation = { enemies: [target], traffic: [target] };
     let minDist = Infinity;
     let firedWhileClosing = false;
-    const ticks = Math.round(3.5 / FIXED_DT_S);
+    const ticks = Math.round(5 / FIXED_DT_S);
     for (let t = 0; t < ticks; t++) {
       const out = bot.update(self, SPITFIRE_MK2, target, ENV, FIXED_DT_S, demands, false, situation);
       self.throttle = out.throttle;
@@ -101,9 +101,9 @@ describe('as — unik czołówki', () => {
     return [minDist, firedWhileClosing];
   }
 
-  it('as schodzi z osi czołówki (szerokie minięcie, bez strzału) — trudny prze na zderzenie', () => {
+  it('as schodzi z osi czołówki (szerokie minięcie, bez strzału) — normalny prze na zderzenie', () => {
     const [asMin, asFired] = headOnPass('as');
-    const [hardMin] = headOnPass('trudny');
+    const [hardMin] = headOnPass('normalny');
     expect(asMin).toBeGreaterThan(40); // zamierzone minięcie bokiem
     expect(asFired).toBe(false); // as nie wymienia ognia w czołówce
     expect(hardMin).toBeLessThan(20); // kontrola: stary poziom gra w cykora do końca
@@ -115,7 +115,7 @@ describe('as — separacja antykolizyjna (sklejanie się skrzydłami)', () => {
   /** Sąsiad 40 m z boku na kursie ZBIEŻNYM (dryf 12 m/s w moją stronę), obaj bez celu.
    *  Zwraca minimalny dystans w 4 s — bez uniku sąsiad przechodzi przez moją pozycję. */
   function convergingPass(level: DifficultyLevel): number {
-    const sim = createSimPlane(0xace);
+    const sim = createSimPlane();
     const self = sim.state;
     self.position.set(0, 3000, 0);
     self.velocity.set(0, 0, 150);
@@ -145,9 +145,9 @@ describe('as — separacja antykolizyjna (sklejanie się skrzydłami)', () => {
     return minDist;
   }
 
-  it('as utrzymuje separację — trudny pozwala się „skleić"', () => {
+  it('as utrzymuje separację — normalny pozwala się „skleić"', () => {
     expect(convergingPass('as')).toBeGreaterThan(25);
-    expect(convergingPass('trudny')).toBeLessThan(15);
+    expect(convergingPass('normalny')).toBeLessThan(15);
   });
 });
 
@@ -167,17 +167,19 @@ describe('as — WEP bez limitu (user 2026-07-12: boty-asy nie przegrzewają sil
   it('as: WEP w walce NIEZALEŻNIE od ciepła silnika; stare poziomy nigdy', () => {
     expect(wepAt('as', 0.5)).toBe(true);
     expect(wepAt('as', 1.1)).toBe(true); // ponad czerwoną linią — as i tak jedzie na WEP
-    expect(wepAt('trudny', 0.2)).toBe(false); // stare poziomy nie znają WEP
+    expect(wepAt('normalny', 0.2)).toBe(false); // stare poziomy nie znają WEP
     expect(wepAt('latwy', 0.2)).toBe(false);
   });
 
-  it('as w patrolu (gaz przelotowy < 1) nie zgłasza WEP', () => {
-    const self = flyingState(0, 3000, 0, FWD, 130);
-    self.engineHeatFrac = 0.3;
-    const bot = makeBot('as');
-    bot.reset(self);
-    const demands = createPilotDemands();
-    expect(bot.update(self, SPITFIRE_MK2, null, ENV, FIXED_DT_S, demands).wep).toBe(false);
+  it('as także do strefy leci na pełnym gazie i WEP (A4), normalny na gazie przelotowym', () => {
+    const patrol = (level: DifficultyLevel): BotOutput => {
+      const self = flyingState(0, 3000, 0, FWD, 130);
+      const bot = makeBot(level);
+      bot.reset(self);
+      return bot.update(self, SPITFIRE_MK2, null, ENV, FIXED_DT_S, createPilotDemands());
+    };
+    expect(patrol('as')).toMatchObject({ state: 'patrol', throttle: 1, wep: true });
+    expect(patrol('normalny')).toMatchObject({ state: 'patrol', throttle: BOT_CONFIG.tuning.cruiseThrottle, wep: false });
   });
 });
 
@@ -198,7 +200,7 @@ describe('as — prędkość bojowa per samolot (autorytet lotek z rollRateCurve
   it('as w Zero schodzi z gazu w ciasnym manewrze (odzysk lotek), pościg prosty = pełny gaz', () => {
     expect(zeroThrottle('as', true)).toBeLessThan(0.7);
     expect(zeroThrottle('as', false)).toBe(1);
-    expect(zeroThrottle('trudny', true)).toBe(1); // stary poziom: zawsze pełny gaz
+    expect(zeroThrottle('normalny', true)).toBe(BOT_CONFIG.levels.normalny.throttle); // bez redukcji
   });
 
   it('as w Spitfire przy tej samej IAS NIE redukuje gazu (jego lotki jeszcze pracują)', () => {
@@ -246,8 +248,8 @@ describe('as — kontrola przestrzelenia (nie wyprzedza wolnego celu, gdy jest z
     expect(r.wep).toBe(true);
   });
 
-  it('trudny (brak knoba) nie zna guardu — pełny gaz nawet dogania­jąc wolny cel', () => {
-    expect(overshoot('trudny', false).throttle).toBe(1);
+  it('normalny (brak knoba) nie zna guardu — pełny gaz nawet dogania­jąc wolny cel', () => {
+    expect(overshoot('normalny', false).throttle).toBe(BOT_CONFIG.levels.normalny.throttle);
   });
 });
 
@@ -273,8 +275,8 @@ describe('as — separacja w walce: ciaśniejsza bańka (strzela mimo luźnego t
     expect(fireWithNeighbor('as', 8)).toBe(false);
   });
 
-  it('trudny bez separacji — strzela nawet z sąsiadem 8 m obok (kontrola)', () => {
-    expect(fireWithNeighbor('trudny', 8)).toBe(true);
+  it('normalny bez separacji — strzela nawet z sąsiadem 8 m obok (kontrola)', () => {
+    expect(fireWithNeighbor('normalny', 8)).toBe(true);
   });
 });
 
@@ -303,8 +305,8 @@ describe('as — krótkie serie na dalekim dystansie (oszczędza amunicję > 400
     expect(fireRatio('as', 300)).toBe(1); // blisko = pewny strzał → ogień ciągły
   });
 
-  it('trudny (brak knoba serii) strzela ciągle także z 500 m', () => {
-    expect(fireRatio('trudny', 500)).toBe(1);
+  it('normalny (brak knoba serii) strzela ciągle także powyżej 400 m', () => {
+    expect(fireRatio('normalny', 440)).toBe(1);
   });
 });
 
@@ -346,7 +348,57 @@ describe('as — koordynacja skrzydłowego (lider atakuje, skrzydłowy ubezpiecz
   });
 });
 
-describe('as — priorytet strefy (wróg dalej niż 1000 m → patrol = lot do strefy)', () => {
+describe('as — lot do strefy z prędkością (A4)', () => {
+  /** IAS [km/h] po 30 s wspinania się do punktu 4 km dalej i 1200 m wyżej, start 420 km/h. */
+  function arrivalKmh(level: DifficultyLevel): number {
+    const sim = createSimPlane();
+    Object.assign(sim.state, { iasMs: 117, throttle: 1, life: 'alive' });
+    sim.state.position.set(0, 800, 0);
+    sim.state.velocity.set(0, 0, 117);
+    const bot = new Bot(BOT_CONFIG.tuning, BOT_CONFIG.levels[level], 1, [new Vector3(0, 2000, 4000)]);
+    bot.reset(sim.state);
+    const demands = createPilotDemands();
+    for (let t = 0; t < 30 / FIXED_DT_S; t++) {
+      const out = bot.update(sim.state, BF109_E, null, ENV, FIXED_DT_S, demands);
+      sim.state.throttle = out.throttle;
+      pilotStep(sim, BF109_E, demands, FIXED_DT_S);
+    }
+    return sim.state.iasMs * 3.6;
+  }
+
+  it('Bf 109 dolatuje z prędkością bojową, a normalny wytraca ją na wznoszeniu', () => {
+    expect(arrivalKmh('as')).toBeGreaterThan(360);
+    expect(arrivalKmh('normalny')).toBeLessThan(330);
+  });
+});
+
+describe('as — osłona sojuszników (A4)', () => {
+  /** As z własnym celem; 500 m obok sojusznik z wrogiem na ogonie. Zwraca, czy as strzela do tego napastnika (ma go
+   *  na wprost, a własny cel z boku). */
+  function helps(ownTargetAhead: boolean, withAllies: boolean): boolean {
+    const self = flyingState(0, 3000, 0, FWD, 130);
+    const ally = flyingState(0, 3000, 600, FWD, 130);
+    const attacker = flyingState(0, 3000, 300, FWD, 130);
+    const own = ownTargetAhead ? flyingState(60, 3000, 450, FWD, 130) : flyingState(600, 3000, 0, FWD, 130);
+    const bot = makeBot('as');
+    bot.reset(self);
+    const situation: BotSituation = {
+      enemies: [own, attacker], traffic: [own, attacker, ally], allies: withAllies ? [ally] : [],
+    };
+    return bot.update(self, SPITFIRE_MK2, own, ENV, FIXED_DT_S, createPilotDemands(), false, situation).fire;
+  }
+
+  it('bez pozycji do strzału bierze na cel wroga na ogonie sojusznika', () => {
+    expect(helps(false, true)).toBe(true);
+    expect(helps(false, false)).toBe(false); // FFA: nie ma kogo osłaniać
+  });
+
+  it('nie porzuca własnego strzału', () => {
+    expect(helps(true, true)).toBe(helps(true, false));
+  });
+});
+
+describe('zasięg podejmowania walki: trudny 1000 m (dalej leci do strefy), as 2000 m', () => {
   function stateAtRange(level: DifficultyLevel, rangeM: number): string {
     const self = flyingState(0, 3000, 0, FWD, 130);
     const target = flyingState(0, 3000, rangeM, FWD, 130);
@@ -356,12 +408,13 @@ describe('as — priorytet strefy (wróg dalej niż 1000 m → patrol = lot do s
     return bot.update(self, SPITFIRE_MK2, target, ENV, FIXED_DT_S, demands).state;
   }
 
-  it('as ignoruje wroga w 1500 m (leci do strefy), trudny go goni', () => {
-    expect(stateAtRange('as', 1500)).toBe('patrol');
-    expect(stateAtRange('trudny', 1500)).toBe('engage');
+  it('wroga w 1500 m trudny ignoruje, a as atakuje', () => {
+    expect(stateAtRange('trudny', 1500)).toBe('patrol');
+    expect(stateAtRange('as', 1500)).toBe('engage');
   });
 
-  it('as podejmuje walkę poniżej 1000 m', () => {
+  it('poniżej 1000 m walczą oba', () => {
+    expect(stateAtRange('trudny', 800)).toBe('engage');
     expect(stateAtRange('as', 800)).toBe('engage');
   });
 });

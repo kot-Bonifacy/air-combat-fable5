@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import {
   BOT_CONFIG,
   Bot,
+  TargetPicker,
   MAX_PLAYERS_PER_ROOM,
   SPOT_RANGE_M,
   ZONE_CENTER_X_M,
@@ -9,8 +10,10 @@ import {
   ZONE_LOITER_ALT_M,
   lookaheadSurfaceM,
   selectNearestTarget,
+  surfaceHeightM,
   type BotWingOrders,
   type DifficultyLevel,
+  type GroupAmmo,
   type PilotDemands,
   type PlaneConfig,
   type PlaneState,
@@ -79,9 +82,36 @@ export interface BotControl {
   wep: boolean;
 }
 
+/** Co bot wie o stanie walki poza pozycjami; używa tego tylko as (A3). */
+export interface BotCombatInfo {
+  /** Zapas amunicji grup broni bota. */
+  ammo: readonly GroupAmmo[];
+  /** Pozostała część wytrzymałości bota (0..1). */
+  healthFrac: number;
+  /** Część wytrzymałości kolejnych kandydatów na cel (0..1). */
+  enemyHealthFracs: readonly number[];
+  /** Samoloty kolejnych kandydatów na cel (styl walki, A4). */
+  enemyPlanes: readonly PlaneConfig[];
+  /** Czy kolejnymi kandydatami steruje człowiek (czołówki asa). */
+  enemyHumans: readonly boolean[];
+  /** Żywi sojusznicy bota; w FFA pusta lista. */
+  allies: readonly PlaneState[];
+}
+
 interface BotRuntime {
   readonly bot: Bot;
+  /** Wybór celu z pamięcią (as); null = zawsze najbliższy wróg. */
+  readonly picker: TargetPicker | null;
   readonly control: BotControl;
+}
+
+function createRuntime(difficulty: DifficultyLevel, seed: number): BotRuntime {
+  const level = BOT_CONFIG.levels[difficulty];
+  return {
+    bot: new Bot(BOT_CONFIG.tuning, level, seed, PATROL_WAYPOINTS),
+    picker: level.targetHoldS > 0 ? new TargetPicker(level) : null,
+    control: { throttle: BOT_CONFIG.tuning.cruiseThrottle, fire: false, wep: false },
+  };
 }
 
 const NO_CONTROL: BotControl = { throttle: BOT_CONFIG.tuning.cruiseThrottle, fire: false, wep: false };
@@ -122,11 +152,7 @@ export class BotManager {
 
   /** Tworzy kontroler AI dla istniejącej już encji pokoju. */
   add(id: number, difficulty: DifficultyLevel, seed: number): void {
-    const bot = new Bot(BOT_CONFIG.tuning, BOT_CONFIG.levels[difficulty], seed, PATROL_WAYPOINTS);
-    this.runtimes.set(id, {
-      bot,
-      control: { throttle: BOT_CONFIG.tuning.cruiseThrottle, fire: false, wep: false },
-    });
+    this.runtimes.set(id, createRuntime(difficulty, seed));
   }
 
   remove(id: number): void {
@@ -138,11 +164,7 @@ export class BotManager {
    *  podaje deterministyczny seed jak przy add). No-op, gdy bota nie ma. Wołane tylko w poczekalni. */
   setDifficulty(id: number, difficulty: DifficultyLevel, seed: number): void {
     if (!this.runtimes.has(id)) return;
-    const bot = new Bot(BOT_CONFIG.tuning, BOT_CONFIG.levels[difficulty], seed, PATROL_WAYPOINTS);
-    this.runtimes.set(id, {
-      bot,
-      control: { throttle: BOT_CONFIG.tuning.cruiseThrottle, fire: false, wep: false },
-    });
+    this.runtimes.set(id, createRuntime(difficulty, seed));
   }
 
   /** Po (re)spawnie: zeruje filtry kontrolera i celownik na bieżący nos, gasi spust. */
@@ -150,6 +172,7 @@ export class BotManager {
     const rt = this.runtimes.get(id);
     if (!rt) return;
     rt.bot.reset(state);
+    rt.picker?.reset();
     rt.control.throttle = BOT_CONFIG.tuning.cruiseThrottle;
     rt.control.fire = false;
     rt.control.wep = false;
@@ -158,6 +181,16 @@ export class BotManager {
   /** Bieżące sterowanie (powtarzane między decyzjami). Brak kontrolera → neutralne. */
   controlOf(id: number): BotControl {
     return this.runtimes.get(id)?.control ?? NO_CONTROL;
+  }
+
+  /** Cel, z którym as właśnie walczy, albo null. Role lider–skrzydłowy muszą liczyć się z tego samego celu. */
+  targetOf(id: number): PlaneState | null {
+    return this.runtimes.get(id)?.picker?.target ?? null;
+  }
+
+  /** Czy bot już zauważył tego wroga; tylko as reaguje na nowego z opóźnieniem (`noticeDelayS`). */
+  hasNoticed(id: number, enemy: PlaneState): boolean {
+    return this.runtimes.get(id)?.picker?.hasNoticed(enemy) ?? true;
   }
 
   /** Czy bot trzyma spust — czytane przez pokój w fazie ognia (jak `input.fire` gracza). */
@@ -174,7 +207,8 @@ export class BotManager {
    * `dtS` to czas, który UPŁYNĄŁ od ostatniej decyzji (= fixedDt × interwał), żeby filtry
    * czasowe (reakcja, szum, jink) szły zgodnie z realnym tempem decyzji. `criticalDamage` (faza 22
    * cz.3) sygnalizuje krytyczne uszkodzenia — bot przerywa walkę i ucieka. `wing` (koordynacja asów
-   * 2026-07-19) = rola lider/skrzydłowy wyliczona przez pokój; undefined = brak koordynacji.
+   * 2026-07-19) = rola lider/skrzydłowy wyliczona przez pokój; undefined = brak koordynacji. `combat` = amunicja
+   * bota oraz uszkodzenia i typy wrogów.
    */
   think(
     id: number,
@@ -187,6 +221,7 @@ export class BotManager {
     criticalDamage = false,
     traffic: readonly PlaneState[] = candidates,
     wing?: BotWingOrders,
+    combat?: BotCombatInfo,
   ): void {
     const rt = this.runtimes.get(id);
     if (!rt) return;
@@ -198,16 +233,34 @@ export class BotManager {
       self.velocity.z,
       GROUND_LOOKAHEAD_M,
     );
-    const target = selectNearestTarget(self.position, candidates, SPOT_RANGE_M);
+    const target = rt.picker
+      ? rt.picker.pick(self, candidates, combat?.enemyHealthFracs ?? [], SPOT_RANGE_M, dtS)
+      : selectNearestTarget(self.position, candidates, SPOT_RANGE_M);
     const out = rt.bot.update(
       self,
       plane,
       target,
-      { surfaceHeightM: surf },
+      {
+        surfaceHeightM: surf,
+        surfaceAlong: (dirX, dirZ) =>
+          lookaheadSurfaceM(terrain, self.position.x, self.position.z, dirX, dirZ, GROUND_LOOKAHEAD_M),
+        surfaceAt: (dirX, dirZ, distM) =>
+          surfaceHeightM(terrain, self.position.x + dirX * distM, self.position.z + dirZ * distM),
+      },
       dtS,
       demands,
       criticalDamage,
-      { enemies: candidates, traffic },
+      combat
+        ? {
+            enemies: candidates,
+            enemyPlanes: combat.enemyPlanes,
+            enemyHumans: combat.enemyHumans,
+            traffic,
+            allies: combat.allies,
+            ammo: combat.ammo,
+            healthFrac: combat.healthFrac,
+          }
+        : { enemies: candidates, traffic },
       wing,
     );
     rt.control.throttle = out.throttle;

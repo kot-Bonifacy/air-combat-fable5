@@ -18,6 +18,11 @@ const ENGINE_TAU_S = 0.18; // wygładzanie zmian obrotów (bez „zipper noise")
 // Bez tego pętla gra identycznie jak na 100 % gazu (WEP przy pełnym gazie → zero różnicy dźwięku, zgł. usera).
 const ENGINE_WEP_RATE_BOOST = 0.12; // wyższy ton pętli na WEP (obroty/śmigło ponad 100 %)
 const ENGINE_WEP_GAIN_BOOST = 1.12; // i nieco głośniej (napór dopalacza)
+// Przerywanie przy ujemnym G (gaźnik pływakowy, fizyka v3 L6): losowe wypadanie zapłonów, tym gęstsze, im mniej
+// mocy; bez mocy zostaje cichy, niski szum śmigła obracanego przez opływ.
+const MISFIRE_STEP_S = 0.07;
+const MISFIRE_GAIN = 0.2;
+const MISFIRE_RATE_DROP = 0.25;
 // Per-model wzmocnienie głośności silnika — wyrównuje percepcyjną energię różnych nagrań źródłowych.
 // Sample Spitfire'a to STAŁY run silnika tłokowego (CC-BY 614788, Piper engine test) — wybrany za płaską
 // obwiednię. Historia (user 2026-06-24): „P51 supercharger" 110736 = PRZELOT → „przelatujący samolot z
@@ -117,6 +122,8 @@ export class EngineVoice {
   private readonly rateMul: number;
   private rate = ENGINE_RATE_IDLE;
   private gain = 0;
+  private misfireTimerS = 0;
+  private firing = true;
 
   constructor(am: AudioManager, buffer: AudioBuffer | undefined, plane: PlaneType, host?: Object3D) {
     this.loop = new LoopVoice(am, buffer, host);
@@ -125,8 +132,9 @@ export class EngineVoice {
   }
 
   /** `active` = żywy samolot z pracującym silnikiem (paliwo). Martwy/wrak → wyciszenie.
-   *  `wep` = dopalacz aktywny (tylko własny samolot — WEP nie jedzie w snapshocie, obcy grają bez boostu). */
-  update(dtS: number, throttle: number, speedMs: number, active: boolean, wep = false): void {
+   *  `wep` = dopalacz aktywny (tylko własny samolot — WEP nie jedzie w snapshocie, obcy grają bez boostu).
+   *  `feedPower01` = część mocy z gaźnika (też tylko własny samolot); < 1 = silnik przerywa. */
+  update(dtS: number, throttle: number, speedMs: number, active: boolean, wep = false, feedPower01 = 1): void {
     if (active) this.loop.start();
     // RPM-proxy: głównie gaz + drobny wkład prędkości (śmigło „rozkręcone" w nurkowaniu)
     const rpm = Math.min(1, Math.max(0, 0.1 + 0.82 * throttle + 0.0006 * speedMs));
@@ -141,8 +149,14 @@ export class EngineVoice {
     const k = smoothK(dtS, ENGINE_TAU_S);
     this.rate += (targetRate - this.rate) * k;
     this.gain += (targetGain - this.gain) * k;
-    this.loop.setRate(this.rate);
-    this.loop.setGain(this.gain);
+    this.misfireTimerS -= dtS;
+    if (this.misfireTimerS <= 0) {
+      this.misfireTimerS = MISFIRE_STEP_S;
+      this.firing = Math.random() < feedPower01;
+    }
+    if (feedPower01 >= 1) this.firing = true;
+    this.loop.setRate(this.rate * (1 - MISFIRE_RATE_DROP * (1 - feedPower01)));
+    this.loop.setGain(this.gain * (this.firing ? 1 : MISFIRE_GAIN));
   }
 
   dispose(): void {
@@ -198,6 +212,65 @@ export class GunVoice {
 
   dispose(): void {
     this.loop.dispose();
+  }
+}
+
+// Lądowanie (docs/lotnisko.md, N3)
+const GEAR_MOTOR_GAIN = 0.2;
+const GEAR_LOCK_GAIN = 0.55;
+const ROLL_GAIN = 0.6;
+const ROLL_FULL_MS = 45; // przy tej prędkości toczenie jest najgłośniejsze
+const LANDING_TAU_S = 0.08;
+
+/** Ruch podwozia, zatrzask, przyziemienie i toczenie. Pętle powstają dopiero, gdy są potrzebne. */
+export class LandingVoice {
+  private motor: LoopVoice | null = null;
+  private roll: LoopVoice | null = null;
+  private motorGain = 0;
+  private rollGain = 0;
+
+  constructor(
+    private readonly am: AudioManager,
+    private readonly host?: Object3D,
+  ) {}
+
+  update(
+    dtS: number,
+    pos: Vector3,
+    fx: { touchdown: number; gearMoving: boolean; gearLocked: boolean; rollMs: number },
+  ): void {
+    const { am } = this;
+    const once = (name: 'touchdown' | 'gear-lock', gain: number, rate: number): void => {
+      if (this.host) am.playAt(name, pos, gain, rate);
+      else am.play(name, gain, rate);
+    };
+    if (fx.gearLocked) once('gear-lock', GEAR_LOCK_GAIN, 1);
+    if (fx.touchdown > 0) once('touchdown', fx.touchdown, 1.1 - 0.2 * fx.touchdown);
+
+    const k = smoothK(dtS, LANDING_TAU_S);
+    const speed = Math.min(1, fx.rollMs / ROLL_FULL_MS);
+    this.motorGain += ((fx.gearMoving ? GEAR_MOTOR_GAIN : 0) - this.motorGain) * k;
+    this.rollGain += (ROLL_GAIN * Math.sqrt(speed) - this.rollGain) * k;
+    this.motor = this.loop('gear-motor', this.motor, this.motorGain, 1);
+    this.roll = this.loop('rolling', this.roll, this.rollGain, 0.65 + 0.6 * speed);
+  }
+
+  private loop(name: 'gear-motor' | 'rolling', voice: LoopVoice | null, gain: number, rate: number): LoopVoice | null {
+    if (gain < 0.002) {
+      voice?.dispose();
+      return null;
+    }
+    const v = voice ?? new LoopVoice(this.am, this.am.buffer(name), this.host);
+    v.start();
+    v.setRate(rate);
+    v.setGain(gain);
+    return v;
+  }
+
+  dispose(): void {
+    this.motor?.dispose();
+    this.roll?.dispose();
+    this.motor = this.roll = null;
   }
 }
 

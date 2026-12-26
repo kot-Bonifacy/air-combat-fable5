@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { Instructor, type PilotDemands } from '../instructor/instructor';
 import { getForward } from '../math/frame';
-import { maxRollRateRadS } from '../physics/envelope';
+import { maxRollRateRadS, maxYawRateRadS } from '../physics/envelope';
 import { nDemandForPitchRate } from '../physics/plane-step';
 import type { PlaneState } from '../physics/state';
 import type { PlaneConfig } from '../planes/loader';
@@ -12,8 +12,6 @@ import { MouseAimCore } from './mouse-aim-core';
 // fizyka-lotu.md rozdz. 7 pkt 4); po jej puszczeniu mysz przejmuje od
 // bieżącego kierunku nosa — bez szarpnięcia. Klient i harness testów
 // manewrów używają TEJ klasy — nie składają arbitrażu sami.
-
-const DEG_TO_RAD = Math.PI / 180;
 
 /**
  * Wychylenia sterów −1..1 (konwencja symulatorowa, decyzja z fazy 2):
@@ -48,7 +46,7 @@ export function keyboardDemands(
       ? baseN + pitchD * (plane.nMaxG - baseN)
       : baseN + pitchD * (baseN - plane.nMinG);
   out.rollRateRadS = deflections.rollRight * maxRollRateRadS(state.iasMs, plane);
-  out.yawRateRadS = deflections.yawRight * plane.instructor.maxYawRateDegS * DEG_TO_RAD;
+  out.yawRateRadS = deflections.yawRight * maxYawRateRadS(state, plane);
   return out;
 }
 

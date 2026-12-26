@@ -7,7 +7,9 @@ import {
   clampLoadFactorG,
   dampSideslip,
   maxRollRateRadS,
+  maxYawRateRadS,
   nAvailG,
+  pitchAuthorityFrac,
   weathervaneRates,
 } from './envelope';
 import { createPlaneState, type AngularRates } from './state';
@@ -73,8 +75,37 @@ describe('koperta — krzywa roll rate (6.2)', () => {
     const first = plane.rollRateCurve[0];
     const last = plane.rollRateCurve[plane.rollRateCurve.length - 1];
     if (first === undefined || last === undefined) throw new Error('pusta krzywa');
-    expect(maxRollRateRadS(10 / 3.6, plane)).toBeCloseTo(first[1] * DEG, 9);
+    expect(maxRollRateRadS(plane.controlFadeKmh / 3.6, plane)).toBeCloseTo(first[1] * DEG, 9);
     expect(maxRollRateRadS(900 / 3.6, plane)).toBeCloseTo(last[1] * DEG, 9);
+  });
+
+  it('poniżej controlFadeKmh maleje jak IAS², do zera w bezruchu (v3 L5)', () => {
+    const atFade = maxRollRateRadS(plane.controlFadeKmh / 3.6, plane);
+    expect(maxRollRateRadS(plane.controlFadeKmh / 2 / 3.6, plane)).toBeCloseTo(atFade / 4, 9);
+    expect(maxRollRateRadS(0, plane)).toBe(0);
+  });
+});
+
+describe('koperta — ster kierunku (6.3, v3 L5)', () => {
+  const yawDegS = (iasKmh: number, throttle: number, fuelFrac = 1, enginePowerFrac = 1): number => {
+    const state = createPlaneState();
+    state.iasMs = iasKmh / 3.6;
+    state.throttle = throttle;
+    state.fuelFrac = fuelFrac;
+    return maxYawRateRadS(state, plane, enginePowerFrac) / DEG;
+  };
+  const fullDegS = plane.instructor.maxYawRateDegS;
+
+  it('w bezruchu działa tylko w strumieniu pracującego śmigła', () => {
+    expect(yawDegS(0, 0)).toBe(0);
+    expect(yawDegS(0, 1)).toBeCloseTo(plane.propEffect.rudderWashFrac * fullDegS, 9);
+    expect(yawDegS(0, 1, 0)).toBe(0); // pusty bak
+    expect(yawDegS(0, 1, 1, 0)).toBe(0); // zniszczony silnik
+  });
+
+  it('pełny w średnim zakresie, przy dużej prędkości sztywnieje jak ster wysokości', () => {
+    expect(yawDegS(250, 0)).toBeCloseTo(fullDegS, 9);
+    expect(yawDegS(600, 1)).toBeCloseTo(fullDegS * pitchAuthorityFrac(600 / 3.6, plane), 9);
   });
 });
 

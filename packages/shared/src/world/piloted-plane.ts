@@ -1,12 +1,22 @@
 import { Vector3 } from 'three';
-import { WEP_MIN_THROTTLE } from '../constants';
+import { GEAR_RETRACT_MIN_AGL_M, WEP_MIN_THROTTLE } from '../constants';
 import { keyboardDemands, type ControlDeflections } from '../input/pilot-control';
-import { Instructor, type PilotDemands } from '../instructor/instructor';
+import {
+  Instructor,
+  createInstructorState,
+  type InstructorState,
+  type PilotDemands,
+} from '../instructor/instructor';
 import { validatePlaneState } from '../physics/nan-guard';
 import { pilotStep, stepWreck, type SimPlane } from '../physics/pilot-step';
+import { createStallEffects, createStallState, type StallState } from '../physics/stall';
+import { engineHeatEquilibrium } from '../physics/engine-heat';
+import { createGLoadEffects } from '../physics/g-load';
+import { stepGear } from '../physics/gear';
+import { groundStep } from '../physics/ground-step';
 import type { PlaneConfig } from '../planes/loader';
 import { wrapToArena } from './arena';
-import { updateLifecycle, type LifeEvent } from './lifecycle';
+import { surfaceHeightM, updateLifecycle, type LifeEvent } from './lifecycle';
 import type { Terrain } from './terrain';
 
 // Autorytatywny tick JEDNEGO sterowanego samolotu (faza 9). Wyciągnięty z serwera
@@ -36,10 +46,86 @@ export interface PilotCommand {
   /** Żądany indeks pozycji klap (fizyka v2 R3, §6.4): 0 = schowane, 1..3 wysunięte (per samolot).
    *  Echo 2 bitów INPUT; pilotStep liczy z niego aero (efektywna pozycja po urwaniu = 0). */
   flaps: number;
+  /** Żądane podwozie: true = wysunięte (protokół v12, klawisz G). */
+  gear: boolean;
   /** Kierunek celu instruktora w świecie (jednostkowy, renormalizowany u źródła). */
   aimX: number;
   aimY: number;
   aimZ: number;
+}
+
+/**
+ * Ukryty stan sterowanego samolotu: wszystko, co przechodzi z ticku na tick, a czego NIE ma w snapshocie.
+ * Klient zapisuje go po każdym kroku i przed odtworzeniem niepotwierdzonych inputów przywraca stan z chwili
+ * potwierdzonego inputu. Bez tego każdy snapshot liczyłby te same ticki od nowa (szybsze zmęczenie pilota,
+ * dopalanie temperatury). **Każdy nowy akumulator w fizyce musi trafić także tutaj.**
+ */
+export interface HiddenPilotState {
+  gReserve: number;
+  negativeGReserve: number;
+  fuelFeedFrac: number;
+  engineHeatFrac: number;
+  pullResponseG: number;
+  rollResponseRadS: number;
+  gearFrac: number;
+  stall: StallState;
+  instructor: InstructorState;
+}
+
+export function createHiddenPilotState(): HiddenPilotState {
+  return {
+    gReserve: 1,
+    negativeGReserve: 1,
+    fuelFeedFrac: 1,
+    engineHeatFrac: 0,
+    pullResponseG: 0,
+    rollResponseRadS: 0,
+    gearFrac: 0,
+    stall: createStallState(),
+    instructor: createInstructorState(),
+  };
+}
+
+/** Zapis ukrytego stanu do `out` (bez alokacji — wołane co tick predykcji). */
+export function saveHiddenPilotState(sim: SimPlane, instructor: Instructor, out: HiddenPilotState): void {
+  sim.gLoadMachine.saveState(out);
+  out.fuelFeedFrac = sim.state.fuelFeedFrac;
+  out.engineHeatFrac = sim.state.engineHeatFrac;
+  out.pullResponseG = sim.state.pullResponseG;
+  out.rollResponseRadS = sim.state.rollResponseRadS;
+  out.gearFrac = sim.state.gearFrac;
+  sim.stallMachine.saveState(out.stall);
+  instructor.saveState(out.instructor);
+}
+
+export function restoreHiddenPilotState(sim: SimPlane, instructor: Instructor, from: HiddenPilotState): void {
+  sim.gLoadMachine.restoreState(from);
+  sim.state.fuelFeedFrac = from.fuelFeedFrac;
+  sim.state.engineHeatFrac = from.engineHeatFrac;
+  sim.state.pullResponseG = from.pullResponseG;
+  sim.state.rollResponseRadS = from.rollResponseRadS;
+  sim.state.gearFrac = from.gearFrac;
+  sim.stallMachine.restoreState(from.stall);
+  instructor.restoreState(from.instructor);
+}
+
+/**
+ * Nowe życie: świeży pilot, przyklejony opływ, wyzerowane filtry i silnik w temperaturze ustalonej dla
+ * bieżącego gazu i prędkości (ciepły start). Wołane przy spawnie na serwerze i przy pierwszym stanie
+ * nowego życia u klienta, więc obie strony startują tak samo. Wymaga ustawionych `throttle`, `iasMs` i `gearDown`
+ * (klient po powrocie do meczu może zastać samolot na ziemi albo w podejściu).
+ */
+export function resetHiddenPilotState(sim: SimPlane, instructor: Instructor, plane: PlaneConfig): void {
+  sim.gLoadMachine.reset();
+  Object.assign(sim.gLoadEffects, createGLoadEffects());
+  sim.stallMachine.reset();
+  Object.assign(sim.stallEffects, createStallEffects());
+  sim.state.fuelFeedFrac = 1;
+  sim.state.pullResponseG = 0;
+  sim.state.rollResponseRadS = 0;
+  sim.state.gearFrac = sim.state.gearDown ? 1 : 0;
+  sim.state.engineHeatFrac = engineHeatEquilibrium(sim.state.throttle, sim.state.iasMs, plane);
+  instructor.reset();
 }
 
 const scratchAim = new Vector3();
@@ -49,7 +135,8 @@ const scratchWreckDefl: ControlDeflections = { pitchUp: 0, rollRight: 0, yawRigh
 /**
  * Jeden autorytatywny krok ŻYWEGO samolotu: arbitraż wejścia (klawiatura omija
  * instruktora, mysz prowadzi nos na cel) → `pilotStep` (koperta + fizyka) →
- * zawinięcie torusa → strażnik NaN → cykl życia. `command === null` (chwila po
+ * zawinięcie torusa → strażnik NaN → cykl życia. Na kołach (`state.onGround`) zamiast
+ * `pilotStep` działa `groundStep`. `command === null` (chwila po
  * spawnie, zanim przyjdzie input) trzyma lot prosto neutralnymi żądaniami.
  * Mutuje `sim`, `instructor`, `demands`. Zwraca zdarzenie cyklu życia.
  *
@@ -82,7 +169,9 @@ export function stepPilotedPlane(
     state.flapIndex = command.flaps;
     const hasKeyboard =
       command.pitchUp !== 0 || command.rollRight !== 0 || command.yawRight !== 0;
-    if (hasKeyboard) {
+    if (state.onGround) {
+      instructor.reset(); // sterowaniem na kołach zajmuje się groundStep
+    } else if (hasKeyboard) {
       // niezerowe wychylenia omijają instruktora (bezpośrednie żądania przez kopertę);
       // instruktor zresetowany, by po powrocie myszy nie strzelił starym stanem filtra
       instructor.reset();
@@ -107,12 +196,17 @@ export function stepPilotedPlane(
     state.flapIndex = 0;
   }
 
+  const { x, y, z } = state.position;
+  const weightOnWheels = state.onGround || y - surfaceHeightM(terrain, x, z) < GEAR_RETRACT_MIN_AGL_M;
+  stepGear(state, plane, command ? command.gear : state.gearDown, weightOnWheels, dtS);
+
   // applyPropEffect=true: gracz (obie strony sieci) czuje moment śmigła na małej prędkości i musi go
   // kontrować (instruktor NIE kontruje — §6.5). Boty (stepBot woła pilotStep wprost) mają go wyłączony.
-  pilotStep(sim, plane, demands, dtS, true);
+  if (state.onGround) groundStep(sim, plane, command, terrain, dtS);
+  else pilotStep(sim, plane, demands, dtS, true);
   wrapToArena(state.position, scratchWrap);
   validatePlaneState(state, context);
-  return updateLifecycle(state, terrain, dtS);
+  return updateLifecycle(state, terrain, dtS, plane);
 }
 
 /**
@@ -139,6 +233,7 @@ export function stepWreckPiloted(
   const { state } = sim;
   state.wepActive = false; // wrak: silnik martwy — WEP bez znaczenia (throttle wymuszony na 0)
   state.flapIndex = 0; // wrak: klapy schowane (nie ma czym sterować mechanizacją)
+  state.onGround = false; // zniszczony na ziemi: uderza w nią od razu
   if (command) {
     scratchWreckDefl.pitchUp = command.pitchUp;
     scratchWreckDefl.rollRight = command.rollRight;
@@ -152,5 +247,5 @@ export function stepWreckPiloted(
   stepWreck(sim, plane, demands, dtS);
   wrapToArena(state.position, scratchWrap);
   validatePlaneState(state, context);
-  return updateLifecycle(state, terrain, dtS);
+  return updateLifecycle(state, terrain, dtS, plane);
 }

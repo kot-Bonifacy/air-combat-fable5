@@ -43,6 +43,12 @@ const LOOK_VELOCITY_BLEND = 0.45;
 /** Amplituda drgań buffetu przy pełnej intensywności [m]. */
 const BUFFET_SHAKE_M = 0.35;
 
+/**
+ * Na ziemi kamera patrzy poziomo (docs/lotnisko.md, N3): stojący samolot opiera się na ogonie, więc nos celuje 12–13° w górę, a
+ * kamera „za ogonem” leżałaby przy samym piasku i patrzyła w niebo. Tyle [s] trwa przejście między ujęciami.
+ */
+const GROUND_LEVEL_TAU_S = 0.35;
+
 const WORLD_UP = new Vector3(0, 1, 0);
 
 const scratchFwd = new Vector3();
@@ -56,8 +62,12 @@ export class ChaseCamera {
   private readonly smoothedOffset = new Vector3();
   private readonly smoothedVel = new Vector3();
   private initialized = false;
+  /** 0 = ujęcie z lotu, 1 = wyrównane do poziomu na ziemi. */
+  private level = 0;
   /** Mnożnik dystansu kamery (kółko myszy). Trwa w obrębie sesji — reset() go NIE rusza. */
   private zoom = 1;
+  /** Kółko działa tylko w meczu; w menu przybliża kamerę menu. */
+  enabled = false;
 
   constructor(
     private readonly camera: PerspectiveCamera,
@@ -68,6 +78,7 @@ export class ChaseCamera {
     dom.addEventListener(
       'wheel',
       (event) => {
+        if (!this.enabled) return;
         event.preventDefault(); // bez tego strona by się przewijała
         const factor = event.deltaY > 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
         this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.zoom * factor));
@@ -86,9 +97,14 @@ export class ChaseCamera {
     orientation: Quaternion,
     velocity: Vector3,
     buffetIntensity: number,
+    onGround = false,
   ): void {
+    const levelTarget = onGround ? 1 : 0;
+    this.level += (levelTarget - this.level) * (this.initialized ? -Math.expm1(-dtS / GROUND_LEVEL_TAU_S) : 1);
     getForward(orientation, scratchFwd);
-    getUp(orientation, scratchUp);
+    scratchFwd.y *= 1 - this.level;
+    scratchFwd.normalize();
+    getUp(orientation, scratchUp).lerp(WORLD_UP, this.level).normalize();
 
     // offset = za ogonem + nad kadłubem (część pionu sztywna do świata, część przejmuje przechylenie)
     scratchOffset

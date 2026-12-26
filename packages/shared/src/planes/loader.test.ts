@@ -11,19 +11,23 @@ function validRaw(): Record<string, unknown> {
     oswaldE: 0.8,
     cd0: 0.021,
     dragHighClK: 0.003,
-    dragStallK: 0.8,
     clMax: 1.45,
     clAlphaPerRad: 5.0,
     enginePowerW: 768000,
     wepBoostFrac: 0.12,
+    wepFullHeightM: 3500,
+    wepZeroHeightM: 5000,
     fullThrottleHeightM: 5000,
     propEfficiency: 0.8,
     staticThrustN: 13000,
+    idlePropCd: 0.01,
+    idlePropThrottle: 0.15,
     vneKmh: 720,
     flutterDamagePerS: 15,
     flutterWarnFrac: 0.95,
     fuelEnduranceFullThrottleS: 900,
     spawnSpeedMs: 120,
+    turnFighting: 0.5,
     engineThermal: {
       wepTimeToRedlineS: 300,
       coolTimeS: 200,
@@ -42,6 +46,7 @@ function validRaw(): Record<string, unknown> {
       [300, 70],
       [450, 85],
     ],
+    controlFadeKmh: 100,
     pitchAuthorityCurve: [
       [450, 1],
       [720, 0.55],
@@ -54,8 +59,21 @@ function validRaw(): Record<string, unknown> {
       ],
       ripDamagePerS: 60,
     },
-    propEffect: { yawBiasMaxRadS: -0.5, rollBiasMaxRadS: -0.3, fadeKmh: 200 },
+    gear: {
+      cd0Add: 0.05,
+      extendTimeS: 5,
+      maxExtendKmh: 300,
+      standHeightM: 1.2,
+      standPitchDeg: 13,
+      wheelForwardM: 2.1,
+      maxSinkMs: 4,
+      brakeDecelG: 0.35,
+      rollingDrag: 0.05,
+    },
+    propEffect: { yawBiasMaxRadS: -0.5, rollBiasMaxRadS: -0.3, fadeKmh: 200, rudderWashFrac: 0.5 },
     alignTauS: 0.4,
+    pitchResponseTauS: 0.15,
+    rollResponseTauS: 0.15,
     weathervaneMaxRateDegS: 120,
     sideslipDampingS: 0.5,
     sideslipMaxAccelG: 0.3,
@@ -87,12 +105,17 @@ function validRaw(): Record<string, unknown> {
       aileronEffectiveness: 0.3,
       wingDropDelayS: 1.0,
       wingDropRateDegS: 40,
+      onsetTauS: 0.3,
+      recoveryTauS: 0.5,
+      postStallCdAdd: 0.2,
     },
     gTolerance: {
       onsetG: 4,
       toleranceGS: 6,
       recoveryRatePerS: 0.35,
       greyoutReserve: 0.6,
+      redoutOnsetG: -1.5,
+      redoutToleranceGS: 4,
     },
     instructor: {
       aggressivenessRoll: 5.0,
@@ -105,10 +128,17 @@ function validRaw(): Record<string, unknown> {
       aimExpo: 1.0,
       aimExpoRefDeg: 60,
       aimRollDeadzoneDeg: 0.6,
+      aimNearDeg: 8,
+      aimFarDeg: 24,
+      aimResponseTauS: 0.6,
+      aimPullGainMaxFactor: 3,
+      aimNearYawGain: 1.5,
     },
     wreck: {
       baseLoadG: 0.35,
       pitchAuthority: 0.25,
+      spinRateDegS: 140,
+      spinAileronAuthority: 0.1,
     },
     zones: [
       { role: 'engine', shape: { kind: 'sphere', center: [0, 0, 2.3], radius: 1.3 }, maxHp: 50 },
@@ -125,7 +155,7 @@ function validRaw(): Record<string, unknown> {
       enginePowerLow: 0.3,
       wingClMaxLossFull: 0.35,
       wingCd0AddFull: 0.02,
-      wingRollBiasFullRadS: 0.6,
+      wingRollBiasFullFrac: 0.45,
       tailAuthorityFloor: 0.35,
       tankLeakDrainFactor: 4,
       fireIgniteChanceMg: 0.008,
@@ -395,13 +425,28 @@ describe('loader konfiguracji samolotu', () => {
     expect(config.powerCurve?.[1]?.[1]).toBe(1.1);
   });
 
-  it('powerCurve: frac poza [0, 1.5] → PlaneConfigError', () => {
+  it('powerCurve: frac poza [0.05, 1.5] → PlaneConfigError', () => {
     const raw = validRaw();
     raw['powerCurve'] = [
       [0, 1],
       [4500, 2.5],
     ];
     expect(() => loadPlaneConfig(raw)).toThrowError(/powerCurve\[1\]\[1\]/);
+  });
+
+  it('powerCurve: zerowa moc na poziomie morza → PlaneConfigError (dzielnik limitu ciągu)', () => {
+    const raw = validRaw();
+    raw['powerCurve'] = [
+      [0, 0],
+      [4500, 1],
+    ];
+    expect(() => loadPlaneConfig(raw)).toThrowError(/powerCurve\[0\]\[1\]/);
+  });
+
+  it('zanik WEP: wepZeroHeightM musi leżeć powyżej wepFullHeightM', () => {
+    const raw = validRaw();
+    raw['wepZeroHeightM'] = raw['wepFullHeightM'];
+    expect(() => loadPlaneConfig(raw)).toThrowError(/wepZeroHeightM/);
   });
 
   it('powerCurve: malejąca wysokość → PlaneConfigError (monotoniczność)', () => {
@@ -469,5 +514,19 @@ describe('loader konfiguracji samolotu', () => {
     const flaps = raw['flaps'] as { positions: Record<string, unknown>[] };
     flaps.positions[1]!['clMaxAdded'] = 0.5;
     expect(() => loadPlaneConfig(raw)).toThrowError(/flaps\.positions\[1\]\.clMaxAdded/);
+  });
+});
+
+describe('ujemne G w konfiguracji (v3 L6)', () => {
+  it('gaźnik jest opcjonalny, ale podany musi być kompletny i bez literówek', () => {
+    const carburettor = { cutBelowG: 0, cutoutS: 1, recoveryS: 2 };
+    expect(() => loadPlaneConfig(validRaw())).not.toThrow();
+    expect(loadPlaneConfig({ ...validRaw(), carburettor }).carburettor).toEqual(carburettor);
+    expect(() => loadPlaneConfig({ ...validRaw(), carburettor: { cutBelowG: 0 } })).toThrow(PlaneConfigError);
+    expect(() => loadPlaneConfig({ ...validRaw(), carburettor: { ...carburettor, cutoffS: 1 } })).toThrow(/cutoffS/);
+  });
+
+  it('próg redoutu niższy niż nMinG jest odrzucany', () => {
+    expect(() => loadPlaneConfig({ ...validRaw(), nMinG: -1.2 })).toThrow(/redoutOnsetG/);
   });
 });

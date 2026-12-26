@@ -12,7 +12,7 @@ import { createSimPlane, pilotStep, stepWreck } from './pilot-step';
 
 /** Sim w locie poziomym na dużej wysokości; krótki bak (10 s) dla szybkich asercji. */
 function levelSim(throttle: number) {
-  const sim = createSimPlane(1);
+  const sim = createSimPlane();
   sim.state.position.set(0, 3000, 0);
   sim.state.velocity.set(0, 0, 140); // nos +Z (orientacja = identyczność)
   sim.state.iasMs = 140;

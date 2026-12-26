@@ -60,10 +60,10 @@ export interface BotTuning {
   hitReactionDurationS: number;
 }
 
-/** Degradacja per poziom trudności (SI). Pola „asa" (poziom `as`, 2026-07-12) są knobami
- *  liczbowymi z konwencją 0 = zachowanie wyłączone / użyj wspólnego tuning — dzięki temu
- *  niższe poziomy pozostają BITOWO identyczne z dotychczasowymi (decyzja usera: antykolizja
- *  i cała świadomość sytuacyjna TYLKO na b.trudnym). */
+/** Degradacja per poziom trudności (SI). Pola „asa" są knobami liczbowymi z konwencją 0 = zachowanie wyłączone / użyj
+ *  wspólnego tuning, więc łatwy i normalny latają BITOWO tak jak dawniej. Od 2026-12-26 mają je dwa poziomy: `trudny` to
+ *  dawny as bez zmian, a `as` dodatkowo atakuje z daleka (`detectRangeM`) po chwili zawahania (`noticeDelayS`), zbiera przewagę przed walką i stosuje boom and zoom. Komentarze
+ *  o „asie" w kodzie botów dotyczą obu. */
 export interface BotDifficulty {
   /** Stała czasowa opóźnienia reakcji / wodzenia celownika [s]. */
   reactionTimeS: number;
@@ -78,7 +78,7 @@ export interface BotDifficulty {
   /** Stożek otwarcia ognia [rad]: nos musi być w nim względem rozwiązania wyprzedzenia. */
   fireConeRad: number;
   /** Opóźnienie zrywu obronnego po otrzymaniu trafienia [s]; 0 = poziom nie reaguje na ostrzał
-   *  (tylko „trudny"+ jink-uje po trafieniu — niższe poziomy lecą prosto). */
+   *  (tylko „trudny" i „as" zrywają po trafieniu — niższe poziomy lecą prosto). */
   hitReactionDelayS: number;
   /** Bańka separacji od KAŻDEGO samolotu (też sojusznika) [m]; 0 = brak antykolizji.
    *  Bot przewiduje punkt największego zbliżenia (CPA) i odchyla kurs — leczy „sklejanie
@@ -87,9 +87,50 @@ export interface BotDifficulty {
   /** Dystans, poniżej którego przy geometrii czołowej bot robi boczny offset zamiast celować
    *  w przeciwnika [m]; 0 = gra w cykora jak dotąd (unikanie czołówek — tylko as). */
   headOnAvoidRangeM: number;
-  /** Zasięg skanu zagrożeń z tylnej półsfery po WSZYSTKICH wrogach (nie tylko bieżącym celu)
-   *  [m]; 0 = bot widzi zagrożenie wyłącznie od swojego celu (jak dotąd). */
-  checkSixRangeM: number;
+  /** Odchylenie w uniku czołówki [m]: o tyle obok wroga celuje nos; mniejsze = as po minięciu szybciej wraca nosem na
+   *  wroga; 0 = domyślne 280 m. */
+  headOnMissM: number;
+  /** Bot nie schodzi z czołówki, gdy jego przewaga (`headOnEdge`: siła ognia i wytrzymałość obu samolotów) jest co najmniej
+   *  taka; 0 = zawsze unika. */
+  headOnAttackEdge: number;
+  /** Przeciw człowiekowi wystarcza taka siła ognia względem niego (`firepowerRatio`): wymiana samolot za samolot to dla asa
+   *  dobry wynik (decyzja usera). Nieco poniżej 1, bo Zero i Bf 109 różnią się o 3 %; 0 = człowiek traktowany jak bot. */
+  headOnHumanFirepower: number;
+  /** W takiej czołówce strzela już z tej odległości [m], a odbija na tyle [s] przed zderzeniem. */
+  headOnFireRangeM: number;
+  headOnBreakS: number;
+  /** Zasięg, w którym bot widzi zagrożenie od KAŻDEGO wroga i z każdej strony, także z boku, góry i dołu [m]
+   *  (docs/bot-as-v2.md, D1); 0 = zagrożenie tylko od bieżącego celu i tylko z tyłu. */
+  awarenessRangeM: number;
+  /** Zryw obronny: o tyle od poziomego kierunku lotu bot wystawia cel nosa, w stronę napastnika [rad];
+   *  0 = dawny unik, który prawie nie skręca (O1). */
+  breakTurnRad: number;
+  /** Napastnik bliżej niż to [m] i prawie z asem na celowniku: zryw co chwilę zmienia płaszczyznę, a trafienie zmienia ją
+   *  od razu zamiast ciągnięcia w górę (O3); 0 = stała płaszczyzna. */
+  jinkRangeM: number;
+  /** Rewers, gdy napastnik przestrzeli tor asa bliżej niż to [m]; 0 = strona zrywu trzymana do końca. */
+  reverseRangeM: number;
+  /** Przy małej prędkości bot odzyskuje ją w zakręcie na wroga, najwyżej o tyle od kursu [rad]; 0 = odlatuje od wroga
+   *  i pokazuje mu ogon (O4). Ciężko uszkodzony ucieka zawsze. */
+  regainTurnRad: number;
+  /** Wyprzedzenie asa (A3): 1 = liczone dla najgroźniejszej broni, z oporem pocisku i zakrętem celu; 0 = dla kaemów,
+   *  bez oporu i po prostej (`solveLead`). */
+  fullGunSolution: number;
+  /** O ile sekund ruchu punktu celowania bot prowadzi przed nim nos [s]; 0 = nos zostaje za skręcającym celem (T1). */
+  noseLeadS: number;
+  /** Pociski bota sprawdzane z bieżącą pozycją celu: 1. Zero = jak dotąd z cofniętą o 250 ms, bo bot nie potwierdza ticków
+   *  i kompensacja opóźnień bierze go za gracza z najgorszym łączem. */
+  presentTimeHits: number;
+  /** Najstromsze nurkowanie za celem [rad]; 0 = wspólne `tuning.maxDiveRad` (T5). */
+  attackDiveRad: number;
+  /** Odległość, na której as kończy zbliżanie do ogona celu [m]; 0 = dochodzi na pełnym gazie aż do `minRangeM`. */
+  chaseRangeM: number;
+  /** 1 = nisko nad zboczem bot skręca tam, gdzie teren opada; 0 = tylko zadziera nos. */
+  slopeEscape: number;
+  /** 1 = bot bez nabojów nie atakuje, tylko broni się i leci do strefy (T3); 0 = nie wie, że nie ma czym strzelać. */
+  knowsAmmo: number;
+  /** Wybór celu (T4): odległość, kąt, uszkodzenia i zagrożenie, a wybrany cel trzymany tyle [s]; 0 = zawsze najbliższy. */
+  targetHoldS: number;
   /** WEP bota: >0 = dopalacz ZAWSZE przy pełnym gazie (decyzja usera 2026-07-12 — as lata
    *  na WEP bez limitu; boty są immune na obrażenia z przegrzania, decyzja 2026-06-30);
    *  0 = bot nigdy nie włącza WEP. */
@@ -105,9 +146,6 @@ export interface BotDifficulty {
    *  przewaga (dynamiczna sytuacja), więc guard się wyłącza. 0 = bez kontroli przestrzelenia
    *  (niższe poziomy: pełny gaz aż do minRangeM). Poza strefą strzału pełny gaz (energia). */
   overshootGuardClosureMs: number;
-  /** Nieprzewidywalność obrony 0..1: losowe okresy/amplitudy jinku + rewers (nożyce) przy
-   *  przestrzeleniu wroga; 0 = stary regularny sinus. */
-  evadeVariety01: number;
   /** Powyżej tego dystansu do celu [m] bot strzela KRÓTKIMI SERIAMI (przerywany ogień —
    *  nie wystrzeliwuje całej amunicji na dalekim, mniej celnym dystansie); 0 = ogień ciągły
    *  jak niższe poziomy. Bliżej progu (pewny strzał) ogień jest ciągły. */
@@ -117,20 +155,55 @@ export interface BotDifficulty {
    *  cel na dalekim dystansie, bo convergenceRise przystrzeliwuje tylko do ~200 m); 1 = pełna
    *  (as celuje z uwzględnieniem grawitacji, jak działka AA). Tylko as — decyzja usera 2026-07-19. */
   leadGravityFrac: number;
+  /** Udział nowego sterowania na bliski cel 0..1 (fizyka v3 L3): 1 = nos staje na celu bez kołysania, jak u gracza;
+   *  0 = dawny instruktor, który przestrzeliwuje małe cele w bok. Słabsze poziomy mają 0, żeby poprawka
+   *  instruktora nie zrobiła z nich strzelców. */
+  steadyAimFrac: number;
   /** Dystans [m], na jaki SKRZYDŁOWY (koordynacja asów, 2026-07-19) trzyma się od wspólnego
    *  wroga, ORAZ włącznik całej koordynacji lider/skrzydłowy. Gdy dwa sojusznicze asy mają tego
    *  samego wroga za cel, jeden atakuje (lider), reszta trzyma ten dystans i ubezpiecza. 0 = brak
    *  koordynacji (asy walczą niezależnie, jak dotąd). */
   wingmanRangeM: number;
-  /** Override tuning.detectRangeM [m]; 0 = wspólny. As: 1000 m — wróg dalej → patrol,
-   *  czyli lot do strefy (priorytet zajmowania terenu, decyzja usera 2026-07-12). */
+  /** Override tuning.detectRangeM [m]; 0 = wspólny. Trudny: 1000 m — wróg dalej → patrol, czyli lot do strefy
+   *  (priorytet zajmowania terenu). As: 2000 m, czyli wszystko, co widzi (SPOT_RANGE_M). */
   detectRangeM: number;
   /** Override tuning.disengageRangeM [m]; 0 = wspólny (histereza > detect). */
   disengageRangeM: number;
-  /** Override tuning.lowEnergyIasMs [m/s]; 0 = wspólny (as wyżej ceni energię). */
-  lowEnergyIasMs: number;
-  /** Override tuning.recoveredEnergyIasMs [m/s]; 0 = wspólny. */
-  recoveredEnergyIasMs: number;
+  /** Zawahanie: przez tyle [s] od pojawienia się wroga w zasięgu wzroku bot na niego nie reaguje; 0 = bez zawahania.
+   *  Nie dotyczy wrogów bliżej niż `awarenessRangeM`. */
+  noticeDelayS: number;
+  /** Mała i odbudowana energia jako część prędkości zakrętu danego samolotu (`turnSpeedMs`), zamiast wspólnych progów
+   *  `tuning` w km/h; 0 = wspólne. */
+  lowEnergyFrac: number;
+  recoveredEnergyFrac: number;
+  /** W drodze do strefy bot leci na pełnym gazie i wznosi się tylko tak stromo, żeby trzymać tę część prędkości zakrętu;
+   *  0 = gaz przelotowy i prosto do celu, więc do walki dolatuje bez prędkości. */
+  patrolSpeedFrac: number;
+  /** Ile razy dalej wystawiony jest cel nosa, gdy zakręt nie nadąża za skręcającym wrogiem: samolot ciągnie wtedy na
+   *  granicy skrzydła zamiast proporcjonalnie do błędu; 0 = bez wzmocnienia. */
+  pullGain: number;
+  /** Stożek ognia rośnie z bliska o kąt, pod jakim widać cel o takim promieniu [m]; 0 = stały stożek. */
+  fireTargetRadiusM: number;
+  /** Styl walki: szybszy, ale gorszy w zakręcie samolot po minięciu odchodzi od wroga na tyle [m], a zwrotniejszy nie
+   *  przerywa koła; 0 = wszystkie samoloty walczą tak samo (T6). */
+  breakawayRangeM: number;
+  /** O tyle większą prędkość trzyma w ostrym zakręcie samolot gorszy w zakręcie, na jednostkę różnicy `turnFighting`. */
+  styleSpeedGain: number;
+  /** Osłona w drużynie: as, który sam nie ma pozycji do strzału, atakuje wroga siedzącego na ogonie sojusznika, jeśli ma do
+   *  tego wroga najwyżej tyle [m]; 0 = skrzydłowy osłania tylko lidera, a pozostali nikogo. */
+  coverRangeM: number;
+  /** W drodze do strefy bot leci o tyle wyżej niż pozostałe [m], żeby zacząć walkę z przewagą wysokości. */
+  patrolAboveM: number;
+  /** Najdłuższe podejście [s]: zanim bot wleci w `awarenessRangeM`, przewiduje tor wroga i ustawia się za jego ogonem
+   *  (`approach.ts`); 0 = od razu leci prosto na wroga. */
+  approachMaxS: number;
+  /** Boom and zoom: bot szybszy od wroga o tyle [m/s] po minięciu odchodzi w górę na `zoomRangeM` i podchodzi od nowa,
+   *  niezależnie od stylu samolotu; 0 = odchodzą tylko samoloty gorsze w zakręcie (`breakawayRangeM`). */
+  zoomSpeedEdgeMs: number;
+  zoomRangeM: number;
+  /** Najmniejsza wysokość nad terenem [m], do jakiej bot schodzi za nisko lecącym celem i strzela do niego;
+   *  0 = zwykłe unikanie ziemi także w pościgu. */
+  lowAttackFloorM: number;
 }
 
 export type DifficultyLevel = 'latwy' | 'normalny' | 'trudny' | 'as';
@@ -140,23 +213,24 @@ export const DIFFICULTY_LEVELS: readonly DifficultyLevel[] = ['latwy', 'normalny
 /**
  * Wspólny tuning z nałożonymi per-poziomowymi override'ami (pola > 0). FSM czyta wyłącznie
  * BotTuning, więc poziomowe progi wykrycia/energii wchodzą tą ścieżką bez zmian w fsm.ts.
- * Bez override'ów zwraca oryginał (zero alokacji dla łatwy/normalny/trudny).
+ * Bez override'ów zwraca oryginał (zero alokacji dla łatwego i normalnego).
  */
 export function effectiveTuning(tuning: BotTuning, d: BotDifficulty): BotTuning {
   if (
+    d.awarenessRangeM <= 0 &&
     d.detectRangeM <= 0 &&
     d.disengageRangeM <= 0 &&
-    d.lowEnergyIasMs <= 0 &&
-    d.recoveredEnergyIasMs <= 0
+    d.lowEnergyFrac <= 0 &&
+    d.breakawayRangeM <= 0
   ) {
     return tuning;
   }
   return {
     ...tuning,
+    // pełna ocena zagrożeń zastępuje dawny test „cel na moim ogonie”
+    threatRangeM: d.awarenessRangeM > 0 ? 0 : tuning.threatRangeM,
     detectRangeM: d.detectRangeM > 0 ? d.detectRangeM : tuning.detectRangeM,
     disengageRangeM: d.disengageRangeM > 0 ? d.disengageRangeM : tuning.disengageRangeM,
-    lowEnergyIasMs: d.lowEnergyIasMs > 0 ? d.lowEnergyIasMs : tuning.lowEnergyIasMs,
-    recoveredEnergyIasMs: d.recoveredEnergyIasMs > 0 ? d.recoveredEnergyIasMs : tuning.recoveredEnergyIasMs,
   };
 }
 
@@ -203,18 +277,47 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   // knoby „asa" — wszystkie z konwencją 0 = wyłączone / użyj tuning
   separationRangeM: [0, 500],
   headOnAvoidRangeM: [0, 2000],
-  checkSixRangeM: [0, 3000],
+  headOnMissM: [0, 500],
+  headOnAttackEdge: [0, 20],
+  headOnHumanFirepower: [0, 20],
+  headOnFireRangeM: [0, 1500],
+  headOnBreakS: [0, 5],
+  awarenessRangeM: [0, 3000],
+  breakTurnDeg: [0, 110],
+  jinkRangeM: [0, 1500],
+  reverseRangeM: [0, 1500],
+  regainTurnDeg: [0, 90],
+  fullGunSolution: [0, 1],
+  noseLeadS: [0, 3],
+  presentTimeHits: [0, 1],
+  attackDiveDeg: [0, 85],
+  chaseRangeM: [0, 500],
+  slopeEscape: [0, 1],
+  knowsAmmo: [0, 1],
+  targetHoldS: [0, 20],
   useWep: [0, 1],
   rollAuthorityMinFrac: [0, 1],
   overshootGuardClosureMs: [0, 200],
-  evadeVariety01: [0, 1],
   burstFireRangeM: [0, 1000],
   leadGravityFrac: [0, 1],
+  steadyAimFrac: [0, 1],
   wingmanRangeM: [0, 3000],
   detectRangeM: [0, 10000],
   disengageRangeM: [0, 12000],
-  lowEnergyIasKmh: [0, 500],
-  recoveredEnergyIasKmh: [0, 700],
+  noticeDelayS: [0, 10],
+  lowEnergyFrac: [0, 2],
+  recoveredEnergyFrac: [0, 3],
+  patrolSpeedFrac: [0, 3],
+  pullGain: [0, 10],
+  fireTargetRadiusM: [0, 30],
+  breakawayRangeM: [0, 5000],
+  styleSpeedGain: [0, 1],
+  coverRangeM: [0, 3000],
+  patrolAboveM: [0, 2000],
+  approachMaxS: [0, 120],
+  zoomSpeedEdgeMs: [0, 100],
+  zoomRangeM: [0, 3000],
+  lowAttackFloorM: [0, 400],
 };
 
 function num(obj: Record<string, unknown>, key: string, prefix: string, problems: string[]): number {
@@ -319,18 +422,47 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       hitReactionDelayS: optNum(l, 'hitReactionDelayS', prefix, problems, 0),
       separationRangeM: optNum(l, 'separationRangeM', prefix, problems, 0),
       headOnAvoidRangeM: optNum(l, 'headOnAvoidRangeM', prefix, problems, 0),
-      checkSixRangeM: optNum(l, 'checkSixRangeM', prefix, problems, 0),
+      headOnMissM: optNum(l, 'headOnMissM', prefix, problems, 0),
+      headOnAttackEdge: optNum(l, 'headOnAttackEdge', prefix, problems, 0),
+      headOnHumanFirepower: optNum(l, 'headOnHumanFirepower', prefix, problems, 0),
+      headOnFireRangeM: optNum(l, 'headOnFireRangeM', prefix, problems, 0),
+      headOnBreakS: optNum(l, 'headOnBreakS', prefix, problems, 0),
+      awarenessRangeM: optNum(l, 'awarenessRangeM', prefix, problems, 0),
+      breakTurnRad: optNum(l, 'breakTurnDeg', prefix, problems, 0) * DEG_TO_RAD,
+      jinkRangeM: optNum(l, 'jinkRangeM', prefix, problems, 0),
+      reverseRangeM: optNum(l, 'reverseRangeM', prefix, problems, 0),
+      regainTurnRad: optNum(l, 'regainTurnDeg', prefix, problems, 0) * DEG_TO_RAD,
+      fullGunSolution: optNum(l, 'fullGunSolution', prefix, problems, 0),
+      noseLeadS: optNum(l, 'noseLeadS', prefix, problems, 0),
+      presentTimeHits: optNum(l, 'presentTimeHits', prefix, problems, 0),
+      attackDiveRad: optNum(l, 'attackDiveDeg', prefix, problems, 0) * DEG_TO_RAD,
+      chaseRangeM: optNum(l, 'chaseRangeM', prefix, problems, 0),
+      slopeEscape: optNum(l, 'slopeEscape', prefix, problems, 0),
+      knowsAmmo: optNum(l, 'knowsAmmo', prefix, problems, 0),
+      targetHoldS: optNum(l, 'targetHoldS', prefix, problems, 0),
       useWep: optNum(l, 'useWep', prefix, problems, 0),
       rollAuthorityMinFrac: optNum(l, 'rollAuthorityMinFrac', prefix, problems, 0),
       overshootGuardClosureMs: optNum(l, 'overshootGuardClosureMs', prefix, problems, 0),
-      evadeVariety01: optNum(l, 'evadeVariety01', prefix, problems, 0),
       burstFireRangeM: optNum(l, 'burstFireRangeM', prefix, problems, 0),
       leadGravityFrac: optNum(l, 'leadGravityFrac', prefix, problems, 0),
+      steadyAimFrac: optNum(l, 'steadyAimFrac', prefix, problems, 0),
       wingmanRangeM: optNum(l, 'wingmanRangeM', prefix, problems, 0),
       detectRangeM: optNum(l, 'detectRangeM', prefix, problems, 0),
       disengageRangeM: optNum(l, 'disengageRangeM', prefix, problems, 0),
-      lowEnergyIasMs: optNum(l, 'lowEnergyIasKmh', prefix, problems, 0) * KMH_TO_MS,
-      recoveredEnergyIasMs: optNum(l, 'recoveredEnergyIasKmh', prefix, problems, 0) * KMH_TO_MS,
+      noticeDelayS: optNum(l, 'noticeDelayS', prefix, problems, 0),
+      lowEnergyFrac: optNum(l, 'lowEnergyFrac', prefix, problems, 0),
+      recoveredEnergyFrac: optNum(l, 'recoveredEnergyFrac', prefix, problems, 0),
+      patrolSpeedFrac: optNum(l, 'patrolSpeedFrac', prefix, problems, 0),
+      pullGain: optNum(l, 'pullGain', prefix, problems, 0),
+      fireTargetRadiusM: optNum(l, 'fireTargetRadiusM', prefix, problems, 0),
+      breakawayRangeM: optNum(l, 'breakawayRangeM', prefix, problems, 0),
+      styleSpeedGain: optNum(l, 'styleSpeedGain', prefix, problems, 0),
+      coverRangeM: optNum(l, 'coverRangeM', prefix, problems, 0),
+      patrolAboveM: optNum(l, 'patrolAboveM', prefix, problems, 0),
+      approachMaxS: optNum(l, 'approachMaxS', prefix, problems, 0),
+      zoomSpeedEdgeMs: optNum(l, 'zoomSpeedEdgeMs', prefix, problems, 0),
+      zoomRangeM: optNum(l, 'zoomRangeM', prefix, problems, 0),
+      lowAttackFloorM: optNum(l, 'lowAttackFloorM', prefix, problems, 0),
     };
   }
 

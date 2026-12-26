@@ -67,17 +67,15 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
 - `L = q · S · Cl` wzdłuż `liftDir`. Przy locie odwróconym/nożowym wzór działa bez przypadków specjalnych.
 
 ### 5.2 Opór
-- Biegunowa oporu: `Cd = Cd0 + K · Cl² + dragHighClK · Cl⁴ + dragStallK · (|Cl_wym| − Cl_max)²₊`,
+- Biegunowa oporu: `Cd = Cd0 + K · Cl² + dragHighClK · Cl⁴ + postStallCdAdd · depth + Cd_ctrl + Cd_śmigła`,
   gdzie `K = 1/(π · e · AR)`.
   - `K · Cl²` — opór indukowany (biegunowa paraboliczna).
   - `dragHighClK · Cl⁴` — **zagięcie biegunowej przy wysokim Cl** (kalibracja 2026-06-26):
     znikome przy małym Cl (V_max/wznoszenie/nurkowanie nietknięte), istotne w ciasnym
     zakręcie. Stałe K zaniżało opór wysokiego Cl → zakręty „za tanie" energetycznie
     (samoloty trzymały energię w ciasnym manewrze zbyt dobrze).
-  - `dragStallK · (excess)²` — **opór oderwania** po przekroczeniu Cl_max (over-pull w
-    buffet/przeciągnięciu): nośna siedzi na Cl_max, ale strugi się odrywają i opór skacze.
-    Liczony z `clRequired` (nieobciętego), nadwyżka nasycana do Cl_max (skrzydło w pełni
-    oderwane → Cd plateau + strażnik NaN przy q→0).
+  - `postStallCdAdd · depth` — **opór oderwania** (v3 L4), proporcjonalny do głębokości przeciągnięcia z 6.5.
+    Zastąpił `dragStallK`, który nigdy nie działał: do modułu oporu trafiało żądanie już obcięte do Cl_max.
   - `Cd_ctrl = ctrlDragK.aileron · δa + ctrlDragK.rudder · δr` — **opór manewrowy sterów**
     (v2 R1, §6.1 rekalibracji): wychylenie lotek/steru kosztuje energię. `δa = |roll po
     kopercie| / szczyt krzywej rolla` (REALNE wychylenie — sztywnienie lotek samo redukuje
@@ -85,6 +83,8 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
     jak w `keyboardDemands`. Rząd: pełna lotka ≈ +15–25 % Cd0 (3 beczki z 400 km/h zjadają
     ~40–60 km/h IAS). Dodawany do biegunowej w `dragForce(..., cdExtra)`; `pilotStep` liczy
     `ctrlCd` z `rollClamped`, nie z `angularRates.roll` (tam siedzi wing-drop/damage bias).
+  - `Cd_śmigła = idlePropCd · max(0, 1 − gaz_ef / idlePropThrottle)` — **śmigło bez mocy hamuje** (v3 L6). `gaz_ef` zawiera uszkodzenia,
+    pusty bak i pusty gaźnik, więc hamuje też silnik zgaszony. We wraku śmigło stoi i członu nie ma.
 - `D = q · S · Cd` przeciwnie do `v̂`.
 - Opcjonalnie (faza 3, jeśli nurkowania będą „za bezpieczne"): narost Cd0 powyżej
   ~0.65 Ma (uproszczone ściśliwości) — daje historyczny limit prędkości nurkowania.
@@ -95,11 +95,14 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
 - **Krzywa mocy `powerCurve` (v2 R4, §6.6):** odcinkowa `[[hM, frac]…]` (interpolacja liniowa,
   jak `rollRateCurve`) zastępuje prosty model tam, gdzie istnieje: `P(h) = P0 · frac(h)`. Rozprzęga
   Vmax SL od Vmax na wysokości (prosty model sprzęgał oba jednym knobem `h_fth` → „hojne SL").
-  Kalibracja per silnik: niższy `frac` przy SL, szczyt przy wysokości krytycznej, stroma zapaść
-  wyżej. `P0` = moc **bojowa** (przelotowa); WEP dokłada osobno (§13.2).
-- `T = min(T_static, η · P(h) · throttle / max(V, V_eps))` — clamp statyczny usuwa osobliwość przy V→0.
+  Kalibracja per silnik: niższy `frac` przy SL, szczyt przy wysokości krytycznej. Ostatni punkt krzywej
+  = wysokość krytyczna, wyżej moc spada ∝ ρ (v3 L2). `P0` = moc **bojowa** (przelotowa); WEP dokłada osobno (§13.2).
+- `T = min(T_static · (P/P_SL)^(2/3) · (ρ/ρ0)^(1/3), η · P / max(V, V_eps))`, gdzie `P = P(h) · throttle` (z WEP i uszkodzeniami),
+  a `P_SL` to moc bojowa przy ziemi. Limit usuwa osobliwość przy V→0; skaluje się jak ciąg śmigła w miejscu (teoria strumienia),
+  więc gaz i WEP działają przy każdej prędkości (v3 L2, wcześniej limit był stały).
   `η` (sprawność śmigła) STAŁE 0,8 — brak modelu spadku η z wysokością to udokumentowane
   ograniczenie point-mass (D1): czas do 6000 m optymistyczny dla Spit/Zero (§6.6 rekalibracji).
+- Pusty bak i gaźnik opróżniony ujemnym G (§13.7) odejmują gaz: `effectiveThrottle` w `physics/engine-feed.ts`.
 - Kierunek: `getForward(orientation)`.
 
 ### 5.4 Grawitacja
@@ -124,6 +127,9 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
   niska przy małej IAS (mało siły na lotkach), szczyt przy ~350–450 km/h, spadek przy
   wysokiej IAS (sztywność drążka — charakterystyczne dla epoki!).
 - To JEST parametr strojenia i parametr balansu (Bf 109 vs Spitfire) — żadnych współczynników pośrednich.
+- Poniżej `controlFadeKmh` (100 km/h) tempo maleje jak IAS², do zera w bezruchu (v3 L5): krzywa opisuje tylko sztywnienie od góry,
+  a poza zakresem trzyma wartość brzegową. O sztywność lotek pytać `aileronStiffnessFrac` (przy małej prędkości zawsze 1), nie
+  stosunkiem do szczytu krzywej: słabe lotki przy małej prędkości wymagają gazu, a nie jego zdjęcia.
 
 ### 6.3 Yaw
 - Mały zadawany rate (klawisze/rudder) + **automatyczna koordynacja**: składowa boczna
@@ -137,6 +143,9 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
   zagina tor bokiem względem płaszczyzny symetrii z przyspieszeniem g·sinφ; nos dostaje
   yaw rate = −g·right.y/V, inaczej w zakręcie ustalonym powstaje trwały ślizg, którego
   tłumik (z limitem!) nie nadgoni.
+- **Skuteczność steru kierunku** (`maxYawRateRadS`, v3 L5): `maxYawRateDegS · max(zanik jak lotki, rudderWashFrac · gaz · moc)
+  · pitchAuthorityCurve(IAS)`. W bezruchu działa więc tylko w strumieniu pracującego śmigła (połowa pełnego tempa), a przy dużej
+  prędkości sztywnieje jak ster wysokości (600 km/h: 7,5 / 5,6 / 3,6°/s zamiast 10).
 
 ### 6.4 Spójność nos↔tor lotu
 - Nos podąża za wektorem prędkości plus `α_implied` (weathervaning ze stałą czasową
@@ -150,8 +159,13 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
 - Próg: `n_demand > n_avail` (równoważnie `α_implied > α_stall`).
 - Skutki, narastająco: (1) buffet — drganie kamery + ostrzeżenie HUD ~10% przed progiem,
   (2) Cl obcięty do Cl_max → nośna nie utrzymuje toru: tor (a za nim nos) opada mimo
-  ciągnięcia, (3) sterowność lotek spada do ~30%, (4) wing drop: losowo-deterministyczny
-  (seeded) powolny przewrót, jeśli gracz trzyma przeciągnięcie > 1 s.
+  ciągnięcia, (3) opór oderwanych strug zjada prędkość, (4) sterowność lotek spada do 50–60 %, (5) wing drop:
+  powolny przewrót po 2–2,5 s trzymania, do opanowania lotkami. Strona wynika ze stanu w chwili wejścia (v3 L1): opada skrzydło
+  przeciwne do kierunku ślizgu, bez ślizgu niższe, a w locie symetrycznym decyduje moment śmigła.
+  Bez losowania, bo klient odtwarza przeciągnięcie przy każdym snapshocie i musi trafić w tę samą stronę.
+- **Głębokość przeciągnięcia `depth`** 0..1 (v3 L4) narasta ze stałą `onsetTauS` 0,3 s i zanika z `recoveryTauS` 0,5 s; skaluje
+  skutki (3)–(5). Samolot uchodzi za przeciągnięty od 0,35, więc wyjście po oddaniu steru trwa ok. 0,5 s. Nośna zostaje na
+  Cl_max: karą za S do oporu jest energia, nie wolniejszy zakręt (decyzja D2). Żądanie ogranicza też zmęczenie pilota (6.6).
 - **Brak wymuszonego (skryptowanego) opadania nosa i auto-wyprowadzenia** (decyzja 2026-06-14):
   samolot ma naturalnie tracić sterowność, a wyprowadzenie jest zadaniem gracza. Nos opada
   sam, bo obcięty Cl nie zakrzywia toru w górę — nie dokładamy do tego żadnego „autopilota"
@@ -161,6 +175,11 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
 - Wyjście: oddać drążek / skierować nos w dół i nabrać prędkości — klasyczna procedura;
   trzymanie ciągnięcia utrzymuje przeciągnięcie (mush), bo n siedzi na n_avail.
 - Pełny korkociąg: backlog (faza 22 ma uproszczony po utracie skrzydła).
+
+### 6.5a Bezwładność ciągnięcia i beczki (v3 L4)
+- Nadwyżka n ponad lot po prostej i tempo beczki dochodzą do żądania ze stałymi `pitchResponseTauS` i `rollResponseTauS`
+  (0,13–0,18 s). Filtrowana jest nadwyżka, nie całe n, bo składowa równoważąca grawitację zmienia się z przechyłem.
+- Oba stany leżą w `PlaneState` i `HiddenPilotState`. Na zakręt ustalony nie wpływają, wydłużają tylko wejście w manewr.
 
 ### 6.6 Tolerancja przeciążenia pilota (G-LOC, decyzja 2026-06-14)
 - Problem: koperta (6.1) ogranicza n tylko strukturalnie (`n_max`) i aerodynamicznie
@@ -179,8 +198,9 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
     na `onsetG`.
   - `blackoutFactor` 0..1 (narasta poniżej `greyoutReserve`) steruje wygaszaniem obrazu
     w kliencie (tunel, krycie capowane < 1).
-- Limit dotyczy TYLKO dodatniego G (ciągnięcie = zakręt); ujemne G (redout przy pchaniu)
-  — backlog. Wpięty w `pilotStep` PO kopercie, PRZED siłą nośną; działa na gracza I boty.
+- **Ujemne G (redout, v3 L6)** działa lustrzanie z osobną rezerwą: granica = `redoutOnsetG + reserve·(n_min − redoutOnsetG)`, zużycie
+  `(redoutOnsetG − n)/redoutToleranceGS`, a obraz czerwienieje (`redoutFactor`). Próg −1,5 G, więc sam lot odwrócony nie męczy; trzymane
+  pchnięcie ustala się przy ok. −2,2 G. Tempo odbudowy i próg efektu wspólne z dodatnim G. Oba limity wpięte w `pilotStep` PO kopercie, PRZED siłą nośną; działają na gracza I boty.
 - Złote testy osiągów (zakręt ustalony ~2.7 G, wznoszenie, V_max) są pod `onsetG` →
   nietknięte. Regresja: `playerMaxTurnTest` (chwilowe ~8 G, utrzymywane ≤ ~5 G + greyout).
 
@@ -195,6 +215,9 @@ instruktor zamienia to na `n_demand`, `rollRate_demand`, `yaw_demand`:
    do błędu w płaszczyźnie, ograniczone 6.1).
 3. Regulator P z nasyceniem wystarcza (rates są kinematyczne — nie ma oscylacji typowych
    dla PID nad fizyką momentową). Parametry: `aggressiveness`, `bankThreshold`, `smoothing`.
+   Od fizyki v3 (L3) punkty wyżej dotyczą celu dalekiego (od `aimFarDeg`). Blisko nosa (do `aimNearDeg`) instruktor robi skoordynowany
+   zakręt, `φ = atan(V·ψ̇/g)`, a wzmocnienie ciągnięcia rośnie z prędkością; opis w `docs/fizyka-v3-poprawki.md`, „Wynik L3”.
+   Od L4 beczka ma bezwładność, więc regulator odejmuje kąt, o który samolot obróci się jeszcze po cofnięciu lotek.
 4. Klawiatura (WSAD/QE) omija instruktora: bezpośrednie żądania rate'ów (nadal przez kopertę).
 5. **Boty używają dokładnie tego interfejsu** (cel + throttle) — nie umieją złamać koperty.
 
@@ -223,7 +246,6 @@ instruktor zamienia to na `n_demand`, `rollRate_demand`, `yaw_demand`:
 | `oswaldE` | e (do K) | 0.87 (k≈1.15, Ackroyd/Salisbury) |
 | `cd0` | opór pasożytniczy | 0.020 (Collar/RAE 1940) |
 | `dragHighClK` | zagięcie biegunowej przy wysokim Cl (człon Cl⁴) | 0.0026 (kalibracja energii ciasnego zakrętu 2026-06-26) |
-| `dragStallK` | opór oderwania po przekroczeniu Cl_max (człon (excess)²) | 0.8 |
 | `clMax` | maks. wsp. nośnej | 1.85 (gameplay: stall 117 km/h przy 2744 kg) |
 | `clAlphaPerRad` | nachylenie Cl(α) | 5.0 |
 | `enginePowerW` | P0 | 977000 (1310 KM, Merlin III @ +12 lb) |
@@ -232,12 +254,20 @@ instruktor zamienia to na `n_demand`, `rollRate_demand`, `yaw_demand`:
 | `staticThrustN` | clamp ciągu (kalibruje wznoszenie) | 7700 |
 | `nMaxG` / `nMinG` | limity przeciążeń | 8 / −4 |
 | `rollRateCurve` | punkty [IAS km/h, °/s] (lotki płócienne: szczyt nisko, zapaść przy dużej IAS) | [[120,32],[240,80],[320,75],[480,40],[640,14]] |
+| `controlFadeKmh` | IAS, poniżej której lotki i ster kierunku słabną jak IAS² (v3 L5) | 100 |
+| `propEffect.rudderWashFrac` | część steru kierunku od samego strumienia śmigła (v3 L5) | 0.5 |
+| `wreck.spinRateDegS` / `spinAileronAuthority` | korkociąg wraku bez skrzydła (v3 L5) | 140 / 0.1 |
+| `damage.wingRollBiasFullFrac` | ściąganie uszkodzonego skrzydła jako część dostępnych lotek (v3 L5) | 0.45 |
 | `alignTauS` | stała czasowa nosa | 0.4 |
+| `pitchResponseTauS` / `rollResponseTauS` | bezwładność ciągnięcia i beczki (v3 L4) | 0.15 / 0.16 |
 | `weathervaneMaxRateDegS` | limit tempa weathervaningu (tailslide) | 120 |
 | `sideslipDampingS` | wygaszanie ślizgu | 0.5 |
 | `sideslipMaxAccelG` | limit siły bocznej kadłuba | 0.3 |
-| `stall.*` | buffet/lotki/wing drop (bez wymuszania nosa) | rozdz. 6.5 |
+| `stall.*` | buffet/lotki/wing drop, narastanie i opór przeciągnięcia (bez wymuszania nosa) | rozdz. 6.5 |
 | `gTolerance.*` | tolerancja przeciążenia pilota / G-LOC (onsetG 4, toleranceGS 6, recoveryRatePerS 0.17, greyoutReserve 0.7 → sufit ~5 G) | rozdz. 6.6 |
+| `gTolerance.redoutOnsetG` / `redoutToleranceGS` | tolerancja ujemnego G (v3 L6) | −1.5 / 4 |
+| `carburettor.*` | gaźnik pływakowy: próg G, czas do zgaśnięcia, czas napełnienia (v3 L6); brak pola = wtrysk (Bf 109) | 0 / 1 / 2 |
+| `idlePropCd` / `idlePropThrottle` | opór śmigła bez mocy i gaz, od którego znika (v3 L6) | 0.01 / 0.15 |
 | `instructor.*` | parametry mouse-aim (aggressivenessPitch w G/rad!) | rozdz. 7 |
 
 Wartości startowe = punkt wyjścia do strojenia, nie dogmat. **Żadna z tych liczb nie może
@@ -315,7 +345,7 @@ Człony translacji (opór sterów §5.2, krzywa mocy §5.3) opisane przy odpowie
 ### 13.2 WEP / boost (R2, §6.3 rekal.) — protokół v10
 - Input binarny (bit `wep` w bajcie flag INPUT). `P_eff = P_mil · (1 + wepBoostFrac)` tylko przy
   gazie ≥ `WEP_MIN_THROTTLE` (0,99) i `wepBoostFrac > 0`. `state.wepActive` = per-tick echo inputu
-  (bez akumulatora → reconcile-safe). Zero: `wepBoostFrac = 0` (Sakae 12 bez overboostu).
+  (bez akumulatora → reconcile-safe). Zysk pełny do `wepFullHeightM`, liniowo do zera przy `wepZeroHeightM` (v3 L2). Zero: `wepBoostFrac = 0` (Sakae 12 bez overboostu).
 - Limit czasowy przez ISTNIEJĄCĄ termikę (nie osobny timer): `militaryEqHeat < 1` (100 % mocy
   bojowej OSIADA pod czerwoną linią = lot bez limitu), `wepHeatMul` wypycha `heatEq` ponad 1;
   `τ` grzania wyprowadzana z `wepTimeToRedlineS` (Spit 5 min / Bf 1 min Notleistung).
@@ -344,5 +374,30 @@ Człony translacji (opór sterów §5.2, krzywa mocy §5.3) opisane przy odpowie
 - Zanik KWADRATOWY do zera powyżej `fadeKmh` (200 km/h) → w locie bojowym efekt = 0 (odstępstwo §3
   pkt 1: brak ciągłego trymu). Znak = kierunek obrotu śmigła (Merlin/Sakae ujemny → nos w lewo,
   DB 601 dodatni). **Instruktor NIE kontruje** — gracz musi sterem/lotką. Magnitudy (gaz 1,0,
-  R5 poziom-B): ~3,5°/s yaw na szczycie pętli (~130 km/h, kontrowalne sterem 10°/s), > ster tylko
-  przy „wiszeniu na śmigle” (<50 km/h) = realistyczne departure.
+  R5 poziom-B): ~3,5°/s yaw na szczycie pętli (~130 km/h, kontrowalne sterem 10°/s), > ster dopiero
+  poniżej ok. 90 km/h (od v3 L5 ster też tam słabnie) = realistyczne departure.
+
+### 13.6 Uszkodzenia i wraki w modelu lotu (faza 22, v3 L5)
+- **Ogon** osłabia odchylenie żądanego n od lotu PO PROSTEJ (`nDemandForPitchRate(state, 0)`), nie od 1 G. Puszczone stery trzymają
+  więc tor w każdym przechyle i na plecach.
+- **Skrzydło (poziom 1–2)** ściąga w swoją stronę tempem `asymetria · wingRollBiasFullFrac · maxRoll(IAS)`. Ściąganie jest częścią lotek
+  dostępnych przy danej prędkości, więc zawsze da się je skontrować, także w przeciągnięciu (`wingRollBiasFullFrac < aileronEffectiveness`).
+- **Utrata skrzydła (poziom 3)** to zawsze wrak: autorotacja `wreck.spinRateDegS` w stronę urwanego skrzydła, lotkom zostaje
+  `spinAileronAuthority`. Pozostałe wraki są sterowne jak dotąd (`applyWreckControl`).
+- Wszystko liczone z poziomów stref ze snapshotu i bez nowego ukrytego stanu (tempo korkociągu narasta przez `rollResponseRadS`).
+
+### 13.7 Przerywanie silnika przy ujemnym G (v3 L6, decyzja D4)
+- Spitfire (Merlin XII) i Zero (Sakae 12) mają w JSON-ie sekcję `carburettor`, Bf 109 (wtrysk) jej nie ma.
+- `fuelFeedFrac` 0..1 to zapas w komorze: przy `n < cutBelowG` spada do zera w `cutoutS`, w pozostałym czasie napełnia się w `recoveryS`.
+  Moc = `min(1, zapas / 0,5)`, więc pchnięcie krótsze niż pół sekundy nic nie kosztuje, po 1 s silnik gaśnie, a pełna moc wraca 1 s po
+  powrocie do dodatniego G.
+- Działa tak samo u graczy i botów (`pilotStep`). Beczka z klawiatury też gasi silnik, bo na plecach samolot ma −1 G.
+- Zapas i rezerwa ujemnego G są ukrytym stanem (`HiddenPilotState`), poza snapshotem. Klient nie wie więc, że przerywa silnik obcego samolotu.
+
+### 13.8 Podwozie i ruch po ziemi (protokół v12, `docs/lotnisko.md`)
+- **Podwozie:** `gearFrac` 0..1 rośnie i maleje w `gear.extendTimeS`; powyżej `gear.maxExtendKmh` nie da się go wysunąć. Opór `gear.cd0Add · gearFrac` dochodzi do `cd0`.
+  `gearFrac` jest ukrytym stanem (`HiddenPilotState`), a w snapshocie jedzie sam bit.
+- **Przyziemienie** (`world/touchdown.ts`): podwozie w pełni wysunięte, obszar lądowania, opadanie do `gear.maxSinkMs`, przechył do 15°, nos od −5° do +20°, tor do 15° od nosa. Inaczej rozbicie.
+  Ta sama funkcja (`landingFault`) podaje klientowi przyczynę do podpowiedzi i komunikatu.
+- **Na kołach** zamiast `pilotStep` działa `groundStep`: siły tylko wzdłuż nosa (ciąg, opór, `rollingDrag`, przy zerowym gazie `brakeDecelG`), wysokość z terenu, skręt najwyżej V/12 m i 0,25 g w bok.
+- **Oderwanie:** V ≥ 1,1 prędkości przeciągnięcia, gaz ≥ 0,6 i nos ciągnięty w górę.

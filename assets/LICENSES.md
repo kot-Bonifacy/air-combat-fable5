@@ -5,16 +5,18 @@ w którym trafia do repo (niezmiennik nr 8 z CLAUDE.md).
 
 | Plik w `assets/` | Nazwa / autor | Źródło (URL) | Licencja | Zmiany |
 | ---------------- | ------------- | ------------ | -------- | ------ |
-| `models/spitfire/` | Supermarine Spitfire Mk.IIa / barking_dogo | https://sketchfab.com/3d-models/supermarine-spitfire-mkiia-a49be5ab6d624e75b55231948a31b1b3 | CC-BY 4.0 | przeróbka w Blenderze do `spitfire-v2.glb` (skrypt `tools/blender/spitfire.py`, grafika v2 G2c): bez podwozia głównego, wnęki kół zasklepione; tekstury autora przepieczone do jednego atlasu 2K (oznaczenia bez zmian), rowki przyciemnione, farba matowa, okopcenia, wydechy i łopaty śmigła przemalowane; przezroczyste szyby, pilot, tarcza śmigła; 120 siatek scalonych, 3 poziomy LOD. G5: z tego modelu powstały też `spitfire-damage-v1.glb` (urwane końcówki skrzydeł, wrak) i `spitfire-damage-v1.webp` (maska dziur i sadzy), skrypt `tools/blender/damage.py`. Źródło: `assets-src/spitfire/` |
-| `models/bf109/` | Messerschmitt BF 109 / Jankenstein | https://sketchfab.com/3d-models/messerschmitt-bf-109-5a14d8cc4ee14c9bbd5ba13a38f44f44 | CC-BY 4.0 | przeróbka w Blenderze do `bf109-v2.glb` (skrypt `tools/blender/bf109.py`, grafika v2 G2a): bez podwozia i z zamkniętymi wnękami kół, wydechy uproszczone; dorobione linie blach i nity, okopcenia, lufy MG FF, chwyt powietrza, zastrzały usterzenia, rurka Pitota, drut anteny, wnętrze kabiny z pilotem, tarcza śmigła; tekstury przepieczone do jednego atlasu 2K, żółć przemalowana, oznaczenia bez zmian; 3 poziomy LOD. G5: z tego modelu powstały też `bf109-damage-v1.glb` (urwane końcówki skrzydeł, wrak) i `bf109-damage-v1.webp` (maska dziur i sadzy), skrypt `tools/blender/damage.py`. Źródło: `assets-src/bf109/` |
-| `models/zero/` | Mitsubishi A6M2 ZERO - zeke / Savinien B. | https://sketchfab.com/3d-models/mitsubishi-a6m2-zero-zeke-d701787b75fa4c979792b0c0c14221e2 | CC-BY 4.0 | przeróbka w Blenderze do `zero-v2.glb` (skrypt `tools/blender/zero.py`, grafika v2 G2b): bez podwozia, kółka ogonowego i zbiornika podwieszanego, brzuch i wnęki zasklepione; siatka odchudzona; malowanie zrobione od nowa (szarozielone z 1940 r., czarna osłona silnika, hinomaru bez obwódki, numer na stateczniku); dorobione linie blach i nity, okopcenia, pilot, przezroczyste szyby, drut anteny, tarcza śmigła; śmigło i kołpak rozdzielone; jeden atlas 2K, 3 poziomy LOD. G5: z tego modelu powstały też `zero-damage-v1.glb` (urwane końcówki skrzydeł, wrak) i `zero-damage-v1.webp` (maska dziur i sadzy), skrypt `tools/blender/damage.py`. Źródło: `assets-src/zero/` |
-| `dogfight-splash.jpg` | Grafika promo „Dogfight" / Tatanga (własna) | — (materiał projektu) | własny (©, all rights reserved) | tło ekranu poczekalni lobby (faza 10) |
+| `models/spitfire/` | Supermarine Spitfire Mk.IIa / barking_dogo | https://sketchfab.com/3d-models/supermarine-spitfire-mkiia-a49be5ab6d624e75b55231948a31b1b3 | CC-BY 4.0 | przeróbka w Blenderze do `spitfire-v2.glb` (skrypt `tools/blender/spitfire.py`, grafika v2 G2c): bez podwozia głównego, wnęki kół zasklepione; tekstury autora przepieczone do jednego atlasu 2K (oznaczenia bez zmian), rowki przyciemnione, farba matowa, okopcenia, wydechy i łopaty śmigła przemalowane; przezroczyste szyby, pilot, tarcza śmigła; 120 siatek scalonych, 3 poziomy LOD. G5: z tego modelu powstały też `spitfire-damage-v1.glb` (urwane końcówki skrzydeł, wrak) i `spitfire-damage-v1.webp` (maska dziur i sadzy), skrypt `tools/blender/damage.py`. Menu v2 M1: podwozie główne z tego samego źródła w osobnym pliku `spitfire-gear-v1.glb` (skrypt `tools/blender/gear.py`): opony zbudowane od nowa i ugięte, farba matowa, otwarte wnęki kół namalowane na przykrywkach. Źródło: `assets-src/spitfire/` |
+| `models/bf109/` | Messerschmitt BF 109 / Jankenstein | https://sketchfab.com/3d-models/messerschmitt-bf-109-5a14d8cc4ee14c9bbd5ba13a38f44f44 | CC-BY 4.0 | przeróbka w Blenderze do `bf109-v2.glb` (skrypt `tools/blender/bf109.py`, grafika v2 G2a): bez podwozia i z zamkniętymi wnękami kół, wydechy uproszczone; dorobione linie blach i nity, okopcenia, lufy MG FF, chwyt powietrza, zastrzały usterzenia, rurka Pitota, drut anteny, wnętrze kabiny z pilotem, tarcza śmigła; tekstury przepieczone do jednego atlasu 2K, żółć przemalowana, oznaczenia bez zmian; 3 poziomy LOD. G5: z tego modelu powstały też `bf109-damage-v1.glb` (urwane końcówki skrzydeł, wrak) i `bf109-damage-v1.webp` (maska dziur i sadzy), skrypt `tools/blender/damage.py`. Menu v2 M2: podwozie z kółkiem ogonowym z tego samego źródła w osobnym pliku `bf109-gear-v1.glb` (skrypt `tools/blender/gear.py`): opony zbudowane od nowa i ugięte, golenie i osłony w barwie spodu samolotu, piasty RLM 02, otwarte wnęki kół namalowane na przykrywkach. Źródło: `assets-src/bf109/` |
+| `models/zero/` | Mitsubishi A6M2 ZERO - zeke / Savinien B. | https://sketchfab.com/3d-models/mitsubishi-a6m2-zero-zeke-d701787b75fa4c979792b0c0c14221e2 | CC-BY 4.0 | przeróbka w Blenderze do `zero-v2.glb` (skrypt `tools/blender/zero.py`, grafika v2 G2b): bez podwozia, kółka ogonowego i zbiornika podwieszanego, brzuch i wnęki zasklepione; siatka odchudzona; malowanie zrobione od nowa (szarozielone z 1940 r., czarna osłona silnika, hinomaru bez obwódki, numer na stateczniku); dorobione linie blach i nity, okopcenia, pilot, przezroczyste szyby, drut anteny, tarcza śmigła; śmigło i kołpak rozdzielone; jeden atlas 2K, 3 poziomy LOD. G5: z tego modelu powstały też `zero-damage-v1.glb` (urwane końcówki skrzydeł, wrak) i `zero-damage-v1.webp` (maska dziur i sadzy), skrypt `tools/blender/damage.py`. Menu v2 M3: podwozie z kółkiem ogonowym i klapami z tego samego źródła w osobnym pliku `zero-gear-v1.glb` (skrypt `tools/blender/gear.py`): opony zbudowane od nowa i ugięte, malowanie zrobione od nowa (czarne golenie, osłony w barwie spodu samolotu), otwarte wnęki kół namalowane na przykrywkach. Źródło: `assets-src/zero/` |
+| `dogfight-splash.jpg` | Grafika promo „Dogfight" / Tatanga (własna) | — (materiał projektu) | własny (©, all rights reserved) | ekran pierwszego wczytania strony (menu v2 M8) |
 | `textures/fx/clouds-v1.webp` | Atlas chmur / Tatanga (własny) | — (materiał projektu) | własny (©, all rights reserved) | 8 kłębów z objętości, render w Blenderze z 6 kierunków światła (skrypt `tools/blender/clouds.py`, grafika v2 G4) |
 | `textures/terrain/island-light-v1.webp` | Światło wyspy / Tatanga (własny) | — (materiał projektu) | własny (©, all rights reserved) | wypiek słońca i nieba z heightmapy gry w Blenderze (skrypt `tools/blender/island_light.py`, grafika v2 G4); skrót terenu w `island-light.json` |
-| `models/ground/` | Stanowisko AA, lotnisko, port, latarnia, skały / Tatanga (własny) | — (materiał projektu) | własny (©, all rights reserved) | modele i tekstury zbudowane od zera w Blenderze (skrypty `tools/blender/aa_gun.py` i `ground.py`, grafika v2 G6) |
+| `models/ground/` | Stanowisko AA, lotnisko, port, latarnia, skały, stanowisko postojowe z menu / Tatanga (własny) | — (materiał projektu) | własny (©, all rights reserved) | modele i tekstury zbudowane od zera w Blenderze (skrypty `tools/blender/aa_gun.py` i `ground.py`, grafika v2 G6; `apron.py`, menu v2 M4) |
 | `textures/fx/effects-v1.webp` | Atlas wybuchu, dymu i plusku / Tatanga (własny) | — (materiał projektu) | własny (©, all rights reserved) | symulacja gazu i render w Blenderze (skrypt `tools/blender/effects.py`, grafika v2 G5) |
+| `textures/fx/gunfire-v1.webp` | Atlas strzelania: płomienie z luf, iskry, wybuch 20 mm, kurz, woda, dym / Tatanga (własny) | — (materiał projektu) | własny (©, all rights reserved) | symulacja gazu i render w Blenderze (skrypt `tools/blender/gunfire.py`, grafika v2 G7) |
 | `draco/` | Dekoder Draco / Google | https://github.com/google/draco | Apache-2.0 | bez zmian; skopiowane z `three` (`examples/jsm/libs/draco/gltf/`) do dekompresji modeli `.glb`; odświeżać po bumpie `three` (patrz `assets/draco/README.md`) |
-| `textures/waternormals.jpg` | Mapa normalnych wody / projekt three.js | https://github.com/mrdoob/three.js/blob/master/examples/textures/waternormals.jpg | MIT (three.js) | bez zmian; własny shader wody (faza 20, scroll normalnej + odbicie nieba, BEZ planar reflection) |
+| `textures/water/foam-v1.webp` | Koronka piany i podmuchy wiatru / Tatanga (własny) | — (materiał projektu) | własny (©, all rights reserved) | wzór liczony w skrypcie `tools/blender/foam.py` (grafika v2 G8) |
+| `textures/waternormals.jpg` | Mapa normalnych wody / projekt three.js | https://github.com/mrdoob/three.js/blob/master/examples/textures/waternormals.jpg | MIT (three.js) | bez zmian; od G8 nieużywana w grze |
 | `textures/lensflare0.png` | Tarcza lens flare / projekt three.js | https://github.com/mrdoob/three.js/blob/master/examples/textures/lensflare/lensflare0.png | MIT (three.js) | bez zmian; efekt słońca (faza 20, addon `Lensflare`) |
 | `textures/lensflare3.png` | Duchy lens flare / projekt three.js | https://github.com/mrdoob/three.js/blob/master/examples/textures/lensflare/lensflare3.png | MIT (three.js) | bez zmian; efekt słońca (faza 20, addon `Lensflare`) |
 | `textures/terrain/grass.webp` | Rocky Terrain 02 / Polyhaven | https://polyhaven.com/a/rocky_terrain_02 | CC0 (atrybucja niewymagana) | JPG 2K → WebP (`tools/blender/terrain_textures.py`, źródło `assets-src/terrain/grass.jpg`); 2K; tekstura terenu (triplanar — zielona łąka górska; doszlif 2026-06-21, zastąpił `leafy_grass`) |
@@ -30,9 +32,14 @@ w którym trafia do repo (niezmiennik nr 8 z CLAUDE.md).
 | `audio/guns-mg.ogg` | „MACHINE GUN CLEAN" / EricsSoundschmiede | https://freesound.org/people/EricsSoundschmiede/sounds/457408/ | CC0 (atrybucja niewymagana) | grzechot karabinu maszynowego (Spitfire .303 / Bf 109 MG 17 — ton różnicowany pitch'em w kodzie); pętla, mono OGG (faza 21) |
 | `audio/cannon.ogg` | „Cannon Shot" / qubodup | https://freesound.org/people/qubodup/sounds/187767/ | CC0 (atrybucja niewymagana) | dudnienie działka **20 mm MG FF** (Bf 109); pojedynczy strzał, mono OGG (faza 21) |
 | `audio/explosion.ogg` | „Nearby explosion with debris" / juskiddink | https://freesound.org/people/juskiddink/sounds/108641/ | CC-BY 4.0 | wybuch przy rozbiciu/plusku; ~3 s, mono OGG (faza 21) |
-| `audio/hit-metal.ogg` | „Bullet Hit Metal" / coolguy244e | https://freesound.org/people/coolguy244e/sounds/267893/ | CC0 (atrybucja niewymagana) | metaliczny łomot trafienia we własny kadłub; ~0,5 s, mono OGG (faza 21) |
+| `audio/hit-bullet-0…2.ogg` | „Steel_Sheet_Banging.wav" / mickyman5000 | https://freesound.org/people/mickyman5000/sounds/340495/ | CC0 (atrybucja niewymagana) | pocisk karabinowy we własny samolot: trzy osobne uderzenia w stalową blachę, 0,32 s, tempo 1,05–1,2, mono OGG |
+| `audio/hit-bullet-3.ogg` | „Kicking_Dumpster.wav" / kmyers1316 | https://freesound.org/people/kmyers1316/sounds/344592/ | CC0 (atrybucja niewymagana) | jak wyżej, kopnięty metalowy kontener, tempo 1,15 |
+| `audio/hit-shell-0…1.ogg` | „BOOMING PUNCHY EXPLOSION" / misosound; „Debris Falling on Tank 1.wav" / Richard27; blacha z 340495 i 344592 | https://freesound.org/people/misosound/sounds/251759/ ; https://freesound.org/people/Richard27/sounds/530209/ | CC0 (atrybucja niewymagana) | pocisk 20 mm we własny samolot: wybuch, rozdzierana blacha (tempo 0,72) i po 70 ms odłamki; 1,2 s, mono OGG |
+| `fonts/league-gothic-*.woff2` | League Gothic / The League of Moveable Type | https://github.com/theleagueof/league-gothic | OFL 1.1 (`fonts/league-gothic-OFL.txt`) | bez zmian; podzbiory `latin` i `latin-ext` z pakietu `@fontsource/league-gothic` 6.0.0 (menu v2 M6) |
+| `fonts/barlow-semi-condensed-*.woff2` | Barlow Semi Condensed / The Barlow Project Authors | https://github.com/jpt/barlow | OFL 1.1 (`fonts/barlow-OFL.txt`) | bez zmian; grubości 400 i 600, podzbiory `latin` i `latin-ext` z pakietu `@fontsource/barlow-semi-condensed` 6.0.0 (menu v2 M6) |
+| `favicon.svg` | Ikona karty / Tatanga (własna) | — (materiał projektu) | własny (©, all rights reserved) | sylwetka samolotu (menu v2 M6) |
 
-Świst opływu, buffet przeciągnięcia, „ding" potwierdzenia i klik UI są **syntetyzowane proceduralnie**
+Świst opływu, buffet przeciągnięcia i klik UI są **syntetyzowane proceduralnie**
 (Web Audio, bez sampli) — nie wymagają atrybucji. Wszystkie sample audio pobrane z freesound.org
 i przekonwertowane `ffmpeg` (wycinek + mono + OGG); szczegóły strojenia w `packages/client/src/audio/`.
 
@@ -55,7 +62,7 @@ Oryginał formuły i licencji: `assets-src/spitfire/license.txt`.
 > licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
 Oryginał formuły i licencji: `assets-src/bf109/license.txt`. Atrybucja widoczna też na ekranie
-wejściowym lobby (wymóg CC-BY przy publicznym deployu).
+„Autorzy” w menu (wymóg CC-BY przy publicznym deployu).
 
 **`models/zero/`** — model 3D A6M2 Zero (trzeci samolot, etap 2):
 
@@ -65,7 +72,7 @@ wejściowym lobby (wymóg CC-BY przy publicznym deployu).
 > licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
 Oryginał formuły i licencji: `assets-src/zero/license.txt`. Atrybucja widoczna też na ekranie
-wejściowym lobby (wymóg CC-BY przy publicznym deployu).
+„Autorzy” w menu (wymóg CC-BY przy publicznym deployu).
 
 **`audio/engine-spitfire.ogg`** — silnik Spitfire'a (stały run silnika tłokowego, faza 21):
 
@@ -87,8 +94,8 @@ wejściowym lobby (wymóg CC-BY przy publicznym deployu).
 > "Nearby explosion with debris.wav" (https://freesound.org/people/juskiddink/sounds/108641/)
 > by juskiddink -- licensed under CC-BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
 
-Atrybucje CC-BY audio należy pokazać też na ekranie wejściowym lobby (jak modele) — do dopięcia
-przy najbliższej zmianie UI lobby (na razie udokumentowane tu).
+Atrybucje CC-BY audio widać też na ekranie „Autorzy” w menu. Listę w grze trzyma `packages/client/src/menu/credits.ts`:
+nowy asset CC-BY dopisywać tu i tam.
 
 **`hud/horizon-face.svg` + `hud/horizon-card.svg`** — sztuczny horyzont HUD (replika Sperry F3,
 rozcięta na warstwę statyczną obudowy i ruchomą kartę; sesja 2026-07-12):
@@ -100,5 +107,5 @@ rozcięta na warstwę statyczną obudowy i ruchomą kartę; sesja 2026-07-12):
 > Modifications: split into static face and movable card layers, oversized sky/ground
 > background added to the card. The derived SVGs are likewise CC BY-SA 4.0.
 
-Atrybucja widoczna też na ekranie wejściowym lobby (wymóg BY przy publicznym deployu);
+Atrybucja widoczna też na ekranie „Autorzy” w menu (wymóg BY przy publicznym deployu);
 ShareAlike obejmuje pochodne PLIKI SVG (są pod tą samą licencją), nie kod gry.

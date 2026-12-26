@@ -27,7 +27,7 @@ describe('i18n', () => {
   });
 
   it('interpolacja obsługuje wiele wystąpień i liczby', () => {
-    expect(t('waiting.startCount', { ready: 2, total: 3 })).toContain('2/3');
+    expect(t('room.note.ready', { ready: 2, total: 3 })).toContain('2 z 3');
   });
 
   it('onLangChange powiadamia o zmianie języka', () => {

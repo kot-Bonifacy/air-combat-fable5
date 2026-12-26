@@ -2,6 +2,7 @@ import { Quaternion } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { PilotDemands } from '../instructor/instructor';
 import { createTestPlane } from '../testing/fixtures';
+import { maxRollRateRadS } from './envelope';
 import { createSimPlane, pilotStep, type PilotTickResult } from './pilot-step';
 import { FIXED_DT_S } from '../constants';
 
@@ -13,7 +14,7 @@ const plane = createTestPlane();
 
 /** Sim w warunkach przelotowych (1000 m, 120 m/s wzdłuż +Z), z opcjonalnymi poziomami uszkodzeń. */
 function makeSim(levels: number[] | null) {
-  const sim = createSimPlane(123);
+  const sim = createSimPlane();
   sim.state.position.set(0, 1000, 0);
   sim.state.velocity.set(0, 0, 120);
   sim.state.orientation.copy(new Quaternion()); // forward = +Z
@@ -55,16 +56,27 @@ describe('pilotStep — skutki uszkodzeń', () => {
     expect(low).toBeCloseTo(full * 0.3, 3);
   });
 
-  it('zniszczone prawe skrzydło → stały bias roll w prawo (gracz musi kontrować)', () => {
-    const sim = makeSim(lvl(0, 0, 0, 0, 3, 0));
-    pilotStep(sim, plane, cruise, FIXED_DT_S);
-    expect(sim.state.angularRates.roll).toBeGreaterThan(0.3); // ≈ wingRollBiasFullRadS 0.6
+  it('przy małej prędkości ciąg uszkodzonego silnika maleje jak moc^(2/3), bez podwójnego liczenia', () => {
+    const thrustAt5Ms = (levels: number[] | null): number => {
+      const sim = makeSim(levels);
+      sim.state.velocity.set(0, 0, 5);
+      return thrustMag(pilotStep(sim, plane, cruise, FIXED_DT_S));
+    };
+    const full = thrustAt5Ms(null);
+    expect(thrustAt5Ms(lvl(1))).toBeCloseTo(full * 0.6 ** (2 / 3), 3);
+    expect(thrustAt5Ms(lvl(2))).toBeCloseTo(full * 0.3 ** (2 / 3), 3);
+    expect(thrustAt5Ms(lvl(3))).toBe(0);
   });
 
-  it('zniszczone lewe skrzydło → bias roll w lewo', () => {
-    const sim = makeSim(lvl(0, 0, 0, 3, 0, 0));
-    pilotStep(sim, plane, cruise, FIXED_DT_S);
-    expect(sim.state.angularRates.roll).toBeLessThan(-0.3);
+  it('ciężko uszkodzone skrzydło → ściąganie w jego stronę, równe części dostępnych lotek', () => {
+    const pullTo = (levels: number[]): number => {
+      const sim = makeSim(levels);
+      pilotStep(sim, plane, cruise, FIXED_DT_S);
+      return sim.state.angularRates.roll;
+    };
+    const expected = (2 / 3) * plane.damage.wingRollBiasFullFrac * maxRollRateRadS(makeSim(null).state.iasMs, plane);
+    expect(pullTo(lvl(0, 0, 0, 0, 2, 0))).toBeCloseTo(expected, 6);
+    expect(pullTo(lvl(0, 0, 0, 2, 0, 0))).toBeCloseTo(-expected, 6);
   });
 
   it('sprawny samolot przy neutralnym sterze → brak biasu roll', () => {

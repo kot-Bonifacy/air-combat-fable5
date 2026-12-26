@@ -23,8 +23,6 @@ import type { ZoneRole } from './damage-model';
 // „zaktualizuj ten test", nie cichy regres. Subiektywne odczucie (asymetria na drążku, sesja z testerami)
 // jest po stronie usera — patrz docs/phases/faza-22.md, Część 5.
 
-const RAD2DEG = 180 / Math.PI;
-
 /** Działko = grupa o damagePerHit ≥ progu kalibru; kaem = poniżej (ten sam podział co serwer). */
 const spit303 = SPITFIRE_MK2.armament.groups.find((g) => g.damagePerHit < CANNON_DAMAGE_THRESHOLD)!;
 const bfMg17 = BF109_E.armament.groups.find((g) => g.damagePerHit < CANNON_DAMAGE_THRESHOLD)!;
@@ -67,9 +65,9 @@ function peakRollRateDegS(plane: PlaneConfig): number {
   return Math.max(...plane.rollRateCurve.map(([, rate]) => rate));
 }
 
-/** Bias przechyłu przy CIĘŻKO uszkodzonym jednym skrzydle (poziom 2, drugie 0) [°/s]. */
+/** Ściąganie przy CIĘŻKO uszkodzonym jednym skrzydle (poziom 2, drugie 0), przy szczycie krzywej lotek [°/s]. */
 function heavyWingBiasDegS(plane: PlaneConfig): number {
-  return (2 / 3) * plane.damage.wingRollBiasFullRadS * RAD2DEG;
+  return (2 / 3) * plane.damage.wingRollBiasFullFrac * peakRollRateDegS(plane);
 }
 
 interface Shooter {

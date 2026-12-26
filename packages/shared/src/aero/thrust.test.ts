@@ -32,6 +32,36 @@ describe('ciąg', () => {
     );
   });
 
+  it('limit w miejscu skaluje się jak P^(2/3)·ρ^(1/3) (fizyka v3 L2)', () => {
+    const state = createPlaneState();
+    state.velocity.set(0, 0, 5);
+    state.throttle = 0.5;
+    expect(thrustForce(state, PLANE).force.z).toBeCloseTo(PLANE.staticThrustN * 0.5 ** (2 / 3), 6);
+    // 4000 m = wysokość krytyczna fikstury: moc pełna, zostaje sama gęstość
+    state.throttle = 1;
+    state.position.set(0, 4000, 0);
+    const sigma = airDensityKgM3(4000) / airDensityKgM3(0);
+    expect(thrustForce(state, PLANE).force.z).toBeCloseTo(PLANE.staticThrustN * sigma ** (1 / 3), 6);
+  });
+
+  it('WEP podnosi ciąg także przy małej prędkości', () => {
+    const wepPlane = createTestPlane({ wepBoostFrac: 0.2 });
+    const state = createPlaneState();
+    state.velocity.set(0, 0, 5);
+    state.throttle = 1;
+    state.wepActive = true;
+    expect(thrustForce(state, wepPlane).force.z).toBeCloseTo(wepPlane.staticThrustN * 1.2 ** (2 / 3), 6);
+  });
+
+  it('WEP zanika liniowo z wysokością: pełny do wepFullHeightM, zero od wepZeroHeightM', () => {
+    const wepPlane = createTestPlane({ wepBoostFrac: 0.2, wepFullHeightM: 2000, wepZeroHeightM: 3000 });
+    const gain = (h: number): number => enginePowerW(wepPlane, h, true) / enginePowerW(wepPlane, h) - 1;
+    expect(gain(2000)).toBeCloseTo(0.2, 9);
+    expect(gain(2500)).toBeCloseTo(0.1, 9);
+    expect(gain(3000)).toBe(0);
+    expect(gain(8000)).toBe(0);
+  });
+
   it('throttle=0 → zero ciągu', () => {
     const state = createPlaneState();
     state.velocity.set(0, 0, 100);
@@ -78,8 +108,11 @@ describe('ciąg', () => {
     expect(enginePowerW(curved, 0)).toBeCloseTo(curved.enginePowerW, 9);
     expect(enginePowerW(curved, 2000)).toBeCloseTo(curved.enginePowerW * 1.1, 6);
     expect(enginePowerW(curved, 4000)).toBeCloseTo(curved.enginePowerW * 1.2, 9);
-    // poza prawym końcem — wartość brzegowa (bez ekstrapolacji w dół)
-    expect(enginePowerW(curved, 12_000)).toBeCloseTo(curved.enginePowerW * 0.5, 9);
+    // ostatni punkt = wysokość krytyczna: wyżej moc spada z gęstością (fizyka v3 L2)
+    expect(enginePowerW(curved, 12_000)).toBeCloseTo(
+      (curved.enginePowerW * 0.5 * airDensityKgM3(12_000)) / airDensityKgM3(8000),
+      6,
+    );
     // krzywa ma pierwszeństwo przed prostym modelem (h_fth ignorowane)
     expect(enginePowerW(curved, 6000)).toBeCloseTo(curved.enginePowerW * (1.2 - (0.7 * 2000) / 4000), 6);
   });

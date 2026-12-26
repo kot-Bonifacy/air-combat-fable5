@@ -16,6 +16,31 @@ from mathutils.bvhtree import BVHTree
 # układ gry → układ Blendera
 AXES = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 
+# Ułożenie modeli źródłowych w grze, zmierzone przed grafiką v2 (macierze z plane-mesh.ts: skala do rozpiętości,
+# wyśrodkowanie po bbox z podwoziem). Wypalone, więc strefy trafień i lufy z JSON zostają na swoich miejscach.
+GAME_FROM_SOURCE = {
+    # 11,23 m
+    "spitfire": Matrix.Translation((0, 0.0983499447, 0.0341188788)) @ Matrix.Scale(1.1172780075794888, 4),
+    # 9,93 m, pochylenie 13°
+    "bf109": Matrix(
+        (
+            (1.1255772494, 0, 0, 0),
+            (0, 1.0967287, -0.2532, -7.194459728),
+            (0, 0.2532, 1.0967287, -10.065693297),
+            (0, 0, 0, 1),
+        )
+    ),
+    # 12 m, obrót −90°, pochylenie 12°; bbox także ze zbiornikiem
+    "zero": Matrix(
+        (
+            (0, 0, -0.0189816151, -0.1163433194),
+            (-0.0039464994, 0.0185668208, 0, -1.4822634459),
+            (0.0185668208, 0.0039464994, 0, -1.0338457823),
+            (0, 0, 0, 1),
+        )
+    ),
+}
+
 
 def blend(p):
     """Punkt z układu gry w układzie Blendera."""
@@ -500,10 +525,11 @@ class NormalDonor:
 # --- atlas UV i wypiek map pomocniczych -------------------------------------------------------------
 
 
-def pack_atlas(o, no_source_parts, weights, margin=0.002, hidden=None):
+def pack_atlas(o, no_source_parts, weights, margin=0.002, hidden=None, shape="CONCAVE"):
     """Druga warstwa UV `atlas`: wyspy źródłowe w jednej gęstości, części bez źródła rozwinięte od nowa.
 
     `hidden` (maska ścian niewidocznych z zewnątrz) zmniejsza wyspy, których w ogóle nie widać.
+    `shape`: "AABB" pakuje luźniej, ale w ułamku sekundy zamiast kilkunastu — do prób.
     """
     me = o.data
     uv = me.uv_layers.new(name="atlas")
@@ -566,7 +592,7 @@ def pack_atlas(o, no_source_parts, weights, margin=0.002, hidden=None):
         merge_overlap=False,  # wyrównanie skali nasuwa wyspy na siebie; scalone zostałyby nałożone
         margin_method="FRACTION",
         margin=margin,
-        shape_method="CONCAVE",
+        shape_method=shape,
     )
     bpy.ops.object.mode_set(mode="OBJECT")
 

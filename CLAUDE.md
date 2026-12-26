@@ -88,7 +88,141 @@ pozycje i krycie bez zmian). Czas klatki bez zmian, w chmurach krótszy. Zrzuty 
 w zatoce, latarnia i skały (`ground.py`, `ground-objects.ts`; 39,5 tys. trójkątów, 10 draw calli, bez kolizji; pas 1200 m). Koszt do 1,6 ms na Radeonie
 z procesora. Po zmianie terenu puścić `ground.py` (pilnuje test skrótu). Zrzuty zaakceptowane przez usera („Wynik G6”);
 ⏳ user: ocena w locie i 60 fps na laptopie.
-**To był ostatni etap grafiki v2.**
+**G7 (strzelanie, 2026-12-25, 1074 testy zielone, BUMP protokołu v11, deploy front+back RAZEM):** płomienie i dym z luf u wszystkich
+strzelających, smugacze w shaderze, iskry i wybuch 20 mm na trafionym samolocie, kurz i słupki wody po pudłach (`gunfire.py`, `gunfire.ts`,
+`gun-flash.ts`, `bullet-tracers.ts`). Smugacz dziedziczy prędkość samolotu jak pocisk na serwerze (dotąd w wirażu 5 G mijał się z nim o 4–6,5 m
+na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mierzalnego kosztu na Radeonie z procesora.
+⏳ user: akceptacja zrzutów i ocena w locie (celowanie po smugaczach w wirażu, czy błysk nie zasłania celu).
+**G8 (woda, 2026-12-26):** droga blasku słońca po horyzont, piana i piaszczyste dno przy brzegu. Fale z animacji z Blendera zastąpiła G9.
+**G9 (woda z FFT, 2026-12-26, 1472 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko klient):** fale z oceanograficznego spektrum liczone na karcie w trzech skalach
+(`water-spectrum.ts`, `water-sim.ts`), blisko kamery tafla naprawdę faluje, z wysokości nie widać kraty, na łamiących się grzbietach jest piana (`water.ts`). Przy brzegu i w porcie fale się wygładzają,
+kolizje bez zmian (poziom 0). Na RTX 5070 Ti tafla zajmuje ok. 0,1 ms, a liczenie fal najwyżej 0,3 ms; na słabej grafice nie mierzono. Pogodę ustawiają stałe w `water-spectrum.ts`.
+⏳ user: akceptacja zrzutów, ocena w locie i fps na laptopie.
+
+**Menu v2 (`docs/menu-v2.md`, etapy M1–M8), M1 (podwozie Spitfire'a, 2026-12-25, 1079 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane,
+nic do wdrożenia):** `spitfire-gear-v1.glb` ze skryptu `tools/blender/gear.py`: golenie, osłony i ugięte koła, otwarte wnęki zakrywające namalowane klapy
+oraz węzeł `stance`, który stawia samolot na trzech punktach. 7,8 tys. trójkątów, 0,31 MB. Kontrakt: `scripts/gear-models.test.ts`. ⏳ user: akceptacja zrzutów.
+**M2 (podwozie Bf 109, 2026-12-25, 1084 testy zielone, BEZ protokołu — v11, w grze jeszcze nieużywane, nic do wdrożenia):** `bf109-gear-v1.glb` z tego samego
+skryptu, razem z kółkiem ogonowym; golenie w barwie spodu samolotu, piasty RLM 02. 9 tys. trójkątów (limit podwozia podniesiony przez usera do 10 tys.), 0,33 MB.
+⏳ user: akceptacja zrzutów.
+**M3 (podwozie Zero, 2026-12-25, 1089 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane, nic do wdrożenia):** `zero-gear-v1.glb` z tego samego
+skryptu: czarne golenie, osłony w barwie spodu, kółko ogonowe wycięte z siatki kadłuba, otwarte klapy kół. Rozstaw kół 4,0 m jak w źródle (wnęki są namalowane
+na modelu do lotu). 9,5 tys. trójkątów, 0,32 MB. ⏳ user: akceptacja zrzutów.
+**M4 (stanowisko postojowe, 2026-12-25, 1106 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane, nic do wdrożenia):** `apron-v1.glb` ze skryptu
+`tools/blender/apron.py`: ostry ubity piasek ze śladami opon, rekwizyty, podstawki pod koła i cień wypieczony osobno dla trzech samolotów; węzły `*_stand` stawiają je
+na rysowanym terenie. 9,4 tys. trójkątów, 1,25 MB, klatka menu 11,5 ms na Radeonie z procesora (preset niski). Po zmianie terenu, modelu lub podwozia puścić skrypt
+od nowa (teren pilnuje test skrótu). ⏳ user: akceptacja zrzutów.
+**M5 (scena menu, 2026-12-25, 1115 testów zielonych, BEZ protokołu — v11, sam front; na produkcję dopiero po M7 lub M8):** pod ekranami lobby stoi na lotnisku
+wybrany samolot na podwoziu (`menu-scene.ts`, `menu-camera.ts`), mysz obraca kamerę, kółko przybliża; stare ekrany przezroczyste i z lewej. Wejście i wyjście tylko przez
+`openMenuScene`/`closeMenuScene`, mecz po menu wygląda jak przed nim. Klatka na Radeonie z procesora (niski) najwyżej 13,1 ms. ⏳ user: akceptacja zrzutów.
+**M6 (menu główne, 2026-12-25, 1130 testów zielonych, BEZ protokołu — v11, sam front; na produkcję dopiero po M7 lub M8):** ekrany tytułowy, główny,
+Samoloty, Ustawienia, Sterowanie i Autorzy w `packages/client/src/menu/`, cała obsługa z klawiatury, własne kroje, nazwa DOGFIGHT i ikona karty. Pełny ekran
+(`fullscreen.ts`) włącza się z pierwszym klawiszem; w Chrome Esc i Ctrl+W należą w nim do gry, w Firefoksie Esc otwiera pauzę, a kliknięcie przywraca pełny ekran.
+Osiągi na ekranie „Samoloty” pilnuje `scripts/plane-facts.test.ts`:
+po strojeniu fizyki poprawić `plane-facts.ts`. Nowy asset CC-BY dopisać też w `menu/credits.ts`. ⏳ user: ocena stylu na zrzutach.
+**M7 (walka z botami i gra wieloosobowa, 2026-12-25, 1142 testy zielone, BEZ protokołu — v11, sam front; można wdrożyć teraz albo po M8):** walka z botami startuje
+jednym przyciskiem bez poczekalni i po meczu wraca do swoich ustawień, lista pokoi, wejście po kodzie, poczekalnia w stylu menu z obsługą z klawiatury
+(`room-screen.ts`, `rooms-screen.ts`, `solo-setup.ts`, `room-view.ts`); `lobby-ui.ts` usunięty. Pokój solo zna tylko klient (`inSoloRoom`).
+Ekran z danymi z serwera ma być `LiveScreen`, inaczej odświeżenie przerywa pisanie. ⏳ user: akceptacja zrzutów i gra we dwóch.
+**M8 (ekrany w meczu, 2026-12-25, 1145 testów zielonych, BEZ protokołu — v11, deploy samego frontu; to był ostatni etap menu v2):** pauza, wyniki,
+tabela pod Tab, pasek po zestrzeleniu, komunikaty o połączeniu i wczytywanie w stylu menu, grafika tytułowa przy pierwszym wczytaniu. Każdy ekran z klawiaturą
+to klasa po `Panel` (`menu/panel.ts`): widać tylko najwyższą warstwę, a zużyty klawisz ma `defaultPrevented`, więc nie rusza samolotem.
+Od 2026-12-26 w menu głównym jest „Wyjdź z gry”: zamyka kartę, a gdy przeglądarka na to nie pozwala, zostawia pustą stronę (sam front, BEZ protokołu).
+⏳ user: akceptacja zrzutów i ocena w grze.
+
+**Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
+nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,
+`server/duel-probe.ts`. Nazwa testu podaje etap, który ma go przestawić. Kryterium celności botów z L3 wymaga najpierw nowej miary
+(„Wynik L0”).
+**L1 (zgodność klient–serwer, 2026-12-24, 996 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** predyktor zapisuje ukryty stan
+(`HiddenPilotState`: rezerwa G, przeciągnięcie, filtry instruktora, temperatura) po każdym inpucie i cofa go do potwierdzonego przed replayem;
+strona zwału liczona ze stanu samolotu zamiast z RNG. Korekty bez strat poniżej 0,01°, zaciemnienie klienta równe serwerowemu. **Każdy nowy
+akumulator w fizyce trzeba dopisać do `HiddenPilotState`.** 
+**L2 (ciąg, WEP i wysokość, 2026-12-24, 1003 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** limit ciągu skaluje się jak P^(2/3)·ρ^(1/3)
+(`thrust.ts`), więc gaz i WEP działają też przy małej prędkości: WEP skraca zakręt o 1,1–1,6 s i dodaje ok. 4 m/s wznoszenia. WEP zanika między
+3500 a 5000 m, a moc powyżej wysokości krytycznej (ostatni punkt `powerCurve`) spada z gęstością. Asy przez to częściej się rozbijają w parze Spitfire–Bf 109,
+a Spitfire-as przegrywa z Zero 14:50 (było 44:11), liczby w „Wynik L2”.
+**L3 (instruktor i boty, 2026-12-24, 1018 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** cel do 8° od nosa instruktor dochodzi
+skoordynowanym zakrętem (bez kołysania: 2–5° w bok w 0,6–1,8 s, Zero przy 550 km/h do 2,9 s), sztywne lotki nie blokują już ciągnięcia, boty przewidują stratę wysokości
+(`ai/pull-out.ts`): rozbicia asów 33 na 240 walk → 0 na 480. Łatwy i normalny celują po staremu (`steadyAimFrac` 0 w `difficulty.json`), trudny i as
+dużo celniej. Miara celności: `server/gunnery-probe.ts`.
+**L4 (przeciągnięcie i bezwładność, 2026-12-25, 1019 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** przeciągnięcie ma głębokość
+(narasta 0,3 s, zanika 0,5 s) i kosztuje opór `postStallCdAdd`, nie nośną: pełne S zawraca nieco szybciej niż mysz, ale traci 1,3–3,5× więcej energii,
+bez silnika najwyżej 2,8 G (było 4,9). Zwał łagodniejszy i do skontrowania lotkami. Przeciążenie i beczka narastają stopniowo (4 G w 0,1 s), instruktor to
+wyprzedza. Testy jednego ticku: `withoutInertia(plane)`.
+**L5 (uszkodzenia, wraki, stery na skrajach, 2026-12-25, 1037 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** wrak bez skrzydła
+wiruje 140°/s i nie da się nim sterować; ściąganie uszkodzonego skrzydła to 30 % dostępnych lotek (dotąd Zero przy 450 km/h nie miało czym kontrować);
+zniszczony ogon nie zagina toru na plecach. Lotki i ster kierunku słabną poniżej 100 km/h do zera, ster kierunku sztywnieje przy dużej prędkości.
+Sztywność lotek liczy `aileronStiffnessFrac`. Ok. ¼ walk asów Spitfire–Zero kończy się zderzeniem (sprostowanie w „Wyniku L5”).
+**L6 (ujemne G i hamowanie śmigłem, 2026-12-25, 1058 testów zielonych, BEZ protokołu — v10, deploy front+back RAZEM):** przy ujemnym G silnik Spitfire'a
+i Zero gaśnie po 1 s (`engine-feed.ts`, sekcja `carburettor`), Bf 109 z wtryskiem leci dalej; obraz czerwienieje, a trzymane pchnięcie słabnie do ok. −2,2 G.
+Śmigło bez mocy hamuje (`idlePropCd`): 450 → 250 km/h w 37–40 s zamiast 50–56. **Zwykła beczka też gasi silnik** (−1 G na plecach): trzy beczki
+z 400 km/h kosztują Spitfire'a 124 zamiast 59 km/h. Raport całej v3: `docs/fizyka-v3-raport.md`. **To był ostatni etap fizyki v3.**
+**Bot „as” v2 (`docs/bot-as-v2.md`, etapy A1–A4), A1 (działający zryw, 2026-12-25, 1186 testów zielonych, BEZ protokołu — v11, deploy samego backendu,
+najlepiej razem z A2 i A3):** as widzi każdego wroga do 800 m z każdej strony (`ai/threat.ts`) i zrywa zakrętem w jego stronę liczonym względem świata
+(`ai/defense.ts`): 111–140° w 5 s zamiast 1–26°. Z trudnym na ogonie ginie 1–3 razy na 30 zamiast 30 (Zero ścigane przez działka: 10–13).
+W czołówce wyższy idzie w górę, niższy w dół: zero zderzeń przy pierwszym spotkaniu. Walki asów częściej kończą się remisem, atak poprawia dopiero A3.
+Pozostałe poziomy bez zmian co do bitu. ⏳ user: czy reakcja na wejście na ogon wygląda jak zryw.
+**A2 (obrona przed strzałem, 2026-12-25, 1206 testów zielonych, BEZ protokołu — v11, deploy samego backendu, najlepiej razem z A3):** zryw zaczyna się ciągnięciem
+w górę i trzyma prędkość zakrętu zamiast spirali w dół (`BreakTurn` w `ai/defense.ts`); as zmienia płaszczyznę pod ostrzałem i odzyskuje prędkość, skręcając na wroga.
+Z trudnym na ogonie ginie 0–3 razy na 30 przeciw każdemu samolotowi (było 1–13), a Spitfire'owi sam wychodzi na ogon w 18–26 próbach. Pojedynki asów prawie zawsze
+kończą się remisem (437 z 480). ⏳ user: czy trzeba się napracować, żeby go trafić, i czy po obronie wraca do walki.
+**A3 (atak na cel, który się broni, 2026-12-25, 1238 testów zielonych, BEZ protokołu — v11, deploy samego backendu razem z A1 i A2):** as trafia cele w wirażu,
+nożycach, beczce i ostrym wirażu w 17–20 próbach na 20 (było 0–17): wyprzedzenie dla działka z oporem i zakrętem celu, nos prowadzony przed celem, strome nurkowanie, wyrównanie
+prędkości za ogonem, amunicja i wybór celu (`ai/attack.ts`). **Serwer rozliczał trafienia botów z pozycji celu sprzed 250 ms** (bot nie potwierdza ticków, więc dostawał największe cofnięcie
+lag-comp); naprawione tylko dla asa (`presentTimeHits`). Pozostałe poziomy bez zmian co do bitu. Decyzja usera: słabszym botom tego nie naprawiać. ⏳ user: czy asa da się pokonać.
+**A4 (styl walki i balans, 2026-12-25, 1257 testów zielonych, BEZ protokołu — v11, deploy samego backendu razem z A1–A3; to był ostatni etap bota „as” v2):** szybszy samolot po minięciu odchodzi
+na ok. 1850 m i stamtąd wraca, zwrotniejszy nie przerywa koła (pomysł usera; `turnFighting` w JSON samolotu, `ai/style.ts`). As dolatuje do walki z prędkością, dociąga nos w kole i osłania ogon każdego
+sojusznika, także człowieka. Remisy w pojedynkach 11–22 → 5–10 na 40, słabsza strona wygrywa 8–13 zamiast 0–2; na 160 walkach Spitfire z Zero nadal tylko 18 : 120. Rozbicia sprawnych asów o górę zniknęły.
+Pozostałe poziomy bez zmian co do bitu. ⏳ user: czy Bf 109 i Zero walczą wyraźnie inaczej.
+**Nowe poziomy botów (2026-12-26, 1426 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko backend):** „trudny” to dawny as bez zmian (dawny „trudny” zniknął z gry), a nowy „as” atakuje
+już z 2000 m zamiast 1000, po 2 s zawahania od pojawienia się wroga (`noticeDelayS`, `ai/sighting.ts`; poniżej 800 m reaguje od razu). W 3 na 3 traci 183 samoloty na 290 trudnego, w pojedynku są równi.
+Starsze notatki o „asie” dotyczą obu poziomów, a „trudny” w starych tabelach to dawny poziom, w testach `server/old-hard-level.ts`. Szczegóły: `docs/bot-as-v2.md` §11.
+⏳ user: czy zawahanie widać w grze i czy przeskok z normalnego na trudny nie jest za duży.
+**As: podejście i boom and zoom (2026-12-26, 1437 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko backend):** as przewiduje tor wroga i między 2000 a 800 m leci za jego przyszły ogon
+(`ai/approach.ts`), do strefy dolatuje wyżej, a szybszy o ponad 160 km/h odchodzi w górę i podchodzi od nowa (`zoomSpeedEdgeMs`). Unik czołówki wcześniejszy, ale płytszy (`headOnMissM`), i to on daje prawie cały zysk.
+Z trudnym 3 na 3 traci 113 samolotów na 338 (było 183 : 290), w pojedynku tym samym samolotem 87 : 203 (było po równo). Większa przewaga wysokości pogarszała wynik. Pozostałe poziomy bez zmian co do bitu.
+Sonda: `server/level-probe.ts`, szczegóły: `docs/bot-as-v2.md` §12. ⏳ user: czy as nie jest za trudny i czy boom and zoom widać w grze.
+
+**As: czołówka z przewagą (2026-12-26, 1450 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko backend):** as porównuje siłę ognia i wytrzymałość obu samolotów oraz swoją amunicję i uszkodzenia
+(`ai/matchup.ts`); z przewagą co najmniej 2,6 leci na wroga, strzela od 900 m i odbija 1,5 s przed zderzeniem. Dziś dotyczy to tylko Bf 109 ze Spitfire'em (decyzja usera: kruche Zero i samoloty o podobnej sile ognia dalej
+unikają; bliskie minięcie z graczem jest w porządku). Bf 109 z trudnym Spitfire'em traci 17 : 91 zamiast 58 : 26, ale Spitfire asa przegrywa z Bf 109 asa 26 : 117. Po zmianie broni lub `hpPool` sprawdzić `matchup.test.ts`.
+Szczegóły: `docs/bot-as-v2.md` §13. ⏳ user: czy czołówka z Bf 109 jest uczciwa, gdy lecisz Spitfire'em.
+
+**As: czołówka z człowiekiem (2026-12-26, 1458 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko backend):** wobec człowieka as nie schodzi z czołówki także bez przewagi (decyzja usera: remis z graczem to dobry
+wynik); ustępuje tylko, gdy gracz ma wyraźnie większą siłę ognia (`headOnHumanFirepower` 0,9), czyli Spitfire przed Bf 109 i Zerem oraz as bez nabojów do działek. Czołówki z botami bez zmian.
+Szczegóły: `docs/bot-as-v2.md` §14. ⏳ user: czy as na czołówce nie jest zbyt celny.
+
+**As: cel nisko nad ziemią (2026-12-26, 1484 testy zielone, BEZ zmiany protokołu — v12, zmienił się tylko backend):** as schodzi za celem do ok. 60 m nad teren i strzela do niego (`ai/low-attack.ts`, `lowAttackFloorM`);
+wcześniej cel poniżej ok. 200 m był prawie bezpieczny. Zero rozbić na 1440 prób pięciu asów na jednego. Pozostałe poziomy bez zmian. Po zmianie terenu, sterów lub unikania ziemi puścić `low-chase.test.ts`.
+Szczegóły: `docs/bot-as-v2.md` §15. ⏳ user: czy ucieczka przy ziemi nie jest za trudna i czy as nie jest zbyt groźny dla lądującego.
+
+**Lotnisko (`docs/lotnisko.md`, etapy N1–N4), N1 (fizyka i protokół, 2026-12-26, 1329 testów zielonych, BUMP protokołu v12, w grze jeszcze niewidoczne; wdrażać front+back RAZEM
+dopiero po N2):** podwozie (`physics/gear.ts`, sekcja `gear` w JSON), ruch po ziemi (`physics/ground-step.ts`, zamiast `pilotStep`, gdy `state.onGround`), decyzja o przyziemieniu
+(`world/touchdown.ts`) i obszary lotniska (`world/airfield.ts`). Prosty pilot ląduje i startuje każdym samolotem; lot ze schowanym podwoziem bez zmian co do bitu.
+Sonda: `testing/landing-probe.ts`.
+**N2 (serwer i grywalna wersja, 2026-12-26, 1359 testów zielonych, BEZ zmiany protokołu — v12; można wdrożyć front+back RAZEM):** klawisz G, 30 s bez ruchu w obszarze obsługi
+odnawia amunicję, paliwo i części (`server/airfield-service.ts`), broń na ziemi zablokowana, boty nie biorą stojącego na cel, rozłączony samolot stoi na hamulcach albo trzyma wysokość.
+Klient milczy do pierwszego snapshotu i przejmuje z niego gaz i podwozie (`adoptControls`). HUD: `client/landing-hud.ts`; podwozie pokazuje się bez animacji (`setGear`). Walki bez lądowania
+bez zmian co do bitu. ⏳ user: czy da się wylądować myszą i klawiaturą, czy 30 s nie nudzi, czy gra z botami nie jest za łatwa.
+**N3 (obraz i dźwięk, 2026-12-26, 1392 testy zielone, BEZ zmiany protokołu — v12, zmienił się tylko klient; wdrażać razem z N1 i N2):** podwozie wysuwa się i chowa u wszystkich samolotów (`gear-rig.ts`,
+`*-gear-parts-v1.glb` ze skryptu `tools/blender/gear_parts.py`; po zmianie podwozia lub modelu puścić go od nowa), koła stoją na rysowanym gruncie, kurz spod kół (`landing-fx.ts`), cień samolotu na lotnisku
+(`ground-shadow.ts`), dźwięki liczone w kodzie (`audio/landing-sounds.ts`), kamera na ziemi patrzy poziomo. 8 samolotów z podwoziem: +0,5 ms na Radeonie z procesora.
+⏳ user: akceptacja zrzutów, odsłuch dźwięków, ocena w grze.
+**N4 (prowadzenie gracza, 2026-12-26, 1410 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko klient; całe N1–N4 wdrażać front+back RAZEM):** znacznik lotniska z odległością i powodem, gdy brakuje
+amunicji lub paliwa, samolot jest ciężko uszkodzony albo podwozie wysunięte; jedna podpowiedź na środku ekranu w podejściu i na ziemi; przyczyna nieudanego lądowania w komunikacie o rozbiciu (`client/landing-guide.ts`).
+Sprawny samolot ze schowanym podwoziem nie widzi niczego nowego. Strojenia nie było, czeka na pierwszą grę. ⏳ user: czy da się wylądować każdym samolotem po kilku próbach, czy limit nosa +20° nie przeszkadza.
+
+**Trafienia bez sztucznych sygnałów (2026-12-26, 1413 testów zielonych, BEZ zmiany protokołu — v12, deploy front+back RAZEM z lotniskiem):** strzelec nie dostaje ani dźwięku, ani znacznika
+trafienia czy zestrzelenia (decyzja usera): widzi je tylko na samolocie wroga i na liście zestrzeleń. Uderzenia słyszy wyłącznie trafiony, osobno karabin i działko 20 mm
+(nagrania CC0 blachy i wybuchu, `hit-bullet-*`/`hit-shell-*`; wersję liczoną w kodzie user odrzucił jako „arcade z lat 80”, więc dźwięków uderzeń nie syntetyzować).
+Serwer wysyła HIT także dla trafienia dobijającego, tuż przed KILL. Dźwięki zaakceptowane przez usera. ⏳ user: czy bez znacznika widać, że się trafia.
+
+**Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
+⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),
+L3 (nos staje na celu bez kołysania? trudny i as nie za celni?), L4 (czuć granicę zakrętu po drganiach? klawiatura nadal przyjemna?),
+L5 (korkociąg bez skrzydła i kołysanie kamery, lot z uszkodzonym skrzydłem), L6 (przerywanie silnika i jego dźwięk; czy utrata mocy w beczce nie
+przeszkadza, próg `carburettor.cutBelowG`; ucieczka Bf 109 nurkowaniem).
 
 **Koordynacja skrzydłowych botów „as" + krótkie serie 2026-07-19 (życzenie usera, 803 testy zielone, BEZ
 protokołu — v10, czysto serwer/AI + JSON, deploy TYLKO backend):** sojusznicze asy z tym samym najbliższym
@@ -321,7 +455,7 @@ pochodne SVG, nie kod gry). Weryfikacja rasteryzacją sharp (poziom + bank 30°+
 | 21    | **Dźwięk i efekty (audio)**: Web Audio (Three.js listener), silniki dobrane do modeli (Merlin→Spitfire, **DB 601→Bf 109**), broń 7,7 mm vs działko 20 mm, eksplozje/trafienia (sample freesound CC0/CC-BY), świst∝IAS²+buffet+ding/UI proceduralne, master vol+mute (localStorage, menu pauzy/klawisz M) | ✅ 474 testy zielone; **wizualia (smugi kondensacyjne/szczątki/ślad 20 mm) → backlog** (nieweryfikowalne wzrokowo z sesji, fps to kryterium); ⏳ user: odsłuch/playtest miksu + brak błędów autoplay (Chrome/FF/Edge) + fps RTX (patrz `docs/phases/faza-21.md`) |
 | 22    | **Modułowe uszkodzenia (5 części)**: strefy z HP + integralność (hybryda); cz.1 fundament shared, cz.2 serwer hit-detection po strefach+maszyna stanów, cz.3 **protokół v8** (u16 stref w snapshocie)+predykcja klienta+ucieczka botów, cz.4 klient: HUD sylwetki (SVG strefy+flagi) + wizualia obcych (dym narastający z silnikiem, ogień u silnika, dym z końcówki skrzydła) + moduł w komunikacie śmierci, cz.5 balans: **analityczny lock TTK** (`ttk.test.ts`) + dokumentacja (wartości zostawione — decyzja usera) | cz.1–4 ✅, cz.5 🟡 (analiza+lock+commit) **575→597 testów zielone**; cz.3 **wymaga deployu front+back RAZEM (v8)**, cz.4–5 czysto klienckie/test (czyta v8); ⏳ user: smoke v8 + playtest balansu (asymetria skrzydła na drążku) + fps RTX @8 → **potem tag `1.0`** (patrz `docs/phases/faza-22.md`) |
 
-**Protokół: `PROTOCOL_VERSION = 10`** (bumpnięty w f14 +1 bajt amunicji, w f19b +1 bajt typu samolotu,
+**Protokół: `PROTOCOL_VERSION = 12`** (v12 = podwozie w INPUT, podwozie/na ziemi/obsługa we flagach encji, ramki bez zmian rozmiaru, 2026-12-26; v11 = MUZZLE per grupa broni + bajt strefy i kalibru w HIT, 2026-12-25; bumpnięty w f14 +1 bajt amunicji, w f19b +1 bajt typu samolotu,
 w sesji poprawek 2026-06-21 +1 bajt amunicji GRUPY WTÓRNEJ = działko 20 mm Bf 109 → v5; v6 = naziemne
 stanowiska ogniowe AA (nowe zdarzenia binarne EV_AA_FIRE/EV_AA_DESTROYED, cause `'flak'`); v7 = +1 bajt
 PALIWA w snapshocie encji (paliwo przestało być ukrytym stanem — autorytatywne jak HP/amunicja, fix pustego

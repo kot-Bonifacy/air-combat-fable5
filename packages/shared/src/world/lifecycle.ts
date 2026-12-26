@@ -1,6 +1,11 @@
+import { Euler } from 'three';
 import { CRASH_MARGIN_M, RESPAWN_DELAY_S, SEA_LEVEL_M } from '../constants';
+import { wheelContactHeightM } from '../physics/gear';
 import type { PlaneState } from '../physics/state';
+import type { PlaneConfig } from '../planes/loader';
+import { inLandingArea } from './airfield';
 import type { Terrain } from './terrain';
+import { landingFault, touchDown } from './touchdown';
 
 // Cykl życia samolotu (faza 4): alive → (kolizja) dead → (po RESPAWN_DELAY_S)
 // respawning → właściciel stanu (teraz klient, od fazy 8 serwer) ustawia punkt
@@ -11,7 +16,8 @@ import type { Terrain } from './terrain';
 // powierzchni → przechodzi w 'dead'. Inne niż 'crashed' (żywy samolot rozbija się
 // o ziemię), bo zliczenie zabójstwa/meczu nastąpiło już w chwili zestrzelenia — przy
 // uderzeniu wraku robimy TYLKO duży wybuch, bez ponownej buchalterii.
-export type LifeEvent = 'none' | 'crashed' | 'wreckImpact' | 'respawnReady';
+// 'touchdown' = udane przyziemienie: samolot żyje dalej na kołach (state.onGround).
+export type LifeEvent = 'none' | 'touchdown' | 'crashed' | 'wreckImpact' | 'respawnReady';
 
 /** Wysokość powierzchni pod punktem (x,z) [m]: teren albo poziom morza. */
 export function surfaceHeightM(terrain: Terrain, xM: number, zM: number): number {
@@ -44,19 +50,44 @@ export function lookaheadSurfaceM(
   return maxH;
 }
 
+/** Wysokość, poniżej której w ogóle sprawdzamy kontakt z ziemią [m]: nad marginesem i nad kołami każdego samolotu. */
+const NEAR_GROUND_M = 5;
+
+const scratchEuler = new Euler();
+
+function crash(state: PlaneState): LifeEvent {
+  state.life = 'dead';
+  state.lifeTimerS = 0;
+  state.onGround = false;
+  return 'crashed';
+}
+
 /**
  * Jeden tick cyklu życia. Wołać po fizyce (alive: detekcja kolizji)
  * lub zamiast niej (dead/respawning: fizyka stoi, liczy się timer).
  */
-export function updateLifecycle(state: PlaneState, terrain: Terrain, dtS: number): LifeEvent {
+export function updateLifecycle(
+  state: PlaneState,
+  terrain: Terrain,
+  dtS: number,
+  plane: PlaneConfig,
+): LifeEvent {
   if (state.life === 'alive') {
     const { x, y, z } = state.position;
-    if (y <= surfaceHeightM(terrain, x, z) + CRASH_MARGIN_M) {
-      state.life = 'dead';
-      state.lifeTimerS = 0;
-      return 'crashed';
-    }
-    return 'none';
+    if (state.onGround) return inLandingArea(x, z) ? 'none' : crash(state);
+    const surfaceM = surfaceHeightM(terrain, x, z);
+    if (y > surfaceM + NEAR_GROUND_M) return 'none';
+    // z wysuniętym podwoziem nad lotniskiem ziemi dotykają koła, a nie umowny margines kadłuba
+    const onWheels = state.gearFrac === 1 && inLandingArea(x, z);
+    const contactY =
+      surfaceM +
+      (onWheels
+        ? wheelContactHeightM(plane, -scratchEuler.setFromQuaternion(state.orientation, 'YXZ').x)
+        : CRASH_MARGIN_M);
+    if (y > contactY) return 'none';
+    if (landingFault(state, plane) !== null) return crash(state);
+    touchDown(state, contactY);
+    return 'touchdown';
   }
   if (state.life === 'dying') {
     // Wrak spada z włączoną fizyką (caller liczy stepWreck), aż dotknie powierzchni.

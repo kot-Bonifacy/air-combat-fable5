@@ -43,11 +43,17 @@ export interface PlaneState {
    */
   fuelFrac: number;
   /**
+   * Zapas paliwa w komorze gaźnika 0..1 (physics/engine-feed.ts, fizyka v3 L6): opróżnia się przy ujemnym G i silnik
+   * przerywa; z wtryskiem zawsze 1. Poza snapshotem, więc klient cofa go razem z resztą ukrytego stanu (HiddenPilotState).
+   */
+  fuelFeedFrac: number;
+  /**
    * Temperatura silnika jako ułamek względem „czerwonej linii" (ENGINE_HEAT_REDLINE = 1): 0 = zimny,
    * 1 = próg przegrzania, >1 = przegrzany (silnik bierze obrażenia). Rośnie z gazem (∝ gaz²), spada z
    * opływem chłodnicy (∝ IAS) — patrz physics/engine-heat.ts. Ukryty stan fizyki jak `stalled`/G-LOC:
    * NIE jest w snapshocie (klient predykuje lokalnie pod wskaźnik HUD; realna konsekwencja — utrata mocy
-   * — idzie autorytatywnie przez poziomy uszkodzeń strefy 'silnik'). Reset do 0 przy (re)spawnie.
+   * — idzie autorytatywnie przez poziomy uszkodzeń strefy 'silnik'). Klient cofa ją do potwierdzonego inputu
+   * razem z resztą ukrytego stanu (HiddenPilotState); (re)spawn startuje od temperatury ustalonej.
    */
   engineHeatFrac: number;
   /**
@@ -68,6 +74,19 @@ export interface PlaneState {
    * do 0 przy (re)spawnie i we wraku.
    */
   flapIndex: number;
+  /**
+   * Bezwładność sterów (fizyka v3 L4): faktyczne ciągnięcie ponad lot po prostej [G] i tempo beczki od lotek
+   * [rad/s]. Dochodzą do żądania ze stałymi `pitchResponseTauS` i `rollResponseTauS`. Poza snapshotem, więc klient
+   * cofa je razem z resztą ukrytego stanu (HiddenPilotState).
+   */
+  pullResponseG: number;
+  rollResponseRadS: number;
+  /** Podwozie wysunięte albo wysuwane (physics/gear.ts); żądanie pilota po sprawdzeniu prędkości. Jest w snapshocie (v12). */
+  gearDown: boolean;
+  /** Ruch podwozia: 0 = schowane, 1 = wysunięte i zablokowane. Poza snapshotem, więc należy do HiddenPilotState. */
+  gearFrac: number;
+  /** Samolot stoi albo toczy się na kołach: liczy go `groundStep` zamiast `pilotStep`. Jest w snapshocie (v12). */
+  onGround: boolean;
   /** Prędkość wskazywana [m/s] (pochodna, liczona od fazy 2). */
   iasMs: number;
   /** Bieżące przeciążenie [G] (pochodne, liczone od fazy 2). */
@@ -86,9 +105,15 @@ export function createPlaneState(): PlaneState {
     angularRates: { pitch: 0, roll: 0, yaw: 0 },
     throttle: 0,
     fuelFrac: 1,
+    fuelFeedFrac: 1,
     engineHeatFrac: 0,
     wepActive: false,
     flapIndex: 0,
+    pullResponseG: 0,
+    rollResponseRadS: 0,
+    gearDown: false,
+    gearFrac: 0,
+    onGround: false,
     iasMs: 0,
     loadFactor: 1,
     stalled: false,
@@ -107,9 +132,15 @@ export function copyPlaneState(src: PlaneState, dst: PlaneState): PlaneState {
   dst.angularRates.yaw = src.angularRates.yaw;
   dst.throttle = src.throttle;
   dst.fuelFrac = src.fuelFrac;
+  dst.fuelFeedFrac = src.fuelFeedFrac;
   dst.engineHeatFrac = src.engineHeatFrac;
   dst.wepActive = src.wepActive;
   dst.flapIndex = src.flapIndex;
+  dst.pullResponseG = src.pullResponseG;
+  dst.rollResponseRadS = src.rollResponseRadS;
+  dst.gearDown = src.gearDown;
+  dst.gearFrac = src.gearFrac;
+  dst.onGround = src.onGround;
   dst.iasMs = src.iasMs;
   dst.loadFactor = src.loadFactor;
   dst.stalled = src.stalled;

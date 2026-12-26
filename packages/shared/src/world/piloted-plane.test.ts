@@ -4,25 +4,33 @@ import {
   A6M2_ZERO,
   Instructor,
   SPITFIRE_MK2,
+  copyPlaneState,
   createPilotDemands,
   createSimPlane,
   createTerrain,
   surfaceHeightM,
   validatePlaneState,
 } from '../index';
-import { stepPilotedPlane, stepWreckPiloted, type PilotCommand } from './piloted-plane';
+import {
+  createHiddenPilotState,
+  restoreHiddenPilotState,
+  saveHiddenPilotState,
+  stepPilotedPlane,
+  stepWreckPiloted,
+  type PilotCommand,
+} from './piloted-plane';
 
 // Replay reconciliation (faza-09.md) opiera się na tym, że stepPilotedPlane to czysta
 // funkcja (stan + ukryty stan maszyn + input) → stan: ta sama sekwencja inputów z tego
 // samego punktu startowego daje BIT-W-BIT ten sam wynik. Każdy ukryty stan globalny
-// (RNG poza sim, Date.now, mutowane scratch współdzielone między obiektami) = bug.
+// (losowanie, Date.now, mutowane scratch współdzielone między obiektami) = bug.
 
 const FORWARD_Z = new Vector3(0, 0, 1);
 const terrain = createTerrain();
 
 /** Świeży samolot na typowym spawnie (poziomo, 800 m, 120 m/s ku środkowi). */
-function freshSim(seed = 1) {
-  const sim = createSimPlane(seed);
+function freshSim() {
+  const sim = createSimPlane();
   const s = sim.state;
   const dir = new Vector3(0, 0, -1);
   s.position.set(8000, 800, 0);
@@ -35,11 +43,11 @@ function freshSim(seed = 1) {
 }
 
 function cmd(over: Partial<PilotCommand> = {}): PilotCommand {
-  return { throttle: 0.9, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, aimX: 0, aimY: 0, aimZ: 1, ...over };
+  return { throttle: 0.9, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, gear: false, aimX: 0, aimY: 0, aimZ: 1, ...over };
 }
 
-function run(commands: readonly PilotCommand[], seed = 1) {
-  const { sim, instructor, demands } = freshSim(seed);
+function run(commands: readonly PilotCommand[]) {
+  const { sim, instructor, demands } = freshSim();
   for (const c of commands) {
     stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, c, terrain, 1 / 60, 'test');
   }
@@ -91,15 +99,6 @@ describe('stepPilotedPlane — determinizm i replay', () => {
     expect(a.orientation.toArray()).toEqual(b.orientation.toArray());
   });
 
-  it('różne ziarno maszyny przeciągnięcia NIE rozjeżdża łagodnego lotu (RNG tkwi w sim)', () => {
-    // łagodny lot daleko od przeciągnięcia: RNG przeciągnięcia nie odpala, więc nawet
-    // różne ziarna dają ten sam tor — potwierdza, że jedyny RNG żyje w stanie sim
-    const commands = Array.from({ length: 90 }, () => cmd({ rollRight: 0.2 }));
-    const a = run(commands, 1);
-    const b = run(commands, 999);
-    expect(a.position.distanceTo(b.position)).toBeLessThan(1e-6);
-  });
-
   it('komenda null trzyma lot prosto bez NaN przez długą symulację', () => {
     const { sim, instructor, demands } = freshSim();
     for (let i = 0; i < 600; i++) {
@@ -128,13 +127,58 @@ describe('stepPilotedPlane — determinizm i replay', () => {
   });
 });
 
+describe('HiddenPilotState (v3 L1): stan spoza snapshotu do cofnięcia przed replayem', () => {
+  /** Wejście w przeciągnięcie i zmęczenie pilota, potem mysz (filtry instruktora) i pchanie (gaźnik, redout). */
+  function commandAt(t: number): PilotCommand {
+    if (t >= 130 && t < 230) return cmd({ throttle: 1, wep: true, pitchUp: -1 });
+    if (t < 70) return cmd({ throttle: 1, wep: true, pitchUp: 1 });
+    if (t < 110) return cmd({ throttle: 1, wep: true, aimX: 0.5, aimY: 0.3, aimZ: -0.8 });
+    return cmd({ throttle: 1, wep: true, pitchUp: 1, rollRight: 0.3 });
+  }
+
+  // punkt zapisu: w trakcie przeciągnięcia przed zwałem, w locie na myszy, tuż po powrocie do klawiatury,
+  // przy pustym gaźniku
+  it.each([40, 100, 115, 215])('przywrócony w ticku %d daje bitowo ten sam dalszy lot', (saveAt) => {
+    const a = freshSim();
+    a.sim.state.velocity.multiplyScalar(0.55); // wolno, żeby pełne S przeciągało
+    const b = freshSim();
+    const saved = createHiddenPilotState();
+    const step = (p: ReturnType<typeof freshSim>, t: number): void => {
+      stepPilotedPlane(p.sim, p.instructor, SPITFIRE_MK2, p.demands, commandAt(t), terrain, 1 / 60, 'test');
+    };
+    // b ma za sobą inny lot, więc jego ukryty stan jest „brudny”
+    for (let t = 0; t < 90; t++) step(b, 0);
+    let stalled = false;
+    for (let t = 0; t < saveAt; t++) {
+      step(a, t);
+      stalled ||= a.sim.state.stalled;
+    }
+    expect(stalled).toBe(true);
+    saveHiddenPilotState(a.sim, a.instructor, saved);
+    copyPlaneState(a.sim.state, b.sim.state); // część znana ze snapshotu
+    // poza snapshotem: muszą wrócić z ukrytego stanu
+    b.sim.state.engineHeatFrac = 0;
+    b.sim.state.fuelFeedFrac = 1;
+    b.sim.state.pullResponseG = 0;
+    b.sim.state.rollResponseRadS = 0;
+    restoreHiddenPilotState(b.sim, b.instructor, saved);
+    for (let t = saveAt; t < saveAt + 120; t++) {
+      step(a, t);
+      step(b, t);
+    }
+    expect(b.sim.state).toEqual(a.sim.state);
+    expect(b.sim.gLoadEffects).toEqual(a.sim.gLoadEffects);
+    expect(b.sim.stallEffects).toEqual(a.sim.stallEffects);
+  });
+});
+
 // stepWreckPiloted (faza 16): wspólna ścieżka spadającego wraku dla serwera i predykcji
 // klienta. Wrak: silnik martwy (throttle=0), brak instruktora/myszy — gracz steruje wprost
 // wychyleniami (command niezerowe), bot leci neutralnie (command=null). Niezmiennik
 // reconciliation: determinizm jak w stepPilotedPlane.
 describe('stepWreckPiloted — spadający wrak', () => {
-  function runWreck(commands: readonly (PilotCommand | null)[], seed = 1) {
-    const { sim, demands } = freshSim(seed);
+  function runWreck(commands: readonly (PilotCommand | null)[]) {
+    const { sim, demands } = freshSim();
     sim.state.life = 'dying';
     sim.state.lifeTimerS = 0;
     for (const c of commands) {

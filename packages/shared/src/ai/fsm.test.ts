@@ -15,6 +15,8 @@ function p(over: Partial<BotPerception> = {}): BotPerception {
     iasMs: 120,
     criticalDamage: false,
     rearThreat: false,
+    sideThreat: false,
+    counterattacks: false,
     ...over,
   };
 }
@@ -58,13 +60,20 @@ describe('przejścia FSM', () => {
     expect(nextBotState('extend', threat(), t)).toBe('evade');
   });
 
-  it('rearThreat (check-six asa) → evade, choć BIEŻĄCY cel nie zagraża', () => {
+  it('rearThreat (ocena zagrożeń asa) → evade, choć BIEŻĄCY cel nie zagraża', () => {
     // percepcja celu ofensywna (cel przede mną, na szóstej) — zagrożenie zgłasza skan innego wroga
     const six = p({ rearThreat: true });
     expect(isThreatened(six, t)).toBe(false); // predykat celu nadal spokojny
     expect(nextBotState('engage', six, t)).toBe('evade');
     expect(nextBotState('patrol', six, t)).toBe('evade');
     expect(nextBotState('extend', six, t)).toBe('evade');
+  });
+
+  it('sideThreat → engage z każdego stanu, także przy małej prędkości; tył i uszkodzenia mają pierwszeństwo', () => {
+    const side = p({ sideThreat: true, iasMs: 40, attackerOffBoresightRad: 1.6 });
+    for (const from of ['patrol', 'engage', 'evade', 'extend'] as const) expect(nextBotState(from, side, t)).toBe('engage');
+    expect(nextBotState('engage', p({ sideThreat: true, rearThreat: true }), t)).toBe('evade');
+    expect(nextBotState('engage', p({ sideThreat: true, criticalDamage: true }), t)).toBe('extend');
   });
 
   it('krytyczne uszkodzenia → extend (ucieczka) z każdego stanu, mimo dobrej pozycji', () => {
@@ -120,6 +129,14 @@ describe('przejścia FSM', () => {
 
   it('extend → engage gdy energia odbudowana i cel w zasięgu', () => {
     expect(nextBotState('extend', p({ iasMs: 120, rangeM: 1000 }), t)).toBe('engage');
+  });
+
+  it('kontratak asa: evade → engage mimo małej prędkości, extend → engage z pozycji do strzału (A2)', () => {
+    const slow = p({ iasMs: 40, counterattacks: true, rangeM: 600 });
+    expect(nextBotState('evade', slow, t)).toBe('engage');
+    expect(nextBotState('extend', slow, t)).toBe('engage');
+    expect(nextBotState('extend', { ...slow, attackerOffBoresightRad: 1.5 }, t)).toBe('extend');
+    expect(nextBotState('evade', { ...slow, criticalDamage: true }, t)).toBe('extend');
   });
 
   it('extend → patrol gdy cel uciekł poza disengage', () => {

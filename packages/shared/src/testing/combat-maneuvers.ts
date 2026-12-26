@@ -51,11 +51,10 @@ function setupLevelSim(
   plane: PlaneConfig,
   iasKmh: number,
   altitudeM: number,
-  stallSeed: number,
 ): SimPlane {
   const iasMs = iasKmh / MS_TO_KMH;
   const tasMs = tasForIasMs(iasMs, altitudeM);
-  const sim = createSimPlane(stallSeed);
+  const sim = createSimPlane();
   sim.state.position.set(0, altitudeM, 0);
   sim.state.velocity.set(0, 0, tasMs);
   sim.state.iasMs = iasMs;
@@ -82,7 +81,7 @@ export interface Turn180Result {
  * „pełnego pipeline'u". Czas liczony po kursie WEKTORA PRĘDKOŚCI (nie nosa).
  */
 export function turn180Test(plane: PlaneConfig, entryIasKmh: number, altitudeM = 1000): Turn180Result {
-  const sim = setupLevelSim(plane, entryIasKmh, altitudeM, 13);
+  const sim = setupLevelSim(plane, entryIasKmh, altitudeM);
   const { state } = sim;
   state.throttle = 1;
 
@@ -135,7 +134,7 @@ export function turn180Test(plane: PlaneConfig, entryIasKmh: number, altitudeM =
  * albo Infinity, gdy beczka nie domyka się w 90 s (zabetonowane lotki przy dużej IAS).
  */
 export function rollTime360Test(plane: PlaneConfig, iasKmh: number, altitudeM = 1000): number {
-  const sim = setupLevelSim(plane, iasKmh, altitudeM, 17);
+  const sim = setupLevelSim(plane, iasKmh, altitudeM);
   const { state } = sim;
   state.throttle = levelTrimThrottle(plane, state.velocity.length(), altitudeM);
 
@@ -173,7 +172,7 @@ export interface LoopResult {
  * poniżej 30 m AGL (pętla niedomknięta nurkuje z powrotem).
  */
 export function loopTest(plane: PlaneConfig, entryIasKmh: number, altitudeM = 500): LoopResult {
-  const sim = setupLevelSim(plane, entryIasKmh, altitudeM, 19);
+  const sim = setupLevelSim(plane, entryIasKmh, altitudeM);
   const { state } = sim;
   state.throttle = 1;
 
@@ -266,7 +265,7 @@ export function rollBleedTest(
   rollS = 10,
   stopAfterTurns?: number,
 ): RollBleedResult {
-  const sim = setupLevelSim(plane, iasKmh, altitudeM, 23);
+  const sim = setupLevelSim(plane, iasKmh, altitudeM);
   const { state } = sim;
   state.throttle = levelTrimThrottle(plane, state.velocity.length(), altitudeM);
 
@@ -342,7 +341,7 @@ export function psBleedTest(
 
   const nEffectiveG = Math.min(nG, plane.nMaxG, nAvailG(qPa, plane));
   const lift = liftForce(state, plane, nEffectiveG, qPa);
-  const dragN = dragForce(state, plane, qPa, lift.cl, lift.clRequired).force.length();
+  const dragN = dragForce(state, plane, qPa, lift.cl).force.length();
   const thrustN = thrustForce(state, plane).force.length();
   return {
     psMs: (tasMs * (thrustN - dragN)) / (plane.massKg * GRAVITY_MS2),

@@ -12,6 +12,7 @@ import { validatePlaneState } from '../physics/nan-guard';
 import { createSimPlane, pilotStep } from '../physics/pilot-step';
 import { nDemandForPitchRate, stepPlane } from '../physics/plane-step';
 import { createPlaneState, type PlaneState } from '../physics/state';
+import { withoutInertia } from './fixtures';
 
 // Harness manewrów (fizyka-lotu.md rozdz. 11.5): skryptowane scenariusze
 // sterujące stanem bez renderera. Złote testy osiągów porównują wyniki
@@ -28,13 +29,14 @@ function alignNoseToVelocity(state: PlaneState): void {
 /**
  * Rozpędzanie w locie poziomym z pełnym gazem do ustalenia → V_max (TAS, m/s).
  * n=1 zeruje pionową wypadkową w każdym ticku, więc tor pozostaje poziomy
- * bez regulatora wysokości.
+ * bez regulatora wysokości. `wep` mierzy z dopalaczem (domyślnie moc bojowa — złote testy).
  */
-export function topSpeedTest(plane: PlaneConfig, altitudeM: number): number {
+export function topSpeedTest(plane: PlaneConfig, altitudeM: number, wep = false): number {
   const state = createPlaneState();
   state.position.set(0, altitudeM, 0);
   state.velocity.set(0, 0, 60);
   state.throttle = 1;
+  state.wepActive = wep;
 
   const maxTicks = 600 * PHYSICS_HZ;
   const checkEveryTicks = 5 * PHYSICS_HZ;
@@ -95,20 +97,26 @@ interface SteadyClimbPoint {
  * sinγ = (T − D)/(m·g) z n = cosγ (zakręt zerowy, tor prosty).
  * Liczone wprost z modułów sił — bez całkowania.
  */
-function steadyClimbAt(plane: PlaneConfig, tasMs: number, altitudeM: number): SteadyClimbPoint {
+function steadyClimbAt(
+  plane: PlaneConfig,
+  tasMs: number,
+  altitudeM: number,
+  wep: boolean,
+): SteadyClimbPoint {
   const weightN = plane.massKg * GRAVITY_MS2;
   const rho = airDensityKgM3(altitudeM);
   const qPa = dynamicPressurePa(rho, tasMs);
   const state = createPlaneState();
   state.position.set(0, altitudeM, 0);
   state.throttle = 1;
+  state.wepActive = wep;
 
   let gammaRad = 0;
   for (let iter = 0; iter < 50; iter++) {
     state.velocity.set(0, Math.sin(gammaRad), Math.cos(gammaRad)).multiplyScalar(tasMs);
     alignNoseToVelocity(state);
     const lift = liftForce(state, plane, Math.cos(gammaRad), qPa);
-    const dragN = dragForce(state, plane, qPa, lift.cl, lift.clRequired).force.length();
+    const dragN = dragForce(state, plane, qPa, lift.cl).force.length();
     const thrustN = thrustForce(state, plane).force.length();
     const sinGamma = Math.min(1, Math.max(-1, (thrustN - dragN) / weightN));
     const next = Math.asin(sinGamma);
@@ -142,10 +150,14 @@ export interface BestClimbPoint {
  * wynik climbTest bez zmian). Reużywane przez timeToAltitudeTest
  * (combat-maneuvers.ts) do quasi-statycznego profilu wznoszenia.
  */
-export function bestSteadyClimbPoint(plane: PlaneConfig, altitudeM: number): BestClimbPoint {
+export function bestSteadyClimbPoint(
+  plane: PlaneConfig,
+  altitudeM: number,
+  wep = false,
+): BestClimbPoint {
   let best: BestClimbPoint = { gammaRad: 0, rocMs: -Infinity, tasMs: 0 };
   for (let tasMs = 50; tasMs <= 130; tasMs += 2) {
-    const point = steadyClimbAt(plane, tasMs, altitudeM);
+    const point = steadyClimbAt(plane, tasMs, altitudeM, wep);
     if (point.rocMs > best.rocMs) best = { gammaRad: point.gammaRad, rocMs: point.rocMs, tasMs };
   }
   return best;
@@ -196,7 +208,7 @@ export interface DiveEnergyResult {
  */
 export function rollRateTest(plane: PlaneConfig, iasKmh: number, altitudeM = 100): number {
   const speedMs = iasKmh / MS_TO_KMH; // nisko: IAS ≈ TAS (rozjazd <1% na 100 m)
-  const sim = createSimPlane(7);
+  const sim = createSimPlane();
   const { state } = sim;
   state.position.set(0, altitudeM, 0);
   state.velocity.set(0, 0, speedMs);
@@ -244,9 +256,13 @@ export interface SustainedTurnResult {
  * idzie w opór indukowany zakrętu; ω = g·√(n²−1)/V. Potem symulacja w czasie:
  * regulator trzymania przechylenia (P na kącie — bez oscylacji, bo roll jest
  * kinematyczny) + n = 1/cosφ z tłumieniem prędkości pionowej (rate feedback,
- * nie pozycyjny — pozycyjny fugoiduje, memory fazy 2).
+ * nie pozycyjny — pozycyjny fugoiduje, memory fazy 2). `wep` mierzy z dopalaczem.
  */
-export function sustainedTurnTest(plane: PlaneConfig, altitudeM = 500): SustainedTurnResult {
+export function sustainedTurnTest(
+  plane: PlaneConfig,
+  altitudeM = 500,
+  wep = false,
+): SustainedTurnResult {
   const weightN = plane.massKg * GRAVITY_MS2;
   const kInduced = inducedDragFactor(plane);
   const rho = airDensityKgM3(altitudeM);
@@ -260,6 +276,7 @@ export function sustainedTurnTest(plane: PlaneConfig, altitudeM = 500): Sustaine
     state.position.set(0, altitudeM, 0);
     state.velocity.set(0, 0, tasMs);
     state.throttle = 1;
+    state.wepActive = wep;
     const thrustN = thrustForce(state, plane).force.length();
     const excessN = thrustN - qS * plane.cd0;
     if (excessN <= 0) continue;
@@ -284,12 +301,16 @@ export function sustainedTurnTest(plane: PlaneConfig, altitudeM = 500): Sustaine
   const targetBankRad = Math.acos(1 / best.n);
 
   // --- symulacja w czasie ---
-  const sim = createSimPlane(11);
+  // Bez bezwładności sterów (v3 L4): na ustalony zakręt nie wpływa, ale przy wejściu n spóźnia się za
+  // przechyłem, a powstałego opadania ten prosty regulator nie wyrówna i mierzylibyśmy spiralę w dół.
+  const steadyPlane = withoutInertia(plane);
+  const sim = createSimPlane();
   const { state } = sim;
   state.position.set(0, altitudeM, 0);
   state.velocity.set(0, 0, best.tasMs);
   state.iasMs = best.tasMs;
   state.throttle = 1;
+  state.wepActive = wep;
 
   const demands = createPilotDemands();
   const liftDir = new Vector3();
@@ -315,7 +336,7 @@ export function sustainedTurnTest(plane: PlaneConfig, altitudeM = 500): Sustaine
     // analitycznym — sprzężenie od vy kusi, ale na tylnej stronie krzywej mocy
     // odpowiada odwrotnie (mniej n → mniej oporu → nadmiar ciągu wznosi bardziej)
     demands.nDemandG = Math.min(best.n, 1 / Math.max(liftDir.y, 0.2));
-    pilotStep(sim, plane, demands, FIXED_DT_S);
+    pilotStep(sim, steadyPlane, demands, FIXED_DT_S);
     validatePlaneState(state, 'sustainedTurnTest');
 
     const headingRad = Math.atan2(state.velocity.x, state.velocity.z);

@@ -23,12 +23,6 @@ export interface PlaneConfig {
    * zakręcie — koryguje zaniżenie oporu wysokiego Cl przez stałe K (drag.ts).
    */
   dragHighClK: number;
-  /**
-   * Współczynnik oporu oderwania: człon dragStallK·(|Cl_wym|−Cl_max)²₊ dodany do Cd,
-   * gdy żądany Cl przekracza Cl_max (over-pull w buffet/przeciągnięciu). Karze energetycznie
-   * szarpanie za drążek na granicy koperty; 0 = brak kary (stary model). Patrz drag.ts.
-   */
-  dragStallK: number;
   clMax: number;
   clAlphaPerRad: number;
   enginePowerW: number;
@@ -38,8 +32,16 @@ export interface PlaneConfig {
    * Vmax na WEP → R4 (na razie WEP daje bonus ponad złote Vmax, które mierzą się bez WEP).
    */
   wepBoostFrac: number;
+  /**
+   * Zanik WEP z wysokością (fizyka v3 L2) [m]: pełny zysk do `wepFullHeightM`, liniowo do zera przy
+   * `wepZeroHeightM`. Bez znaczenia przy wepBoostFrac = 0.
+   */
+  wepFullHeightM: number;
+  wepZeroHeightM: number;
+  /** Wysokość krytyczna sprężarki [m], gdy brak `powerCurve`; z krzywą wyznacza ją jej ostatni punkt. */
   fullThrottleHeightM: number;
   propEfficiency: number;
+  /** Ciąg w miejscu na mocy bojowej przy ziemi [N]; z gazem, WEP i wysokością skaluje go thrustForce. */
   staticThrustN: number;
   /**
    * Prędkość nieprzekraczalna Vne [km/h IAS] (fizyka v2 R2, §6.2): powyżej narasta flutter — strukturalne
@@ -70,6 +72,9 @@ export interface PlaneConfig {
    * (rollRateCurve ~15°/s) od pierwszej sekundy meczu; typ o niskiej Vmax spawnuje wolniej.
    */
   spawnSpeedMs: number;
+  /** Styl walki asa (docs/bot-as-v2.md, A4): jak chętnie wchodzi w walkę kołową, 0 = szybki myśliwiec, 1 = mistrz zakrętu.
+   *  Liczy się różnica względem celu. Nie wpływa na lot. */
+  turnFighting: number;
   /** Limit strukturalny przeciążenia dodatniego [G]. */
   nMaxG: number;
   /** Limit strukturalny przeciążenia ujemnego [G] (liczba ujemna). */
@@ -79,6 +84,10 @@ export interface PlaneConfig {
    * poza zakresem wartości brzegowe (fizyka-lotu.md rozdz. 6.2).
    */
   rollRateCurve: readonly (readonly [iasKmh: number, rollRateDegS: number])[];
+  /**
+   * IAS [km/h], poniżej której skuteczność lotek i steru kierunku maleje jak IAS², do zera w bezruchu (fizyka v3 L5).
+   */
+  controlFadeKmh: number;
   /**
    * Autorytet steru wysokości vs IAS (fizyka v2 R1, §6.2): punkty [IAS km/h, frac 0.05..1],
    * interpolacja jak rollRateCurve. Mnożnik maksymalnego ŻĄDANEGO n (pilotStep nasyca
@@ -101,6 +110,8 @@ export interface PlaneConfig {
    * cd0; przekroczenie ripIasKmh urywa je (obrażenia skrzydeł → poziom ≥ FLAP_DISABLE_WING_LEVEL = trwałe).
    */
   flaps: FlapsConfig;
+  /** Podwozie: opór, ruch, postawa na ziemi i hamowanie (docs/lotnisko.md, §4.1). */
+  gear: GearConfig;
   /**
    * Szczątkowe efekty śmigła (fizyka v2 R3, §6.5): moment/P-factor odchylająco-przechylający, aktywny
    * TYLKO przy małej prędkości i dużym gazie (zanika kwadratowo do zera powyżej fadeKmh). Kierunek
@@ -109,12 +120,22 @@ export interface PlaneConfig {
   propEffect: PropEffectConfig;
   /**
    * OPCJONALNA krzywa mocy vs wysokość (fizyka v2 R1 infrastruktura, §6.6): punkty
-   * [h m, frac 0..1.5], moc = enginePowerW·frac(h). Brak pola = prosty model sprężarki
-   * (pełna moc do fullThrottleHeightM, wyżej ∝ ρ). Kalibracja liczbowa per silnik → R4.
+   * [h m, frac 0.05..1.5], moc = enginePowerW·frac(h). Ostatni punkt = wysokość krytyczna,
+   * wyżej moc spada ∝ ρ (fizyka v3 L2). Brak pola = pełna moc do fullThrottleHeightM, wyżej ∝ ρ.
    */
   powerCurve?: readonly (readonly [altitudeM: number, frac: number])[];
+  /** OPCJONALNY gaźnik pływakowy (fizyka v3 L6, D4). Brak pola = wtrysk, silnik nie boi się ujemnego G (DB 601). */
+  carburettor?: CarburettorConfig;
+  /** Dodatkowy Cd śmigła obracanego przez opływ, gdy silnik nie daje mocy (fizyka v3 L6). */
+  idlePropCd: number;
+  /** Gaz [0..1], od którego śmigło przestaje hamować; poniżej opór narasta liniowo do `idlePropCd`. */
+  idlePropThrottle: number;
   /** Stała czasowa weathervaningu nosa do toru lotu [s] (rozdz. 6.4). */
   alignTauS: number;
+  /** Stała czasowa narastania przeciążenia po ruchu steru wysokości [s] (fizyka v3 L4). */
+  pitchResponseTauS: number;
+  /** Stała czasowa rozpędzania i hamowania beczki [s] (fizyka v3 L4). */
+  rollResponseTauS: number;
   /**
    * Limit tempa weathervaningu [°/s] — przy dużym błędzie nos↔tor (tailslide,
    * błąd ~180°) kąt/τ dawałby setki °/s; limit robi z tego płynny przewrót.
@@ -236,6 +257,27 @@ export interface FlapsConfig {
   ripDamagePerS: number;
 }
 
+/** Podwozie i ruch po ziemi. Wartości rozgrywkowe; postawa na ziemi pochodzi z modelu podwozia. */
+export interface GearConfig {
+  /** Dodatkowy Cd wysuniętego podwozia. */
+  cd0Add: number;
+  /** Czas pełnego ruchu [s]. */
+  extendTimeS: number;
+  /** IAS [km/h], powyżej której schowane podwozie nie zacznie się wysuwać. */
+  maxExtendKmh: number;
+  /** Wysokość środka samolotu [m] i pochylenie nosa [°] na postoju (węzeł `stance` w `*-gear-v1.glb`). */
+  standHeightM: number;
+  standPitchDeg: number;
+  /** Punkt styku kół głównych przed środkiem samolotu [m], w osi kadłuba. */
+  wheelForwardM: number;
+  /** Szybsze opadanie przy przyziemieniu to rozbicie [m/s]. */
+  maxSinkMs: number;
+  /** Hamowanie przy gazie na zerze [G]. */
+  brakeDecelG: number;
+  /** Opór toczenia jako część ciężaru. */
+  rollingDrag: number;
+}
+
 /**
  * Szczątkowe efekty śmigła (fizyka v2 R3, §6.5) — moment reakcyjny + P-factor + strumień zaśmigłowy
  * na sterze, ODCZUWALNE tylko przy małej prędkości i dużym gazie. Wartości znakowane (kierunek
@@ -249,6 +291,8 @@ export interface PropEffectConfig {
   rollBiasMaxRadS: number;
   /** Prędkość [km/h IAS], powyżej której efekt = 0 (zanik ∝ (1 − IAS/fadeKmh)²). */
   fadeKmh: number;
+  /** Część pełnego steru kierunku, którą na pełnym gazie daje sam strumień śmigła, także w bezruchu (v3 L5). */
+  rudderWashFrac: number;
 }
 
 /** Parametry tolerancji przeciążenia pilota / G-LOC (physics/g-load.ts). */
@@ -259,8 +303,24 @@ export interface GToleranceConfig {
   toleranceGS: number;
   /** Tempo odbudowy rezerwy poniżej onsetG [1/s] (wzrok wraca po odpuszczeniu). */
   recoveryRatePerS: number;
-  /** Poziom rezerwy [0..1], od którego (w dół) narasta zaciemnienie obrazu. */
+  /** Poziom rezerwy [0..1], od którego (w dół) narasta zaciemnienie obrazu, a przy ujemnym G czerwienienie. */
   greyoutReserve: number;
+  /** Próg ujemnego G (≤ −1, żeby lot odwrócony nie męczył), poniżej którego ubywa osobnej rezerwy (v3 L6). */
+  redoutOnsetG: number;
+  /** Budżet [G·s poniżej redoutOnsetG] na wyczerpanie rezerwy ujemnego G. */
+  redoutToleranceGS: number;
+}
+
+/**
+ * Gaźnik pływakowy (fizyka v3 L6, physics/engine-feed.ts): przy ujemnym G komora się opróżnia i silnik przerywa.
+ */
+export interface CarburettorConfig {
+  /** Przeciążenie [G], poniżej którego gaźnik nie podaje paliwa. */
+  cutBelowG: number;
+  /** Czas [s] ujemnego G do całkowitej utraty mocy (moc zaczyna spadać w połowie). */
+  cutoutS: number;
+  /** Czas [s] napełnienia pustej komory (pełna moc wraca w połowie). */
+  recoveryS: number;
 }
 
 /** Parametry zachowania zestrzelonego wraku (zniszczenie w powietrzu). */
@@ -274,9 +334,13 @@ export interface WreckConfig {
   /**
    * Sterowność wysokości spadającego wraku [0..1]: ułamek, o jaki ster wysokości
    * gracza odchyla żądane n od baseLoadG. 0 = ster wysokości martwy (gracz nie
-   * wyprowadza), 1 = pełny. Lotki działają zawsze w pełni (niezależnie od tej wartości).
+   * wyprowadza), 1 = pełny. Lotki działają w pełni, chyba że wrak stracił skrzydło.
    */
   pitchAuthority: number;
+  /** Tempo autorotacji wraku bez skrzydła [°/s], w stronę urwanego (fizyka v3 L5, decyzja D5). */
+  spinRateDegS: number;
+  /** Część lotek [0..1], która zostaje wrakowi bez skrzydła. */
+  spinAileronAuthority: number;
 }
 
 /**
@@ -337,6 +401,12 @@ export interface StallConfig {
   wingDropDelayS: number;
   /** Tempo przewrotu wing dropu [°/s]. */
   wingDropRateDegS: number;
+  /** Stała czasowa odrywania strug przy ciągnięciu ponad clMax [s]. */
+  onsetTauS: number;
+  /** Stała czasowa powrotu opływu po oddaniu steru [s]. */
+  recoveryTauS: number;
+  /** Dodatkowy Cd w pełnym przeciągnięciu: główna kara za trzymanie steru do oporu (decyzja D2). */
+  postStallCdAdd: number;
 }
 
 /** Parametry instruktora mouse-aim (fizyka-lotu.md rozdz. 7). */
@@ -373,6 +443,18 @@ export interface InstructorConfig {
    * Pełny autorytet rolla wraca przy 2× tej wartości. 0 = wyłączone (jak dawniej).
    */
   aimRollDeadzoneDeg: number;
+  /**
+   * Strategia bliska [°]: do `aimNearDeg` błędu instruktor robi skoordynowany zakręt (przechył
+   * proporcjonalny do błędu kursu), od `aimFarDeg` „przechyl i ciągnij”, pomiędzy płynne przejście.
+   */
+  aimNearDeg: number;
+  aimFarDeg: number;
+  /** Stała czasowa domykania błędu w strategii bliskiej [s], w bok i w pionie, niezależna od prędkości. */
+  aimResponseTauS: number;
+  /** Limit wzmocnienia ciągnięcia w strategii bliskiej, jako krotność `aggressivenessPitch`. */
+  aimPullGainMaxFactor: number;
+  /** Wzmocnienie steru kierunku w strategii bliskiej [1/s]; poza nią obowiązuje `yawGain`. */
+  aimNearYawGain: number;
 }
 
 type NumericKey = Exclude<
@@ -383,6 +465,7 @@ type NumericKey = Exclude<
   | 'powerCurve'
   | 'ctrlDragK'
   | 'flaps'
+  | 'gear'
   | 'propEffect'
   | 'stall'
   | 'gTolerance'
@@ -392,6 +475,7 @@ type NumericKey = Exclude<
   | 'zones'
   | 'damage'
   | 'engineThermal'
+  | 'carburettor'
 >;
 
 /** Pola skalarne grupy broni (bez `name`/`muzzles`, walidowanych osobno). */
@@ -406,23 +490,30 @@ const NUMERIC_RANGES: Record<NumericKey, readonly [min: number, max: number]> = 
   oswaldE: [0.1, 1],
   cd0: [0.001, 0.2],
   dragHighClK: [0, 0.1],
-  dragStallK: [0, 3],
   clMax: [0.5, 5],
   clAlphaPerRad: [1, 10],
   enginePowerW: [10_000, 100_000_000],
   wepBoostFrac: [0, 0.5], // 0 = brak WEP (Zero — Sakae bez overboostu); historycznie ~0.1–0.15 (+12 vs +9 lb),
   // ale gameplayowo podniesione do ~0.22–0.24 (2026-07-12), by boost był ODCZUWALNY (+~37 km/h ≈ +8% Vmax; zgł. usera)
+  wepFullHeightM: [0, 20_000],
+  wepZeroHeightM: [0, 20_000],
   fullThrottleHeightM: [0, 20_000],
   propEfficiency: [0.1, 1],
   staticThrustN: [100, 10_000_000],
+  idlePropCd: [0, 0.1],
+  idlePropThrottle: [0.01, 1],
   vneKmh: [300, 1200], // Vne IAS; Zero 630 (słaby) … Bf 750 (mocny)
   flutterDamagePerS: [0, 200], // HP/s skrzydła na jednostkę względnego przekroczenia Vne
   flutterWarnFrac: [0.5, 1], // od tego ułamka Vne HUD ostrzega
   fuelEnduranceFullThrottleS: [60, 36_000],
   spawnSpeedMs: [40, 250],
+  turnFighting: [0, 1],
   nMaxG: [1, 20],
   nMinG: [-10, 0],
+  controlFadeKmh: [20, 300],
   alignTauS: [0.05, 5],
+  pitchResponseTauS: [0, 1], // 0 = natychmiast (próby kontrolne w testach)
+  rollResponseTauS: [0, 1],
   weathervaneMaxRateDegS: [10, 720],
   sideslipDampingS: [0.05, 5],
   sideslipMaxAccelG: [0.05, 2],
@@ -448,6 +539,9 @@ const STALL_RANGES: Record<keyof StallConfig, readonly [min: number, max: number
   aileronEffectiveness: [0, 1],
   wingDropDelayS: [0.1, 10],
   wingDropRateDegS: [1, 180],
+  onsetTauS: [0.05, 5],
+  recoveryTauS: [0.05, 5],
+  postStallCdAdd: [0, 1],
 };
 
 const G_TOLERANCE_RANGES: Record<keyof GToleranceConfig, readonly [min: number, max: number]> = {
@@ -455,11 +549,21 @@ const G_TOLERANCE_RANGES: Record<keyof GToleranceConfig, readonly [min: number, 
   toleranceGS: [0.5, 60],
   recoveryRatePerS: [0.01, 5],
   greyoutReserve: [0, 1],
+  redoutOnsetG: [-5, -1],
+  redoutToleranceGS: [0.5, 60],
+};
+
+const CARBURETTOR_RANGES: Record<keyof CarburettorConfig, readonly [min: number, max: number]> = {
+  cutBelowG: [-1, 0.5],
+  cutoutS: [0.1, 10],
+  recoveryS: [0.1, 20],
 };
 
 const WRECK_RANGES: Record<keyof WreckConfig, readonly [min: number, max: number]> = {
   baseLoadG: [0, 1],
   pitchAuthority: [0, 1],
+  spinRateDegS: [0, 360],
+  spinAileronAuthority: [0, 1],
 };
 
 // Górny 0.05 = +250% cd0 typowego myśliwca przy pełnym wychyleniu — z dużym zapasem
@@ -474,6 +578,7 @@ const PROP_EFFECT_RANGES: Record<keyof PropEffectConfig, readonly [min: number, 
   yawBiasMaxRadS: [-3, 3],
   rollBiasMaxRadS: [-3, 3],
   fadeKmh: [50, 500],
+  rudderWashFrac: [0, 1],
 };
 
 // Pola pozycji klap (R3, §6.4). clMaxAdd do 1.5 (klapa lądowaniowa mocno podnosi clMax); cd0Add do
@@ -483,6 +588,18 @@ const FLAP_POSITION_RANGES: Record<Exclude<keyof FlapPosition, 'name'>, readonly
   clMaxAdd: [0, 1.5],
   cd0Add: [0, 0.3],
   ripIasKmh: [50, 3000],
+};
+
+const GEAR_RANGES: Record<keyof GearConfig, readonly [min: number, max: number]> = {
+  cd0Add: [0, 0.3],
+  extendTimeS: [0.5, 30],
+  maxExtendKmh: [150, 600],
+  standHeightM: [0.5, 4],
+  standPitchDeg: [0, 20],
+  wheelForwardM: [0.5, 4],
+  maxSinkMs: [1, 10],
+  brakeDecelG: [0.05, 1],
+  rollingDrag: [0, 0.3],
 };
 
 const FLAP_KNOWN_KEYS = new Set<string>(['name', ...Object.keys(FLAP_POSITION_RANGES)]);
@@ -513,7 +630,7 @@ const DAMAGE_RANGES: Record<keyof DamageTuning, readonly [min: number, max: numb
   enginePowerLow: [0, 0.6],
   wingClMaxLossFull: [0, 0.8],
   wingCd0AddFull: [0, 0.2],
-  wingRollBiasFullRadS: [0, 3],
+  wingRollBiasFullFrac: [0, 0.9], // < 1: lotki muszą wystarczyć na kontrę
   tailAuthorityFloor: [0.05, 1],
   tankLeakDrainFactor: [1, 10],
   fireIgniteChanceMg: [0, 0.2],
@@ -536,6 +653,11 @@ const INSTRUCTOR_RANGES: Record<keyof InstructorConfig, readonly [min: number, m
   aimExpo: [0, 4],
   aimExpoRefDeg: [5, 120],
   aimRollDeadzoneDeg: [0, 5],
+  aimNearDeg: [0, 60],
+  aimFarDeg: [0, 90],
+  aimResponseTauS: [0.1, 5],
+  aimPullGainMaxFactor: [1, 10],
+  aimNearYawGain: [0, 10],
   yawGain: [0, 10],
   maxYawRateDegS: [0, 45],
 };
@@ -547,6 +669,7 @@ const KNOWN_KEYS = new Set<string>([
   'powerCurve',
   'ctrlDragK',
   'flaps',
+  'gear',
   'propEffect',
   'stall',
   'gTolerance',
@@ -556,6 +679,7 @@ const KNOWN_KEYS = new Set<string>([
   'zones',
   'damage',
   'engineThermal',
+  'carburettor',
   ...Object.keys(NUMERIC_RANGES),
 ]);
 
@@ -585,7 +709,7 @@ function checkNumericFields(
 
 function checkSection(
   obj: Record<string, unknown>,
-  key: 'stall' | 'gTolerance' | 'instructor' | 'wreck' | 'damage' | 'engineThermal' | 'ctrlDragK' | 'propEffect',
+  key: 'stall' | 'gTolerance' | 'instructor' | 'wreck' | 'damage' | 'engineThermal' | 'ctrlDragK' | 'propEffect' | 'carburettor' | 'gear',
   ranges: Record<string, readonly [number, number]>,
   problems: string[],
 ): void {
@@ -662,10 +786,11 @@ const PITCH_AUTHORITY_CURVE_SPEC: CurveSpec = {
   yLabel: 'frac', yUnit: 'frac', yRange: [0.05, 1],
 };
 
-// frac do 1.5: RAM/overboost może chwilowo przekraczać moc nominalną enginePowerW.
+// frac do 1.5: RAM/overboost może chwilowo przekraczać moc nominalną enginePowerW. Dół > 0, bo
+// thrustForce dzieli przez moc na poziomie morza.
 const POWER_CURVE_SPEC: CurveSpec = {
   xLabel: 'h', xUnit: 'm', xRange: [0, 20_000],
-  yLabel: 'frac', yUnit: 'frac', yRange: [0, 1.5],
+  yLabel: 'frac', yUnit: 'frac', yRange: [0.05, 1.5],
 };
 
 function checkMuzzles(group: Record<string, unknown>, prefix: string, problems: string[]): void {
@@ -871,9 +996,11 @@ export function loadPlaneConfig(raw: unknown, source = 'konfiguracja samolotu'):
     // opcjonalna (R1 = infrastruktura §6.6; JSON-y dostaną krzywe w kalibracji R4)
     checkCurve(obj, 'powerCurve', POWER_CURVE_SPEC, problems);
   }
+  if (obj['carburettor'] !== undefined) checkSection(obj, 'carburettor', CARBURETTOR_RANGES, problems);
   checkSection(obj, 'ctrlDragK', CTRL_DRAG_RANGES, problems);
   checkSection(obj, 'propEffect', PROP_EFFECT_RANGES, problems);
   checkFlaps(obj, problems);
+  checkSection(obj, 'gear', GEAR_RANGES, problems);
   checkSection(obj, 'stall', STALL_RANGES, problems);
   checkSection(obj, 'gTolerance', G_TOLERANCE_RANGES, problems);
   checkSection(obj, 'instructor', INSTRUCTOR_RANGES, problems);
@@ -886,6 +1013,18 @@ export function loadPlaneConfig(raw: unknown, source = 'konfiguracja samolotu'):
   const nMin = obj['nMinG'];
   if (typeof nMin === 'number' && nMin >= 0) {
     problems.push(`nMinG: ${String(nMin)} — limit ujemny musi być < 0`);
+  }
+
+  const wepFull = obj['wepFullHeightM'];
+  const wepZero = obj['wepZeroHeightM'];
+  if (typeof wepFull === 'number' && typeof wepZero === 'number' && wepZero <= wepFull) {
+    problems.push(`wepZeroHeightM: ${String(wepZero)} musi być > wepFullHeightM (${String(wepFull)})`);
+  }
+
+  // próg redoutu musi leżeć w zakresie strukturalnym, inaczej zmęczony pilot dostałby WIĘCEJ ujemnego G niż świeży
+  const redoutOnset = (obj['gTolerance'] as Record<string, unknown> | undefined)?.['redoutOnsetG'];
+  if (typeof nMin === 'number' && typeof redoutOnset === 'number' && redoutOnset < nMin) {
+    problems.push(`gTolerance.redoutOnsetG: ${String(redoutOnset)} musi być ≥ nMinG (${String(nMin)})`);
   }
 
   // walidacja krzyżowa termiki (R2): WEP MUSI przebić czerwoną linię (militaryEqHeat·wepHeatMul > 1),

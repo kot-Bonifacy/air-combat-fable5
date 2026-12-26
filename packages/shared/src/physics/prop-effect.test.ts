@@ -10,7 +10,7 @@ import { createPlaneState } from './state';
 /** Plane z jawnym propEffect (fikstura ma biasy 0 — neutralna; tu potrzebujemy niezerowych). */
 function planeWithProp() {
   return createTestPlane({
-    propEffect: { yawBiasMaxRadS: -0.5, rollBiasMaxRadS: -0.3, fadeKmh: 200 },
+    propEffect: { yawBiasMaxRadS: -0.5, rollBiasMaxRadS: -0.3, fadeKmh: 200, rudderWashFrac: 0.5 },
   });
 }
 

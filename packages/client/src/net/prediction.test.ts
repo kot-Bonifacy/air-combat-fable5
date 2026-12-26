@@ -3,12 +3,15 @@ import { Quaternion, Vector3 } from 'three';
 import {
   Instructor,
   SPITFIRE_MK2,
+  airDensityKgM3,
   createPilotDemands,
   createSimPlane,
   createTerrain,
+  resetHiddenPilotState,
   stepPilotedPlane,
   stepWreckPiloted,
   surfaceHeightM,
+  tasToIasMs,
   type EntitySnapshot,
   type PilotCommand,
   type PlaneState,
@@ -31,7 +34,7 @@ function spawnState(s: PlaneState): void {
   s.velocity.copy(dir).multiplyScalar(140);
   s.orientation.copy(new Quaternion().setFromUnitVectors(FORWARD_Z, dir));
   s.throttle = 0.85;
-  s.iasMs = 140;
+  s.iasMs = tasToIasMs(140, airDensityKgM3(1500));
   s.life = 'alive';
   s.stalled = false;
 }
@@ -45,6 +48,9 @@ function entityOf(
     life: s.life,
     stalled: s.stalled,
     isLocal: true,
+    gearDown: s.gearDown,
+    onGround: s.onGround,
+    servicing: false,
     position: s.position.clone(),
     orientation: s.orientation.clone(),
     velocity: s.velocity.clone(),
@@ -59,13 +65,14 @@ function entityOf(
 }
 
 function cmd(over: Partial<PilotCommand> = {}): PilotCommand {
-  return { throttle: 0.85, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, aimX: 0, aimY: 0, aimZ: 1, ...over };
+  return { throttle: 0.85, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, gear: false, aimX: 0, aimY: 0, aimZ: 1, ...over };
 }
 
 function makeServer() {
-  const sim: SimPlane = createSimPlane(2);
+  const sim: SimPlane = createSimPlane();
   spawnState(sim.state);
   const instructor = new Instructor();
+  resetHiddenPilotState(sim, instructor, SPITFIRE_MK2); // jak GameRoom.spawn
   const demands = createPilotDemands();
   return {
     sim,
@@ -131,13 +138,13 @@ describe('Predictor — predykcja i reconciliation', () => {
     expect(p.sim.damageLevels).toBeNull(); // sprawny → null (ścieżka złotych testów fizyki)
   });
 
-  it('WEP: reconcile NIE „dopala" temperatury (wzorzec heatBefore) — replay nie mnoży ciepła', () => {
-    // temperatura silnika nie jest w snapshocie; predict() advances ją raz/tick (zegar ścienny), a
-    // reconcile odtwarza niepotwierdzone inputy — bez heatBefore każdy replay „dopaliłby" ciepło (błąd
-    // paliwa sprzed v7). WEP grzeje agresywnie, więc jest czułym probierzem tego niezmiennika.
+  it('WEP: reconcile NIE „dopala" temperatury — replay startuje z temperatury potwierdzonego inputu', () => {
+    // temperatury silnika nie ma w snapshocie, a reconcile odtwarza niepotwierdzone inputy: bez cofnięcia
+    // ukrytego stanu każdy replay „dopaliłby" ciepło (błąd paliwa sprzed v7). WEP grzeje najmocniej.
     const server = makeServer();
     const p = new Predictor(SPITFIRE_MK2, terrain);
-    p.reconcile(server.entity(), 0);
+    const start = server.entity();
+    p.reconcile(start, 0);
     const c = cmd({ throttle: 1, wep: true }); // WEP wymaga pełnego gazu
     for (let t = 1; t <= 180; t++) {
       p.predict(c, t); // 3 s predykcji na WEP → temperatura rośnie
@@ -146,9 +153,66 @@ describe('Predictor — predykcja i reconciliation', () => {
     const heatA = p.sim.state.engineHeatFrac;
     expect(heatA).toBeGreaterThan(0); // WEP faktycznie grzeje lokalną predykcję
     expect(p.sim.state.wepActive).toBe(true); // echo inputu w stanie (per-tick, nie akumulator)
-    // ack=0 → wszystkie 180 inputów w buforze do replay; ciepło MUSI zostać sprzed reconcile (nie ×wiele)
+    // ack=0 → replay wszystkich 180 inputów, za każdym razem od tego samego punktu
+    for (let i = 0; i < 3; i++) p.reconcile(start, 0);
+    expect(p.sim.state.engineHeatFrac).toBeCloseTo(heatA, 6);
+    expect(p.sim.state.engineHeatFrac).toBeCloseTo(server.sim.state.engineHeatFrac, 6);
+  });
+
+  it('przerwa w snapshotach dłuższa niż bufor: predykcja działa dalej i wraca do serwera', () => {
+    const server = makeServer();
+    const p = new Predictor(SPITFIRE_MK2, terrain);
     p.reconcile(server.entity(), 0);
-    expect(p.sim.state.engineHeatFrac).toBeCloseTo(heatA, 10);
+    const total = 700; // bufor mieści 256 inputów, więc najstarsze wypadają
+    for (let t = 1; t <= total; t++) {
+      const c = cmd({ rollRight: Math.sin(t / 30) * 0.4 });
+      p.predict(c, t);
+      server.step(c);
+    }
+    p.reconcile(server.entity(), total - 5);
+    p.reconcile(server.entity(), total);
+    expect(p.sim.state.position.distanceTo(server.sim.state.position)).toBeLessThan(1e-6);
+  });
+
+  it('mylnie przewidziane rozbicie nie daje świeżego pilota: na serwerze trwa to samo życie', () => {
+    const server = makeServer();
+    const p = new Predictor(SPITFIRE_MK2, terrain);
+    p.reconcile(server.entity(), 0);
+    for (let t = 1; t <= 150; t++) {
+      const c = cmd({ throttle: 1, pitchUp: 1 });
+      p.predict(c, t);
+      server.step(c);
+    }
+    const reserve = server.sim.gLoadEffects.reserve;
+    expect(reserve).toBeLessThan(0.9);
+    p.sim.state.life = 'dead';
+    p.reconcile(server.entity(), 150);
+    p.predict(cmd(), 151);
+    server.step(cmd());
+    expect(p.sim.gLoadEffects.reserve).toBeCloseTo(server.sim.gLoadEffects.reserve, 2);
+  });
+
+  it('zestrzelenie i nowe życie: wrak dziedziczy zmęczenie pilota, respawn zaczyna od świeżego', () => {
+    const server = makeServer();
+    const p = new Predictor(SPITFIRE_MK2, terrain);
+    p.reconcile(server.entity(), 0);
+    for (let t = 1; t <= 150; t++) {
+      const c = cmd({ throttle: 1, pitchUp: 1 });
+      p.predict(c, t);
+      server.step(c);
+    }
+    server.enterWreck();
+    p.reconcile(server.entity(), 150);
+    p.predict(cmd(), 151);
+    server.stepWreck(cmd());
+    expect(p.sim.gLoadEffects.reserve).toBeCloseTo(server.sim.gLoadEffects.reserve, 2);
+    expect(p.sim.gLoadEffects.reserve).toBeLessThan(0.9);
+
+    server.sim.state.life = 'respawning';
+    p.reconcile(server.entity(), 151);
+    spawnState(server.sim.state);
+    p.reconcile(server.entity(), 151);
+    expect(p.sim.gLoadEffects.reserve).toBe(1);
   });
 
   it('zamknięta pętla z lagiem 100 ms: korekty < próg snap, klient nadąża za serwerem', () => {

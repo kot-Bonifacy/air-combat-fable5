@@ -17,7 +17,8 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from planekit import smoothstep, to_srgb
+from fxkit import flow, gas_domain, load_exr, save_atlas, studio, to_screen
+from planekit import smoothstep
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ap = argparse.ArgumentParser()
@@ -40,23 +41,6 @@ EFFECTS = {
 
 def frame_file(effect, i):
     return os.path.join(WORK, effect, f"{i:02d}.exr")
-
-
-def flow(center, radius, until, **settings):
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=radius, location=center)
-    o = bpy.context.object
-    o.hide_render = True
-    m = o.modifiers.new("f", "FLUID")
-    m.fluid_type = "FLOW"
-    f = m.flow_settings
-    f.flow_behavior = "INFLOW"
-    f.surface_distance = 0.5
-    for k, v in settings.items():
-        setattr(f, k, v)
-    f.use_inflow = True
-    f.keyframe_insert("use_inflow", frame=1)
-    f.use_inflow = False
-    f.keyframe_insert("use_inflow", frame=until)
 
 
 def volume_material(effect):
@@ -95,19 +79,7 @@ def simulate(effect):
     sc.frame_start, sc.frame_end = 1, int(frames.max())
     rng = np.random.default_rng(5)
 
-    bpy.ops.mesh.primitive_cube_add(size=2, location=(0, 0, 0))
-    dom = bpy.context.object
-    mod = dom.modifiers.new("d", "FLUID")
-    mod.fluid_type = "DOMAIN"
-    d = mod.domain_settings
-    d.domain_type = "GAS"
-    d.resolution_max = args.res
-    d.cache_directory = os.path.join(WORK, effect, "cache")
-    d.cache_type = "ALL"
-    d.cache_frame_start, d.cache_frame_end = 1, sc.frame_end
-    d.vorticity = 0.12
-    for side in ("front", "back", "left", "right", "top", "bottom"):
-        setattr(d, f"use_collision_border_{side}", False)
+    dom, d = gas_domain(os.path.join(WORK, effect, "cache"), args.res, sc.frame_end)
 
     if effect == "explosion":
         d.alpha, d.beta = 0.05, 0.45
@@ -143,28 +115,7 @@ def simulate(effect):
     bpy.ops.fluid.bake_all()
     print("INFO symulacja gotowa", effect, flush=True)
 
-    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-    sun.data.energy, sun.data.angle = (3.5 if effect == "explosion" else 3.2), 0.2
-    sun.rotation_euler = (0.65, -0.55, 0)  # z góry, lekko z boku; ten sam kierunek dla każdego efektu
-    sc.collection.objects.link(sun)
-    sc.world = bpy.data.worlds.new("w")
-    sc.world.use_nodes = True
-    sc.world.node_tree.nodes["Background"].inputs[0].default_value = (0.55, 0.6, 0.68, 1)
-    sc.world.node_tree.nodes["Background"].inputs[1].default_value = 0.55
-    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
-    cam.data.type, cam.data.ortho_scale = "ORTHO", 2.0
-    cam.location, cam.rotation_euler = (0, -6, 0), (np.pi / 2, 0, 0)
-    sc.collection.objects.link(cam)
-    sc.camera = cam
-    sc.render.engine = "CYCLES"
-    sc.cycles.device = "GPU"
-    sc.cycles.samples = 24
-    sc.cycles.use_denoising = True
-    sc.cycles.volume_bounces = 3
-    sc.render.film_transparent = True
-    sc.render.resolution_x = sc.render.resolution_y = TILE
-    sc.render.image_settings.file_format = "OPEN_EXR"
-    sc.render.image_settings.color_mode = "RGBA"
+    studio(sc, TILE, sun_energy=3.5 if effect == "explosion" else 3.2)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(WORK, effect, "scena.blend"))
 
 
@@ -179,11 +130,7 @@ def render(effect):
 
 
 def tile(effect, i, n):
-    img = bpy.data.images.load(frame_file(effect, i))
-    px = np.empty(TILE * TILE * 4, np.float32)
-    img.pixels.foreach_get(px)
-    bpy.data.images.remove(img)
-    px = np.maximum(px.reshape(TILE, TILE, 4), 0)
+    px = load_exr(frame_file(effect, i), TILE)
     g = (np.arange(TILE) + 0.5) / TILE * 2 - 1
     x, y = np.meshgrid(g, g)
     # miękki brzeg pola: nic nie urywa się na krawędzi kwadratu; plusk stoi na dole pola
@@ -191,10 +138,7 @@ def tile(effect, i, n):
     age = i / (n - 1)
     fade = 1 - smoothstep(0.55, 1.0, age) if effect != "smoke" else 1.0
     px *= (edge * fade)[..., None]
-    a = np.clip(px[..., 3:], 0, 1)
-    straight = px[..., :3] / np.maximum(a, 1e-4)
-    glow = np.maximum(px[..., :3] - a, 0)  # emisja ponad krycie
-    rgb = to_srgb(1 - np.exp(-1.25 * straight)) * a + to_srgb(1 - np.exp(-0.5 * glow)) * (1 - a)
+    rgb, a = to_screen(px)
     if effect != "explosion":
         rgb = np.repeat(rgb.mean(-1, keepdims=True), 3, -1)
         peak = {"smoke": 1.15, "splash": 1.25}[effect]  # biel; barwę dymu nadaje gra
@@ -211,17 +155,7 @@ def pack():
             k = e["first"] + i
             row, col = GRID - 1 - k // GRID, k % GRID  # klatka 0 w lewym górnym rogu
             atlas[row * TILE : (row + 1) * TILE, col * TILE : (col + 1) * TILE] = tile(effect, i, n)
-    out = os.path.join(ROOT, "assets", "textures", "fx")
-    os.makedirs(out, exist_ok=True)
-    # WebP podmienia barwę pod zerowym kryciem (kropki na brzegach), więc krycie zaczyna się od 2/255; shader to odejmuje
-    atlas[..., 3] = 2 / 255 + atlas[..., 3] * 253 / 255
-    img = bpy.data.images.new("fx", TILE * GRID, TILE * GRID, alpha=True)
-    img.colorspace_settings.name = "Non-Color"
-    img.pixels.foreach_set(atlas.ravel())
-    img.file_format = "WEBP"
-    path = os.path.join(out, "effects-v1.webp")
-    img.save(filepath=path, quality=88)
-    print("INFO", path, os.path.getsize(path) // 1024, "KB")
+    save_atlas(atlas, os.path.join(ROOT, "assets", "textures", "fx", "effects-v1.webp"))
 
 
 if args.mode == "sim":

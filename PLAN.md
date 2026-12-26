@@ -65,7 +65,7 @@ Kod referencyjny (do podglądania, nie kopiowania bez zrozumienia):
 ## Świadome non-goals (MVP)
 
 - Brak kont, logowania, statystyk, DB
-- Brak kokpitu 1st person, brak startu/lądowania (spawn w powietrzu)
+- Brak kokpitu 1st person; mecz zaczyna się w powietrzu (lądowanie i ponowny start dochodzą w `docs/lotnisko.md`)
 - Brak pogody, wiatru, chmur wolumetrycznych
 - Brak anti-cheata po stronie klienta (walidacja tylko serwerowa, hobby community)
 - Brak gamepada/HOTAS, brak voice chatu, brak monetyzacji

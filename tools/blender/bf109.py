@@ -13,7 +13,6 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import planekit as pk
@@ -31,18 +30,6 @@ ap.add_argument("--geometry-only", action="store_true")
 args = ap.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
 ATLAS = 2048
 SS = 1 if args.draft else 2
-
-# Ułożenie modelu źródłowego w grze zmierzone przed G2a (macierz z plane-mesh.ts: skala do rozpiętości
-# 9,93 m, pochylenie 13°, wyśrodkowanie po bbox z podwoziem). Wypalone, więc strefy trafień i lufy z JSON
-# zostają na swoich miejscach.
-GAME_FROM_SOURCE = Matrix(
-    (
-        (1.1255772494, 0, 0, 0),
-        (0, 1.0967287, -0.2532, -7.194459728),
-        (0, 0.2532, 1.0967287, -10.065693297),
-        (0, 0, 0, 1),
-    )
-)
 
 # etykiety części (atrybut ścian `part`)
 FUS, WING, STAB, AIL, RUD, ELEV, CANOPY, MAST, EXHAUST, SPINNER, BLADE, RAD, WELL, GUN, PIT, PILOT, SCOOP, CORE, STRUT, PANEL = range(20)
@@ -326,7 +313,7 @@ def build_airframe(src):
 
 
 # =====================================================================================================
-full, glass, prop, muzzles = build_airframe(pk.import_gltf(os.path.join(SRC, "scene.gltf"), GAME_FROM_SOURCE))
+full, glass, prop, muzzles = build_airframe(pk.import_gltf(os.path.join(SRC, "scene.gltf"), pk.GAME_FROM_SOURCE["bf109"]))
 pk.weld(full, 2e-4)
 pk.smooth(full, 38)
 print("INFO LOD0 bez szyb:", pk.tri_count(full))
