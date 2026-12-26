@@ -34,6 +34,7 @@ interface Sample {
   stalled: boolean;
   throttle: number;
   gearDown: boolean;
+  onGround: boolean;
 }
 
 /** Wynik próbkowania jednej encji w czasie renderu (bufor przekazywany przez caller). */
@@ -45,6 +46,7 @@ export interface InterpolatedState {
   stalled: boolean;
   throttle: number;
   gearDown: boolean;
+  onGround: boolean;
   /** true = poza buforem, pozycja ekstrapolowana (sygnał dla overlay/debug). */
   extrapolated: boolean;
 }
@@ -58,6 +60,7 @@ export function createInterpolatedState(): InterpolatedState {
     stalled: false,
     throttle: 0,
     gearDown: false,
+    onGround: false,
     extrapolated: false,
   };
 }
@@ -119,6 +122,7 @@ export class SnapshotInterpolator {
         stalled: e.stalled,
         throttle: e.throttle,
         gearDown: e.gearDown,
+        onGround: e.onGround,
       });
       // przytnij historię: zostaw jeden sample przed czasem renderu (do interpolacji wstecz)
       while (buf.length > 2) {
@@ -177,6 +181,7 @@ export class SnapshotInterpolator {
       out.stalled = last.stalled;
       out.throttle = last.throttle;
       out.gearDown = last.gearDown;
+      out.onGround = last.onGround;
       out.extrapolated = t - last.timeMs > 1;
       return true;
     }
@@ -196,6 +201,7 @@ export class SnapshotInterpolator {
         out.stalled = a.stalled;
         out.throttle = a.throttle;
         out.gearDown = a.gearDown;
+        out.onGround = a.onGround;
         out.extrapolated = false;
         return true;
       }
@@ -214,6 +220,7 @@ function copySample(s: Sample, out: InterpolatedState): void {
   out.stalled = s.stalled;
   out.throttle = s.throttle;
   out.gearDown = s.gearDown;
+  out.onGround = s.onGround;
 }
 
 /** Czy tick `a` jest nowszy od `b` przy zawijaniu u32. */

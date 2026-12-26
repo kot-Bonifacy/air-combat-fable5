@@ -11,21 +11,24 @@ import {
   type Texture,
   TextureLoader,
   type Vector3,
+  type Vector4,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { DEFAULT_PLANE_TYPE, planeConfigOf, type PlaneType } from '@air-combat/shared';
 import {
   buildLodPlane,
+  type LodPlane,
   NO_CHAR_KEY,
   type PlaneDamage,
-  prepareGearScene,
   prepareLodScene,
   type PropAnimator,
   tagDamageZones,
+  TEXTURE_ANISOTROPY,
   type WingTips,
   wingTipsOf,
 } from './plane-lod';
+import { type GearScenes, prepareGearScenes } from './gear-rig';
 import { type DamageKit, WING_SIDES, type WingSide } from './plane-damage';
 
 // Rejestr modeli 3D per typ samolotu. Wszystkie pochodzą z pipeline'u Blendera (docs/grafika-v2-blender.md, G2a–c):
@@ -36,7 +39,7 @@ interface ModelSpec {
   url: string;
   /** Maska (.webp) i siatki (.glb) uszkodzeń z tools/blender/damage.py, bez rozszerzenia. */
   damageUrl: string;
-  /** Podwozie z tools/blender/gear.py. */
+  /** Podwozie: materiał, wnęki i postawa z tools/blender/gear.py (`-v1`), ruchome części z gear_parts.py (`-parts-v1`). */
   gearUrl: string;
   /**
    * Wyloty luf MODELU w body frame [m] (kolejność jak w JSON samolotu) — stąd wychodzą błysk i smugacze.
@@ -50,7 +53,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   spitfire: {
     url: '/models/spitfire/spitfire-v2.glb',
     damageUrl: '/models/spitfire/spitfire-damage-v1',
-    gearUrl: '/models/spitfire/spitfire-gear-v1.glb',
+    gearUrl: '/models/spitfire/spitfire-gear',
     visualMuzzlesM: [
       [2.15, -0.34, 2.636],
       [2.77, -0.27, 2.614],
@@ -66,7 +69,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   bf109: {
     url: '/models/bf109/bf109-v2.glb',
     damageUrl: '/models/bf109/bf109-damage-v1',
-    gearUrl: '/models/bf109/bf109-gear-v1.glb',
+    gearUrl: '/models/bf109/bf109-gear',
     visualMuzzlesM: [
       [0.205, 0.638, 2.85],
       [-0.205, 0.638, 2.85],
@@ -78,7 +81,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   zero: {
     url: '/models/zero/zero-v2.glb',
     damageUrl: '/models/zero/zero-damage-v1',
-    gearUrl: '/models/zero/zero-gear-v1.glb',
+    gearUrl: '/models/zero/zero-gear',
     visualMuzzlesM: [
       [0.2, 0.33, 4.02],
       [-0.2, 0.33, 4.02],
@@ -91,6 +94,8 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
 // Obroty śmigła [obr./s] — czysto wizualne. Trzymane wysoko (wrażenie mocy);
 // aliasing (wagon-wheel) maskujemy wygaszaniem łopat do półprzezroczystej tarczy.
 const PROP_IDLE_REV_S = 6;
+/** Małe obroty na postoju: pojedyncze łopaty widać wyraźnie. */
+const PROP_GROUND_IDLE_REV_S = 3.5;
 const PROP_FULL_REV_S = 30;
 // Zakres RPM, na którym łopaty przechodzą z pełnych w rozmytą tarczę.
 const PROP_BLUR_START_REV_S = 12;
@@ -116,11 +121,15 @@ export interface PlaneModel {
   ready: Promise<void>;
   /**
    * Wołać co klatkę: kręci śmigłem proporcjonalnie do gazu (0..1).
-   * `engineRunning=false` (zestrzelony wrak) → śmigło wytraca obroty.
+   * `engineRunning=false` (zestrzelony wrak) → śmigło wytraca obroty. `onGround`: bez opływu, który je dodatkowo kręci.
    */
-  update(dtS: number, throttle01: number, engineRunning?: boolean): void;
-  /** Pokazuje albo chowa podwozie (na razie bez ruchu, docs/lotnisko.md N2); tanie, wołać co klatkę. */
-  setGear(down: boolean): void;
+  update(dtS: number, throttle01: number, engineRunning?: boolean, onGround?: boolean): void;
+  /** Podwozie wysunięte w tylu częściach (0 = schowane, 1 = całe); tanie, wołać co klatkę. */
+  setGear(gearFrac: number): void;
+  /** Punkty styku kół głównych z ziemią w układzie samolotu; null bez pliku podwozia. */
+  readonly wheels: readonly [left: Vector3, right: Vector3] | null;
+  /** Cień na gruncie `ground` (płaszczyzna n·p = w); siła 0 = bez cienia. */
+  setGroundShadow(ground: Vector4, strength: number): void;
   /** Poza na postoju (trzy punkty na gruncie) względem gruntu; null bez pliku podwozia. */
   readonly stance: Matrix4 | null;
   /** Poziomy stref ze snapshotu; tanie, wołać co klatkę. Zwraca skrzydła, których końcówka odpadła właśnie teraz. */
@@ -181,8 +190,10 @@ interface ModelRefs {
   prop: PropAnimator | null;
   damage: PlaneDamage | null;
   wingTips: WingTips | null;
-  setGear: ((down: boolean) => void) | null;
+  setGear: LodPlane['setGear'] | null;
+  setGroundShadow: LodPlane['setGroundShadow'] | null;
   stance: Matrix4 | null;
+  wheels: readonly [Vector3, Vector3] | null;
 }
 
 /**
@@ -205,7 +216,7 @@ function makeGltfLoader(): GLTFLoader {
 interface LoadedPlane {
   scene: Object3D;
   kit: DamageKit;
-  gear: Object3D | null;
+  gear: GearScenes | null;
   wingTips: WingTips | null;
 }
 
@@ -234,8 +245,9 @@ function loadPlane(type: PlaneType): Promise<LoadedPlane | null> {
       orNull(`${url} (zostaje bryła zastępcza)`, loader.loadAsync(url)),
       orNull(`${damageUrl}.glb`, loader.loadAsync(`${damageUrl}.glb`)),
       orNull(`${damageUrl}.webp`, new TextureLoader().loadAsync(`${damageUrl}.webp`)),
-      orNull(gearUrl, loader.loadAsync(gearUrl)),
-    ]).then(([model, parts, mask, gear]) => {
+      orNull(`${gearUrl}-v1.glb`, loader.loadAsync(`${gearUrl}-v1.glb`)),
+      orNull(`${gearUrl}-parts-v1.glb`, loader.loadAsync(`${gearUrl}-parts-v1.glb`)),
+    ]).then(([model, parts, mask, gearBase, gearParts]) => {
       if (!model) {
         loaded.delete(type); // następny samolot spróbuje ponownie
         return null;
@@ -245,12 +257,13 @@ function loadPlane(type: PlaneType): Promise<LoadedPlane | null> {
         mask.anisotropy = 4;
       }
       prepareLodScene(model.scene);
-      if (gear) prepareGearScene(gear.scene);
+      const gear = gearBase && gearParts && { base: gearBase.scene, parts: gearParts.scene };
+      if (gear) prepareGearScenes(gear, TEXTURE_ANISOTROPY);
       tagDamageZones([model.scene, parts?.scene ?? null], planeConfigOf(type).zones);
       return {
         scene: model.scene,
         kit: { mask: mask ?? emptyMask(), parts: parts?.scene ?? null },
-        gear: gear?.scene ?? null,
+        gear,
         wingTips: wingTipsOf(model.scene),
       };
     });
@@ -274,7 +287,10 @@ async function loadPlaneModel(group: Group, placeholder: Group, refs: ModelRefs,
   refs.damage = plane.damage;
   refs.wingTips = model.wingTips;
   refs.setGear = plane.setGear;
-  const stance = model.gear?.getObjectByName('stance');
+  refs.setGroundShadow = plane.setGroundShadow;
+  const [left, right] = ['wheel_L', 'wheel_R'].map((name) => model.gear?.parts.getObjectByName(name)?.position);
+  refs.wheels = left && right ? [left, right] : null;
+  const stance = model.gear?.base.getObjectByName('stance');
   stance?.updateMatrix();
   refs.stance = stance?.matrix ?? null;
 }
@@ -293,7 +309,15 @@ export function createPlaneMesh(type: PlaneType): PlaneModel {
   const placeholder = buildPlaceholder();
   group.add(placeholder);
 
-  const refs: ModelRefs = { prop: null, damage: null, wingTips: null, setGear: null, stance: null };
+  const refs: ModelRefs = {
+    prop: null,
+    damage: null,
+    wingTips: null,
+    setGear: null,
+    setGroundShadow: null,
+    stance: null,
+    wheels: null,
+  };
   // loadPlaneModel nigdy nie rzuca (błąd → bryła zastępcza), więc `ready` domyka się
   // też przy nieudanym pobraniu — ekran ładowania nie zawiśnie.
   const ready = loadPlaneModel(group, placeholder, refs, type in MODEL_SPECS ? type : DEFAULT_PLANE_TYPE);
@@ -305,11 +329,10 @@ export function createPlaneMesh(type: PlaneType): PlaneModel {
   return {
     object: group,
     ready,
-    update(dtS, throttle01, engineRunning = true) {
+    update(dtS, throttle01, engineRunning = true, onGround = false) {
       if (!refs.prop) return;
-      const targetRevPerS = engineRunning
-        ? PROP_IDLE_REV_S + throttle01 * (PROP_FULL_REV_S - PROP_IDLE_REV_S)
-        : 0;
+      const idle = onGround ? PROP_GROUND_IDLE_REV_S : PROP_IDLE_REV_S;
+      const targetRevPerS = engineRunning ? idle + throttle01 * (PROP_FULL_REV_S - idle) : 0;
       // wygładzanie wykładnicze (niezależne od dt) — rdzeń wirnika dobiega do celu
       const k = 1 - Math.exp(-dtS / PROP_SPIN_TAU_S);
       currentRevPerS += (targetRevPerS - currentRevPerS) * k;
@@ -318,7 +341,11 @@ export function createPlaneMesh(type: PlaneType): PlaneModel {
       );
       refs.prop.update(currentRevPerS * TAU * dtS, blur, dtS);
     },
-    setGear: (down) => refs.setGear?.(down),
+    setGear: (gearFrac) => refs.setGear?.(gearFrac),
+    setGroundShadow: (ground, strength) => refs.setGroundShadow?.(ground, strength),
+    get wheels() {
+      return refs.wheels;
+    },
     get stance() {
       return refs.stance;
     },

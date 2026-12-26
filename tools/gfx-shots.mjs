@@ -432,6 +432,25 @@ const SHOTS = {
   // osiem samolotów strzela naraz przed kamerą; `ogien0` = to samo bez ognia, do porównania czasu klatki
   ogien0: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [0, 0, 60] },
   ogien8: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [0, 0, 60], effects: 'ogien', burst: [2.5, 8] },
+  // --- lotnisko N3: `gear` = wysunięcie podwozia, `airfield` = [wzdłuż pasa, w poprzek], samolot stoi na kołach
+  // (`pitch` nosa, bez niego postój), `agl` = nad gruntem; `effects: 'toczenie'` = prędkość i siła przyziemienia
+  podwozie1: { ...VIEW, cam: [4.5, -2.6, 9], look: [0, -0.6, 1], gear: 0.35 },
+  podwozie2: { ...VIEW, cam: [4.5, -2.6, 9], look: [0, -0.6, 1], gear: 0.7 },
+  podwozie3: { ...VIEW, cam: [4.5, -2.6, 9], look: [0, -0.6, 1], gear: 1 },
+  podwozietyl: { ...VIEW, cam: [-5, -1.8, -10], look: [0, -0.6, -1], gear: 1 },
+  podwozielod0: { ...VIEW, cam: [60, -20, 130], look: [0, -0.4, 0.6], fov: 3.2, gear: 1 },
+  podwozielod1: { ...VIEW, cam: [70, -25, 150], look: [0, -0.4, 0.6], fov: 2.8, gear: 1 },
+  postoj: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], gear: 1, cam: [7, 1.8, 9], look: [0, 0, 0] },
+  postojbok: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], gear: 1, cam: [12, 1, 0], look: [0, 0, 0] },
+  postojkolo: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], gear: 1, cam: [3.4, 0.1, 5.4], look: [0.8, -0.9, 2] },
+  postojkamera: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], gear: 1, cam: [0, 4.5, -16], look: [0, 0, 60] },
+  rozbieg: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], pitch: 2, gear: 1, cam: [0, 4.5, -16], look: [0, 0, 60], effects: 'toczenie', roll: [38, 0] },
+  rozbiegbok: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], pitch: 2, gear: 1, cam: [13, 2, -9], look: [0, 0, -5], effects: 'toczenie', roll: [38, 0] },
+  przyziemienie: { ...VIEW, noseYawDeg: 86, airfield: [0, 0], pitch: 8, gear: 1, cam: [13, 2, -9], look: [0, 0, -3], effects: 'toczenie', roll: [38, 0.35] },
+  podejscie: { ...VIEW, noseYawDeg: 86, airfield: [-300, 0], agl: 18, pitch: 5, gear: 1, cam: [5, 6, -20], look: [0, -4, 20] },
+  // wszystkie samoloty meczu przed kamerą (puścić z `--bots 7`); z `--ms` także czas bez podwozia i bez cienia na gruncie
+  osiemlot: { ...VIEW, cam: [0, 3, -18], look: [0, 0, 60], gear: 1, formation: [22, 7] },
+  osiempas: { ...VIEW, noseYawDeg: 86, airfield: [-200, 0], gear: 1, cam: [0, 4.5, -18], look: [0, 0, 60], formation: [13, 0] },
   horyzont: {
     plane: [900, 420, -4600],
     noseYawDeg: 0,
@@ -449,6 +468,15 @@ async function applyShot(page, shot) {
     if (s.ground) ground = s.ground;
     const plane = s.wreck ? new V(ground[0], gfx.groundHeightM(...ground), ground[1]) : new V(...s.plane);
     const model = gfx.localModel();
+    const landing = gfx.landing();
+    if (s.airfield) {
+      const { airfieldToWorld, planeConfigOf, wheelContactHeightM } = await import('/@id/@air-combat/shared');
+      const { x, z } = airfieldToWorld(...s.airfield);
+      const { gear } = planeConfigOf(s.type);
+      const nose = s.pitch ?? gear.standPitchDeg;
+      plane.set(x, gfx.groundHeightM(x, z) + (s.agl ?? wheelContactHeightM(planeConfigOf(s.type), (nose * Math.PI) / 180)), z);
+      s.pitchDeg = -nose;
+    }
     if (s.wreck) model.showWreck();
     else model.hideWreck();
     const yaw = (s.noseYawDeg * Math.PI) / 180;
@@ -490,6 +518,17 @@ async function applyShot(page, shot) {
         mesh.rotateX(((s.pitchDeg ?? 0) * Math.PI) / 180);
         mesh.rotateZ(((s.bankDeg ?? 0) * Math.PI) / 180);
         model.setDamage(s.levels ?? null);
+        model.setGear(s.gear ?? 0);
+        if (s.formation) {
+          const [gap, rise] = s.formation;
+          gfx.models().filter((m) => m !== model).forEach((m, i) => {
+            const [col, row] = [((i + 1) % 3) - 1, Math.floor((i + 1) / 3)];
+            m.object.position.copy(rot([col * gap * 0.8, row * rise - (rise ? 4 : 0), row * gap]));
+            m.object.quaternion.copy(mesh.quaternion);
+            m.object.visible = true;
+            m.setGear(s.gear);
+          });
+        }
         if (s.wreck) {
           const pose = gfx.wreckPose(plane, mesh.quaternion.clone());
           mesh.position.copy(pose.position);
@@ -566,6 +605,23 @@ async function applyShot(page, shot) {
           ...still(s.atS),
         ];
       },
+      // ostatnie 1,5 s toczenia; przyziemienie `after` sekund przed końcem
+      toczenie: () => {
+        const [speed, after] = s.roll;
+        const velocity = rot([0, 0, speed]).sub(plane);
+        const wheels = model.wheels;
+        const n = 90;
+        const from = { wheels, object: gfx.localMesh().clone(false) };
+        from.object.quaternion.copy(gfx.localMesh().quaternion);
+        landing.rollMs = speed;
+        return Array.from({ length: n }, (_, i) => () => {
+          const left = (n - 1 - i) / 60;
+          from.object.position.copy(plane).addScaledVector(velocity, -left);
+          if (after && left > after) return;
+          landing.touchdown = after && left + 1 / 60 > after ? 0.8 : 0;
+          landing.emit(sprites, from, velocity, 1 / 60, 1);
+        });
+      },
       skrzydlo: async () => {
         const { SmokeEmitter, zoneSmokeTier } = await import('/src/smoke.ts');
         const e = new SmokeEmitter();
@@ -638,8 +694,8 @@ const counters = (page) =>
  * zalana kolejka słabej karty zawieszała resztę skryptu. Kolejne wartości: cała scena, bez efektów (dym, wybuchy,
  * odłamki, para), bez obiektów naziemnych, bez drzew, bez drzew i chmur.
  */
-const measureMs = (page) =>
-  page.evaluate(() => {
+const measureMs = (page, shot) =>
+  page.evaluate((s) => {
     const { gfx } = window.__acDebug;
     const gl = gfx.renderer.getContext();
     const px = new Uint8Array(4);
@@ -679,8 +735,22 @@ const measureMs = (page) =>
     for (const o of clouds) o.visible = false;
     const noClouds = median();
     for (const o of [...trees, ...clouds]) o.visible = true;
-    return { ms: all, msBezEfektow: noEffects, msBezObiektow: noGround, msBezLasu: noForest, msBezLasuIChmur: noClouds };
-  });
+    const parts = {};
+    if (s.formation) {
+      const models = gfx.models();
+      const shadows = models.map((m) => m.object.getObjectByName('ground_shadow')).filter((o) => o?.visible);
+      const [a, b] = [median(), []];
+      for (const o of shadows) o.visible = false;
+      const noShadow = median();
+      for (const m of models) m.setGear(0);
+      b.push(median());
+      for (const m of models) m.setGear(1);
+      const gearAgain = median();
+      for (const o of shadows) o.visible = true;
+      Object.assign(parts, { samoloty: models.length, msCalosc: a, msBezCienia: noShadow, msBezPodwozia: b[0], msZPodwoziem: gearAgain });
+    }
+    return { ...parts, ms: all, msBezEfektow: noEffects, msBezObiektow: noGround, msBezLasu: noForest, msBezLasuIChmur: noClouds };
+  }, shot);
 
 /**
  * Migotanie brzegu: ląd na czerwono, woda na niebiesko (głębia i polygonOffset jak w grze), kamera leci
@@ -925,7 +995,7 @@ try {
       for (const plane of args.planes.split(',')) {
         await applyMenuShot(page, plane, shot);
         const row = ((menuRows[plane] ??= {})[name] = await counters(page));
-        if (args.ms) Object.assign(row, await measureMs(page));
+        if (args.ms) Object.assign(row, await measureMs(page, shot));
         if (!args['no-images']) await screenshot(page, `${name}-${plane}.jpg`);
         console.log(plane, name, JSON.stringify(row));
       }
@@ -942,7 +1012,7 @@ try {
       if (!first && (shot.world || shot.forest)) continue;
       await applyShot(page, { ...shot, type: plane });
       const row = (rows[name] = await counters(page));
-      if (args.ms) Object.assign(row, await measureMs(page));
+      if (args.ms) Object.assign(row, await measureMs(page, shot));
       if (shot.horizon) row.horyzont = await measureHorizon(page);
       if (!args['no-images']) {
         await screenshot(page, shot.world || shot.forest ? `${name}.jpg` : `${name}-${plane}.jpg`);

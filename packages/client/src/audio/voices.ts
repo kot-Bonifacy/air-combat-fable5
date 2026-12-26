@@ -215,6 +215,65 @@ export class GunVoice {
   }
 }
 
+// Lądowanie (docs/lotnisko.md, N3)
+const GEAR_MOTOR_GAIN = 0.2;
+const GEAR_LOCK_GAIN = 0.55;
+const ROLL_GAIN = 0.6;
+const ROLL_FULL_MS = 45; // przy tej prędkości toczenie jest najgłośniejsze
+const LANDING_TAU_S = 0.08;
+
+/** Ruch podwozia, zatrzask, przyziemienie i toczenie. Pętle powstają dopiero, gdy są potrzebne. */
+export class LandingVoice {
+  private motor: LoopVoice | null = null;
+  private roll: LoopVoice | null = null;
+  private motorGain = 0;
+  private rollGain = 0;
+
+  constructor(
+    private readonly am: AudioManager,
+    private readonly host?: Object3D,
+  ) {}
+
+  update(
+    dtS: number,
+    pos: Vector3,
+    fx: { touchdown: number; gearMoving: boolean; gearLocked: boolean; rollMs: number },
+  ): void {
+    const { am } = this;
+    const once = (name: 'touchdown' | 'gear-lock', gain: number, rate: number): void => {
+      if (this.host) am.playAt(name, pos, gain, rate);
+      else am.play(name, gain, rate);
+    };
+    if (fx.gearLocked) once('gear-lock', GEAR_LOCK_GAIN, 1);
+    if (fx.touchdown > 0) once('touchdown', fx.touchdown, 1.1 - 0.2 * fx.touchdown);
+
+    const k = smoothK(dtS, LANDING_TAU_S);
+    const speed = Math.min(1, fx.rollMs / ROLL_FULL_MS);
+    this.motorGain += ((fx.gearMoving ? GEAR_MOTOR_GAIN : 0) - this.motorGain) * k;
+    this.rollGain += (ROLL_GAIN * Math.sqrt(speed) - this.rollGain) * k;
+    this.motor = this.loop('gear-motor', this.motor, this.motorGain, 1);
+    this.roll = this.loop('rolling', this.roll, this.rollGain, 0.65 + 0.6 * speed);
+  }
+
+  private loop(name: 'gear-motor' | 'rolling', voice: LoopVoice | null, gain: number, rate: number): LoopVoice | null {
+    if (gain < 0.002) {
+      voice?.dispose();
+      return null;
+    }
+    const v = voice ?? new LoopVoice(this.am, this.am.buffer(name), this.host);
+    v.start();
+    v.setRate(rate);
+    v.setGain(gain);
+    return v;
+  }
+
+  dispose(): void {
+    this.motor?.dispose();
+    this.roll?.dispose();
+    this.motor = this.roll = null;
+  }
+}
+
 /** Świst opływu (rośnie z IAS) + buffet przeciągnięcia (niski pomruk) — proceduralne, własny samolot. */
 export class WindVoice {
   private readonly am: AudioManager;

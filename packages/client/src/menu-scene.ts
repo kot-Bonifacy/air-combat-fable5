@@ -91,7 +91,7 @@ async function parkPlane(type: PlaneType, apronReady: Promise<Group>): Promise<P
   new Matrix4()
     .multiplyMatrices(stand.matrix, plane.stance)
     .decompose(plane.object.position, plane.object.quaternion, plane.object.scale);
-  plane.setGear(true);
+  plane.setGear(1);
   plane.object.name = `menu_${type}`;
   return { object: plane.object, own: [meshOf(apron, `${type}_shadow`), meshOf(apron, `${type}_chocks`)] };
 }

@@ -1,6 +1,7 @@
 import { Audio, AudioListener, AudioLoader, Object3D, PerspectiveCamera, PositionalAudio, Vector3 } from 'three';
 import type { PlaneType } from '@air-combat/shared';
-import { EngineVoice, GunVoice, WindVoice } from './voices';
+import { gearLockSamples, gearMotorSamples, rollingSamples, touchdownSamples } from './landing-sounds';
+import { EngineVoice, GunVoice, LandingVoice, WindVoice } from './voices';
 
 // Faza 21 — dźwięk. Web Audio przez klasy Three.js (AudioListener na kamerze → 3D pozycyjne
 // automatycznie z grafu sceny; PositionalAudio na meshu wroga panuje/tłumi się z odległością).
@@ -23,7 +24,14 @@ const SFX_FILES = {
   explosion: 'explosion.ogg',
   'hit-metal': 'hit-metal.ogg',
 } as const;
-export type SfxName = keyof typeof SFX_FILES;
+/** Dźwięki lądowania liczone przy starcie, bez pliku. */
+const SFX_SYNTHS = {
+  touchdown: touchdownSamples,
+  'gear-lock': gearLockSamples,
+  'gear-motor': gearMotorSamples,
+  rolling: rollingSamples,
+} as const;
+export type SfxName = keyof typeof SFX_FILES | keyof typeof SFX_SYNTHS;
 
 const VOLUME_KEY = 'air-combat:audio-volume';
 const MUTE_KEY = 'air-combat:audio-muted';
@@ -80,7 +88,14 @@ export class AudioManager {
           }),
       ),
     );
-    this.noise = makeNoiseBuffer(this.listener.context, 2);
+    const ctx = this.listener.context;
+    this.noise = makeNoiseBuffer(ctx, 2);
+    for (const [name, synth] of Object.entries(SFX_SYNTHS) as [SfxName, (typeof SFX_SYNTHS)['rolling']][]) {
+      const samples = synth(ctx.sampleRate);
+      const buf = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+      buf.copyToChannel(samples, 0);
+      this.buffers.set(name, buf);
+    }
     this.loaded = true;
   }
 
@@ -244,6 +259,11 @@ export class AudioManager {
   /** Pętla broni danego samolotu (grzechot 7,7 mm); Bf 109 dokłada dudnienie działka 20 mm. */
   createGun(plane: PlaneType, local: boolean, host?: Object3D): GunVoice {
     return new GunVoice(this, this.buffers.get('guns-mg'), plane, local, host);
+  }
+
+  /** Podwozie i koła (docs/lotnisko.md, N3); obcy pozycyjnie, podpięte do `host`. */
+  createLanding(host?: Object3D): LandingVoice {
+    return new LandingVoice(this, host);
   }
 
   /** Świst opływającego powietrza + buffet przeciągnięcia (tylko własny samolot, niepozycyjne). */

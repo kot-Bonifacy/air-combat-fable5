@@ -3,7 +3,9 @@ import {
   PerspectiveCamera,
   Quaternion,
   Scene,
+  Vector2,
   Vector3,
+  Vector4,
   WebGLRenderer,
 } from 'three';
 import {
@@ -68,6 +70,8 @@ import { OrbitCamera } from './orbit-camera';
 import { Fullscreen } from './fullscreen';
 import { GreyoutOverlay } from './greyout-overlay';
 import { Hud, hudRow, fpsHudLine } from './hud';
+import { shadowGround, updateGroundShadows } from './ground-shadow';
+import { LandingFx } from './landing-fx';
 import { landingRows, ServiceCountdown } from './landing-hud';
 import { getLang, onLangChange, t, type MessageKey } from './i18n';
 import { KeyboardInput } from './input';
@@ -128,7 +132,7 @@ import {
   saveSoloRoom,
 } from './player-settings';
 import { AudioManager } from './audio/audio-manager';
-import type { EngineVoice, GunVoice, WindVoice } from './audio/voices';
+import type { EngineVoice, GunVoice, LandingVoice, WindVoice } from './audio/voices';
 
 // Tryb online faza 10 — lobby + pokoje. Klient łączy się LENIWIE (przy pierwszej akcji
 // w lobby), dzięki czemu hello niesie aktualny nick. Token sesji z welcome trzymamy w
@@ -318,6 +322,7 @@ let spectatorTargetId: number | null = null;
 const spectatedPos = new Vector3();
 const spectatedQuat = new Quaternion();
 const spectatedVel = new Vector3();
+let spectatedOnGround = false;
 let spectatedValid = false;
 
 // teren z TYM SAMYM seedem co serwer (TERRAIN_SEED) — świat zgodny po obu stronach
@@ -353,6 +358,7 @@ interface EntityAudio {
   plane: PlaneType;
   engine: EngineVoice;
   gun: GunVoice;
+  landing: LandingVoice;
 }
 const entityAudioById = new Map<number, EntityAudio>();
 let wind: WindVoice | null = null;
@@ -367,7 +373,12 @@ function ensureEntityAudio(id: number, plane: PlaneType, host: PlaneModel['objec
   }
   if (!ea) {
     const local = host === undefined;
-    ea = { plane, engine: audio.createEngine(plane, local, host), gun: audio.createGun(plane, local, host) };
+    ea = {
+      plane,
+      engine: audio.createEngine(plane, local, host),
+      gun: audio.createGun(plane, local, host),
+      landing: audio.createLanding(host),
+    };
     entityAudioById.set(id, ea);
   }
   return ea;
@@ -378,6 +389,7 @@ function disposeEntityAudio(id: number): void {
   if (!ea) return;
   ea.engine.dispose();
   ea.gun.dispose();
+  ea.landing.dispose();
   entityAudioById.delete(id);
 }
 
@@ -840,9 +852,11 @@ if (import.meta.env.DEV) {
       /** Otwiera ekran menu z wybranym samolotem. */
       menuUi: (screen: MenuScreen, plane: PlaneType) => void;
       localModel: () => PlaneModel | null;
+      models: () => PlaneModel[];
       emplacements: readonly EmplacementView[];
       aaVolley: (index: number, dir: Vector3) => void;
       effects: () => { explosions: Explosions; sprites: EffectSprites; vapor: WingVapor; gunfire: Gunfire };
+      landing: () => LandingFx;
       /** Czyści efekty i odgrywa kroki po 1/60 s, po czym zatrzymuje ich czas; null = znów gra. */
       stageEffects: (steps: (() => void)[] | null) => void;
     };
@@ -984,9 +998,11 @@ if (import.meta.env.DEV) {
         menu.open(screen);
       },
       localModel: () => meshes.get(net?.localPlayerId ?? -1) ?? null,
+      models: () => [...meshes.values()],
       emplacements,
       aaVolley: (index, dir) => spawnAaVolley(index, 1, 6, dir),
       effects: () => ({ explosions, sprites: effectSprites, vapor: wingVapor, gunfire }),
+      landing: () => landingOf(net?.localPlayerId ?? -1),
       stageEffects: (steps) => {
         gfxEffectsStaged = steps !== null;
         effectSprites.clear();
@@ -1141,6 +1157,14 @@ function zoneAnchorsOf(type: PlaneType): { engine: Vector3; wingL: Vector3; wing
  * (HUD sylwetki własnego, dym/ogień/brak końcówki obcych). Czyszczony jak healthFracById.
  */
 const damageById = new Map<number, EntityDamage>();
+/** Podwozie, koła na gruncie i kurz per encja (docs/lotnisko.md, N3). */
+const landingById = new Map<number, LandingFx>();
+function landingOf(id: number): LandingFx {
+  let fx = landingById.get(id);
+  if (!fx) landingById.set(id, (fx = new LandingFx()));
+  return fx;
+}
+const shadowPlane = new Vector4();
 /**
  * Encje rozbite o LĄD — zwęglone wraki ZOSTAJĄ widoczne (zamrożone, lekko dymią) do końca meczu
  * (parytet z SP: Combatant.burningWreck). Uderzenie w wodę tu NIE trafia (mesh znika). Czyszczone
@@ -1249,6 +1273,7 @@ function resetGameState(): void {
   damageById.clear();
   lifeById.clear();
   emittersById.clear();
+  landingById.clear();
   wreckPoseById.clear();
   burningWreckIds.clear(); // nowy mecz/reconnect — żadnych zwęglonych wraków z poprzedniego (meshe i tak czyszczone)
   sinkingWrecks.clear(); // jw. — żadnych tonących wraków z poprzedniego meczu
@@ -1353,6 +1378,7 @@ function handleSnapshot(snap: Snapshot): void {
     damageById.delete(id);
     lifeById.delete(id);
     emittersById.delete(id);
+    landingById.delete(id);
     loadFactorById.delete(id);
     wreckPoseById.delete(id);
     burningWreckIds.delete(id);
@@ -2353,6 +2379,7 @@ function enterPlaying(): void {
 
 // --- pętla wejścia (60 Hz, niezależnie od fps renderu) ---
 const scratchNose = new Vector3();
+const scratchBufferSize = new Vector2();
 const scratchAim = new Vector3();
 let sequence = 0;
 /** Żądany indeks pozycji klap (fizyka v2 R3): cyklowany klawiszem F modulo liczba pozycji lokalnego
@@ -2707,6 +2734,8 @@ function updateWorldVisuals(frameDtS: number): void {
     emitAt(from.wingL, dmg && !parked ? zoneSmokeTier(dmg.levels[WING_L_ZONE] ?? 0) : null, anchors.wingL);
     emitAt(from.wingR, dmg && !parked ? zoneSmokeTier(dmg.levels[WING_R_ZONE] ?? 0) : null, anchors.wingR);
 
+    if (life === 'alive') landingOf(id).emit(effectSprites, m, velocityOf(id), frameDtS, density);
+
     // para z końcówek skrzydeł przy dużym przeciążeniu
     const velocity = velocityOf(id);
     let estimate = loadFactorById.get(id);
@@ -3001,8 +3030,8 @@ renderer.setAnimationLoop(() => {
         newLife = s.life;
         // zwęglony wrak na lądzie ('dead' + burningWreck) zostaje widoczny, zamrożony w miejscu
         m.object.visible = newLife !== 'dead' || burningWreckIds.has(id) || sinkingWrecks.has(id);
-        m.update(frameDtS, s.throttle, newLife === 'alive');
-        m.setGear(s.gearDown);
+        m.update(frameDtS, s.throttle, newLife === 'alive', s.onGround);
+        landingOf(id).update(m, s, terrain, frameDtS, localPlane.gear.extendTimeS);
         aThrottle = s.throttle;
         aSpeed = velocityOf(id).copy(s.velocity).length();
       } else if (interpolator.sample(id, interpOut)) {
@@ -3012,14 +3041,15 @@ renderer.setAnimationLoop(() => {
         m.object.quaternion.copy(interpOut.orientation);
         newLife = interpOut.life;
         m.object.visible = newLife !== 'dead' || burningWreckIds.has(id) || sinkingWrecks.has(id);
-        m.update(frameDtS, interpOut.throttle, newLife === 'alive');
-        m.setGear(interpOut.gearDown);
+        m.update(frameDtS, interpOut.throttle, newLife === 'alive', interpOut.onGround);
+        landingOf(id).update(m, interpOut, terrain, frameDtS, planeConfigOf(planeTypeOf(id)).gear.extendTimeS);
         aThrottle = interpOut.throttle;
         aSpeed = velocityOf(id).copy(interpOut.velocity).length();
         if (id === spectateId) {
           spectatedPos.copy(interpOut.position);
           spectatedQuat.copy(interpOut.orientation);
           spectatedVel.copy(interpOut.velocity);
+          spectatedOnGround = interpOut.onGround;
           spectatedValid = true;
         }
       } else {
@@ -3067,6 +3097,7 @@ renderer.setAnimationLoop(() => {
           const feed = id === localId ? feedPowerFrac(predictor.sim.state) : 1;
           ea.engine.update(frameDtS, aThrottle, aSpeed, engineOn, wepOn, feed);
           ea.gun.update(frameDtS, m.object.position);
+          ea.landing.update(frameDtS, m.object.position, landingOf(id));
         } else {
           disposeEntityAudio(id);
         }
@@ -3113,7 +3144,7 @@ renderer.setAnimationLoop(() => {
         // main.ts: viewC === player ? buffet : 0); przy obserwacji cudzego = 0. Dane lokalne
         // z predykcji (predictor.sim), więc zero-koszt i bez zmiany protokołu.
         const buffet = spectate ? 0 : predictor.sim.stallEffects.buffetIntensity;
-        chaseCamera.update(frameDtS, viewPos, viewQuat, viewVel, buffet);
+        chaseCamera.update(frameDtS, viewPos, viewQuat, viewVel, buffet, spectate ? spectatedOnGround : s.onGround);
       }
       // kamera nigdy pod powierzchnią (wrak/orbita nisko nad ziemią wbijały ją w teren)
       const cameraFloorM = surfaceHeightM(terrain, camera.position.x, camera.position.z) + 3;
@@ -3155,6 +3186,11 @@ renderer.setAnimationLoop(() => {
   const viewedId = (isSpectating() ? currentSpectateId() : null) ?? net?.localPlayerId ?? -1;
   const viewedPos = meshes.get(viewedId)?.object.position ?? menuScene.planePosition;
   world.update(camera, viewedPos, effectSprites.center);
+  for (const [id, m] of meshes) {
+    const strength = m.object.visible && lifeById.get(id) !== 'dead' ? shadowGround(terrain, m.object.position, shadowPlane) : 0;
+    m.setGroundShadow(shadowPlane, strength);
+  }
+  updateGroundShadows(camera, renderer.getDrawingBufferSize(scratchBufferSize));
   updateConnMessage();
   updateMenuStatus();
   if (net) {

@@ -178,6 +178,10 @@ Sonda: `testing/landing-probe.ts`.
 odnawia amunicję, paliwo i części (`server/airfield-service.ts`), broń na ziemi zablokowana, boty nie biorą stojącego na cel, rozłączony samolot stoi na hamulcach albo trzyma wysokość.
 Klient milczy do pierwszego snapshotu i przejmuje z niego gaz i podwozie (`adoptControls`). HUD: `client/landing-hud.ts`; podwozie pokazuje się bez animacji (`setGear`). Walki bez lądowania
 bez zmian co do bitu. ⏳ user: czy da się wylądować myszą i klawiaturą, czy 30 s nie nudzi, czy gra z botami nie jest za łatwa.
+**N3 (obraz i dźwięk, 2026-12-26, 1392 testy zielone, BEZ zmiany protokołu — v12, zmienił się tylko klient; wdrażać razem z N1 i N2):** podwozie wysuwa się i chowa u wszystkich samolotów (`gear-rig.ts`,
+`*-gear-parts-v1.glb` ze skryptu `tools/blender/gear_parts.py`; po zmianie podwozia lub modelu puścić go od nowa), koła stoją na rysowanym gruncie, kurz spod kół (`landing-fx.ts`), cień samolotu na lotnisku
+(`ground-shadow.ts`), dźwięki liczone w kodzie (`audio/landing-sounds.ts`), kamera na ziemi patrzy poziomo. 8 samolotów z podwoziem: +0,5 ms na Radeonie z procesora.
+⏳ user: akceptacja zrzutów, odsłuch dźwięków, ocena w grze.
 
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),

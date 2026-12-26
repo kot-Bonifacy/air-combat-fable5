@@ -1,6 +1,6 @@
 # Lotnisko: lądowanie, obsługa na ziemi i ponowny start
 
-**Status: N1 i N2 gotowe (2026-12-26, „Wynik N2” niżej), następny N3, a przed nim warto zagrać.** Realizacja w etapach **N1–N4**, jeden etap = jedna sesja od `/clear`.
+**Status: N1–N3 gotowe (2026-12-26, „Wynik N3” niżej), został N4, a przed nim warto zagrać.** Realizacja w etapach **N1–N4**, jeden etap = jedna sesja od `/clear`.
 Protokół rośnie do **v12**, więc wdrożenie to front i back razem. Najwcześniej można wdrażać po N2, a docelowo po N4.
 
 ---
@@ -245,6 +245,30 @@ danych z instrukcji. Limit 260 km/h jest w grze nie do użycia: z 350 km/h podwo
 
 **Kryteria:** podwozie do 10 tys. trójkątów w LOD0 i 1,5 tys. w LOD1, od 600 m niewidoczne; koła dotykają gruntu (± 5 cm); 8 samolotów z podwoziem najwyżej 1 ms drożej
 na Radeonie z procesora (preset niski); zrzuty zaakceptowane przez usera.
+
+#### Wynik N3 (2026-12-26)
+1392 testy zielone, protokół dalej v12, a zmienił się tylko klient. ⏳ user: akceptacja zrzutów.
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| do 10 tys. trójkątów w LOD0, 1,5 tys. w LOD1, od 600 m niewidoczne | spełnione, najwięcej ma Zero: 9541 i 1444 |
+| koła na gruncie ± 5 cm | w grze najwyżej 1,1 cm pod gruntem, na postoju do 2 mm |
+| 8 samolotów z podwoziem do 1 ms drożej | 0,4 ms w locie i 0,5 ms na pasie (Radeon z procesora, 1080p, preset niski) |
+
+- **Podwozie rusza się u wszystkich.** Spitfire i Bf 109 składają golenie na zewnątrz, Zero do środka, z klapami kół; prawa goleń idzie chwilę po lewej. Chowa się też wnęka i kółko ogonowe
+  (w Spitfirze jest stałe). Snapshot niesie sam bit, więc ruch obcego samolotu klient odtwarza sam, w tempie z JSON.
+- **Pliki:** `tools/blender/gear_parts.py` wycina ruchome części z gotowego `*-gear-v1.glb` do `*-gear-parts-v1.glb` (razem 222 KB). Pliki dla menu bez zmian. Po zmianie podwozia albo
+  modelu samolotu puścić skrypt od nowa; pilnuje tego `scripts/gear-parts.test.ts`.
+- **Cień na gruncie, którego brakowało po N2** (`ground-shadow.ts`): sylwetka rzucona wzdłuż słońca, z osobnym cieniem goleni i bez urwanego skrzydła. Tylko nad lotniskiem, bo tam grunt jest
+  prawie płaski; słabnie od 15 m i znika na 60 m. Działa na każdym presecie, kosztu nie dało się zmierzyć.
+- **Kurz** spod kół rośnie z prędkością, a przyziemienie wzbija osobny kłąb (`landing-fx.ts`). Śmigło na postoju kręci się wolno, widać łopaty.
+- **Dźwięki bez nowych plików:** ruch podwozia, zatrzask, przyziemienie i toczenie liczy przy starcie `audio/landing-sounds.ts`, więc do `LICENSES.md` nie doszło nic.
+- **Kamera na ziemi patrzy poziomo**, przejście trwa ok. 0,35 s.
+- **Naprawa czyści wygląd.** Zadziałało bez zmian w kodzie: ślady trafień wynikają z poziomów stref w snapshocie. Sprawdzone przy lekkich uszkodzeniach.
+- **Pełny cykl w przeglądarce, dwie karty, każdy samolot:** lądowanie, postój, obsługa, start i schowanie podwozia. Druga karta widziała to samo z opóźnieniem do 0,3 s, a dźwięki
+  zgadzały się z obrazem. Latał prosty pilot z N1, nie człowiek.
+
+**Do oceny w grze:** głośność i barwa dźwięków (sprawdzone tylko, czy i kiedy grają, nikt ich jeszcze nie słyszał), gęstość kurzu, ujęcie kamery w rozbiegu.
 
 ### N4. Prowadzenie gracza i strojenie
 **Zakres:**
