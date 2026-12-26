@@ -1749,7 +1749,8 @@ const menu = new MenuUI({
   startSolo,
   quit: () => {
     fullscreen.set(false); // bez zapisu w ustawieniach: następne uruchomienie znów włączy pełny ekran
-    window.close(); // przeglądarka zamknie tylko kartę bez historii, w innej zostaje ekran tytułowy
+    window.close(); // przeglądarka zamknie tylko kartę bez historii
+    if (!window.closed) location.replace('about:blank'); // w innej gra znika, zostaje pusta karta
   },
   get solo() {
     return loadSolo();

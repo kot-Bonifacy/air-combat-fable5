@@ -273,17 +273,21 @@
         height: 100%;
         background: #ece3cd;
         transform-origin: 0 0;
-        transform: scaleX(0.25);
-        animation: loading-wait 1.6s ease-in-out infinite alternate;
+        transform: scaleX(0);
+        animation: loading-wait 1.6s linear infinite;
       }
       #loading-bar.is-known i {
         animation: none;
         transform: scaleX(var(--done));
         transition: transform 0.2s ease-out;
       }
+      /* zawsze w prawo: wjeżdża zza lewej krawędzi i znika za prawą, więc powrotu na początek nie widać */
       @keyframes loading-wait {
+        from {
+          transform: translateX(-25%) scaleX(0.25);
+        }
         to {
-          transform: translateX(75%) scaleX(0.25);
+          transform: translateX(100%) scaleX(0.25);
         }
       }
     </style>

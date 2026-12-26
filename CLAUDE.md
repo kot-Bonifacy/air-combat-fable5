@@ -122,7 +122,7 @@ Ekran z danymi z serwera ma być `LiveScreen`, inaczej odświeżenie przerywa pi
 **M8 (ekrany w meczu, 2026-12-25, 1145 testów zielonych, BEZ protokołu — v11, deploy samego frontu; to był ostatni etap menu v2):** pauza, wyniki,
 tabela pod Tab, pasek po zestrzeleniu, komunikaty o połączeniu i wczytywanie w stylu menu, grafika tytułowa przy pierwszym wczytaniu. Każdy ekran z klawiaturą
 to klasa po `Panel` (`menu/panel.ts`): widać tylko najwyższą warstwę, a zużyty klawisz ma `defaultPrevented`, więc nie rusza samolotem.
-Od 2026-12-26 w menu głównym jest „Wyjdź z gry”: zamyka pełny ekran i wraca do tytułu (sam front, BEZ protokołu).
+Od 2026-12-26 w menu głównym jest „Wyjdź z gry”: zamyka kartę, a gdy przeglądarka na to nie pozwala, zostawia pustą stronę (sam front, BEZ protokołu).
 ⏳ user: akceptacja zrzutów i ocena w grze.
 
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
