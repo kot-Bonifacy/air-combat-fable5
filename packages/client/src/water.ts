@@ -1,94 +1,141 @@
 import {
+  BufferAttribute,
+  BufferGeometry,
   Color,
   DataTexture,
   LinearFilter,
   Mesh,
-  PlaneGeometry,
   RepeatWrapping,
   RGFormat,
   ShaderMaterial,
   TextureLoader,
   Vector3,
+  type WebGLRenderer,
 } from 'three';
 import type { Terrain } from '@air-combat/shared';
 import { paintShoreMap, SHORE_DEPTH_M, SHORE_MAP_HALF_M, SHORE_MAP_PX, SHORE_REACH_M } from './shore-map';
 import { fogUniforms, SKY_GLSL, skyUniforms } from './sky-shader';
-import { loadWaves, WAVE_FRAMES, WAVE_RANGE, WAVE_SQUARE_RANGE, waveFrame } from './water-waves';
+import { WaterSim } from './water-sim';
+import { CASCADES, FULL_GRID } from './water-spectrum';
 
-// Morze: płaska siatka, a fale tylko w świetle. Kilka wielkości fal z jednej animacji z Blendera (water-waves.ts),
-// odbicie analitycznego nieba (bez planar reflection), droga blasku pod słońcem, piana na grzbietach w podmuchach
-// i piaszczyste dno prześwitujące przy brzegu.
+// Morze: fale z prawdziwego spektrum liczone na karcie (water-sim.ts) w trzech skalach. Blisko kamery siatka naprawdę
+// faluje, dalej fale są tylko w świetle, a te za małe na piksel poszerzają blask słońca. Barwa wody prawie nie zależy od
+// nachylenia, bo z powietrza fale widać w odbitym niebie. Do tego piana na łamiących się grzbietach i piaszczyste dno.
 
-const OCEAN_SIZE_M = 44_000;
 export const OCEAN_COLOR = 0x1b4256;
-
-/**
- * Wielkości fal: bok kafla [m], kąt względem wiatru [rad], odchylenie nachylenia. Boki są niewspółmierne, a kąty
- * różne, żeby nie układały się w kratę. Bez `setDetail(true)` trzecia jest tylko blisko kamery, a czwartej nie ma;
- * z nim czwarta jest tylko blisko.
- */
-const WAVES = [
-  { tileM: 613, turn: 0.95, slope: 0.05 },
-  { tileM: 137, turn: 1.45, slope: 0.085 },
-  { tileM: 19, turn: 0.55, slope: 0.095 },
-  { tileM: 4.3, turn: 1.2, slope: 0.07 },
-] as const;
-/** Wariancja nachylenia zmarszczek mniejszych niż wszystkie fale: szerokość blasku słońca z bliska. */
-const RIPPLE_VARIANCE = 0.0022;
-
+/** Światło wracające z głębi. Tone mapping odejmuje najsłabszą składową, więc bez zapasu czerwieni woda byłaby plastikowo niebieska. */
+const BODY_COLOR = 0x2d4a63;
 const FOAM_COLOR = 0xe9efec;
 const SEABED_COLOR = 0xc9b78c;
 /** Barwa światła przechodzącego przez cienki grzbiet fali. */
 const CREST_COLOR = 0x2f8f8c;
 
+/** Wariancja nachylenia w jednej osi zmarszczek krótszych niż najdrobniejsza skala fal (Cox i Munk 1954). */
+const RIPPLE_VARIANCE = 0.009;
+/** Tuż przy kamerze połowę zmarszczek pokazuje ta sama najdrobniejsza skala, tyle razy pomniejszona: słońce iskrzy się w nich. */
+const RIPPLE_SHRINK = 6.7;
+/** Tarcza słońca w odbiciu jest prześwietlona; osłabiona, żeby w blasku było widać fale. */
+const GLINT_GAIN = 0.3;
+
+/**
+ * Drugi wycinek tej samej skali fal, obrócony o `turn` [rad] i przesunięty. Udział wycinków zmienia się płynnie po morzu,
+ * więc z wysokości nie widać kraty powtórzeń; suma kwadratów udziałów = 1, żeby fale nigdzie nie malały.
+ */
+const PATCHES = [
+  { turn: 0.19, shift: [0.37, 0.61] },
+  { turn: -0.31, shift: [0.23, 0.79] },
+] as const;
+
+/** Port za falochronem (Site „harbor” w `tools/blender/ground.py`): łodzie stoją nieruchomo, więc fale ich nie zalewają. */
+const HARBOUR = { x: 649, z: 2330, calmM: 75, openM: 150 };
+
+/** Siatka tafli wokół kamery: pierścienie coraz rzadsze z odległością. */
+const MESH_NEAR_M = 2;
+const MESH_FAR_M = 29_000;
+const MESH_DETAIL = { low: { rings: 150, sectors: 192 }, full: { rings: 260, sectors: 352 } } as const;
+
 export interface Water {
   mesh: Mesh;
-  /** Animacja: czas [s] + pozycja kamery do odbicia. */
+  /** Animacja: czas [s] i pozycja kamery. Wołać przed renderem, bo liczy fale na karcie. */
   update(elapsedS: number, cameraPos: Vector3): void;
+  /** Przelicza wszystkie skale fal bez czekania na zegar (pomiar kosztu). */
+  recompute(): void;
   setDetail(on: boolean): void;
 }
 
-const f = (v: number): string => v.toFixed(5);
+const f = (v: number): string => v.toFixed(6);
 
-/**
- * Drobne fale i-tej wielkości tylko blisko kamery: zanikają od `fromM`, dwa razy dalej już ich nie ma. Pochodne liczone
- * przed gałęzią if, bo wewnątrz automatyczne są nieokreślone.
- */
-const nearWaveGlsl = (i: number, fromM: number): string => {
-  const { tileM, turn, slope } = WAVES[i]!;
-  const [c, s] = [f(Math.cos(turn)), f(Math.sin(turn))];
-  return /* glsl */ `
-    float awayM = distance(uCameraPos, vWorldPos);
-    const mat2 toTile = mat2(${c}, -${s}, ${s}, ${c});
-    vec2 nearUv = toTile * p / ${f(tileM)};
-    vec2 nearDx = dFdx(nearUv), nearDy = dFdy(nearUv);
-    if (awayM < ${f(2 * fromM)}) {
-      float from = floor(uFrames[${i}]);
-      vec2 near = mix(
-        textureGrad(uWaves, vec3(nearUv, from), nearDx, nearDy).xy,
-        textureGrad(uWaves, vec3(nearUv, mod(from + 1.0, ${f(WAVE_FRAMES)})), nearDx, nearDy).xy,
-        uFrames[${i}] - from
-      ) * 2.0 - 1.0;
-      // wektor z lewej strony macierzy = obrót z powrotem do świata
-      tilt2 += near * toTile * ${f(WAVE_RANGE * slope)} * smoothstep(${f(2 * fromM)}, ${f(fromM)}, awayM);
+/** Pierścienie o promieniach rosnących w stałym stosunku. */
+export function waterDisc({ rings, sectors }: { rings: number; sectors: number }): BufferGeometry {
+  const positions = new Float32Array((rings * sectors + 1) * 3);
+  const index: number[] = [];
+  const at = (ring: number, sector: number): number => 1 + ring * sectors + (sector % sectors);
+  for (let r = 0; r < rings; r++) {
+    const radius = MESH_NEAR_M * (MESH_FAR_M / MESH_NEAR_M) ** (r / (rings - 1));
+    for (let s = 0; s < sectors; s++) {
+      const angle = ((s + (r % 2) / 2) / sectors) * 2 * Math.PI; // co drugi pierścień o pół kroku: trójkąty bez smug
+      positions.set([radius * Math.cos(angle), 0, radius * Math.sin(angle)], at(r, s) * 3);
+      if (r === 0) index.push(0, at(0, s + 1), at(0, s));
+      else {
+        const [a, b, c, d] = [at(r - 1, s), at(r - 1, s + 1), at(r, s), at(r, s + 1)];
+        if (r % 2) index.push(a, b, c, b, d, c);
+        else index.push(a, d, c, a, b, d);
+      }
     }
-  `;
-};
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(positions, 3));
+  geometry.setIndex(index);
+  return geometry;
+}
+const ringStep = (rings: number): number => (MESH_FAR_M / MESH_NEAR_M) ** (1 / (rings - 1)) - 1;
 
-/** Odczyt i-tej wielkości fal: nachylenie w świecie i wariancja fal zgubionych w mipmapie. */
-const waveGlsl = (i: number): string => {
-  const { tileM, turn, slope } = WAVES[i]!;
-  const [c, s] = [f(Math.cos(turn)), f(Math.sin(turn))];
-  return /* glsl */ `
-    vec4 wave${i} = waveAt(vec2(${c} * p.x + ${s} * p.y, ${c} * p.y - ${s} * p.x) / ${f(tileM)}, uFrames[${i}]);
-    vec2 tilt${i} = (wave${i}.xy * 2.0 - 1.0) * ${f(WAVE_RANGE)};
-    float lost${i} = max(0.5 * (wave${i}.w * ${f(WAVE_SQUARE_RANGE)} - dot(tilt${i}, tilt${i})), 0.0) * ${f(slope * slope)};
-    tilt${i} = vec2(${c} * tilt${i}.x - ${s} * tilt${i}.y, ${s} * tilt${i}.x + ${c} * tilt${i}.y) * ${f(slope)};
-  `;
-};
+/** Wspólne dla obu shaderów: współrzędne wycinków fal i ich udziały. */
+const PATCH_GLSL = /* glsl */ `
+  uniform sampler2D uFoam;
+  uniform float uTiles[${CASCADES.length}];
+  ${PATCHES.map(({ turn }, i) => {
+    const [c, s] = [Math.cos(turn), Math.sin(turn)];
+    return `const mat2 PATCH${i} = mat2(${f(c)}, ${f(s)}, ${f(-s)}, ${f(c)});`;
+  }).join('\n')}
+  ${PATCHES.map(
+    ({ shift }, i) =>
+      `vec2 patchUv${i}(vec2 p) { return PATCH${i} * p / uTiles[${i}] + vec2(${f(shift[0])}, ${f(shift[1])}); }`,
+  ).join('\n')}
+  vec2 patchShare(float noise) {
+    float a = smoothstep(0.3, 0.7, noise) * 1.5707963;
+    return vec2(cos(a), sin(a));
+  }
+  // plamy wiatru na dwóch wielkościach; te same szumy mieszają wycinki fal
+  vec2 gustUv0(vec2 p) { return vec2(0.8 * p.x + 0.6 * p.y, 0.8 * p.y - 0.6 * p.x) / 4300.0; }
+  vec2 gustUv1(vec2 p) { return vec2(0.6 * p.x + 0.8 * p.y, 0.6 * p.y - 0.8 * p.x) / 1270.0; }
+  // przy brzegu duże fale się wygładzają, żeby tafla nie odsłaniała dna, a w porcie zostają małe
+  float openSea(vec2 p, vec2 shore) {
+    float harbour = smoothstep(${f(HARBOUR.calmM)}, ${f(HARBOUR.openM)}, distance(p, vec2(${f(HARBOUR.x)}, ${f(HARBOUR.z)})));
+    return min(smoothstep(8.0, 90.0, shore.x), smoothstep(0.5, 5.0, shore.y)) * mix(0.15, 1.0, harbour);
+  }
+`;
+
+const SHORE_GLSL = /* glsl */ `
+  uniform sampler2D uShore;
+  vec2 shoreAt(vec2 p) {
+    vec2 uv = p / ${f(2 * SHORE_MAP_HALF_M)} + 0.5;
+    if (any(greaterThan(abs(uv - 0.5), vec2(0.5)))) return vec2(${f(SHORE_REACH_M)}, ${f(SHORE_DEPTH_M)});
+    return textureLod(uShore, uv, 0.0).rg * vec2(${f(SHORE_REACH_M)}, ${f(SHORE_DEPTH_M)});
+  }
+`;
+
+/** Odczyt skali fal z dwóch wycinków: nachylenie, wariancja fal zgubionych w mipmapie i ślad grzbietów. */
+const patchedWavesGlsl = (i: 0 | 1): string => /* glsl */ `
+  vec4 a${i} = texture2D(uWaves${i}, p / uTiles[${i}]), b${i} = texture2D(uWaves${i}, patchUv${i}(p));
+  vec2 part${i} = share${i} * share${i};
+  float lost${i} = 0.5 * max(dot(part${i}, vec2(a${i}.z - dot(a${i}.xy, a${i}.xy), b${i}.z - dot(b${i}.xy, b${i}.xy))), 0.0);
+  vec2 tilt${i} = share${i}.x * a${i}.xy + share${i}.y * (b${i}.xy * PATCH${i}); // wektor z lewej = obrót z powrotem
+  float crest${i} = dot(share${i}, vec2(a${i}.w, b${i}.w));
+`;
 
 /** `sunIrradiance` = natężenie słońca w jednostkach sceny (biała matowa powierzchnia × π). */
-export function createOceanWater(terrain: Terrain, sunIrradiance: number): Water {
+export function createOceanWater(terrain: Terrain, sunIrradiance: number, renderer: WebGLRenderer): Water {
   const foamMap = new TextureLoader().load('/textures/water/foam-v1.webp');
   foamMap.wrapS = foamMap.wrapT = RepeatWrapping;
 
@@ -100,7 +147,7 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number): Water
   // material.uniforms — strict noUncheckedIndexedAccess daje tam `| undefined`)
   const uTime = { value: 0 };
   const uCameraPos = { value: new Vector3() };
-  const uFrames = { value: WAVES.map(() => 0) };
+  const uMeshStep = { value: 0 };
 
   const material = new ShaderMaterial({
     fog: true,
@@ -108,14 +155,13 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number): Water
     uniforms: {
       ...skyUniforms(),
       ...fogUniforms(),
-      uWaves: loadWaves(4),
       uFoam: { value: foamMap },
       uShore: { value: shore },
-      uFrames,
       uCameraPos,
       uTime,
+      uMeshStep,
       uSunIrradiance: { value: sunIrradiance },
-      waterColor: { value: new Color(OCEAN_COLOR) },
+      bodyColor: { value: new Color(BODY_COLOR) },
       seabedColor: { value: new Color(SEABED_COLOR) },
       crestColor: { value: new Color(CREST_COLOR) },
       foamColor: { value: new Color(FOAM_COLOR) },
@@ -124,9 +170,29 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number): Water
       #include <common>
       #include <logdepthbuf_pars_vertex>
       #include <fog_pars_vertex>
+      uniform sampler2D uHeight0, uHeight1;
+      uniform vec3 uCameraPos;
+      uniform float uTime, uMeshStep;
       varying vec3 vWorldPos;
+      ${PATCH_GLSL}
+      ${SHORE_GLSL}
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
+        vec2 p = wp.xz;
+        float awayM = length(position.xz);
+        // fale krótsze niż dwa oczka siatki odpadają same: czyta się tak rozmytą mipmapę, jak rzadka jest siatka
+        float stepM = max(awayM * uMeshStep, 0.05);
+        vec2 lod = max(log2(stepM * float(textureSize(uHeight0, 0).x) / vec2(uTiles[0], uTiles[1])), 0.0);
+        if (lod.x < 5.0) {
+          vec2 share0 = patchShare(textureLod(uFoam, gustUv0(p), 1.0).g);
+          vec2 share1 = patchShare(textureLod(uFoam, gustUv1(p), 1.0).g);
+          float h = dot(share0, vec2(textureLod(uHeight0, p / uTiles[0], lod.x).r, textureLod(uHeight0, patchUv0(p), lod.x).r));
+          if (lod.y < 5.0)
+            h += dot(share1, vec2(textureLod(uHeight1, p / uTiles[1], lod.y).r, textureLod(uHeight1, patchUv1(p), lod.y).r));
+          // kamera tuż nad wodą nie może wpaść pod grzbiet
+          float room = mix(smoothstep(0.5, 5.0, uCameraPos.y), 1.0, smoothstep(10.0, 60.0, awayM));
+          wp.y += h * room * openSea(p, shoreAt(p));
+        }
         vWorldPos = wp.xyz;
         vec4 mvPosition = viewMatrix * wp;
         gl_Position = projectionMatrix * mvPosition;
@@ -138,45 +204,55 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number): Water
       #include <common>
       #include <logdepthbuf_pars_fragment>
       #include <fog_pars_fragment>
-      uniform sampler2DArray uWaves;
-      uniform sampler2D uFoam, uShore;
-      uniform float uFrames[${WAVES.length}];
-      uniform vec3 waterColor, seabedColor, crestColor, foamColor, uCameraPos;
+      uniform sampler2D uWaves0, uWaves1, uWaves2;
+      uniform float uSlopeVariance[${CASCADES.length}];
+      uniform vec3 bodyColor, seabedColor, crestColor, foamColor, uCameraPos;
       uniform float uTime, uSunIrradiance;
       varying vec3 vWorldPos;
+      ${PATCH_GLSL}
+      ${SHORE_GLSL}
       ${SKY_GLSL}
-
-      vec4 waveAt(vec2 uv, float frame) {
-        float from = floor(frame);
-        return mix(
-          texture(uWaves, vec3(uv, from)),
-          texture(uWaves, vec3(uv, mod(from + 1.0, ${f(WAVE_FRAMES)}))),
-          frame - from
-        );
-      }
 
       void main() {
         #include <logdepthbuf_fragment>
         vec2 p = vWorldPos.xz;
-        ${waveGlsl(0)}
-        ${waveGlsl(1)}
-        #ifdef WATER_DETAIL
-          ${waveGlsl(2)}
-          ${nearWaveGlsl(3, 75)}
-        #else
-          vec2 tilt2 = vec2(0.0);
-          float lost2 = ${f(WAVES[2].slope ** 2)};
-          ${nearWaveGlsl(2, 200)}
-        #endif
+        vec2 dx = dFdx(p), dy = dFdy(p);
+        float pixelM = sqrt(length(dx) * length(dy));
 
         // podmuchy: plamy mocniej i słabiej zmarszczonej wody, wolno sunące z wiatrem
-        float gust = 0.6 * texture2D(uFoam, vec2(0.8 * p.x + 0.6 * p.y, 0.8 * p.y - 0.6 * p.x) / 4300.0 - vec2(uTime * 0.0012, 0.0)).g
-          + 0.4 * texture2D(uFoam, vec2(0.6 * p.x + 0.8 * p.y, 0.6 * p.y - 0.8 * p.x) / 1270.0 - vec2(uTime * 0.004, 0.0)).g;
-        gust = smoothstep(0.1, 0.9, gust);
-        float rough = mix(0.65, 1.2, gust);
+        float noise0 = texture2D(uFoam, gustUv0(p)).g, noise1 = texture2D(uFoam, gustUv1(p)).g;
+        float gust = smoothstep(0.1, 0.9, 0.6 * texture2D(uFoam, gustUv0(p) - vec2(uTime * 0.0012, 0.0)).g + 0.4 * noise1);
+        float rough = mix(0.72, 1.18, gust);
+
+        vec2 share0 = patchShare(noise0), share1 = patchShare(noise1);
+        ${patchedWavesGlsl(0)}
+        ${patchedWavesGlsl(1)}
+        vec2 shore = shoreAt(p);
+        float open = openSea(p, shore);
+        tilt0 *= mix(0.25, 1.0, open);
+        tilt1 *= mix(0.65, 1.0, open);
+
+        // najdrobniejsze fale tylko tam, gdzie są większe od piksela
+        float close = 1.0 - smoothstep(0.35, 1.1, pixelM);
+        vec2 tilt2 = vec2(0.0);
+        float lost2 = uSlopeVariance[2];
+        vec2 uv2 = p / uTiles[2], dx2 = dx / uTiles[2], dy2 = dy / uTiles[2];
+        if (close > 0.0) {
+          vec4 c = textureGrad(uWaves2, uv2, dx2, dy2);
+          tilt2 = c.xy * close;
+          lost2 = mix(lost2, 0.5 * max(c.z - dot(c.xy, c.xy), 0.0), close * close);
+        }
+
+        float ripples = ${f(RIPPLE_VARIANCE)};
+        float closest = 1.0 - smoothstep(0.05, 0.16, pixelM);
+        if (closest > 0.0) {
+          vec2 r = textureGrad(uWaves2, uv2.yx * ${f(RIPPLE_SHRINK)}, dx2.yx * ${f(RIPPLE_SHRINK)}, dy2.yx * ${f(RIPPLE_SHRINK)}).yx;
+          tilt2 += r * closest;
+          ripples *= 1.0 - 0.5 * closest * closest;
+        }
 
         vec2 tilt = tilt0 + (tilt1 + tilt2) * rough; // nachylenie tafli dh/dx, dh/dz
-        float variance = ${f(RIPPLE_VARIANCE)} * rough + lost0 + (lost1 + lost2) * rough * rough;
+        float variance = lost0 + (lost1 + lost2 + ripples) * rough * rough;
         vec3 N = normalize(vec3(-tilt.x, 1.0, -tilt.y));
         vec3 V = normalize(uCameraPos - vWorldPos);
         float cosV = max(dot(N, V), 0.02);
@@ -186,25 +262,28 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number): Water
         float sigma = sqrt(variance);
         float fresnel = 0.02 + 0.98 * pow(1.0 - cosV, 5.0 * exp(-2.69 * sigma)) / (1.0 + 22.7 * pow(sigma, 1.5));
         vec3 R = reflect(-V, N);
-        vec3 reflected = skyGradient(min(abs(R.y) + sigma, 1.0)); // woda odbija TYLKO niebo (nigdy „pod siebie")
+        float up = min(abs(R.y) + sigma, 1.0); // woda odbija TYLKO niebo (nigdy „pod siebie")
+        float nearSun = max(dot(normalize(vec3(R.x, up, R.z)), sunDir), 0.0);
+        vec3 reflected = skyGradient(up) + sunColor * (0.2 * pow(nearSun, 12.0) + 0.06 * pow(nearSun, 4.0));
 
-        // woda: jaśniejsza na stokach zwróconych do słońca, zielonkawa w cienkich grzbietach
-        float crest = 0.45 * wave0.z + 0.55 * wave1.z;
+        // światło z głębi: prawie równe; stoki ku słońcu i cienkie grzbiety pod światło trochę jaśniejsze
         float facing = dot(N, sunDir) - sunDir.y;
-        vec3 body = waterColor * 0.85 * (1.0 + 2.2 * facing) * mix(1.06, 0.94, gust);
-        body += crestColor * 0.3 * max(crest - 0.45, 0.0);
+        vec3 body = bodyColor * (1.0 + 1.5 * facing) * mix(1.12, 0.86, gust);
+        float thin = max(vWorldPos.y, 0.0) * pow(max(dot(-V.xz, sunDir.xz), 0.0), 3.0) * (1.0 - V.y);
+        body += crestColor * 0.35 * thin * smoothstep(0.0, 0.25, crest1 + crest0);
 
-        // grzywacze: tylko najostrzejsze grzbiety i tylko w podmuchach
-        float lace = texture2D(uFoam, p / 31.0).r;
-        float foam = smoothstep(0.66, 0.95, crest + 0.22 * (gust - 0.5)) * smoothstep(0.1, 0.6, lace) * 0.8;
+        // grzywacze: tylko najostrzejsze grzbiety, częściej w podmuchach; piana gaśnie za falą, rozpadając się w koronkę
+        float lace = mix(texture2D(uFoam, p / 19.0).r, 0.5, smoothstep(0.25, 1.0, pixelM)); // z daleka zwarta łata, nie konfetti
+        float broken = 2.1 * crest0 + 0.62 * crest1 + 0.12 * (gust - 0.6); // długie fale przeważają: piana ciągnie się wzdłuż grzbietu
+        float cover = smoothstep(0.31, 0.56, broken);
+        float foam = smoothstep(1.0 - cover, 1.6 - cover, lace + 0.12) * (0.35 + 0.5 * cover);
+        foam = max(foam, smoothstep(0.45, 0.7, broken) * (0.45 + 0.6 * lace)) * open * mix(1.0, 0.6, smoothstep(0.7, 2.5, pixelM));
 
-        vec2 shoreUv = p / ${f(2 * SHORE_MAP_HALF_M)} + 0.5;
-        vec2 dx = dFdx(p), dy = dFdy(p);
-        if (all(lessThan(abs(shoreUv - 0.5), vec2(0.5)))) {
-          vec2 shore = textureLod(uShore, shoreUv, 0.0).rg * vec2(${f(SHORE_REACH_M)}, ${f(SHORE_DEPTH_M)});
+        if (shore.y < ${f(SHORE_DEPTH_M)}) {
           // dno widać przez wodę, która najszybciej gasi czerwień; nad płytkim dnem tańczą smugi światła
           vec3 clear = exp(-shore.y * vec3(0.45, 0.13, 0.12));
-          vec3 seabed = seabedColor * (0.75 + 0.7 * wave1.z * exp(-0.3 * shore.y));
+          float dance = textureGrad(uFoam, (p + 40.0 * tilt1) / 17.0, dx / 17.0, dy / 17.0).r;
+          vec3 seabed = seabedColor * (0.75 + 0.5 * dance * exp(-0.3 * shore.y));
           body = mix(body, seabed, clear);
           if (shore.x < 60.0) {
             // piana: stały postrzępiony pas przy piasku i fale, które nadchodzą, rosną i gasną
@@ -213,7 +292,7 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number): Water
             float rag = 0.6 * (a - 0.5) + 0.5 * (b - 0.45);
             float d = shore.x + rag * 9.0;
             // z daleka pas się rozmywa i blednie, zamiast migotać albo robić się grubym konturem
-            float soft = 1.5 + sqrt(length(dx) * length(dy));
+            float soft = 1.5 + pixelM;
             float surf = 1.0 - smoothstep(3.5 - soft, 3.5 + soft, d);
             float phase = fract(uTime * 0.075 + a * 0.6);
             float behind = d - 30.0 * (1.0 - phase); // za grzbietem zostaje rzednąca koronka
@@ -231,7 +310,7 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number): Water
         vec2 miss = -H.xz / H.y - tilt;
         float glints = exp(-0.5 * dot(miss, miss) / variance) / (2.0 * PI * variance);
         float sunFresnel = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-        col += sunColor * uSunIrradiance * sunFresnel * glints / (4.0 * max(cosV, 0.12) * pow(H.y, 4.0));
+        col += sunColor * uSunIrradiance * ${f(GLINT_GAIN)} * sunFresnel * glints / (4.0 * max(cosV, 0.12) * pow(H.y, 4.0));
 
         col = mix(col, foamColor, foam);
         gl_FragColor = vec4(col, 1.0);
@@ -242,18 +321,35 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number): Water
     `,
   });
 
-  const mesh = new Mesh(new PlaneGeometry(OCEAN_SIZE_M, OCEAN_SIZE_M), material);
+  const mesh = new Mesh(new BufferGeometry(), material);
   mesh.name = 'ocean';
-  mesh.rotation.x = -Math.PI / 2;
+  mesh.frustumCulled = false; // idzie za kamerą i sięga horyzontu
+  let sim: WaterSim | null = null;
+  let detailed: boolean | null = null;
   return {
     mesh,
     update: (elapsedS, cameraPos) => {
       uTime.value = elapsedS;
-      WAVES.forEach(({ tileM }, i) => (uFrames.value[i] = waveFrame(elapsedS, tileM)));
       uCameraPos.value.copy(cameraPos);
+      mesh.position.set(cameraPos.x, 0, cameraPos.z);
+      sim?.update(elapsedS, cameraPos.y);
     },
+    recompute: () => sim?.update(uTime.value, 0, true),
     setDetail: (on) => {
-      material.defines = on ? { WATER_DETAIL: '' } : {};
+      if (on === detailed) return;
+      detailed = on;
+      sim?.dispose();
+      sim = new WaterSim(renderer, on ? FULL_GRID : FULL_GRID / 2, on ? 8 : 4);
+      sim.cascades.forEach((c, i) => {
+        material.uniforms[`uWaves${i}`] = c.waves;
+        material.uniforms[`uHeight${i}`] = c.height;
+      });
+      material.uniforms['uTiles'] = { value: sim.cascades.map((c) => c.tileM) };
+      material.uniforms['uSlopeVariance'] = { value: sim.slopeVariance };
+      const detail = on ? MESH_DETAIL.full : MESH_DETAIL.low;
+      mesh.geometry.dispose();
+      mesh.geometry = waterDisc(detail);
+      uMeshStep.value = Math.max(ringStep(detail.rings), (2 * Math.PI) / detail.sectors);
       material.needsUpdate = true;
     },
   };

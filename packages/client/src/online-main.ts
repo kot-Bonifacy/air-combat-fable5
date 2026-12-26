@@ -335,7 +335,7 @@ let spectatedValid = false;
 
 // teren z TYM SAMYM seedem co serwer (TERRAIN_SEED) — świat zgodny po obu stronach
 const terrain = createTerrain();
-const world = createWorld(scene, terrain, QUALITY_PRESETS[graphicsQuality]);
+const world = createWorld(scene, terrain, QUALITY_PRESETS[graphicsQuality], renderer);
 
 // Ozdoby wyspy (etap G6): lotnisko, port, latarnia, skały — bez kolizji.
 addGroundObjects(scene);
@@ -867,6 +867,8 @@ if (import.meta.env.DEV) {
       landing: () => LandingFx;
       /** Czyści efekty i odgrywa kroki po 1/60 s, po czym zatrzymuje ich czas; null = znów gra. */
       stageEffects: (steps: (() => void)[] | null) => void;
+      /** Fale morza od nowa, do pomiaru ich kosztu. */
+      recomputeWaves: () => void;
     };
   }
   const orderedTelemetry = (): AcTelemetrySample[] =>
@@ -1011,6 +1013,7 @@ if (import.meta.env.DEV) {
       aaVolley: (index, dir) => spawnAaVolley(index, 1, 6, dir),
       effects: () => ({ explosions, sprites: effectSprites, vapor: wingVapor, gunfire }),
       landing: () => landingOf(net?.localPlayerId ?? -1),
+      recomputeWaves: world.recomputeWaves,
       stageEffects: (steps) => {
         gfxEffectsStaged = steps !== null;
         effectSprites.clear();

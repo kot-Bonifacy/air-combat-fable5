@@ -402,6 +402,9 @@ const SHOTS = {
   wodawysoko: { ...VIEW, world: true, cam: [3000, 1500, 5000], look: [6500, 0, 8500] },
   wodapion: { ...VIEW, world: true, cam: [900, 500, -4700], look: [920, 0, -4720] },
   wodawyspa: { ...VIEW, world: true, cam: [-2600, 1700, -5600], look: [300, 0, -2400] },
+  wodakilka: { ...VIEW, world: true, cam: [900, 120, -4600], look: [2600, -300, -6300] },
+  wodapion2: { ...VIEW, world: true, cam: [900, 1500, -6700], look: [920, 0, -6720] },
+  wodadaleko: { ...VIEW, world: true, cam: [900, 3000, -4600], look: [5200, 0, -8200] },
   wodabrzeg: { ...VIEW, world: true, cam: [860, 22, -3760], look: [420, -6, -3520] },
   // w środku ławicy: chmury na całym ekranie, najgorszy przypadek dla karty
   wchmurze: { ...VIEW, world: true, cam: [-5700, 704, -9500], look: [-4700, 740, -8800] },
@@ -714,11 +717,11 @@ const measureMs = (page, shot) =>
     gfx.scene.traverse((o) => {
       if (o.name.startsWith('forest_') && o.visible) trees.push(o);
     });
-    const median = () => {
+    const median = (step = () => gfx.renderer.render(gfx.scene, gfx.camera)) => {
       const t = [];
       for (let i = 0; i < 11; i++) {
         const t0 = performance.now();
-        for (let k = 0; k < 8; k++) gfx.renderer.render(gfx.scene, gfx.camera);
+        for (let k = 0; k < 8; k++) step();
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
         t.push((performance.now() - t0) / 8);
       }
@@ -726,6 +729,11 @@ const measureMs = (page, shot) =>
     };
     median(); // rozgrzewka: karta wchodzi na pełne taktowanie
     const all = median();
+    const waves = median(gfx.recomputeWaves); // wszystkie skale fal naraz; gra liczy w klatce najwyżej dwie z trzech
+    const sea = gfx.scene.getObjectByName('ocean');
+    sea.visible = false;
+    const noSea = median();
+    sea.visible = true;
     const effects = [];
     gfx.scene.traverse((o) => {
       if (/^(effect_sprites|debris|wing_vapor)$/.test(o.name) && o.visible) effects.push(o);
@@ -760,7 +768,7 @@ const measureMs = (page, shot) =>
       for (const o of shadows) o.visible = true;
       Object.assign(parts, { samoloty: models.length, msCalosc: a, msBezCienia: noShadow, msBezPodwozia: b[0], msZPodwoziem: gearAgain });
     }
-    return { ...parts, ms: all, msBezEfektow: noEffects, msBezObiektow: noGround, msBezLasu: noForest, msBezLasuIChmur: noClouds };
+    return { ...parts, ms: all, msFale: waves, msBezMorza: noSea, msBezEfektow: noEffects, msBezObiektow: noGround, msBezLasu: noForest, msBezLasuIChmur: noClouds };
   }, shot);
 
 /**
@@ -788,7 +796,7 @@ const measureShore = (page) =>
     const hidden = [];
     for (const o of scene.children) {
       const u = o.material?.uniforms;
-      if (u?.uGrass || u?.uNormalMap) {
+      if (u?.uGrass || o.name === 'ocean') {
         swapped.push([o, o.material]);
         o.material = flat(u.uGrass ? 0xff0000 : 0x0000ff, o.material);
       } else if (o.visible) {

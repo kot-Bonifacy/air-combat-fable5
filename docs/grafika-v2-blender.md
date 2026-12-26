@@ -1,7 +1,7 @@
 # Grafika v2 — renderer + assety z Blendera
 
 **Status: wszystkie etapy G0–G6 ukończone, zrzuty zaakceptowane przez usera (ostatnie 2026-12-24). Zostaje pomiar usera
-na laptopie (§9). G7 (strzelanie, 2026-12-25) i G8 (woda, 2026-12-26) dodane później; czekają na akceptację zrzutów.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
+na laptopie (§9). G7 (strzelanie, 2026-12-25), G8 i G9 (woda, 2026-12-26) dodane później; czekają na akceptację zrzutów.** Kolejność zmieniona na życzenie usera 2026-12-23: samoloty przed lasem, patrz „Kolejność” w §6. Kierunek
 zatwierdzony przez usera 2026-12-23 (decyzje w §2). Realizacja w etapach
 **G0–G6**, jeden etap = jedna sesja. Zmiany G0–G6 są czysto klienckie: bez protokołu (zostaje v10), bez
 `packages/shared` i bez serwera. Deploy samego frontu.
@@ -634,7 +634,7 @@ Decyzje i pułapki:
 - **Trafiony samolot „zjada” najbliższy pocisk strzelca**, żeby smugacz nie przelatywał na wylot.
 - Woda z symulacji gazu wychodziła jak grzyb; słupek jest z osobnych kropel lecących po paraboli.
 
-### G8 — Woda (ukończone, dodane 2026-12-26)
+### G8 — Woda (ukończone, dodane 2026-12-26; fale zastąpione w G9)
 
 Na życzenie usera: woda ma wyglądać lepiej. Z góry była jednolitą plamą, z bliska rozmyta, z wysokości widać było kratę
 powtórzeń, a błysk słońca był okrągłą plamą.
@@ -666,6 +666,44 @@ Decyzje i pułapki:
 - **Nachylenia są w szarych pasmach, nie w RGB**, bo WebP zapisuje barwę w połowie rozdzielczości i rozmywałby fale.
 - **Preset niski** ma dwie wielkości fal i trzecią tylko do 400 m od kamery (`waterDetail` w `graphics-quality.ts`).
 - `textures/waternormals.jpg` nie jest już używana.
+
+### G9 — Woda z FFT (ukończone, dodane 2026-12-26)
+
+Na życzenie usera: nowa woda i fale, które wyglądają naturalnie z każdej wysokości. G8 z góry przypominała folię albo udrapowany
+jedwab, a z 60 m miała szare łaty. **G9 zastępuje fale z G8**; z G8 zostały piana i dno przy brzegu, blask po horyzont i `foam-v1.webp`.
+
+#### Wynik G9 (2026-12-26)
+
+Wzorem były zdjęcia morza z samolotu i projekt `web-ocean` (https://github.com/noniv/web-ocean, MIT, WebGPU). Kod jest własny, w WebGL2.
+
+RTX 5070 Ti, 1080p, preset średni, 1 bot (na życzenie usera koszt mierzony na tej karcie; na Radeonie z procesora nie mierzono):
+
+| Ujęcie | cała klatka: G8 → G9 | w tym tafla G9 |
+| ------ | -------------------- | -------------- |
+| 9 m nad wodą | 0,25 → 0,29 ms | 0,10 |
+| 120 m | 0,18 → 0,24 ms | 0,11 |
+| pionowo w dół z 500 m | 0,19 → 0,22 ms | 0,08 |
+| plaża | 0,35 → 0,35 ms | 0,07 |
+| cała wyspa z 1700 m | 0,36 → 0,36 ms | 0,10 |
+
+Do tego liczenie fal: 0,26–0,29 ms za wszystkie trzy skale naraz, a gra liczy w klatce najwyżej dwie. Do pobrania 0,6 MB mniej niż w G8.
+
+Klient: `water-spectrum.ts` (jakie fale, czysta logika), `water-sim.ts` (FFT na karcie), `water.ts` (tafla i światło).
+Pianę robi `tools/blender/foam.py` (dawny `waves.py`). Ujęcia: `woda*` w `tools/gfx-shots.mjs`, koszt liczenia fal to `msFale`.
+
+Decyzje i pułapki:
+- **Fale są z pomiarów oceanograficznych** (spektrum JONSWAP, wiatr 7,8 m/s, i martwa fala 128 m): razem ok. 1,8 m wysokości znaczącej.
+  Pogodę zmienia się stałymi na początku `water-spectrum.ts`; test pilnuje stromości według pomiarów Coxa i Munka.
+- **Trzy skale fal** (480–21 m, 21–2,3 m, 2,3–0,27 m), każda na własnym kaflu. Preset niski ma siatkę 128 zamiast 256 i te same fale.
+- **Wysoko fale liczą się rzadziej** (`refreshPeriodS`): przeliczenie następuje, gdy fala przesunie się o ok. 1/3 piksela.
+- **Kratę usuwa mieszanie dwóch obróconych wycinków** tej samej skali; suma kwadratów udziałów = 1, więc fale nigdzie nie maleją.
+- **Tafla naprawdę faluje** na siatce wokół kamery. Kolizje i plusk nadal liczą się od poziomu 0, więc grzbiet może zasłonić samolot
+  tuż przed uderzeniem. Przy brzegu i w porcie (`HARBOUR`) fale się wygładzają: inaczej odsłaniałyby dno i zalewały łodzie.
+- **Barwa wody prawie nie zależy od nachylenia fali.** Zbyt duża zależność robiła z morza tkaninę; na zdjęciach fale widać w odbiciu nieba.
+- **Tone mapping odejmuje najsłabszą składową barwy**, więc woda bez zapasu czerwieni wychodzi plastikowo niebieska (`BODY_COLOR`).
+- **Grzywacze powstają tam, gdzie woda najmocniej zbiega się ku grzbietowi**, i gasną przez kilka sekund.
+- `--brzeg` od G8 nie widział wody (szukał dawnego uniformu); poprawione, brzeg migocze w 0–3 px na klatkę.
+- FFT z karty porównane z sumą fal liczoną wprost: różnica do 0,15 %.
 
 ### Kolejność
 

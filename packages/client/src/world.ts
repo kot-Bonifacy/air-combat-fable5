@@ -375,9 +375,11 @@ export interface World {
   setQuality(preset: QualityPreset): void;
   /** [0..1] jak bardzo punkt świata jest spowity chmurą — do przygaszania znacznika HUD. */
   cloudCoverAt(point: Vector3): number;
+  /** Przelicza wszystkie fale bez czekania na zegar (pomiar kosztu w `tools/gfx-shots.mjs`). */
+  recomputeWaves(): void;
 }
 
-export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPreset): World {
+export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPreset, renderer: WebGLRenderer): World {
   scene.fog = new Fog(FOG_COLOR, FOG_NEAR_M, FOG_FAR_M);
   scene.background = FOG_COLOR;
 
@@ -404,7 +406,7 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
   setTerrainDetail(preset.terrainDetail);
   scene.add(createTerrainMesh(terrain, terrainMaterial));
 
-  const water = createOceanWater(terrain, SUN_BRIGHTNESS * Math.PI);
+  const water = createOceanWater(terrain, SUN_BRIGHTNESS * Math.PI, renderer);
   water.setDetail(preset.waterDetail);
   scene.add(water.mesh);
 
@@ -445,5 +447,6 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
       planeShadow.setMapSize(next.shadowMapPx);
     },
     cloudCoverAt: (point) => clouds.coverAt(point),
+    recomputeWaves: water.recompute,
   };
 }
