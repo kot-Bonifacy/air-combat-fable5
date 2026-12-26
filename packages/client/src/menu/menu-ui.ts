@@ -30,6 +30,8 @@ import { stepAllies, stepEnemies, withMode, type SoloSetup } from './solo-setup'
 
 export interface MenuHost {
   startSolo(): void;
+  /** Wyjście z gry: zamyka pełny ekran i kartę, o ile przeglądarka na to pozwala. */
+  quit(): void;
   solo: SoloSetup;
   readonly rooms: RoomsActions;
   readonly room: RoomActions;
@@ -240,6 +242,11 @@ export class MenuUI extends Panel implements ScreenKit {
     add('settings', 'menu.settings', () => this.open('settings'));
     add('controls', 'menu.controls', () => this.open('controls'));
     add('credits', 'menu.credits', () => this.open('credits'));
+    add('quit', 'menu.quit', () => {
+      this.open('title');
+      this.mainSelected = ''; // po powrocie zaznaczona ma być gra, a nie wyjście
+      this.host.quit();
+    });
     return [text('h1', 'menu-wordmark', 'DOGFIGHT'), list];
   }
 

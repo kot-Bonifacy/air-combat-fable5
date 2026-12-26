@@ -65,10 +65,13 @@ export class Fullscreen {
   set(on: boolean): void {
     this.wanted = on;
     if (on) void this.enter();
-    else if (this.active) {
-      this.leaving = true;
-      void document.exitFullscreen();
-    }
+    else this.leave();
+  }
+
+  private leave(): void {
+    if (!this.active) return;
+    this.leaving = true;
+    void document.exitFullscreen();
   }
 
   private onGesture(): void {
@@ -81,6 +84,10 @@ export class Fullscreen {
       await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
     } catch {
       return; // odmowa przeglądarki (brak gestu, ramka bez uprawnień): gra działa w oknie
+    }
+    if (!this.wanted) {
+      this.leave(); // to samo kliknięcie poprosiło o pełny ekran i wybrało wyjście
+      return;
     }
     try {
       await keyboardLock()?.lock(LOCKED_KEYS);

@@ -1747,6 +1747,10 @@ function updateRoomPlayer(id: number, change: Partial<RoomPlayer>): void {
 
 const menu = new MenuUI({
   startSolo,
+  quit: () => {
+    fullscreen.set(false); // bez zapisu w ustawieniach: następne uruchomienie znów włączy pełny ekran
+    window.close(); // przeglądarka zamknie tylko kartę bez historii, w innej zostaje ekran tytułowy
+  },
   get solo() {
     return loadSolo();
   },

@@ -367,6 +367,8 @@ Decyzje i pułapki:
   i Edge, tylko w pełnym ekranie.
 - **Wyjście z pełnego ekranu nie zawsze jest życzeniem gracza.** W Firefoksie Esc zamyka go zawsze, więc gra wraca do niego przy następnym kliknięciu.
   W Chrome wyjście (przytrzymany Esc, F11) jest świadome i gra go nie cofa.
+- **„Wyjdź z gry” w menu głównym (2026-12-26, życzenie usera)** zamyka pełny ekran i wraca do ekranu tytułowego. Kartę przeglądarka pozwala zamknąć
+  tylko wtedy, gdy nie ma ona historii. Gra zostaje potem w oknie do odświeżenia strony, a ustawienie „Pełny ekran” się nie zmienia.
 - **Ekran tytułowy omija się tylko po udanym wznowieniu.** Serwer odsyła wtedy ten sam token; inny token od razu otwiera tytuł.
 - **Samo menu działa bez serwera** i pokazuje stan na dolnym pasku. Nakładka „Błąd połączenia” pojawia się dopiero, gdy gracz chce grać.
 - **Ping w menu** to czas odpowiedzi na pytanie o listę pokoi (co 3 s), bez zmian protokołu.
