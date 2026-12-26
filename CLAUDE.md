@@ -182,6 +182,9 @@ bez zmian co do bitu. ⏳ user: czy da się wylądować myszą i klawiaturą, cz
 `*-gear-parts-v1.glb` ze skryptu `tools/blender/gear_parts.py`; po zmianie podwozia lub modelu puścić go od nowa), koła stoją na rysowanym gruncie, kurz spod kół (`landing-fx.ts`), cień samolotu na lotnisku
 (`ground-shadow.ts`), dźwięki liczone w kodzie (`audio/landing-sounds.ts`), kamera na ziemi patrzy poziomo. 8 samolotów z podwoziem: +0,5 ms na Radeonie z procesora.
 ⏳ user: akceptacja zrzutów, odsłuch dźwięków, ocena w grze.
+**N4 (prowadzenie gracza, 2026-12-26, 1410 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko klient; całe N1–N4 wdrażać front+back RAZEM):** znacznik lotniska z odległością i powodem, gdy brakuje
+amunicji lub paliwa, samolot jest ciężko uszkodzony albo podwozie wysunięte; jedna podpowiedź na środku ekranu w podejściu i na ziemi; przyczyna nieudanego lądowania w komunikacie o rozbiciu (`client/landing-guide.ts`).
+Sprawny samolot ze schowanym podwoziem nie widzi niczego nowego. Strojenia nie było, czeka na pierwszą grę. ⏳ user: czy da się wylądować każdym samolotem po kilku próbach, czy limit nosa +20° nie przeszkadza.
 
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),

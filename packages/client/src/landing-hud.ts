@@ -1,25 +1,19 @@
-import {
-  SERVICE_TIME_S,
-  TAKEOFF_MIN_THROTTLE,
-  TAKEOFF_STALL_SPEED_RATIO,
-  type PlaneConfig,
-  type PlaneState,
-} from '@air-combat/shared';
+import { SERVICE_TIME_S, type PlaneConfig, type PlaneState } from '@air-combat/shared';
 import type { HudStatusRow } from './hud';
 import { t } from './i18n';
 
-// Wiersze HUD-u o podwoziu, obsłudze i starcie (docs/lotnisko.md, N2). W locie ze schowanym podwoziem nie ma żadnego.
+// Wiersze HUD-u o podwoziu i obsłudze (docs/lotnisko.md, N2). W locie ze schowanym podwoziem nie ma żadnego.
+// Podpowiedzi na środku ekranu daje `landing-guide.ts`.
 
 const GOOD = '#8fe0a0';
 const WAIT = '#ffd24a';
 
-/** `wantDown` = klawisz G, `serviceLeftS` z `ServiceCountdown`, `nAvailG` = dostępne przeciążenie, czyli (V/przeciągnięcie)². */
+/** `wantDown` = klawisz G, `serviceLeftS` z `ServiceCountdown`. */
 export function landingRows(
   state: PlaneState,
   plane: PlaneConfig,
   wantDown: boolean,
   serviceLeftS: number | null,
-  nAvailG: number,
 ): HudStatusRow[] {
   const rows: HudStatusRow[] = [];
   const gear = (value: string, color?: string): void => void rows.push({ label: t('hud.gear'), value, color });
@@ -33,14 +27,6 @@ export function landingRows(
     gear(t('hud.gear.retracting'), WAIT);
   }
   if (serviceLeftS !== null) rows.push({ label: t('hud.service'), value: `${String(serviceLeftS)} s`, color: GOOD });
-  // samolot mógłby już lecieć, ale nos jest za nisko: bez podpowiedzi gracz wyjeżdża poza pas
-  if (
-    state.onGround &&
-    state.throttle >= TAKEOFF_MIN_THROTTLE &&
-    nAvailG >= TAKEOFF_STALL_SPEED_RATIO * TAKEOFF_STALL_SPEED_RATIO
-  ) {
-    rows.push({ label: t('hud.takeoff'), value: t('hud.takeoff.pullUp'), color: WAIT });
-  }
   return rows;
 }
 

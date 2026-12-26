@@ -3,12 +3,12 @@ import { SERVICE_TIME_S, SPITFIRE_MK2, createPlaneState, type PlaneState } from 
 import { landingRows, ServiceCountdown } from './landing-hud';
 
 const flying = (over: Partial<PlaneState> = {}): PlaneState => Object.assign(createPlaneState(), over);
-const values = (state: PlaneState, wantDown: boolean, serviceLeftS: number | null = null, nAvail = 0): string[] =>
-  landingRows(state, SPITFIRE_MK2, wantDown, serviceLeftS, nAvail).map((r) => r.value);
+const values = (state: PlaneState, wantDown: boolean, serviceLeftS: number | null = null): string[] =>
+  landingRows(state, SPITFIRE_MK2, wantDown, serviceLeftS).map((r) => r.value);
 
 describe('landingRows', () => {
-  it('w locie ze schowanym podwoziem nie pokazuje nic, także przy dużym zapasie nośności', () => {
-    expect(values(flying({ throttle: 1 }), false, null, 9)).toEqual([]);
+  it('w locie ze schowanym podwoziem nie pokazuje nic', () => {
+    expect(values(flying({ throttle: 1 }), false)).toEqual([]);
   });
 
   it('opisuje ruch podwozia', () => {
@@ -23,13 +23,6 @@ describe('landingRows', () => {
 
   it('G wciśnięte na ziemi: schowa się po starcie', () => {
     expect(values(flying({ gearDown: true, gearFrac: 1, onGround: true }), false)).toEqual(['schowa się po starcie']);
-  });
-
-  it('w rozbiegu podpowiada, jak się oderwać, dopiero gdy samolot mógłby lecieć', () => {
-    const rolling = flying({ gearDown: true, gearFrac: 1, onGround: true, throttle: 1 });
-    expect(values(rolling, true, null, 1)).toEqual(['WYSUNIĘTE']);
-    expect(values(rolling, true, null, 1.3)).toEqual(['WYSUNIĘTE', 'celownik wyżej albo S']);
-    expect(values({ ...rolling, throttle: 0 }, true, null, 1.3)).toEqual(['WYSUNIĘTE']);
   });
 });
 

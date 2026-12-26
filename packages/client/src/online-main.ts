@@ -21,6 +21,7 @@ import {
   SPOT_RANGE_M,
   aileronStiffnessFrac,
   airDensityKgM3,
+  airfieldToWorld,
   createTerrain,
   distanceToArenaEdgeM,
   dynamicPressurePa,
@@ -30,7 +31,9 @@ import {
   getForward,
   getRight,
   getUp,
+  inServiceArea,
   nAvailG,
+  nearestToroidalImage,
   planeConfigOf,
   planeLabelOf,
   surfaceHeightM,
@@ -72,6 +75,7 @@ import { GreyoutOverlay } from './greyout-overlay';
 import { Hud, hudRow, fpsHudLine } from './hud';
 import { shadowGround, updateGroundShadows } from './ground-shadow';
 import { LandingFx } from './landing-fx';
+import { airfieldCaption, landingCrashReason, landingHint, landingReasons, type PlaneCondition } from './landing-guide';
 import { landingRows, ServiceCountdown } from './landing-hud';
 import { getLang, onLangChange, t, type MessageKey } from './i18n';
 import { KeyboardInput } from './input';
@@ -316,6 +320,10 @@ let localDeathCause: KillCause | null = null;
 // poziomów stref lokalnej encji w chwili zestrzelenia. Wzbogaca komunikat śmierci („wiem, co mnie
 // zabiło"). null, gdy zwykłe dobicie integralności (brak strefy krytycznej) albo poza śmiercią.
 let localDeathModule: string | null = null;
+// Dlaczego lądowanie skończyło się rozbiciem (landing-guide.ts); null = to nie było lądowanie.
+let localLandingCrash: string | null = null;
+/** Czy w poprzedniej klatce własny samolot jechał po ziemi: rozbicie kasuje `onGround`. */
+let localWasOnGround = false;
 /** Id obserwowanego pilota po wejściu w tryb obserwatora; null = wybór automatyczny (pierwszy żywy). */
 let spectatorTargetId: number | null = null;
 // poza obserwowanego (z interpolacji) do kamery — wypełniane w pętli renderu, gdy obserwujemy
@@ -1088,6 +1096,15 @@ const roster = new RosterOverlay();
 const zoneBar = new ZoneBar(document.body);
 // markery wrogów (DOM) — pula na maks. liczbę innych pilotów w pokoju
 const markers = Array.from({ length: MAX_PLAYERS_PER_ROOM - 1 }, () => new EnemyMarker(document.body));
+// lotnisko, gdy jest po co lądować (docs/lotnisko.md, N4); strzałka przy krawędzi działa zawsze, bo pasa z daleka nie widać
+// (z podpisem, więc dalej od krawędzi: nie zasłania wierszy HUD-u, sylwetki uszkodzeń ani horyzontu)
+const airfieldMarker = new EnemyMarker(document.body, { x: 0.25, y: 0.16 });
+airfieldMarker.setColorHex(0x9fd8ff);
+const airfieldPos = ((): Vector3 => {
+  const { x, z } = airfieldToWorld(0, 0);
+  return new Vector3(x, surfaceHeightM(terrain, x, z), z);
+})();
+const airfieldImage = new Vector3();
 // osobista pomoc HUD (per gracz, localStorage — bez protokołu): strzałki przy krawędzi ekranu wskazujące
 // inne samoloty poza polem widzenia. Domyślnie WYŁĄCZONE; przełącznik w poczekalni (aktualizuje flagę na
 // żywo przez callback onToggleOffscreenArrows). Czyta tylko pętla renderu markerów.
@@ -1285,6 +1302,7 @@ function resetGameState(): void {
   }
   localDeathCause = null; // nowy mecz — zapomnij przyczynę śmierci z poprzedniego
   localDeathModule = null;
+  localLandingCrash = null;
   matchEndData = null; // świeży mecz — żadnych odłożonych/aktywnych wyników z poprzedniego
   sinceLocalImpactS = null;
   latestStandings = null;
@@ -1332,6 +1350,7 @@ function closeMenuScene(): void {
 /** Chowa nakładki walki (markery, roster, celownik, alert, szarzenie, horyzont) — poza meczem. */
 function hideCombatOverlays(): void {
   for (const m of markers) m.hide();
+  airfieldMarker.hide();
   roster.hide();
   zoneBar.setVisible(false);
   greyoutOverlay.hide();
@@ -1684,9 +1703,11 @@ function deathLabel(cause: KillCause | null, module: string | null = null): stri
             ? 'death.structural'
             : 'death.shotDown';
   const base = t(baseKey);
-  // moduł doklejamy tylko przy zestrzeleniach (air/flak); 'overheat'/'structure' same mówią o przyczynie
-  const showModule = module && (cause === null || cause === 'air' || cause === 'flak');
-  return showModule ? t('death.withModule', { base, module }) : base;
+  // moduł tylko przy zestrzeleniach (air/flak), a przy rozbiciu przyczyna nieudanego lądowania;
+  // 'overheat'/'structure' same mówią o przyczynie
+  const shotDown = cause === null || cause === 'air' || cause === 'flak';
+  const detail = shotDown ? module : cause === 'ground' ? localLandingCrash : null;
+  return detail ? t('death.withModule', { base, module: detail }) : base;
 }
 
 // --- menu (docs/menu-v2.md, M6) ---
@@ -1955,6 +1976,7 @@ function onLocalRespawn(): void {
   spectatorTargetId = null;
   localDeathCause = null; // świeże życie — zapomnij przyczynę poprzedniej śmierci
   localDeathModule = null;
+  localLandingCrash = null;
   downedOverlay.hide();
   mouseAim.recenter(); // celownik na środek (nie dziedzicz offsetu z poprzedniego życia)
   updateMouseAimEnabled();
@@ -2027,8 +2049,13 @@ function updateDeathState(): void {
   // rozbicie prosto o teren/wodę → brak wraku do sterowania, ale wciąż dajemy obserwatora/zakończenie
   // (bez tej gałęzi gracz po rozbiciu zostawał „uwięziony" na ekranie ROZBITY — życzenie usera 2026-06-23).
   if (prevLocalLife === 'alive' && life === 'dying') enterPlayerWreck(true);
-  else if (prevLocalLife === 'alive' && life === 'dead') enterPlayerWreck(false);
+  else if (prevLocalLife === 'alive' && life === 'dead') {
+    localDeathCause ??= 'ground'; // zdarzenie KILL przychodzi chwilę po własnej predykcji
+    localLandingCrash = landingCrashReason(predictor.sim.state, localPlane, localWasOnGround);
+    enterPlayerWreck(false);
+  }
   else if (life === 'alive' && prevLocalLife !== 'alive') onLocalRespawn();
+  localWasOnGround = predictor.sim.state.onGround;
   prevLocalLife = life;
 }
 
@@ -2509,6 +2536,8 @@ function sendInputTick(dtS: number): void {
 const serviceCountdown = new ServiceCountdown();
 /** Trwa obsługa na lotnisku (bit ze snapshotu). */
 let localServicing = false;
+/** Od kiedy własny samolot stoi bez ruchu [s]. */
+let standingS = 0;
 // Pełny HUD-G jak w SP (faza 14): dane lotu z lokalnej predykcji (Predictor.sim — bez zmiany
 // protokołu), amunicja ze snapshotu. Sztuczny horyzont + ostrzeżenia stall/buffet/szarzenie
 // renderuje klasa Hud; tu tylko zbieramy pola. Greyout (G-LOC) tylko gdy żyjemy.
@@ -2549,6 +2578,7 @@ function updateHud(frameDtS: number): void {
   const onFire = damageById.get(net?.localPlayerId ?? -1)?.onFire ?? false;
   const standing = s.onGround && s.velocity.lengthSq() === 0;
   const serviceLeftS = serviceCountdown.update(frameDtS, localAlive && localServicing, onFire, standing);
+  standingS = standing ? standingS + frameDtS : 0;
 
   hud.update({
     iasKmh: s.iasMs * MS_TO_KMH,
@@ -2590,8 +2620,8 @@ function updateHud(frameDtS: number): void {
     // klapy (fizyka v2 R3): nazwa pozycji / „urwane"; undefined = schowane (wiersz ukryty)
     flapsLabel,
     flapsTorn,
-    // podwozie, obsługa i start; w locie ze schowanym podwoziem nic
-    statusRows: localAlive ? landingRows(s, localPlane, localGearDown, serviceLeftS, nAvail) : [],
+    // podwozie i obsługa; w locie ze schowanym podwoziem nic
+    statusRows: localAlive ? landingRows(s, localPlane, localGearDown, serviceLeftS) : [],
     // poziom ostrzeżenia Vne (0/1/2): zbliżanie → ostrzeżenie, przekroczenie → alarm „FLATTER — ZWOLNIJ"
     vneLevel: localAlive ? vneWarnLevel(s.iasMs, localPlane) : 0,
     ammo: Math.round(localAmmoFrac * localAmmoMax),
@@ -2752,6 +2782,29 @@ function updateWorldVisuals(frameDtS: number): void {
 }
 
 // --- nakładki HUD (faza 14): markery+spotting, celownik/nos, alert granicy, szarzenie, roster ---
+/** Stan własnego samolotu dla podpowiedzi o lotnisku. */
+function localCondition(): PlaneCondition {
+  return {
+    fuelFrac: predictor.sim.state.fuelFrac,
+    ammoFrac: localAmmoFrac,
+    secondaryAmmoFrac: localSecondaryMax > 0 ? localAmmoSecondaryFrac : 1,
+    healthFrac: localHealthFrac,
+    zoneLevels: damageById.get(net?.localPlayerId ?? -1)?.levels ?? [],
+  };
+}
+
+/** Znacznik lotniska: gdy jest po co lądować albo podwozie jest wysunięte; nad samym lotniskiem znika. */
+function updateAirfieldMarker(s: PlaneState, viewPos: Vector3, w: number, h: number): void {
+  const reasons = landingReasons(localCondition());
+  const wanted = reasons.length > 0 || localGearDown;
+  if (s.life !== 'alive' || !wanted || inServiceArea(s.position.x, s.position.z)) {
+    airfieldMarker.hide();
+    return;
+  }
+  airfieldMarker.setCaption(airfieldCaption(reasons));
+  airfieldMarker.update(nearestToroidalImage(airfieldPos, viewPos, airfieldImage), viewPos, camera, w, h, true);
+}
+
 function updateHudOverlays(): void {
   if (!predictor.ready) return;
   const w = app.clientWidth;
@@ -2782,6 +2835,7 @@ function updateHudOverlays(): void {
     marker.setOpacity(1 - 0.8 * world.cloudCoverAt(m.object.position));
   }
   for (; mi < markers.length; mi++) markers[mi]!.hide();
+  updateAirfieldMarker(s, viewPos, w, h);
 
   // celownik myszy — tylko żywy gracz z aktywną myszą (wrak strzela Spacją, bez celownika myszy).
   // Model osiadający (War Thunder): pozycja = RZUT aimDir (świat) na bieżącą kamerę, więc celownik
@@ -2832,7 +2886,23 @@ function updateHudOverlays(): void {
       alertEl.className = 'warning';
       alertEl.style.opacity = '1';
     } else {
-      alertEl.style.opacity = '0';
+      const { x, z } = s.position;
+      const hint = landingHint({
+        state: s,
+        plane: localPlane,
+        condition: localCondition(),
+        surfaceM: surfaceHeightM(terrain, x, z),
+        wantDown: localGearDown,
+        servicing: localServicing,
+        onFire: damageById.get(localId ?? -1)?.onFire ?? false,
+        standingS,
+        nAvailG: nAvailG(dynamicPressurePa(airDensityKgM3(s.position.y), s.velocity.length()), localPlane),
+      });
+      if (hint) {
+        alertEl.textContent = t(hint);
+        alertEl.className = hint === 'landing.hint.ready' ? 'good' : 'warning';
+      }
+      alertEl.style.opacity = hint ? '1' : '0';
     }
   }
 

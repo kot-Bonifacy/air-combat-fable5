@@ -3,6 +3,7 @@ import {
   DIFFICULTY_LEVELS,
   MAX_NICK_LENGTH,
   PLANE_TYPES,
+  SERVICE_TIME_S,
   ZONE_CAPTURE_SECONDS,
   planeCardInfoOf,
   planeLabelOf,
@@ -71,6 +72,7 @@ const CONTROLS: readonly (readonly [action: MessageKey, keys: MessageKey])[] = [
   ['help.act.throttle', 'help.key.throttle'],
   ['help.act.wep', 'help.key.wep'],
   ['help.act.flaps', 'help.key.flaps'],
+  ['help.act.gear', 'help.key.gear'],
   ['help.act.look', 'help.key.look'],
   ['help.act.scoreboard', 'help.key.scoreboard'],
   ['help.act.pause', 'help.key.pause'],
@@ -347,7 +349,7 @@ export class MenuUI extends Panel implements ScreenKit {
   private controls(): HTMLElement[] {
     const table = el('dl', 'menu-controls');
     for (const [action, keys] of CONTROLS) table.append(text('dt', '', t(action)), text('dd', '', t(keys)));
-    const goal = t('help.goal', { min: Math.round(ZONE_CAPTURE_SECONDS / 60) });
+    const goal = t('help.goal', { min: Math.round(ZONE_CAPTURE_SECONDS / 60), s: SERVICE_TIME_S });
     return [heading(t('menu.controls')), table, text('p', 'menu-note', goal)];
   }
 

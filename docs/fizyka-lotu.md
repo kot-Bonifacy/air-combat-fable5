@@ -393,3 +393,11 @@ Człony translacji (opór sterów §5.2, krzywa mocy §5.3) opisane przy odpowie
   powrocie do dodatniego G.
 - Działa tak samo u graczy i botów (`pilotStep`). Beczka z klawiatury też gasi silnik, bo na plecach samolot ma −1 G.
 - Zapas i rezerwa ujemnego G są ukrytym stanem (`HiddenPilotState`), poza snapshotem. Klient nie wie więc, że przerywa silnik obcego samolotu.
+
+### 13.8 Podwozie i ruch po ziemi (protokół v12, `docs/lotnisko.md`)
+- **Podwozie:** `gearFrac` 0..1 rośnie i maleje w `gear.extendTimeS`; powyżej `gear.maxExtendKmh` nie da się go wysunąć. Opór `gear.cd0Add · gearFrac` dochodzi do `cd0`.
+  `gearFrac` jest ukrytym stanem (`HiddenPilotState`), a w snapshocie jedzie sam bit.
+- **Przyziemienie** (`world/touchdown.ts`): podwozie w pełni wysunięte, obszar lądowania, opadanie do `gear.maxSinkMs`, przechył do 15°, nos od −5° do +20°, tor do 15° od nosa. Inaczej rozbicie.
+  Ta sama funkcja (`landingFault`) podaje klientowi przyczynę do podpowiedzi i komunikatu.
+- **Na kołach** zamiast `pilotStep` działa `groundStep`: siły tylko wzdłuż nosa (ciąg, opór, `rollingDrag`, przy zerowym gazie `brakeDecelG`), wysokość z terenu, skręt najwyżej V/12 m i 0,25 g w bok.
+- **Oderwanie:** V ≥ 1,1 prędkości przeciągnięcia, gaz ≥ 0,6 i nos ciągnięty w górę.

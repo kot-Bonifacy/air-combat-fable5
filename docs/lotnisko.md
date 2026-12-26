@@ -1,7 +1,7 @@
 # Lotnisko: lądowanie, obsługa na ziemi i ponowny start
 
-**Status: N1–N3 gotowe (2026-12-26, „Wynik N3” niżej), został N4, a przed nim warto zagrać.** Realizacja w etapach **N1–N4**, jeden etap = jedna sesja od `/clear`.
-Protokół rośnie do **v12**, więc wdrożenie to front i back razem. Najwcześniej można wdrażać po N2, a docelowo po N4.
+**Status: kod N1–N4 gotowy (2026-12-26, „Wynik N4” niżej). Zostało strojenie po pierwszej grze użytkownika.** Realizacja w etapach **N1–N4**, jeden etap = jedna sesja od `/clear`.
+Protokół **v12**, więc wdrożenie to front i back razem. Można wdrażać.
 
 ---
 
@@ -278,6 +278,21 @@ na Radeonie z procesora (preset niski); zrzuty zaakceptowane przez usera.
 - Strojenie po pierwszym playteście, dokumentacja: `CLAUDE.md`, `docs/fizyka-lotu.md`.
 
 **Kryteria:** user ląduje każdym samolotem po kilku próbach bez czytania instrukcji; na HUD-zie nic nowego, gdy samolot jest sprawny i leci z podwoziem schowanym.
+
+#### Wynik N4 (2026-12-26)
+1410 testów zielonych, protokół dalej v12, zmienił się tylko klient. **Strojenia nie było**, bo nikt jeszcze nie zagrał; główne kryterium (user ląduje każdym samolotem po kilku próbach) jest otwarte.
+
+- **Znacznik lotniska** z odległością i powodem („lotnisko: amunicja, naprawa”). Pojawia się, gdy zostało do 15 % amunicji albo paliwa, skończyły się działka, wytrzymałość spadła do 40 %, jakaś część
+  jest ciężko uszkodzona albo wysunięto podwozie. Strzałka poza kadrem działa zawsze, niezależnie od ustawienia strzałek na samoloty. Nad lotniskiem znacznik znika.
+- **Podpowiedzi na środku ekranu**, zawsze jedna, najpilniejsza. W podejściu (do 2,5 km od pasa i 200 m nad gruntem): podwozie, opadanie, podejście wzdłuż pasa, „za szybko”, „za mało pasa”, a tuż nad ziemią także
+  nos, przechył i lot bokiem. Na ziemi: dojazd na pas, „zatrzymaj się”, pożar, „gotowy do startu” i „nos w górę” (przeniesione z wierszy HUD-u).
+- **„Za szybko” zależy od miejsca, nie od samej prędkości:** pojawia się, gdy przy hamowaniu 2,5 m/s² samolot nie stanie przed końcem pasa. Nad progiem to ok. 280 km/h, w połowie pasa ok. 200 km/h.
+- **Przyczyna w komunikacie o rozbiciu**, np. „ROZBITY — ZA DUŻE OPADANIE: 6,2 m/s, LIMIT 4,0”. Zwykłe rozbicie poza lotniskiem albo w szybkim locie wygląda jak dotąd.
+- Klawisz G i zdanie o obsłudze są na ekranie „Sterowanie”. Wszystko po polsku i angielsku.
+- **Sprawdzone:** prosty pilot z N1 ląduje i startuje każdym samolotem bez ani jednego ostrzeżenia, a sprawny samolot ze schowanym podwoziem nie dostaje niczego (`landing-guide.test.ts`). W przeglądarce:
+  znacznik, podpowiedzi, dwa rozbicia, lądowanie z obsługą i rozbieg.
+
+**Do oceny w grze:** czy podpowiedzi nie przeszkadzają, czy 15 % i 40 % to dobre progi, limit nosa +20° (D10; teraz gra przynajmniej mówi „nos za wysoko”).
 
 ### Kolejność
 **N1 → N2 → N3 → N4.** Po N2 warto zagrać: jeśli lądowanie jest za trudne albo nudne, taniej to poprawić przed modelami i dźwiękiem.

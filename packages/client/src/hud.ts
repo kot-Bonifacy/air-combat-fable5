@@ -67,7 +67,7 @@ export interface HudData {
   flapsLabel?: string;
   /** Czy klapy urwane (poziom uszkodzenia skrzydła) — wiersz „klapy" na czerwono. */
   flapsTorn?: boolean;
-  /** Wiersze o podwoziu, obsłudze na lotnisku i starcie (`landing-hud.ts`). */
+  /** Wiersze o podwoziu i obsłudze na lotnisku (`landing-hud.ts`). */
   statusRows: readonly HudStatusRow[];
   /**
    * Poziom ostrzeżenia Vne (prędkość nieprzekraczalna): 0 poniżej progu, 1 zbliżanie (ostrzeżenie
@@ -111,7 +111,7 @@ export function vneWarning(vneLevel: 0 | 1 | 2): string {
 }
 
 /** Próg ostrzeżenia o niskiej amunicji (udział pełnego zapasu). */
-const LOW_AMMO_RATIO = 0.15;
+export const LOW_AMMO_RATIO = 0.15;
 
 /** Sufiks ostrzeżenia o stanie amunicji (puste / mało) — wspólny dla broni głównej i wtórnej. */
 function ammoWarning(ammo: number, ammoMax: number): string {
@@ -126,7 +126,7 @@ export function engineCutting(feedPower01: number): boolean {
 }
 
 /** Próg paliwa, poniżej którego HUD ostrzega o niskim baku (udział pełnego baku). */
-const LOW_FUEL_RATIO = 0.15;
+export const LOW_FUEL_RATIO = 0.15;
 
 /** Sufiks ostrzeżenia o stanie paliwa (silnik zgasł / mało). */
 function fuelWarning(fuel01: number): string {

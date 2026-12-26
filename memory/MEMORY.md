@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Lotnisko N4 — decyzje](project_lotnisko_n4_decisions.md) — przyczynę rozbicia liczy klient, progi podpowiedzi z przelotu prostego pilota, „za szybko” = zabraknie pasa, pułapka próby w przeglądarce
 - [Lotnisko N3 — decyzje](project_lotnisko_n3_decisions.md) — części podwozia wycinane z pliku menu, ruch obcych odtwarzany z bitu, cień na gruncie z głębią liczoną w pikselu, przepis na próbę dwóch kart
 - [Lotnisko N2 — decyzje](project_lotnisko_n2_decisions.md) — klient milczy do pierwszego snapshotu i przejmuje z niego gaz i podwozie, autopilot celuje o kąt natarcia wyżej, próby botów przy ziemi nie dowodzą niczego bez testu na zepsutym kodzie
 - [Lotnisko N1 — decyzje](project_lotnisko_n1_decisions.md) — koła 2 m przed środkiem zmieniają wysokość na ziemi, kontakt oceniać na kołach, start myszą wymaga celownika na kącie natarcia; pętle `while` w testach zawieszają vitest
