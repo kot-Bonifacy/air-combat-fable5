@@ -84,7 +84,7 @@ function headingDeviationAfterHit(level: DifficultyLevel, withHit: boolean): num
   return maxDeviation;
 }
 
-describe('Bot.notifyHit — zryw po trafieniu (tylko trudny)', () => {
+describe('Bot.notifyHit — zryw po trafieniu (trudny i as)', () => {
   it('trudny zrywa po trafieniu (duża zmiana kursu), a bez trafienia leci prosto', () => {
     const straight = headingDeviationAfterHit('trudny', false);
     const broke = headingDeviationAfterHit('trudny', true);

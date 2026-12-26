@@ -31,6 +31,8 @@ const LEAVE_UNSAFE_BEHIND_RAD = 1.6;
 const LEAVE_SPEED_FRAC = 1.1;
 const LEAVE_MAX_CLIMB_RAD = 0.4;
 const LEAVE_MAX_DESCENT_RAD = 0.15;
+/** Boom and zoom idzie stromiej: nadmiar prędkości ma się zamienić w wysokość, zanim wróg się rozpędzi. */
+const ZOOM_MAX_CLIMB_RAD = 0.7;
 /** Jak mocno kurs odchyla się od wroga (udział względem obecnego kierunku lotu). */
 const LEAVE_AWAY_WEIGHT = 0.5;
 
@@ -69,12 +71,19 @@ export function cruiseClimbRad(iasMs: number, plane: PlaneConfig, speedFrac: num
   return clamp(excess * SPEED_PATH_GAIN, -PATROL_MAX_DESCENT_RAD, PATROL_MAX_CLIMB_RAD);
 }
 
-/** Odejście szybszego samolotu: po minięciu leci od wroga aż na `breakawayRangeM` i dopiero stamtąd wraca. */
+/** Odejście szybszego samolotu: po minięciu leci od wroga aż na `breakawayRangeM` i dopiero stamtąd wraca. Przy dużej
+ *  przewadze prędkości (`zoomSpeedEdgeMs`) odchodzi tak każdy samolot, stromo w górę i tylko na `zoomRangeM`. */
 export class Breakaway {
   private from: PlaneState | null = null;
   private heldS = 0;
+  /** Odejście z przewagi prędkości, a nie ze stylu samolotu. */
+  private zooming = false;
 
   constructor(private readonly difficulty: BotDifficulty) {}
+
+  get active(): boolean {
+    return this.from !== null;
+  }
 
   end(): void {
     this.from = null;
@@ -86,12 +95,16 @@ export class Breakaway {
       geom.rangeM < LEAVE_UNSAFE_RANGE_M &&
       geom.targetOffBoresightRad < LEAVE_UNSAFE_NOSE_RAD &&
       geom.attackerOffBoresightRad > LEAVE_UNSAFE_BEHIND_RAD;
-    if (!prefersSpeed(edge) || geom.rangeM > this.difficulty.breakawayRangeM || unsafe) {
+    const speedEdgeMs = self.velocity.length() - target.velocity.length();
+    const { zoomSpeedEdgeMs, zoomRangeM, breakawayRangeM } = this.difficulty;
+    const zooms =
+      zoomSpeedEdgeMs > 0 && speedEdgeMs > zoomSpeedEdgeMs && geom.targetOffBoresightRad > LEAVE_ENEMY_NOSE_OFF_RAD;
+    if (this.from !== target) this.zooming = zooms && !prefersSpeed(edge);
+    const leavesTo = this.zooming ? zoomRangeM : breakawayRangeM;
+    if (!(prefersSpeed(edge) || this.zooming) || geom.rangeM > leavesTo || unsafe) {
       this.from = null;
     } else if (this.from !== target) {
-      const faster =
-        geom.targetOffBoresightRad > LEAVE_ENEMY_NOSE_OFF_RAD &&
-        self.velocity.length() - target.velocity.length() > LEAVE_SPEED_EDGE_MS;
+      const faster = geom.targetOffBoresightRad > LEAVE_ENEMY_NOSE_OFF_RAD && speedEdgeMs > LEAVE_SPEED_EDGE_MS;
       const passed =
         edge <= -PASS_EDGE && geom.targetOffBoresightRad > PASS_ENEMY_NOSE_OFF_RAD && geom.closureMs < -PASS_OPENING_MS;
       this.from = geom.attackerOffBoresightRad > LEAVE_OFF_NOSE_RAD && (faster || passed) ? target : null;
@@ -108,7 +121,8 @@ export class Breakaway {
     out.copy(self.velocity).setY(0).normalize().addScaledVector(scratchAway, LEAVE_AWAY_WEIGHT);
     if (out.lengthSq() < 1e-6) out.set(0, 0, 1);
     const excess = self.iasMs / (LEAVE_SPEED_FRAC * turnSpeedMs(plane)) - 1;
-    const wantedRad = clamp(excess * SPEED_PATH_GAIN, -LEAVE_MAX_DESCENT_RAD, LEAVE_MAX_CLIMB_RAD);
+    const maxClimbRad = this.zooming ? ZOOM_MAX_CLIMB_RAD : LEAVE_MAX_CLIMB_RAD;
+    const wantedRad = clamp(excess * SPEED_PATH_GAIN, -LEAVE_MAX_DESCENT_RAD, maxClimbRad);
     const pathRad = allowedDescentRad(wantedRad, aglM);
     return out.normalize().multiplyScalar(Math.cos(pathRad)).setY(Math.sin(pathRad));
   }

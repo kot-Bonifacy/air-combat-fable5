@@ -8,6 +8,7 @@ import { nearestToroidalImage } from '../world/arena';
 import type { BotDifficulty } from './difficulty';
 import { angleBetweenRad } from './geometry';
 import type { LeadSolution } from './lead';
+import { Sighting } from './sighting';
 
 // Atak asa na cel, który się broni (docs/bot-as-v2.md, A3): wyprzedzenie z oporem pocisku i zakrętem celu,
 // prowadzenie nosa przed punktem celowania, strome nurkowanie i wybór celu.
@@ -251,8 +252,16 @@ export function attackDiveLimitRad(plane: PlaneConfig, iasMs: number, attackRad:
 export class TargetPicker {
   private current: PlaneState | null = null;
   private heldS = 0;
+  private readonly sighting: Sighting;
 
-  constructor(private readonly difficulty: BotDifficulty) {}
+  constructor(private readonly difficulty: BotDifficulty) {
+    this.sighting = new Sighting(difficulty);
+  }
+
+  /** Czy bot już wie o tym wrogu: ma go w zasięgu wzroku od `noticeDelayS`. */
+  hasNoticed(enemy: PlaneState): boolean {
+    return this.sighting.hasNoticed(enemy);
+  }
 
   /** Cel z ostatniej decyzji, dopóki żyje. */
   get target(): PlaneState | null {
@@ -261,6 +270,7 @@ export class TargetPicker {
 
   reset(): void {
     this.current = null;
+    this.sighting.reset();
   }
 
   /** `healthFracs` = część wytrzymałości, jaka została kolejnym wrogom (0..1). Dalsi niż `maxRangeM` są niewidoczni. */
@@ -272,12 +282,13 @@ export class TargetPicker {
     dtS: number,
   ): PlaneState | null {
     this.heldS += dtS;
+    this.sighting.update(self, enemies, maxRangeM, dtS);
     getForward(self.orientation, scratchSelfFwd);
     let best: PlaneState | null = null;
     let bestCost = Infinity;
     let currentCost = Infinity;
     enemies.forEach((enemy, i) => {
-      if (enemy.life !== 'alive') return;
+      if (enemy.life !== 'alive' || !this.hasNoticed(enemy)) return;
       const cost = this.cost(self, enemy, healthFracs[i] ?? 1, maxRangeM);
       if (enemy === this.current) currentCost = cost;
       if (cost < bestCost) {

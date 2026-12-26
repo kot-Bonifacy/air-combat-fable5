@@ -211,8 +211,8 @@ describe('serwer — boty jako encje pokoju (faza 12)', () => {
 
 describe('serwer — bot „as" na WEP (2026-07-12)', () => {
   /** Bot goni gracza 600 m przed sobą (engage = pełny gaz). As zgłasza WEP → stepBot
-   *  ustawia state.wepActive tą samą bramką co input gracza; trudny nie zna WEP. */
-  function wepInChase(difficulty: 'as' | 'trudny'): boolean {
+   *  ustawia state.wepActive tą samą bramką co input gracza; normalny nie zna WEP. */
+  function wepInChase(difficulty: 'as' | 'normalny'): boolean {
     const room = new GameRoom('ABCD');
     const human = addHuman(room);
     const botId = room.addBot(difficulty, 'spitfire'); // Spitfire: wepBoostFrac > 0
@@ -229,9 +229,9 @@ describe('serwer — bot „as" na WEP (2026-07-12)', () => {
     return bot.wepActive;
   }
 
-  it('as w pościgu jedzie na WEP (wepActive), trudny nigdy', () => {
+  it('as w pościgu jedzie na WEP (wepActive), normalny nigdy', () => {
     expect(wepInChase('as')).toBe(true);
-    expect(wepInChase('trudny')).toBe(false);
+    expect(wepInChase('normalny')).toBe(false);
   });
 });
 
@@ -241,9 +241,10 @@ describe('serwer — koordynacja skrzydłowych botów „as" (2026-07-19)', () =
     const room = new GameRoom('WING');
     const host = addHuman(room, 'host');
     room.applyRoomSettings({ mode: 'team' });
-    const ace1 = room.addBot('as', 'spitfire', 0);
-    const ace2 = room.addBot('as', 'spitfire', 0);
-    const enemy = room.addBot('trudny', 'bf109', 1);
+    // „trudny” koordynuje się jak as, ale bez zawahania, więc role są znane od pierwszego ticku
+    const ace1 = room.addBot('trudny', 'spitfire', 0);
+    const ace2 = room.addBot('trudny', 'spitfire', 0);
+    const enemy = room.addBot('normalny', 'bf109', 1);
     room.start();
     return { room, ace1, ace2, enemy, host };
   }
@@ -297,12 +298,38 @@ describe('serwer — koordynacja skrzydłowych botów „as" (2026-07-19)', () =
     expect(room.wingRoleOf(ace2)).toBe('wingman');
   });
 
+  it('as, który jeszcze się waha, nie dostaje roli', () => {
+    const room = new GameRoom('WING');
+    const host = addHuman(room, 'host');
+    room.applyRoomSettings({ mode: 'team' });
+    const ace1 = room.addBot('as', 'spitfire', 0);
+    const ace2 = room.addBot('as', 'spitfire', 0);
+    const enemy = room.addBot('normalny', 'bf109', 1);
+    room.start();
+    const hold = (ace2Z: number, seconds: number): void => {
+      for (let t = 0; t < seconds / FIXED_DT_S; t++) {
+        repose(room, host, [9000, 5000, 0]);
+        repose(room, enemy, [0, 5000, 0]);
+        repose(room, ace1, [0, 5000, 1500]);
+        repose(room, ace2, [0, 5000, ace2Z]);
+        room.step(FIXED_DT_S);
+      }
+    };
+    const roles = (): string[] => [room.wingRoleOf(ace1), room.wingRoleOf(ace2)];
+    hold(5000, 3); // as nr 2 jest za daleko, żeby widzieć wroga
+    expect(roles()).toEqual(['none', 'none']);
+    hold(1200, 1.5); // bliżej niż nr 1, ale jeszcze się waha, więc nie przejmuje ataku
+    expect(roles()).toEqual(['none', 'none']);
+    hold(1200, 1);
+    expect(roles()).toEqual(['wingman', 'leader']);
+  });
+
   it('FFA: asy NIE koordynują się (są rywalami, nie sojusznikami)', () => {
     const room = new GameRoom('FFA0');
     const host = addHuman(room, 'host');
-    const ace1 = room.addBot('as', 'spitfire');
-    const ace2 = room.addBot('as', 'spitfire');
-    const enemy = room.addBot('trudny', 'bf109');
+    const ace1 = room.addBot('trudny', 'spitfire');
+    const ace2 = room.addBot('trudny', 'spitfire');
+    const enemy = room.addBot('normalny', 'bf109');
     room.start();
     repose(room, host, [12000, 5000, 0]);
     repose(room, enemy, [0, 5000, 0]);

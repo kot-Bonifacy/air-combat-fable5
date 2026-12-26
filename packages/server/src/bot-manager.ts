@@ -85,6 +85,8 @@ export interface BotControl {
 export interface BotCombatInfo {
   /** Zapas amunicji grup broni bota. */
   ammo: readonly GroupAmmo[];
+  /** Pozostała część wytrzymałości bota (0..1). */
+  healthFrac: number;
   /** Część wytrzymałości kolejnych kandydatów na cel (0..1). */
   enemyHealthFracs: readonly number[];
   /** Samoloty kolejnych kandydatów na cel (styl walki, A4). */
@@ -183,6 +185,11 @@ export class BotManager {
     return this.runtimes.get(id)?.picker?.target ?? null;
   }
 
+  /** Czy bot już zauważył tego wroga; tylko as reaguje na nowego z opóźnieniem (`noticeDelayS`). */
+  hasNoticed(id: number, enemy: PlaneState): boolean {
+    return this.runtimes.get(id)?.picker?.hasNoticed(enemy) ?? true;
+  }
+
   /** Czy bot trzyma spust — czytane przez pokój w fazie ognia (jak `input.fire` gracza). */
   fireOf(id: number): boolean {
     return this.runtimes.get(id)?.control.fire ?? false;
@@ -239,7 +246,14 @@ export class BotManager {
       demands,
       criticalDamage,
       combat
-        ? { enemies: candidates, enemyPlanes: combat.enemyPlanes, traffic, allies: combat.allies, ammo: combat.ammo }
+        ? {
+            enemies: candidates,
+            enemyPlanes: combat.enemyPlanes,
+            traffic,
+            allies: combat.allies,
+            ammo: combat.ammo,
+            healthFrac: combat.healthFrac,
+          }
         : { enemies: candidates, traffic },
       wing,
     );

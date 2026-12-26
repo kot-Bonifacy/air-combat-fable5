@@ -1530,6 +1530,7 @@ export class GameRoom {
           this.wingOrdersFor(player),
           {
             ammo: player.fire.groups,
+            healthFrac: player.health.hp / player.health.maxHp,
             enemyHealthFracs: this.botTargetHealthScratch,
             enemyPlanes: this.botTargetPlaneScratch,
             allies: this.botAllyScratch,
@@ -1601,7 +1602,7 @@ export class GameRoom {
 
   /**
    * Najbliższy żywy WRÓG danego bota, zanim as wybierze cel sam (wg frakcji w trybie drużynowym,
-   * w FFA każdy inny; torus, w zasięgu spotting). Zwraca ServerPlayer (nie surowy stan), bo arbitraż
+   * w FFA każdy inny; torus, w zasięgu spotting, już zauważony). Zwraca ServerPlayer (nie surowy stan), bo arbitraż
    * ról potrzebuje id i amunicji, których `PlaneState` nie niesie.
    */
   private nearestEnemyOf(self: ServerPlayer): ServerPlayer | null {
@@ -1612,6 +1613,7 @@ export class GameRoom {
       if (p === self || p.sim.state.life !== 'alive') continue;
       if (this.mode === 'team' && p.faction === self.faction) continue;
       if (p.sim.state.onGround) continue;
+      if (!this.botManager.hasNoticed(self.id, p.sim.state)) continue;
       const img = nearestToroidalImage(p.sim.state.position, selfPos, this.wingImageScratch);
       const d = img.distanceToSquared(selfPos);
       if (d < bestSq) {
@@ -1637,7 +1639,7 @@ export class GameRoom {
    * Lider = najbliższy wrogowi as Z AMUNICJĄ, z histerezą: obecny lider trzyma rolę, dopóki ma
    * amunicję i jest ≤ WING_LEADER_HANDOFF_RANGE_M od wroga — dzięki temu skrzydłowy przejmuje atak
    * dokładnie wtedy, gdy liderowi skończy się amunicja albo oddali się od wroga (życzenie usera).
-   * Tylko poziom „as" z wingmanRangeM>0; pozostali zawsze 'none'.
+   * Tylko poziomy z wingmanRangeM>0 („trudny" i „as"); pozostali zawsze 'none'.
    */
   private assignWingRoles(): void {
     // 1) żywe asy z aktywną koordynacją → slot (ace, wspólny wróg, dystans²). Bez wroga = 'none'.

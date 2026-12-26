@@ -11,9 +11,10 @@ import {
 import { Vector3 } from 'three';
 import { GameRoom } from './game-room';
 import { START_ALTITUDE_M, placeFlying } from './gunnery-probe';
+import { OLD_HARD_SLOT, withOldHard } from './old-hard-level';
 
-// Sonda obrony (docs/bot-as-v2.md): obrońca zaczyna z „trudnym” za ogonem, w pełnym GameRoom. Trudny się nie
-// zmienia między etapami, więc wyniki kolejnych etapów da się porównywać.
+// Sonda obrony (docs/bot-as-v2.md): obrońca zaczyna z dawnym „trudnym” za ogonem, w pełnym GameRoom. Ten napastnik się nie
+// zmienia, więc wyniki kolejnych etapów da się porównywać.
 
 export const PURSUIT_SEEDS: readonly number[] = Array.from({ length: 30 }, (_, i) => i + 1);
 
@@ -44,8 +45,18 @@ export function pursuitProbe(
   defenderType: PlaneType,
   seeds: readonly number[],
   attackerType: PlaneType = 'spitfire',
-  defenderLevel: DifficultyLevel = 'as',
+  defenderLevel: Exclude<DifficultyLevel, typeof OLD_HARD_SLOT> = 'as',
   timeLimitS = 60,
+): PursuitStats {
+  return withOldHard(() => runPursuits(defenderType, seeds, attackerType, defenderLevel, timeLimitS));
+}
+
+function runPursuits(
+  defenderType: PlaneType,
+  seeds: readonly number[],
+  attackerType: PlaneType,
+  defenderLevel: DifficultyLevel,
+  timeLimitS: number,
 ): PursuitStats {
   const stats: PursuitStats = {
     engagements: 0, defenderShot: 0, defenderCrashed: 0, attackerLost: 0, collisions: 0, reversals: 0, survivalS: 0,
@@ -57,7 +68,7 @@ export function pursuitProbe(
     const rng = createRng(seed * 7919);
     const room = new GameRoom('OGON', seed);
     const defenderId = room.addBot(defenderLevel, defenderType);
-    const attackerId = room.addBot('trudny', attackerType);
+    const attackerId = room.addBot(OLD_HARD_SLOT, attackerType);
     room.start();
     const state = (id: number): PlaneState => {
       const entity = room.snapshotEntities().find((e) => e.id === id);

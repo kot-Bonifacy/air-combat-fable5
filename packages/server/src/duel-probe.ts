@@ -7,13 +7,14 @@ import {
   isCriticalDamage,
   nearestToroidalImage,
   toroidalDistanceSqM,
+  type DifficultyLevel,
   type PlaneState,
   type PlaneType,
 } from '@air-combat/shared';
 import { Vector3 } from 'three';
 import { GameRoom } from './game-room';
 
-// Sonda pojedynków asów (docs/fizyka-v3-poprawki.md, U5): pełny GameRoom, dwa boty „as", liczymy
+// Sonda pojedynków asów (docs/fizyka-v3-poprawki.md, U5): pełny GameRoom, dwa boty „trudny" albo „as", liczymy
 // rozbicia o ziemię, zestrzelenia i zderzenia. Deterministyczna (boty i pokój seedowane). Rozbicia są rzadkie, więc po zmianie fizyki
 // albo AI sprawdź jednorazowo także ziarna 21–80: w L3 dały zero, a przed poprawką 10 ziaren bywało czystych przypadkiem.
 // Każda para ma osobny plik testu, bo vitest równolegli pliki, a nie testy w pliku.
@@ -80,7 +81,7 @@ export interface AceDuelStats {
   unresolved: number;
 }
 
-/** Kryteria balansu z docs/bot-as-v2.md (A4), na 40 walk: ile wygrywa słabsza strona pary, bez rozstrzygnięcia, zderzenia. */
+/** Kryteria balansu z docs/bot-as-v2.md (A4), na 40 walk „trudnych” (dawnych asów): ile wygrywa słabsza strona pary, bez rozstrzygnięcia, zderzenia. */
 export const DUEL_BALANCE = { minWins: 8, maxUnresolved: 10, maxCollisions: 2 };
 
 export interface AceMeleeStats {
@@ -91,12 +92,12 @@ export interface AceMeleeStats {
 }
 
 /** Walki sześciu asów, po dwa z każdego typu: w pojedynkach nie widać rozbić o górę. */
-export function aceMelee(teams: boolean, seeds: readonly number[]): AceMeleeStats {
+export function aceMelee(teams: boolean, seeds: readonly number[], level: DifficultyLevel): AceMeleeStats {
   const stats: AceMeleeStats = { planes: 0, lost: 0, healthyCrashes: 0 };
   for (const seed of seeds) {
     const room = new GameRoom('SZEŚĆ', seed);
     if (teams) room.applyRoomSettings({ mode: 'team' });
-    for (let i = 0; i < 6; i++) room.addBot('as', PLANE_TYPES[i % 3], teams ? Math.floor(i / 3) : undefined);
+    for (let i = 0; i < 6; i++) room.addBot(level, PLANE_TYPES[i % 3], teams ? Math.floor(i / 3) : undefined);
     room.start();
     const alive = new Set(room.snapshotEntities());
     stats.planes += alive.size;
@@ -114,7 +115,7 @@ export function aceMelee(teams: boolean, seeds: readonly number[]): AceMeleeStat
 }
 
 /** Pojedynki asów dla jednej pary typów: każde ziarno w obu ustawieniach miejsc startowych. */
-export function aceDuels(a: PlaneType, b: PlaneType, seeds: readonly number[]): AceDuelStats {
+export function aceDuels(a: PlaneType, b: PlaneType, seeds: readonly number[], level: DifficultyLevel): AceDuelStats {
   const stats: AceDuelStats = {
     duels: 0, groundCrashes: {}, deadEngineCrashes: 0, tailShownFrac: {}, shotDown: {}, collisions: 0,
     firstMergeCollisions: 0, unresolved: 0,
@@ -123,7 +124,7 @@ export function aceDuels(a: PlaneType, b: PlaneType, seeds: readonly number[]): 
   for (const seed of seeds) {
     for (const types of [[a, b], [b, a]] as const) {
       const room = new GameRoom('ASY', seed);
-      for (const type of types) room.addBot('as', type);
+      for (const type of types) room.addBot(level, type);
       room.start();
       const planes = room.snapshotEntities();
       const wasAlive = planes.map(() => true);

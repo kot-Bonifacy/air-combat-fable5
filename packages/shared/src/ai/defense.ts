@@ -268,14 +268,20 @@ export function regainSpeedAim(
  * Cel nosa w uniku czołówki: `goUp` rozdziela samoloty w pionie, a obaj odchodzą w swoje prawo, więc dwa asy
  * wykonujące ten sam manewr oddalają się od siebie.
  */
-export function headOnAim(position: Vector3, threatPosition: Vector3, goUp: boolean, out: Vector3): Vector3 {
+export function headOnAim(
+  position: Vector3,
+  threatPosition: Vector3,
+  goUp: boolean,
+  out: Vector3,
+  missM = HEAD_ON_MISS_M,
+): Vector3 {
   scratchLos.subVectors(threatPosition, position);
   const rangeM = scratchLos.length();
   scratchLos.divideScalar(Math.max(rangeM, 1e-6));
   rightOf(horizontalCourse(scratchLos, scratchLos, scratchCourse), scratchRight);
   const offRad = Math.min(
     HEAD_ON_MAX_RAD,
-    Math.max(HEAD_ON_MIN_RAD, Math.atan2(HEAD_ON_MISS_M, Math.max(rangeM, 50))),
+    Math.max((HEAD_ON_MIN_RAD * missM) / HEAD_ON_MISS_M, Math.atan2(missM, Math.max(rangeM, 50))),
   );
   const off = Math.tan(offRad);
   const split = goUp ? HEAD_ON_UP : HEAD_ON_DOWN;

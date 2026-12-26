@@ -1,7 +1,7 @@
 # Bot „as” v2: obrona, atak i walka manewrowa
 
 **Status: A1 ✅, A2 ✅, A3 ✅, A4 ✅ (2026-12-25), plan zamknięty po stronie kodu.** Realizacja w etapach **A1–A4**, jeden etap = jedna sesja od `/clear`.
-Zmiany dotyczą tylko poziomu „as”. Bez zmiany protokołu (zostaje v11) i bez zmian w kliencie: **deploy samego backendu**.
+**Od 2026-12-26 opisany tu as to poziom „trudny”, a „as” jest nowy (§11).** Zmiany dotyczą tylko poziomu „as”. Bez zmiany protokołu (zostaje v11) i bez zmian w kliencie: **deploy samego backendu**.
 
 ---
 
@@ -27,7 +27,7 @@ Obie rzeczy mają konkretne przyczyny i w prototypach dały się w większości 
 | D3 | Zakres | **User:** nie tylko obrona, także manewry ataku i ogólne umiejętności |
 | D4 | Po obronie | Założenie: gdy as wyjdzie z niedogodnej pozycji, wraca do walki. Ucieka tylko bez amunicji albo ciężko uszkodzony |
 | D5 | Uczciwość | Założenie: as dalej steruje przez instruktora, więc obowiązują go te same G, omdlenia i lotki co gracza. Nie dostaje lepszej fizyki |
-| D6 | Czołówki | Bez zmian: as nie strzela w czołówce i jej unika (ustalone 2026-07-12) |
+| D6 | Czołówki | As nie strzela w czołówce i jej unika (ustalone 2026-07-12). **Zmienione 2026-12-26 dla poziomu „as”:** z wyraźną przewagą leci na wroga (§13) |
 | D7 | Styl | **User (A4):** szybsze samoloty odchodzą dalej (ok. 2000 m), a zwrotniejsze starają się bardziej kręcić |
 
 ## 3. Obrona: co jest źle
@@ -445,3 +445,107 @@ Skrypty poza repo, na kodzie z `feat/menu-v2` (`2b497f1`), krok 1/60 s, decyzje 
 - **Pojedynki:** od spawnu, ziarna 1–20 w obu ustawieniach miejsc, limit 200 s.
 
 Nie sprawdzono w przeglądarce ani z człowiekiem. Dokładne wartości poda dopiero implementacja.
+
+## 11. Zmiana poziomów: dawny as to „trudny”, nowy as atakuje z 2000 m (2026-12-26)
+
+**Decyzja usera.** „Trudny” dostał bez zmian wszystkie ustawienia asa z A1–A4, a dawny „trudny” zniknął z gry. Wszystko, co wyżej napisano o asie,
+dotyczy teraz obu poziomów, a „trudny” w tabelach to poziom dawny. Nowy „as” różni się od „trudnego” dwiema rzeczami:
+
+- **Atakuje z 2000 m** (`detectRangeM`), a nie dopiero poniżej 1000 m. Dalej niż 2000 m nie widzi żaden bot (`SPOT_RANGE_M`). Trudny nadal leci do strefy, gdy wróg
+  jest dalej niż 1000 m.
+- **Waha się 2 s** (`noticeDelayS`, moduł `sighting.ts`): tyle po pojawieniu się wroga leci dalej, jakby go nie widział. Każdy wróg liczy się osobno, więc nowy nie przerywa
+  trwającej walki. Bliżej niż 800 m as reaguje od razu (D1). Zawahanie wraca, gdy nie widział wroga ponad 10 s.
+
+| As : trudny, ziarna 1–80 w obu ustawieniach | Wynik |
+|---|---|
+| 3 na 3, stracone samoloty (na 480) | 183 : 290 |
+| 3 na 3, walki z mniejszymi stratami (na 160) | 95 : 40 |
+| Pojedynek, ten sam samolot (na 160) | Spitfire 33 : 36, Bf 109 31 : 33, Zero 67 : 67 |
+
+**As jest więc groźniejszy w grupie, a w pojedynku taki sam jak trudny**: poniżej 1000 m oba walczą identycznie. Gdyby miał być trudniejszy także sam na sam, trzeba by
+zmienić coś w samej walce, np. `aimErrorDeg` albo `reactionTimeS`.
+
+**Balans samolotów u asa jest trochę bardziej jednostronny.** Zestrzelenia na 160 pojedynków, trudny → as: Spitfire–Bf 109 70 : 40 → 62 : 38 (remisów 49 → 60),
+Bf 109–Zero 36 : 104 → 20 : 120, Spitfire–Zero 18 : 120 → 12 : 115. Testy pilnują balansu tylko na „trudnym”, a rozbić i zderzeń na obu poziomach.
+
+Tory lotu sprawdzone na 32 walkach na poziom: nowy trudny = dawny as co do bitu, łatwy i normalny bez zmian. Dawny „trudny” został w testach jako napastnik
+odniesienia (`server/old-hard-level.ts`). 1426 testów zielonych, bez zmiany protokołu (v12), zmienił się tylko backend. Nie sprawdzono w przeglądarce ani z człowiekiem.
+
+## 12. As: przewaga przed walką, przewidywanie toru, boom and zoom (2026-12-26)
+
+**Życzenie usera.** As ma przed wejściem w zasięg walki (800 m) zdobywać przewagę wysokości i prędkości, przewidywać tor przeciwnika, żeby dobrze podejść, i odchodzić z walki
+(boom and zoom), gdy ma dużą przewagę prędkości. Wszystko tylko dla asa: łatwy, normalny i trudny latają bez zmian co do bitu.
+
+| As : trudny, ziarna 1–80 w obu ustawieniach | As z §11 | Nowy as |
+|---|---|---|
+| 3 na 3, stracone samoloty (na 480) | 183 : 290 | **113 : 338** |
+| 3 na 3, walki z mniejszymi stratami (na 160) | 95 : 40 | **126 : 18** |
+| Pojedynek, ten sam samolot, stracone (480 walk) | 139 : 132 | **87 : 203** |
+| Pojedynek, różne samoloty (960 walk) | 405 : 389 | **299 : 426** |
+| Losowe ustawienie zamiast spawnu: 3 na 3 / ten sam samolot / różne | 206 : 318 / 126 : 236 / 309 : 510 | 193 : 330 / 89 : 281 / 303 : 545 |
+
+**Co zrobiono:**
+- **Podejście z przewidywaniem toru** (`ai/approach.ts`, `approachMaxS`). Między 2000 a 800 m as mierzy kurs, tempo skrętu i wznoszenie wroga, liczy, gdzie ten będzie w chwili dolotu, i leci 600 m
+  za jego przyszły ogon, zamieniając zapas wysokości na prędkość. Kończy, gdy jest już za wrogiem, gdy wróg sam atakuje albo gdy sojusznik już walczy.
+- **Wyższy dolot do strefy** (`patrolAboveM` 300 m, `patrolSpeedFrac` 1,4 → 1,38).
+- **Boom and zoom** (`zoomSpeedEdgeMs` 45 m/s, `zoomRangeM`). Szybszy o ponad 160 km/h as po minięciu odchodzi stromo w górę na 1200 m i podchodzi od nowa, niezależnie od typu samolotu.
+- **Płytszy unik czołówki** (`headOnAvoidRangeM` 1000 → 1200 m, `headOnMissM` 280 → 100 m). As zaczyna wcześniej, ale mniej odwraca nos, więc po minięciu szybciej wraca na wroga. Dalej w czołówce
+  nie strzela (D6). Minięcie wroga lecącego prosto na niego: 45–68 m do 500 km/h i co najmniej 35 m przy 576 km/h (było 54–142 i 38 m).
+
+**Skąd bierze się poprawa** (30 ziaren, wszystkie rodzaje walk razem, straty as : trudny; różnice poniżej ok. 30 to szum):
+
+| Wariant | Straty |
+|---|---|
+| Nowy as | 402 : 811 |
+| bez boom and zoom | 417 : 797 |
+| bez podejścia i wyższego dolotu | 407 : 809 |
+| z dawnym unikiem czołówki | 480 : 720 |
+
+**Prawie cały zysk daje unik czołówki.** Boom and zoom pomaga wyraźnie dopiero wtedy, gdy as ma już dużą przewagę (starcia z zadaną przewagą: 720 : 394 bez niego, 813 : 356 z nim, na 1400; mierzone na prototypie), a przewaga
+przed walką jest dla wyniku obojętna i **mała**: przy 800 m średnio +18 m i +7 km/h w pojedynkach ze spawnu.
+
+**Dlaczego nie większa przewaga wysokości.** Próby z 300–470 m przewagi pogarszały wynik (3 na 3 do 115 : 87): as z góry nurkował czołowo pod wroga, który zadzierał nos i strzelał, i tracił całą wysokość
+w jednym minięciu. Nie pomogły: czekanie nad wrogiem, spirala w górę, wyrównanie lotu nad wrogiem, pilnowanie prędkości ataku ani krążenie poza strefą do nabrania wysokości (trwa ponad minutę, a trudny
+w tym czasie przejmuje strefę). Jeszcze lepsze liczby dawał szybki lot nisko, ale to wykorzystuje tę samą słabość trudnego bota, a nie przewagę, więc odrzucone.
+
+**Co jeszcze warto wiedzieć:**
+- Unik czołówki dopiero od 500 m dawał jeszcze lepszy wynik, ale mijał lecącego prosto wroga o 4–13 m, więc odpadł.
+- Spitfire asa z Zero nadal przegrywa: w walkach dwóch asów 4 : 129 na 160 (było 12 : 115). Pozostałe pary bez zmian.
+- Na 480 pojedynków dwóch asów (ziarna 1–80) dwa zderzenia i jedno rozbicie sprawnego samolotu; walki sześciu asów bez rozbić.
+
+Sonda: `server/level-probe.ts` (dowolne dwa poziomy przeciw sobie, ze spawnu albo z losowego ustawienia, z przewagą przy wejściu w 800 m). 1437 testów zielonych, bez zmiany protokołu (v12), zmienił się
+tylko backend. Nie sprawdzono w przeglądarce ani z człowiekiem.
+
+## 13. As: ocena przewagi samolotu i czołówki (2026-12-26)
+
+**Życzenie usera.** As ma oceniać mocne i słabe strony swojego samolotu względem samolotu wroga, a mając większą siłę ognia, nie schodzić z czołówki.
+
+**Co zrobiono** (`ai/matchup.ts`, tylko poziom „as”):
+- `headOnEdge`: ile razy dłużej as przeżyje pod ogniem wroga niż wróg pod ogniem asa. Liczy siłę ognia i wytrzymałość z JSON samolotów oraz bieżącą amunicję i uszkodzenia asa.
+  O stanie wroga as nic nie zakłada.
+- Od przewagi 2,6 (`headOnAttackEdge`) as celuje w nadlatującego wroga zamiast zachodzić go od tyłu, strzela ciągłym ogniem od 900 m (`headOnFireRangeM`) i odbija 1,5 s przed zderzeniem
+  (`headOnBreakS`). Bez nabojów do działek albo uszkodzony znów unika czołówki.
+
+| Przewaga asa nad wrogiem | Spitfire | Bf 109 | Zero |
+|---|---|---|---|
+| Spitfire | 1,00 | 0,33 | 0,45 |
+| Bf 109 | **2,99** | 1,00 | 1,34 |
+| Zero | 2,24 | 0,75 | 1,00 |
+
+**Decyzje usera:** na czołówkę idzie tylko Bf 109 ze Spitfire'em. Zero ma podobne działka, ale jest kruche: z kimś, kto nie ustąpi, ginęli obaj 40 razy na 40. Przy podobnej sile ognia as dalej unika.
+Bliskie minięcie z graczem jest akceptowane: gdy wróg przeżyje i leci prosto, as mija go w odległości co najmniej 15 m między środkami samolotów (zderzenie przy 6 m).
+
+**Sama siła ognia nie wystarcza, liczy się pierwszy strzał.** Bf 109 strzelający do Spitfire'a dopiero od 550 m ginął razem z nim 40 razy na 40, a od 900 m wygrywa 40 na 40.
+
+| Stracone samoloty | Bez czołówek | Z czołówkami |
+|---|---|---|
+| Czołówka Bf 109 ze Spitfire'em, który nie ustępuje (40) | 3 : 0 | **0 : 40** |
+| Bf 109 (as) : Spitfire (trudny), spawn / losowe ustawienie (po 120) | 58 : 26 / 50 : 50 | **17 : 91 / 22 : 89** |
+| 3 na 3, as : trudny, spawn / losowe ustawienie (po 80) | 57 : 164 / 97 : 167 | 65 : 173 / 92 : 177 |
+
+**Skutek uboczny:** w pojedynku dwóch asów Spitfire przegrywa z Bf 109 26 : 117 na 160 (na poziomie „trudny” nic się nie zmienia). Zderzeń w tej parze nie było. W 3 na 3 różnica mieści się w szumie.
+
+**Osobny krok, jeszcze niezrobiony:** ucieczka nurkowaniem przed Zerem, któremu przy dużej prędkości sztywnieją lotki.
+
+Łatwy, normalny i trudny latają bez zmian co do bitu (32 walki na poziom). Sonda: `server/head-on-probe.ts`. 1450 testów zielonych, bez zmiany protokołu (v12), zmienił się tylko backend.
+Nie sprawdzono w przeglądarce ani z człowiekiem.

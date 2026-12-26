@@ -16,9 +16,11 @@ import {
 } from './geometry';
 import { createLeadSolution, solveLead, type LeadSolution } from './lead';
 import { aileronsStiffened, pullOutLossM } from './pull-out';
+import { Approach } from './approach';
 import { AttackAim, attackDiveLimitRad, avoidCrossing, chaseThrottle, mainGun, type GroupAmmo } from './attack';
 import { BreakTurn, headOnAim, regainSpeedAim, turnSpeedMs } from './defense';
 import { effectiveTuning, type BotDifficulty, type BotTuning } from './difficulty';
+import { headOnEdge, isHeadOnCourse } from './matchup';
 import { nextBotState, type BotPerception, type BotStateName } from './fsm';
 import { Breakaway, cruiseClimbRad, prefersSpeed, staysInTurn, turnFightEdge } from './style';
 import { assessThreat, createThreat } from './threat';
@@ -57,6 +59,8 @@ export interface BotSituation {
   allies?: readonly PlaneState[];
   /** Zapas amunicji grup broni bota, w kolejności `armament.groups`; bez niego bot zakłada, że ma czym strzelać. */
   ammo?: readonly GroupAmmo[];
+  /** Pozostała część wytrzymałości bota 0..1; bez niej bot uważa się za sprawnego. */
+  healthFrac?: number;
 }
 
 /** Rozkaz koordynacji lider/skrzydłowy (poziom „as", 2026-07-19). Arbitraż ról robi SERWER
@@ -244,7 +248,10 @@ export class Bot {
   /** Trwający unik czołówki: w górę czy w dół, wybrane raz na zbliżenie (bez dygotania). */
   private headOnActive = false;
   private headOnUp = true;
+  /** As ma przewagę w czołówce i leci na wroga, zamiast się uchylać (§13). */
+  private headOnAttack = false;
   private readonly breakaway: Breakaway;
+  private readonly approach: Approach;
   /** Napastnik sojusznika, którego as właśnie atakuje, i jak długo jeszcze się go trzyma [s]. */
   private covering: PlaneState | null = null;
   private coverHoldS = 0;
@@ -261,6 +268,7 @@ export class Bot {
     this.tuning = effectiveTuning(tuning, difficulty);
     this.breakTurn = new BreakTurn(difficulty, this.rng);
     this.breakaway = new Breakaway(difficulty);
+    this.approach = new Approach(difficulty);
     this.perception.counterattacks = difficulty.regainTurnRad > 0;
     this.instructor = new Instructor(difficulty.steadyAimFrac);
   }
@@ -282,6 +290,7 @@ export class Bot {
     this.threat.enemy = null;
     this.breakTurn.end();
     this.breakaway.end();
+    this.approach.reset();
     this.covering = null;
     this.headOnActive = false;
     this.attackAim.reset();
@@ -398,6 +407,8 @@ export class Bot {
     // niezależne od celu — krytycznie uszkodzony bot ucieka także w patrolu (często trafiany bez
     // wypatrzenia napastnika); FSM bez celu i tak zwróci patrol, więc zaszkodzić nie może
     this.perception.criticalDamage = criticalDamage;
+    this.headOnAttack =
+      hasTarget && target !== null && gun !== null && !criticalDamage && this.winsHeadOn(plane, target, situation);
     this.perception.rearThreat = defending && this.threat.sector === 'rear';
     this.perception.sideThreat = defending && this.threat.sector !== 'rear';
 
@@ -405,13 +416,24 @@ export class Bot {
     this.state = nextBotState(this.state, this.perception, this.tuning);
     let leaving = false;
     if (hasTarget && target && this.difficulty.breakawayRangeM > 0 && !criticalDamage && !wingStandoff) {
+      const wasLeaving = this.breakaway.active;
       leaving = this.breakaway.update(self, target, edge, this.geom, dtS);
+      // boom and zoom: po odejściu poza zasięg walki as podchodzi od nowa
+      if (wasLeaving && !leaving && this.geom.rangeM > this.difficulty.awarenessRangeM) this.approach.reset();
       if (leaving || (this.state === 'extend' && staysInTurn(edge, this.geom.rangeM, self.iasMs, plane))) {
         this.state = 'engage';
       }
     } else {
       this.breakaway.end();
     }
+    const approaching =
+      hasTarget &&
+      target !== null &&
+      this.state === 'engage' &&
+      !leaving &&
+      !wingStandoff &&
+      !this.headOnAttack &&
+      this.approach.update(self, target, this.geom, situation?.allies ?? [], dtS);
     // unik czołówki żyje wyłącznie w engage — po zmianie stanu zaczynamy od czysta
     // (stale true po powrocie do engage aplikowałoby offset w zwykłym pościgu)
     if (this.state !== 'engage') this.headOnActive = false;
@@ -444,6 +466,13 @@ export class Bot {
             throttle = this.difficulty.throttle;
             break;
           }
+          if (approaching) {
+            this.breakTurn.end();
+            this.headOnActive = false;
+            this.approach.steer(self, plane, target, scratchTargetPos, self.position.y - env.surfaceHeightM, aimDir);
+            throttle = this.difficulty.throttle;
+            break;
+          }
           const chasing = this.difficulty.chaseRangeM > 0 && this.isChasing();
           if (this.isTurningFight()) {
             this.steerBreakTurn(self, plane, target, env, dtS, aimDir);
@@ -468,12 +497,12 @@ export class Bot {
           if (chasing && (rangeM < this.difficulty.chaseRangeM || !this.hasOtherEnemyNear(self, target, situation))) {
             throttle = Math.min(throttle, chaseThrottle(rangeM, closureMs, this.difficulty.chaseRangeM));
           }
-          // w czołówce as nie naciska spustu (nos i tak schodzi z celu; strzał czołowy
+          // w trakcie uniku czołówki as nie naciska spustu (nos i tak schodzi z celu; strzał czołowy
           // to zaproszenie do wymiany, której unik ma właśnie zapobiec)
           fire = gun !== null && this.shouldFire() && !this.headOnActive;
           // krótkie serie na dalekim dystansie (burstFireRangeM>0): pulsuj ogień, by nie
           // wystrzelać zapasu, gdy strzał i tak mniej pewny; blisko progu ogień ciągły
-          fire = this.applyBurstDiscipline(fire);
+          if (!this.headOnAttack) fire = this.applyBurstDiscipline(fire);
           break;
         }
         case 'evade': {
@@ -550,6 +579,14 @@ export class Bot {
     return edge;
   }
 
+  /** Czołówka, w której as ginie wyraźnie wolniej niż wróg: leci na niego i strzela z daleka. */
+  private winsHeadOn(plane: PlaneConfig, target: PlaneState, situation?: BotSituation): boolean {
+    const minEdge = this.difficulty.headOnAttackEdge;
+    if (minEdge <= 0 || !situation || !isHeadOnCourse(this.geom)) return false;
+    const enemyPlane = situation.enemyPlanes?.[situation.enemies.indexOf(target)];
+    return headOnEdge(plane, enemyPlane, situation.ammo, situation.healthFrac) >= minEdge;
+  }
+
   /** Rozwiązanie ogniowe na cel (`this.lead`). `gun` null = bez nabojów, wtedy liczy się tylko kierunek. */
   private solveGun(
     self: PlaneState,
@@ -577,10 +614,12 @@ export class Bot {
     const wp = this.waypoints[this.waypointIndex];
     if (wp) {
       scratchLos.subVectors(wp, self.position);
+      scratchLos.y += this.difficulty.patrolAboveM;
       if (scratchLos.lengthSq() < this.tuning.waypointReachedM * this.tuning.waypointReachedM) {
         this.waypointIndex = (this.waypointIndex + 1) % this.waypoints.length;
       }
       aim.subVectors(wp, self.position);
+      aim.y += this.difficulty.patrolAboveM;
       if (aim.lengthSq() < 1e-6) aim.copy(scratchSelfFwd);
       aim.normalize();
       if (this.difficulty.patrolSpeedFrac > 0) this.limitClimb(self, plane, aim);
@@ -614,8 +653,10 @@ export class Bot {
     const hoRange = this.difficulty.headOnAvoidRangeM;
     if (hoRange <= 0) return;
     const g = this.geom;
+    // z przewagą as odbija dopiero w ostatniej chwili, żeby się nie zderzyć
+    const enterRangeM = this.headOnAttack ? g.closureMs * this.difficulty.headOnBreakS : hoRange;
     const headOnNow =
-      g.rangeM < hoRange &&
+      g.rangeM < enterRangeM &&
       g.closureMs > HEAD_ON_MIN_CLOSURE_MS &&
       g.attackerOffBoresightRad < HEAD_ON_CONE_RAD &&
       g.targetOffBoresightRad < HEAD_ON_CONE_RAD;
@@ -634,7 +675,8 @@ export class Bot {
       }
     }
     if (!this.headOnActive) return;
-    headOnAim(self.position, scratchTargetPos, this.headOnUp, aim);
+    const missM = this.difficulty.headOnMissM;
+    headOnAim(self.position, scratchTargetPos, this.headOnUp, aim, missM > 0 ? missM : undefined);
   }
 
   private isChasing(): boolean {
@@ -646,6 +688,7 @@ export class Bot {
   private isTurningFight(): boolean {
     return (
       this.difficulty.breakTurnRad > 0 &&
+      !this.headOnAttack &&
       this.geom.rangeM < this.difficulty.awarenessRangeM &&
       this.geom.attackerOffBoresightRad > (this.breakTurn.active ? TURN_FIGHT_EXIT_RAD : TURN_FIGHT_ENTER_RAD)
     );
@@ -1015,7 +1058,8 @@ export class Bot {
   private shouldFire(): boolean {
     if (this.lead.timeToInterceptS <= 0) return false;
     if (this.geom.rangeM < this.tuning.minFireRangeM) return false;
-    if (this.geom.rangeM > this.difficulty.fireRangeM) return false;
+    const maxRangeM = this.headOnAttack ? this.difficulty.headOnFireRangeM : this.difficulty.fireRangeM;
+    if (this.geom.rangeM > maxRangeM) return false;
     const coneRad = this.difficulty.fireConeRad + this.difficulty.fireTargetRadiusM / this.geom.rangeM;
     return angleBetweenRad(scratchSelfFwd, this.lead.aimDir) < coneRad;
   }

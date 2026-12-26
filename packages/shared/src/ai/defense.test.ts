@@ -338,8 +338,8 @@ describe('zryw a poziom trudności', () => {
     expect(new Set(sides).size).toBe(2);
   });
 
-  it('trudny lata jak dotąd: z napastnikiem na szóstej prawie nie skręca (D2)', () => {
-    expect(defend(SPITFIRE_MK2, 180, { level: 'trudny' }).turnDeg).toBeLessThan(30);
+  it('normalny lata jak dawniej: z napastnikiem na szóstej prawie nie skręca (D2)', () => {
+    expect(defend(SPITFIRE_MK2, 180, { level: 'normalny' }).turnDeg).toBeLessThan(30);
   });
 });
 

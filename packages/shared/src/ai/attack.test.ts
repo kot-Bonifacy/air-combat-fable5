@@ -264,7 +264,7 @@ describe('as bez amunicji (T3)', () => {
 
 describe('zbocze przed nosem (slopeEscape)', () => {
   /** Kurs [rad], na który as ucieka znad zbocza: teren rośnie na wprost i w lewo (+X), opada w prawo. */
-  function escapeSideX(level: 'as' | 'trudny'): number {
+  function escapeSideX(level: 'as' | 'normalny'): number {
     const self = flying(0, 1000, 0, 90);
     const bot = new Bot(BOT_CONFIG.tuning, BOT_CONFIG.levels[level], 7);
     bot.reset(self);
@@ -276,6 +276,6 @@ describe('zbocze przed nosem (slopeEscape)', () => {
 
   it('as skręca tam, gdzie teren opada; niższe poziomy tylko zadzierają nos', () => {
     expect(escapeSideX('as')).toBeGreaterThan(0.2); // przechył w prawo
-    expect(Math.abs(escapeSideX('trudny'))).toBeLessThan(0.05);
+    expect(Math.abs(escapeSideX('normalny'))).toBeLessThan(0.05);
   });
 });

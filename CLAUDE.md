@@ -169,6 +169,19 @@ lag-comp); naprawione tylko dla asa (`presentTimeHits`). Pozostałe poziomy bez 
 na ok. 1850 m i stamtąd wraca, zwrotniejszy nie przerywa koła (pomysł usera; `turnFighting` w JSON samolotu, `ai/style.ts`). As dolatuje do walki z prędkością, dociąga nos w kole i osłania ogon każdego
 sojusznika, także człowieka. Remisy w pojedynkach 11–22 → 5–10 na 40, słabsza strona wygrywa 8–13 zamiast 0–2; na 160 walkach Spitfire z Zero nadal tylko 18 : 120. Rozbicia sprawnych asów o górę zniknęły.
 Pozostałe poziomy bez zmian co do bitu. ⏳ user: czy Bf 109 i Zero walczą wyraźnie inaczej.
+**Nowe poziomy botów (2026-12-26, 1426 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko backend):** „trudny” to dawny as bez zmian (dawny „trudny” zniknął z gry), a nowy „as” atakuje
+już z 2000 m zamiast 1000, po 2 s zawahania od pojawienia się wroga (`noticeDelayS`, `ai/sighting.ts`; poniżej 800 m reaguje od razu). W 3 na 3 traci 183 samoloty na 290 trudnego, w pojedynku są równi.
+Starsze notatki o „asie” dotyczą obu poziomów, a „trudny” w starych tabelach to dawny poziom, w testach `server/old-hard-level.ts`. Szczegóły: `docs/bot-as-v2.md` §11.
+⏳ user: czy zawahanie widać w grze i czy przeskok z normalnego na trudny nie jest za duży.
+**As: podejście i boom and zoom (2026-12-26, 1437 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko backend):** as przewiduje tor wroga i między 2000 a 800 m leci za jego przyszły ogon
+(`ai/approach.ts`), do strefy dolatuje wyżej, a szybszy o ponad 160 km/h odchodzi w górę i podchodzi od nowa (`zoomSpeedEdgeMs`). Unik czołówki wcześniejszy, ale płytszy (`headOnMissM`), i to on daje prawie cały zysk.
+Z trudnym 3 na 3 traci 113 samolotów na 338 (było 183 : 290), w pojedynku tym samym samolotem 87 : 203 (było po równo). Większa przewaga wysokości pogarszała wynik. Pozostałe poziomy bez zmian co do bitu.
+Sonda: `server/level-probe.ts`, szczegóły: `docs/bot-as-v2.md` §12. ⏳ user: czy as nie jest za trudny i czy boom and zoom widać w grze.
+
+**As: czołówka z przewagą (2026-12-26, 1450 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko backend):** as porównuje siłę ognia i wytrzymałość obu samolotów oraz swoją amunicję i uszkodzenia
+(`ai/matchup.ts`); z przewagą co najmniej 2,6 leci na wroga, strzela od 900 m i odbija 1,5 s przed zderzeniem. Dziś dotyczy to tylko Bf 109 ze Spitfire'em (decyzja usera: kruche Zero i samoloty o podobnej sile ognia dalej
+unikają; bliskie minięcie z graczem jest w porządku). Bf 109 z trudnym Spitfire'em traci 17 : 91 zamiast 58 : 26, ale Spitfire asa przegrywa z Bf 109 asa 26 : 117. Po zmianie broni lub `hpPool` sprawdzić `matchup.test.ts`.
+Szczegóły: `docs/bot-as-v2.md` §13. ⏳ user: czy czołówka z Bf 109 jest uczciwa, gdy lecisz Spitfire'em.
 
 **Lotnisko (`docs/lotnisko.md`, etapy N1–N4), N1 (fizyka i protokół, 2026-12-26, 1329 testów zielonych, BUMP protokołu v12, w grze jeszcze niewidoczne; wdrażać front+back RAZEM
 dopiero po N2):** podwozie (`physics/gear.ts`, sekcja `gear` w JSON), ruch po ziemi (`physics/ground-step.ts`, zamiast `pilotStep`, gdy `state.onGround`), decyzja o przyziemieniu

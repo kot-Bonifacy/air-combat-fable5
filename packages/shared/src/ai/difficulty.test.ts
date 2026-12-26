@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SPOT_RANGE_M } from '../constants';
 import { AiConfigError } from '../errors';
 import { BOT_CONFIG, DIFFICULTY_LEVELS, effectiveTuning, loadBotConfig } from './difficulty';
 
@@ -40,15 +41,13 @@ function validRaw(): Record<string, unknown> {
   };
 }
 
-/** Pokrętła ataku z docs/bot-as-v2.md, A3: decyzją usera (D2) tylko as. */
-const ACE_ATTACK_KNOBS = [
+/** Pokrętła, które mają tylko trudny (dawny as) i as; słabsze poziomy latają i strzelają jak dawniej. */
+const ACE_KNOBS = [
+  'separationRangeM', 'headOnAvoidRangeM', 'awarenessRangeM', 'breakTurnRad', 'jinkRangeM', 'reverseRangeM', 'regainTurnRad',
   'fullGunSolution', 'noseLeadS', 'presentTimeHits', 'attackDiveRad', 'chaseRangeM', 'slopeEscape', 'knowsAmmo', 'targetHoldS',
-] as const;
-
-/** Pokrętła stylu i tempa walki z A4: też tylko as. */
-const ACE_STYLE_KNOBS = [
-  'lowEnergyFrac', 'recoveredEnergyFrac', 'patrolSpeedFrac', 'pullGain', 'fireTargetRadiusM', 'breakawayRangeM', 'styleSpeedGain',
-  'coverRangeM',
+  'useWep', 'rollAuthorityMinFrac', 'overshootGuardClosureMs', 'burstFireRangeM', 'leadGravityFrac', 'steadyAimFrac',
+  'wingmanRangeM', 'detectRangeM', 'disengageRangeM', 'lowEnergyFrac', 'recoveredEnergyFrac', 'patrolSpeedFrac', 'pullGain',
+  'fireTargetRadiusM', 'breakawayRangeM', 'styleSpeedGain', 'coverRangeM',
 ] as const;
 
 describe('loadBotConfig', () => {
@@ -100,42 +99,45 @@ describe('loadBotConfig', () => {
     expect(cfg.levels.normalny.detectRangeM).toBe(0);
   });
 
-  it('BOT_CONFIG: tylko „as" ma włączone zachowania asa; as strzelecko lepszy od trudnego', () => {
-    for (const lvl of ['latwy', 'normalny', 'trudny'] as const) {
-      expect(BOT_CONFIG.levels[lvl].separationRangeM).toBe(0);
-      expect(BOT_CONFIG.levels[lvl].headOnAvoidRangeM).toBe(0);
-      expect(BOT_CONFIG.levels[lvl].awarenessRangeM).toBe(0);
-      expect(BOT_CONFIG.levels[lvl].breakTurnRad).toBe(0);
-      expect(BOT_CONFIG.levels[lvl].jinkRangeM).toBe(0);
-      expect(BOT_CONFIG.levels[lvl].reverseRangeM).toBe(0);
-      expect(BOT_CONFIG.levels[lvl].regainTurnRad).toBe(0);
-      expect(BOT_CONFIG.levels[lvl].useWep).toBe(0);
-      // niższe poziomy NIE kompensują grawitacji (pociski padają pod cel na dalekim dystansie)
-      expect(BOT_CONFIG.levels[lvl].leadGravityFrac).toBe(0);
-      for (const key of [...ACE_ATTACK_KNOBS, ...ACE_STYLE_KNOBS]) expect(BOT_CONFIG.levels[lvl][key]).toBe(0);
+  it('BOT_CONFIG: zachowania asa mają tylko „trudny" i „as"; oba są celniejsze od normalnego', () => {
+    const { latwy, normalny, trudny, as } = BOT_CONFIG.levels;
+    for (const level of [latwy, normalny]) {
+      for (const key of ACE_KNOBS) expect(level[key], key).toBe(0);
     }
-    // nowy instruktor (fizyka v3, L3) tylko u trudnego i asa: słabsze poziomy nie mają strzelać celniej
-    expect(BOT_CONFIG.levels.latwy.steadyAimFrac).toBe(0);
-    expect(BOT_CONFIG.levels.normalny.steadyAimFrac).toBe(0);
-    expect(BOT_CONFIG.levels.trudny.steadyAimFrac).toBe(1);
-    expect(BOT_CONFIG.levels.as.steadyAimFrac).toBe(1);
-    const as = BOT_CONFIG.levels.as;
-    expect(as.separationRangeM).toBeGreaterThan(0);
-    expect(as.headOnAvoidRangeM).toBeGreaterThan(0);
-    expect(as.awarenessRangeM).toBe(800); // decyzja usera: nie do zaskoczenia poniżej 800 m
-    expect(as.breakTurnRad).toBeGreaterThan(0);
-    expect(as.jinkRangeM).toBeGreaterThan(0);
-    expect(as.reverseRangeM).toBeGreaterThan(0);
-    expect(as.regainTurnRad).toBeGreaterThan(0);
-    expect(as.useWep).toBeGreaterThan(0);
-    expect(as.rollAuthorityMinFrac).toBeGreaterThan(0);
-    for (const key of [...ACE_ATTACK_KNOBS, ...ACE_STYLE_KNOBS]) expect(as[key]).toBeGreaterThan(0);
-    expect(as.leadGravityFrac).toBeGreaterThan(0); // as celuje z uwzględnieniem grawitacji
-    expect(as.aimErrorRad).toBeLessThan(BOT_CONFIG.levels.trudny.aimErrorRad);
-    expect(as.reactionTimeS).toBeLessThan(BOT_CONFIG.levels.trudny.reactionTimeS);
-    // priorytet strefy (user 2026-07-12): wróg dalej niż 1000 m → patrol = lot do strefy
-    expect(as.detectRangeM).toBe(1000);
-    expect(as.disengageRangeM).toBeGreaterThan(as.detectRangeM); // histereza
+    for (const level of [trudny, as]) {
+      for (const key of ACE_KNOBS) expect(level[key], key).toBeGreaterThan(0);
+      expect(level.awarenessRangeM).toBe(800); // decyzja usera: nie do zaskoczenia poniżej 800 m
+      expect(level.disengageRangeM).toBeGreaterThan(level.detectRangeM); // histereza
+      expect(level.aimErrorRad).toBeLessThan(normalny.aimErrorRad);
+      expect(level.reactionTimeS).toBeLessThan(normalny.reactionTimeS);
+    }
+  });
+
+  it('tylko as zbiera przewagę przed walką i stosuje boom and zoom (§12)', () => {
+    const { latwy, normalny, trudny, as } = BOT_CONFIG.levels;
+    for (const key of ['patrolAboveM', 'approachMaxS', 'zoomSpeedEdgeMs', 'zoomRangeM', 'headOnMissM'] as const) {
+      for (const level of [latwy, normalny, trudny]) expect(level[key], key).toBe(0);
+      expect(as[key], key).toBeGreaterThan(0);
+    }
+    expect(as.zoomRangeM).toBeGreaterThan(as.awarenessRangeM); // inaczej po odejściu nie byłoby nowego podejścia
+    expect(as.zoomRangeM).toBeLessThan(as.disengageRangeM);
+  });
+
+  it('tylko as idzie na czołówkę, gdy ma przewagę (§13)', () => {
+    const { latwy, normalny, trudny, as } = BOT_CONFIG.levels;
+    for (const key of ['headOnAttackEdge', 'headOnFireRangeM', 'headOnBreakS'] as const) {
+      for (const level of [latwy, normalny, trudny]) expect(level[key], key).toBe(0);
+      expect(as[key], key).toBeGreaterThan(0);
+    }
+    expect(as.headOnFireRangeM).toBeGreaterThan(as.fireRangeM); // kto pierwszy trafi, ten przeżywa
+  });
+
+  it('as różni się od trudnego zasięgiem ataku i zawahaniem (decyzja usera 2026-12-26)', () => {
+    const { latwy, normalny, trudny, as } = BOT_CONFIG.levels;
+    expect(trudny.detectRangeM).toBe(1000); // dalej leci do strefy
+    expect(as.detectRangeM).toBe(SPOT_RANGE_M);
+    expect(as.noticeDelayS).toBe(2);
+    for (const level of [latwy, normalny, trudny]) expect(level.noticeDelayS).toBe(0);
   });
 
   it('odrzuca knob asa poza zakresem sanity', () => {
@@ -147,7 +149,7 @@ describe('loadBotConfig', () => {
 
 describe('effectiveTuning', () => {
   it('bez override zwraca oryginał (ta sama referencja — zero alokacji)', () => {
-    expect(effectiveTuning(BOT_CONFIG.tuning, BOT_CONFIG.levels.trudny)).toBe(BOT_CONFIG.tuning);
+    expect(effectiveTuning(BOT_CONFIG.tuning, BOT_CONFIG.levels.normalny)).toBe(BOT_CONFIG.tuning);
   });
 
   it('as nadpisuje progi wykrycia, resztę tuning zostawia', () => {
