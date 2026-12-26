@@ -1,12 +1,12 @@
 import { SERVICE_TIME_S, type PlaneConfig, type PlaneState } from '@air-combat/shared';
-import type { HudStatusRow } from './hud';
+import type { HudRow, HudTone } from './hud';
 import { t } from './i18n';
 
 // Wiersze HUD-u o podwoziu i obsłudze (docs/lotnisko.md, N2). W locie ze schowanym podwoziem nie ma żadnego.
 // Podpowiedzi na środku ekranu daje `landing-guide.ts`.
 
-const GOOD = '#8fe0a0';
-const WAIT = '#ffd24a';
+const GOOD = 'good';
+const WAIT = 'warn';
 
 /** `wantDown` = klawisz G, `serviceLeftS` z `ServiceCountdown`. */
 export function landingRows(
@@ -14,9 +14,9 @@ export function landingRows(
   plane: PlaneConfig,
   wantDown: boolean,
   serviceLeftS: number | null,
-): HudStatusRow[] {
-  const rows: HudStatusRow[] = [];
-  const gear = (value: string, color?: string): void => void rows.push({ label: t('hud.gear'), value, color });
+): HudRow[] {
+  const rows: HudRow[] = [];
+  const gear = (value: string, tone: HudTone): void => void rows.push({ label: t('hud.gear'), value, tone });
   if (state.gearDown) {
     if (!wantDown) gear(t('hud.gear.upAfterTakeoff'), WAIT); // koła dźwigają samolot, schowa się samo
     else if (state.gearFrac < 1) gear(t('hud.gear.extending'), WAIT);
@@ -26,7 +26,7 @@ export function landingRows(
   } else if (state.gearFrac > 0) {
     gear(t('hud.gear.retracting'), WAIT);
   }
-  if (serviceLeftS !== null) rows.push({ label: t('hud.service'), value: `${String(serviceLeftS)} s`, color: GOOD });
+  if (serviceLeftS !== null) rows.push({ label: t('hud.service'), value: `${String(serviceLeftS)} s`, tone: GOOD });
   return rows;
 }
 

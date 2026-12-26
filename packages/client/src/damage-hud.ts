@@ -190,9 +190,9 @@ export class DamageHud {
 
     const flags = document.createElement('div');
     flags.className = 'damage-flags';
-    this.fireEl = DamageHud.makeFlag(flags, 'fire');
-    this.leakEl = DamageHud.makeFlag(flags, 'leak');
-    this.pilotEl = DamageHud.makeFlag(flags, 'pilot');
+    this.fireEl = DamageHud.makeFlag(flags, 'is-bad');
+    this.leakEl = DamageHud.makeFlag(flags, 'is-warn');
+    this.pilotEl = DamageHud.makeFlag(flags, 'is-bad');
     this.root.appendChild(flags);
 
     this.applyStaticTexts();

@@ -25,8 +25,7 @@ export type MsgParams = Record<string, string | number>;
 
 // === SŁOWNIK POLSKI (źródło kluczy) ===
 // Klucze wywodzimy z tego obiektu (`keyof typeof pl`), a słownik EN MUSI mieć te same klucze —
-// brak klucza w EN = błąd kompilacji (Record<MessageKey, string>). Zachowane wiodące spacje w
-// ostrzeżeniach HUD są istotne (doklejane do wiersza monospace).
+// brak klucza w EN = błąd kompilacji (Record<MessageKey, string>).
 const pl = {
   // --- menu główne i ekrany (docs/menu-v2.md, M6) ---
   'menu.pressKey': 'Naciśnij dowolny klawisz',
@@ -251,16 +250,16 @@ const pl = {
   'flaps.bojowe': 'bojowe',
   'flaps.pełne': 'pełne',
 
-  // --- HUD: sufiksy ostrzeżeń (wiodące spacje istotne) ---
-  'hud.warn.aileronsLocked': '   *** LOTKI ZABETONOWANE ***',
-  'hud.warn.aileronsStiff': '   ! lotki sztywne — zwolnij !',
-  'hud.warn.vneTear': '   *** Vne — WYRWIE SKRZYDŁA ***',
-  'hud.warn.vne': '   ! Vne — zwolnij !',
-  'hud.warn.ammoEmpty': '   *** PUSTE ***',
-  'hud.warn.low': '   ! mało !',
-  'hud.warn.fuelEmpty': '   *** SILNIK STANĄŁ ***',
-  'hud.warn.engineCut': '   *** PRZERYWA ***',
-  'hud.warn.overheat': '   *** PRZEGRZANIE ***',
+  // --- HUD: ostrzeżenia przy wartościach ---
+  'hud.warn.aileronsLocked': 'LOTKI ZABETONOWANE',
+  'hud.warn.aileronsStiff': 'lotki sztywne — zwolnij',
+  'hud.warn.vneTear': 'Vne — WYRWIE SKRZYDŁA',
+  'hud.warn.vne': 'Vne — zwolnij',
+  'hud.warn.ammoEmpty': 'PUSTE',
+  'hud.warn.low': 'mało',
+  'hud.warn.fuelEmpty': 'SILNIK STANĄŁ',
+  'hud.warn.engineCut': 'PRZERYWA',
+  'hud.warn.overheat': 'PRZEGRZANIE',
   'hud.lowFps': 'KARTA GRAFICZNA ZA SŁABA',
 
   // --- HUD: duże ostrzeżenia (środek ekranu) ---
@@ -274,6 +273,8 @@ const pl = {
   'hud.big.noFuel': 'BRAK PALIWA — SILNIK STANĄŁ',
 
   // --- tabela wyników ---
+  'roster.pilots': 'Piloci',
+  'roster.bot': 'bot',
   'sb.title': 'Wyniki',
   'sb.col.pilot': 'Pilot',
   'sb.col.kills': 'Z',
@@ -320,8 +321,8 @@ const pl = {
   'zone.enemy': 'WRÓG PRZEJMUJE STREFĘ',
   'zone.contested': 'STREFA SPORNA — pauza',
   'zone.neutral': 'STREFA WOLNA — leć nad górę',
-  'zone.enemyLabel': '◀ WRÓG',
-  'zone.youLabel': 'TY ▶',
+  'zone.enemyLabel': 'WRÓG',
+  'zone.youLabel': 'TY',
   'zone.target': 'cel {clock}',
 
   // --- HUD uszkodzeń: strefy + flagi ---
@@ -331,9 +332,9 @@ const pl = {
   'zone.wing': 'SKRZYDŁO',
   'zone.tail': 'OGON',
   'zone.fire': 'POŻAR',
-  'dmg.fire': '🔥 POŻAR',
-  'dmg.leak': '⛽ WYCIEK',
-  'dmg.pilot': '✚ PILOT',
+  'dmg.fire': 'POŻAR',
+  'dmg.leak': 'WYCIEK',
+  'dmg.pilot': 'PILOT',
   'dmg.integrity': 'integr. {pct}%',
 
   // --- killfeed / komunikaty śmierci ---
@@ -344,8 +345,8 @@ const pl = {
   'death.structural': 'ROZPAD KONSTRUKCJI',
   'death.withModule': '{base} — {module}',
   'feed.teammate': ' (sojusznik!)',
-  'feed.kill': '✕ {killer} → {victim}{teamkill}',
-  'feed.death': '✕ {victim} — {reason}',
+  'feed.kill': '{killer} → {victim}{teamkill}',
+  'feed.death': '{victim} — {reason}',
   'feed.reason.collision': 'kolizja',
   'feed.reason.flak': 'ostrzał z ziemi',
   'feed.reason.overheat': 'pożar silnika',
@@ -608,15 +609,15 @@ const en: Record<MessageKey, string> = {
   'flaps.bojowe': 'combat',
   'flaps.pełne': 'full',
 
-  'hud.warn.aileronsLocked': '   *** AILERONS LOCKED ***',
-  'hud.warn.aileronsStiff': '   ! ailerons stiff — slow down !',
-  'hud.warn.vneTear': '   *** Vne — WINGS WILL TEAR OFF ***',
-  'hud.warn.vne': '   ! Vne — slow down !',
-  'hud.warn.ammoEmpty': '   *** EMPTY ***',
-  'hud.warn.low': '   ! low !',
-  'hud.warn.fuelEmpty': '   *** ENGINE STOPPED ***',
-  'hud.warn.engineCut': '   *** CUTTING OUT ***',
-  'hud.warn.overheat': '   *** OVERHEAT ***',
+  'hud.warn.aileronsLocked': 'AILERONS LOCKED',
+  'hud.warn.aileronsStiff': 'ailerons stiff — slow down',
+  'hud.warn.vneTear': 'Vne — WINGS WILL TEAR OFF',
+  'hud.warn.vne': 'Vne — slow down',
+  'hud.warn.ammoEmpty': 'EMPTY',
+  'hud.warn.low': 'low',
+  'hud.warn.fuelEmpty': 'ENGINE STOPPED',
+  'hud.warn.engineCut': 'CUTTING OUT',
+  'hud.warn.overheat': 'OVERHEAT',
   'hud.lowFps': 'GPU TOO SLOW',
 
   'hud.big.stall': 'STALL',
@@ -628,6 +629,8 @@ const en: Record<MessageKey, string> = {
   'hud.big.overheat': 'ENGINE OVERHEAT — REDUCE THROTTLE',
   'hud.big.noFuel': 'OUT OF FUEL — ENGINE STOPPED',
 
+  'roster.pilots': 'Pilots',
+  'roster.bot': 'bot',
   'sb.title': 'Scoreboard',
   'sb.col.pilot': 'Pilot',
   'sb.col.kills': 'K',
@@ -671,8 +674,8 @@ const en: Record<MessageKey, string> = {
   'zone.enemy': 'ENEMY CAPTURING ZONE',
   'zone.contested': 'ZONE CONTESTED — paused',
   'zone.neutral': 'ZONE OPEN — fly over the mountain',
-  'zone.enemyLabel': '◀ ENEMY',
-  'zone.youLabel': 'YOU ▶',
+  'zone.enemyLabel': 'ENEMY',
+  'zone.youLabel': 'YOU',
   'zone.target': 'target {clock}',
 
   'zone.engine': 'ENGINE',
@@ -681,9 +684,9 @@ const en: Record<MessageKey, string> = {
   'zone.wing': 'WING',
   'zone.tail': 'TAIL',
   'zone.fire': 'FIRE',
-  'dmg.fire': '🔥 FIRE',
-  'dmg.leak': '⛽ LEAK',
-  'dmg.pilot': '✚ PILOT',
+  'dmg.fire': 'FIRE',
+  'dmg.leak': 'LEAK',
+  'dmg.pilot': 'PILOT',
   'dmg.integrity': 'struct. {pct}%',
 
   'death.shotDown': 'SHOT DOWN',
@@ -693,8 +696,8 @@ const en: Record<MessageKey, string> = {
   'death.structural': 'STRUCTURAL FAILURE',
   'death.withModule': '{base} — {module}',
   'feed.teammate': ' (teammate!)',
-  'feed.kill': '✕ {killer} → {victim}{teamkill}',
-  'feed.death': '✕ {victim} — {reason}',
+  'feed.kill': '{killer} → {victim}{teamkill}',
+  'feed.death': '{victim} — {reason}',
   'feed.reason.collision': 'collision',
   'feed.reason.flak': 'ground fire',
   'feed.reason.overheat': 'engine fire',

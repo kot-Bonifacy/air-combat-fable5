@@ -72,7 +72,7 @@ import { Explosions } from './explosion';
 import { OrbitCamera } from './orbit-camera';
 import { Fullscreen } from './fullscreen';
 import { GreyoutOverlay } from './greyout-overlay';
-import { Hud, hudRow, fpsHudLine } from './hud';
+import { Hud, fpsHudRow, type HudRow } from './hud';
 import { shadowGround, updateGroundShadows } from './ground-shadow';
 import { LandingFx } from './landing-fx';
 import { airfieldCaption, landingCrashReason, landingHint, landingReasons, type PlaneCondition } from './landing-guide';
@@ -85,7 +85,7 @@ import { SnapshotInterpolator, createInterpolatedState } from './net/interpolati
 import { NetDebugOverlay } from './net/net-debug-overlay';
 import { Predictor } from './net/prediction';
 import type { NetConditionsPanel } from './net/net-conditions-panel';
-import { RosterOverlay, type RosterRow } from './roster-overlay';
+import { assignColorSlots, RosterOverlay, type RosterRow } from './roster-overlay';
 import { ZoneBar, type ZoneBarState } from './zone-bar';
 import {
   emitPuff,
@@ -117,10 +117,11 @@ import { buildEmplacements, type EmplacementView } from './emplacement-mesh';
 import { addGroundObjects } from './ground-objects';
 import { createMenuScene, type MenuScene } from './menu-scene';
 import { MenuUI } from './menu/menu-ui';
+import './hud.css'; // po menu.css z menu-ui: korzysta z jego krojów i barw
 import type { MenuScreen } from './menu/menu-nav';
 import { withPlayer, type RoomView } from './menu/room-view';
 import { soloBots } from './menu/solo-setup';
-import { difficultyLabelOf } from './labels';
+import { difficultyLabelOf, pilotNameOf } from './labels';
 import {
   loadFullscreen,
   loadNick,
@@ -181,7 +182,10 @@ const RECONNECT_RETRY_MS = 1_500;
 const PLAYER_COLOR = 0xffd24a;
 const FRIEND_COLOR = 0x33dd66;
 const FOE_COLOR = 0xff3020;
-const FFA_FACTION_COLORS = [0xff3b30, 0xff8c1a, 0xff4fd8, 0x32d0ff, 0xa56bff, 0xff6ea0];
+/** Tyle, ilu najwyżej jest przeciwników (MAX_PLAYERS_PER_ROOM − 1), żeby żadnych dwóch nie miało tego samego. */
+const FFA_COLORS = [0xff3b30, 0xff8c1a, 0xff4fd8, 0x32d0ff, 0xa56bff, 0x9cf01e, 0xf4f4f4];
+/** Numer koloru w `FFA_COLORS` per przeciwnik. */
+const ffaColorById = new Map<number, number>();
 const SMOKE_BACK_OFFSET_M = 3; // punkt emisji dymu cofnięty ZA ogon (nie ze środka kadłuba)
 const AIR_KILL_FLASH_SCALE = 0.4; // mały błysk przy zestrzeleniu w locie (duży wybuch dopiero o ziemię)
 // Tonięcie wraku na wodzie (życzenie usera 2026-06-23): wrak osiada na tafli, po krótkim holdzie
@@ -203,14 +207,14 @@ function secondaryAmmoMaxOf(plane: typeof localPlane): number {
 /**
  * Kolor pilota (Three) — JEDNO źródło dla markera HUD i rostera (parytet z SP, displayColorHex):
  * gracz złoty; w trybie drużynowym sojusznik zielony / wróg czerwony (wg frakcji z ostatnich
- * standings); w FFA unikatowy kolor z palety wg id (frakcja = id, więc bez mapy frakcji).
+ * standings); w FFA osobny kolor dla każdego przeciwnika.
  */
 function entityColorHex(id: number, isLocal: boolean): number {
   if (isLocal) return PLAYER_COLOR;
   if (matchMode === 'team') {
     return factionById.get(id) === localFaction ? FRIEND_COLOR : FOE_COLOR;
   }
-  return FFA_FACTION_COLORS[id % FFA_FACTION_COLORS.length] ?? FFA_FACTION_COLORS[0]!;
+  return FFA_COLORS[(ffaColorById.get(id) ?? id) % FFA_COLORS.length]!;
 }
 
 type Phase = 'lobby' | 'playing';
@@ -1594,7 +1598,7 @@ function pushKillFeed(text: string): void {
 
 function playerName(id: number): string {
   const found = roomView?.players.find((p: RoomPlayer) => p.id === id);
-  return found?.nick ?? `#${String(id)}`;
+  return found ? pilotNameOf(found.nick, found.isBot) : `#${String(id)}`;
 }
 
 /** Tekst błędu lobby po kodzie; komunikat serwera jest tylko po polsku, więc zostaje na kody nieznane klientowi. */
@@ -1917,6 +1921,7 @@ function rebuildFactions(rows: readonly StandingRow[]): void {
     factionById.set(r.id, r.faction);
     if (r.id === localId) localFaction = r.faction;
   }
+  assignColorSlots(ffaColorById, rows.map((r) => r.id).filter((id) => id !== localId));
 }
 
 /** Czy gracz ma w tym meczu sojuszników (slot tej samej frakcji) — tylko tryb drużynowy. */
@@ -2623,7 +2628,7 @@ function updateHud(frameDtS: number): void {
     // osobny licznik działka 20 mm — tylko dla samolotów z grupą wtórną (Bf 109); HUD domyśla się „20 mm"
     secondaryAmmo: localSecondaryMax > 0 ? Math.round(localAmmoSecondaryFrac * localSecondaryMax) : undefined,
     secondaryAmmoMax: localSecondaryMax > 0 ? localSecondaryMax : undefined,
-    extraLines: hudExtraLines(),
+    extraRows: hudExtraRows(),
   });
 
   // HUD sylwetki uszkodzeń — własna encja: w locie ORAZ podczas spadania zestrzelonym wrakiem
@@ -2641,12 +2646,10 @@ function updateHud(frameDtS: number): void {
  *  Kod pokoju celowo NIEpokazywany w HUD (życzenie usera) — widnieje w poczekalni.
  *  Licznik zestrzeleń też NIEpokazywany — widnieje już przy nicku gracza w liście
  *  uczestników (lewy górny róg, `RosterOverlay`); redundancja usunięta na życzenie usera. */
-function hudExtraLines(): string[] {
-  const lines: string[] = [''];
+function hudExtraRows(): HudRow[] {
   // klawiszologia żyje w ekranie „Jak grać" (lobby); status celowania pokazuje już wiersz „ster".
   // (HUD celowo BEZ instrukcji klawiszy WEP/klap — życzenie usera; status pokazują wiersze „gaz"/„klapy".)
-  lines.push(hudRow('ping', String(displayedPingMs), 'ms'), fpsHudLine(fpsValue));
-  return lines;
+  return [{ label: 'ping', value: String(displayedPingMs), unit: 'ms', apart: true }, fpsHudRow(fpsValue)];
 }
 
 function updateConnMessage(): void {
@@ -2855,19 +2858,19 @@ function updateHudOverlays(): void {
     const specId = currentSpectateId();
     const who = specId !== null ? t('alert.spectatingWho', { name: playerName(specId) }) : t('alert.spectating');
     alertEl.textContent = spectatableCount() > 1 ? t('alert.spectateSwitch', { who }) : who;
-    alertEl.className = 'crash';
+    alertEl.className = '';
     alertEl.style.opacity = '1';
   } else if (wreck || downedOverlay.visible) {
     alertEl.style.opacity = '0'; // komunikat i akcje są na pasku u dołu
   } else if (!localAlive) {
     alertEl.textContent = deathLabel(localDeathCause, localDeathModule); // +moduł krytyczny (faza 22 cz.4)
-    alertEl.className = 'crash';
+    alertEl.className = 'is-bad';
     alertEl.style.opacity = '1';
   } else {
     const edgeM = distanceToArenaEdgeM(s.position.x, s.position.z);
     if (edgeM <= ARENA_WARNING_DISTANCE_M) {
       alertEl.textContent = t('alert.arenaEdge', { m: Math.max(0, edgeM).toFixed(0) });
-      alertEl.className = 'warning';
+      alertEl.className = 'is-warn';
       alertEl.style.opacity = '1';
     } else {
       const { x, z } = s.position;
@@ -2884,7 +2887,7 @@ function updateHudOverlays(): void {
       });
       if (hint) {
         alertEl.textContent = t(hint);
-        alertEl.className = hint === 'landing.hint.ready' ? 'good' : 'warning';
+        alertEl.className = hint === 'landing.hint.ready' ? 'is-good' : 'is-warn';
       }
       alertEl.style.opacity = hint ? '1' : '0';
     }
@@ -2915,7 +2918,7 @@ function updateHudOverlays(): void {
   greyoutOverlay.update(vision?.blackoutFactor ?? 0, vision?.redoutFactor ?? 0);
 
   // lista uczestników (kille/asysty) z tabeli wyników serwera, kolory spójne z markerami
-  roster.update(rosterRows());
+  roster.update(rosterRows(viewId), matchMode, localFaction);
 
   // pasek kontroli strefy KotH (faza 17): status z bieżącej okupacji, fronty z czasu kontroli
   updateZoneBar();
@@ -2953,19 +2956,24 @@ function updateZoneBar(): void {
   zoneBar.update(state, mySec, enemySec);
 }
 
-/** Wiersze listy uczestników z autorytatywnej tabeli wyników (standings) serwera. */
-function rosterRows(): readonly RosterRow[] {
+/** Wiersze listy pilotów z autorytatywnej tabeli wyników (standings) serwera; `viewId` = z czyjego samolotu patrzymy. */
+function rosterRows(viewId: number | null): readonly RosterRow[] {
   if (!latestStandings) return [];
   const localId = net?.localPlayerId ?? null;
   return latestStandings.rows.map((r: StandingRow): RosterRow => {
     const isPlayer = r.id === localId;
     // P1 (2026-06-19): OBA tryby eliminacyjne → wyeliminowany wg isRowLost (współdzielone z tabelą wyników).
     return {
+      id: r.id,
       name: r.nick,
+      isBot: r.isBot,
+      faction: r.faction,
+      plane: planeLabelOf(planeTypeById.get(r.id) ?? DEFAULT_PLANE_TYPE),
       kills: r.kills,
       assists: r.assists,
       colorCss: cssColor(entityColorHex(r.id, isPlayer)),
       isPlayer,
+      isViewed: r.id === viewId,
       isLost: isRowLost(r),
     };
   });

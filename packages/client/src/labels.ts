@@ -23,3 +23,10 @@ export function teamLabelOf(faction: number): string {
   const key = TEAM_KEYS[faction];
   return key ? t(key) : t('team.n', { n: faction + 1 });
 }
+
+const BOT_PREFIX = '[BOT] ';
+
+/** Nazwa pilota w HUD-zie: bez przedrostka, który serwer dokleja botom. */
+export function pilotNameOf(nick: string, isBot: boolean): string {
+  return isBot && nick.startsWith(BOT_PREFIX) ? nick.slice(BOT_PREFIX.length) : nick;
+}

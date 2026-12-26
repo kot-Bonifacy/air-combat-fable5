@@ -38,10 +38,8 @@ export class EnemyMarker {
     private readonly edgeInset?: { x: number; y: number },
   ) {
     this.el = document.createElement('div');
-    this.el.style.cssText =
-      'position:fixed;display:none;pointer-events:none;transform:translate(-50%,-50%);' +
-      'text-align:center;z-index:5;';
-    this.arrow = document.createElement('div');
+    this.el.className = 'hud-marker';
+    this.arrow = document.createElement('i');
     this.label = document.createElement('div');
     this.el.append(this.arrow, this.label);
     parent.append(this.el);
@@ -74,9 +72,8 @@ export class EnemyMarker {
   }
 
   private applyColor(arrow: string, label: string): void {
-    this.arrow.style.cssText = `font:18px/1 monospace;color:${arrow};text-shadow:0 0 6px rgba(0,0,0,0.7);`;
-    this.label.style.cssText =
-      `font:bold 12px/1.2 monospace;white-space:pre;color:${label};text-shadow:0 0 4px rgba(0,0,0,0.9);`;
+    this.arrow.style.color = arrow;
+    this.label.style.color = label;
   }
 
   hide(): void {
@@ -124,7 +121,7 @@ export class EnemyMarker {
       const y = (-scratchNdc.y * 0.5 + 0.5) * heightPx;
       this.el.style.left = `${x.toFixed(0)}px`;
       this.el.style.top = `${y.toFixed(0)}px`;
-      this.arrow.textContent = '◎';
+      this.el.classList.remove('is-edge');
       this.arrow.style.transform = 'none';
       return;
     }
@@ -150,7 +147,7 @@ export class EnemyMarker {
     const s = Math.min(sx, sy);
     this.el.style.left = `${(cx + pdx * s).toFixed(0)}px`;
     this.el.style.top = `${(cy + pdy * s).toFixed(0)}px`;
-    this.arrow.textContent = '➤';
+    this.el.classList.add('is-edge');
     this.arrow.style.transform = `rotate(${Math.atan2(pdy, pdx).toFixed(3)}rad)`;
   }
 }

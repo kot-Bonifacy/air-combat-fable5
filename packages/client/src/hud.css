@@ -1,0 +1,376 @@
+/* Nakładki w locie. Kroje i barwy bierze z menu.css, więc gra i menu wyglądają tak samo.
+   Rozmiar pisma zależy od okna jak w menu; wymiary w em, więc całość skaluje się razem z nim. */
+:root {
+  --hud-size: clamp(13px, 1.05rem, 22px);
+  /* opisy i jednostki: jaśniejsze niż --dim z menu, bo pod nimi bywa jasne niebo */
+  --hud-dim: #ddd4be;
+  --hud-good: #8fe0a0;
+  --hud-warn: #ffd24a;
+  --hud-bad: #ff6a55;
+  --hud-shadow: 0 1px 2px rgb(0 0 0 / 0.8);
+  /* napisy bez tła, wprost na niebie i chmurach */
+  --hud-shadow-strong: 0 0 2px rgb(0 0 0 / 0.9), 0 1px 5px rgb(0 0 0 / 0.75);
+}
+:where(#hud, #damage-hud, #kill-feed, #arena-alert, #stall-warning, .roster, .zone-bar, .hud-marker) {
+  position: fixed;
+  box-sizing: border-box;
+  color: var(--paper);
+  font: 400 var(--hud-size) / 1.25 var(--text);
+  font-variant-numeric: tabular-nums;
+  text-shadow: var(--hud-shadow);
+  pointer-events: none;
+}
+/* lewa kolumna: lista pilotów i przyrządy; bez tła, czytelność daje cień liter */
+:where(#hud, .roster) {
+  left: 0;
+  width: 21em;
+  text-shadow: var(--hud-shadow-strong);
+}
+.is-good {
+  --tone: var(--hud-good);
+}
+.is-warn {
+  --tone: var(--hud-warn);
+}
+.is-bad {
+  --tone: var(--hud-bad);
+}
+
+/* --- przyrządy --- */
+#hud {
+  top: 50%;
+  padding: 0.4em 0;
+  transform: translateY(-50%);
+}
+#hud:empty {
+  display: none;
+}
+.hud-row {
+  display: grid;
+  grid-template-columns: 4.8em auto;
+  justify-content: start;
+  padding-left: 14px;
+  white-space: nowrap;
+}
+.hud-row.is-apart {
+  margin-top: 0.5em;
+}
+.hud-label,
+.hud-unit {
+  color: var(--hud-dim);
+}
+.hud-value {
+  color: var(--tone, var(--paper));
+  font-weight: 600;
+}
+.hud-unit {
+  font-weight: 400;
+}
+.hud-note {
+  margin-left: 0.6em;
+  color: var(--tone, var(--hud-dim));
+}
+
+/* --- lista pilotów --- */
+.roster {
+  top: 0;
+  display: none;
+  padding: 0.5em 0 0.6em;
+}
+.roster.show {
+  display: block;
+}
+.roster-row {
+  display: grid;
+  grid-template-columns: 0.3em 1fr 4.4em 1.5em 1.5em;
+  column-gap: 0.5em;
+  align-items: center;
+  padding: 0 2em 0 14px;
+}
+.roster-head {
+  color: var(--hud-dim);
+}
+.roster-pilot ~ .roster-num,
+.roster-row.is-own .roster-nick {
+  font-weight: 600;
+}
+.roster-row:not(:first-child).roster-head {
+  margin-top: 0.35em;
+}
+.roster-title {
+  grid-column: 1 / 4;
+}
+.roster-title b {
+  margin-right: 0.3em;
+  color: var(--paper);
+  font: 400 1.25em/1.1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.roster-mark {
+  height: 0.95em;
+}
+.roster-pilot {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  min-width: 0;
+}
+.roster-nick {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.roster-bot,
+.roster-plane {
+  color: var(--hud-dim);
+}
+.roster-bot {
+  font-size: 0.85em;
+}
+.roster-num {
+  text-align: right;
+}
+/* pilot, z którego samolotu patrzymy */
+.roster-row.is-viewed .roster-nick {
+  color: var(--hud-warn);
+}
+.roster-row.is-lost > * {
+  opacity: 0.5;
+}
+.roster-row.is-lost .roster-nick {
+  text-decoration: line-through;
+}
+
+/* --- pasek strefy --- */
+.zone-bar {
+  top: 0.6em;
+  left: 50%;
+  z-index: 6;
+  display: none;
+  width: min(36em, 50vw);
+  transform: translateX(-50%);
+  text-shadow: var(--hud-shadow-strong);
+}
+.zone-line {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  font-weight: 600;
+}
+.zone-line > :last-child {
+  text-align: right;
+}
+.zone-line .is-enemy {
+  color: var(--hud-bad);
+}
+.zone-line .is-own {
+  color: var(--hud-good);
+}
+.zone-status {
+  color: var(--tone, var(--paper));
+  font: 400 1.35em/1.1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.zone-target {
+  font-weight: 400;
+}
+.zone-track {
+  position: relative;
+  height: 0.7em;
+  margin: 0.2em 0 0.1em;
+  overflow: hidden;
+  background: rgb(18 20 15 / 0.7);
+}
+/* fronty rosną od środka na zewnątrz */
+.zone-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  opacity: 0.75;
+}
+/* ta strona właśnie nabija czas */
+.zone-fill.is-active {
+  opacity: 1;
+}
+.zone-fill.is-enemy {
+  right: 50%;
+  background: var(--hud-bad);
+}
+.zone-fill.is-own {
+  left: 50%;
+  background: var(--hud-good);
+}
+.zone-track::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  background: var(--paper);
+}
+
+/* --- kto kogo zestrzelił --- */
+#kill-feed {
+  top: 5em;
+  left: 50%;
+  transform: translateX(-50%);
+  font-weight: 600;
+  text-align: center;
+  text-shadow: var(--hud-shadow-strong);
+  white-space: nowrap;
+}
+
+/* --- komunikaty na środku --- */
+:is(#arena-alert, #stall-warning) {
+  left: 50%;
+  color: var(--tone, var(--paper));
+  font: 400 calc(1.75 * var(--hud-size)) / 1.2 var(--display);
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-shadow: var(--hud-shadow-strong);
+  text-transform: uppercase;
+  white-space: pre;
+  transform: translateX(-50%);
+  opacity: 0;
+}
+#arena-alert {
+  top: 28%;
+}
+#stall-warning {
+  top: 18%;
+  font-size: calc(2.3 * var(--hud-size));
+}
+
+/* --- celownik i nos --- */
+#reticle {
+  position: fixed;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border: 2px solid rgba(120, 255, 140, 0.9);
+  border-radius: 50%;
+  pointer-events: none;
+  display: none;
+}
+#reticle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  background: rgba(120, 255, 140, 0.9);
+  border-radius: 50%;
+}
+#nose-marker {
+  position: fixed;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  pointer-events: none;
+  display: none;
+  background:
+    linear-gradient(rgb(255 220 100 / 0.9) 0 0) 50% / 100% 2px no-repeat,
+    linear-gradient(rgb(255 220 100 / 0.9) 0 0) 50% / 2px 100% no-repeat;
+}
+
+/* --- znaczniki samolotów i lotniska --- */
+.hud-marker {
+  z-index: 5;
+  display: none;
+  transform: translate(-50%, -50%);
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  text-shadow: var(--hud-shadow-strong);
+  white-space: pre;
+}
+.hud-marker i {
+  display: block;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 0 auto 2px;
+  border: 2px solid;
+  border-radius: 50%;
+  background: radial-gradient(circle, currentcolor 1.5px, transparent 2.5px);
+}
+/* strzałka przy krawędzi ekranu */
+.hud-marker.is-edge i {
+  border: 0;
+  border-radius: 0;
+  background: currentcolor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%);
+}
+
+/* --- sztuczny horyzont --- */
+/* sztuczny horyzont — replika Sperry F3 (SVG Wikimedia CC BY-SA 4.0, Flappiefh):
+   ruchoma karta (horizon-card) pod statyczną obudową (horizon-face). Geometria
+   instrumentu: viewBox 230.22×225.54, oś tarczy (115.11, 115.11), promień 71.91;
+   wszystkie px poniżej = te jednostki × skala 0.78185 (szerokość 180 px). */
+#horizon {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  width: 180px;
+  height: 176px;
+  pointer-events: none;
+  display: none;
+}
+#horizon-window {
+  position: absolute;
+  left: 33.8px;
+  top: 33.8px;
+  width: 112.4px;
+  height: 112.4px;
+  border-radius: 50%;
+  overflow: hidden;
+}
+#horizon-disc {
+  /* karta 400 jednostek (312.7 px), środek w środku okna tarczy */
+  position: absolute;
+  left: -100.1px;
+  top: -100.1px;
+  width: 312.7px;
+  height: 312.7px;
+}
+#horizon-face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+}
+
+/* --- sylwetka uszkodzeń --- */
+#damage-hud {
+  bottom: 14px;
+  left: 14px;
+  width: 9.2em;
+  display: none;
+  text-align: center;
+}
+#damage-hud svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.85));
+}
+/* kolor ustawia damage-hud.ts */
+.integrity-readout,
+.damage-flag {
+  font-weight: 600;
+  text-shadow: var(--hud-shadow-strong);
+}
+.damage-flags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 0.7em;
+}
+.damage-flag {
+  color: var(--tone);
+}
