@@ -13,7 +13,7 @@ import {
   type RoomSummary,
 } from '@air-combat/shared';
 import { isGestureKey } from '../fullscreen';
-import { GRAPHICS_QUALITIES, type GraphicsQuality } from '../graphics-quality';
+import { GRAPHICS_QUALITIES, type GraphicsQuality, QUALITY_PRESETS } from '../graphics-quality';
 import { getLang, setLang, t, type Lang, type MessageKey } from '../i18n';
 import { difficultyLabelOf, modeLabelOf, roleLabelOf } from '../labels';
 import { CREDITS, licenseUrl } from './credits';
@@ -44,6 +44,7 @@ export interface MenuHost {
   plane: PlaneType;
   quality: GraphicsQuality;
   offscreenArrows: boolean;
+  motionBlur: boolean;
   fullscreen: boolean;
   /** 0..1; wyciszenie czyta się jako 0. */
   volume: number;
@@ -378,7 +379,15 @@ export class MenuUI extends Panel implements ScreenKit {
       }),
       this.choice('quality', 'settings.quality', () => t(QUALITY_KEY[host.quality]), (step) => {
         host.quality = cycleValue(GRAPHICS_QUALITIES, host.quality, step);
+        this.render(); // dochodzi albo znika wiersz rozmycia ruchu
       }),
+      ...(QUALITY_PRESETS[host.quality].motionBlur
+        ? [
+            this.choice('motionBlur', 'settings.motionBlur', () => onOff(host.motionBlur), () => {
+              host.motionBlur = !host.motionBlur;
+            }),
+          ]
+        : []),
       this.volumeRow(host),
       this.choice('arrows', 'settings.arrows', () => onOff(host.offscreenArrows), () => {
         host.offscreenArrows = !host.offscreenArrows;

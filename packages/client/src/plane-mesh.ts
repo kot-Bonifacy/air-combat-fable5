@@ -28,6 +28,7 @@ import {
   type WingTips,
   wingTipsOf,
 } from './plane-lod';
+import { markPlane } from './frame-alpha';
 import { type GearScenes, prepareGearScenes } from './gear-rig';
 import { type DamageKit, WING_SIDES, type WingSide } from './plane-damage';
 
@@ -390,6 +391,7 @@ function sharedCharredMaterial(): MeshStandardMaterial {
     metalness: 0.2,
     roughness: 0.95, // matowa sadza, bez połysku
   });
+  markPlane(charredMaterial);
   return charredMaterial;
 }
 

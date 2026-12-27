@@ -49,6 +49,8 @@ export const CAMERA_FAR_M = 66_000;
 const SUN_BRIGHTNESS = 1.47;
 /** Światło rozproszone nieba w shaderze terenu; samoloty i drzewa biorą je z mapy otoczenia. */
 const AMBIENT_BRIGHTNESS = 0.44;
+/** Światło białej matowej kartki w pełnym słońcu; dopiero to, co jaśniejsze, ma poświatę (bloom.ts). */
+export const PAPER_WHITE = SUN_BRIGHTNESS + AMBIENT_BRIGHTNESS;
 /** Reszta światła rozproszonego to słońce odbite od chmur, morza i zboczy; samo niebo dawałoby granatowe cienie. */
 const AMBIENT_SKY_SHARE = 0.4;
 const air = atmosphere();
@@ -62,6 +64,10 @@ const CLOUD_GLOW = tinted(air.sun, 0.14);
 const CLOUD_SUN_GAIN = 1.7;
 /** Cień chmury jest niebieskawy: oświetla go samo niebo i sąsiednie obłoki. */
 const CLOUD_SKY = tinted(air.sky, 0.4).add(tinted(air.sun, 0.4));
+
+/** Tarcza słońca na niebie: promień [rad], dwa razy większy od prawdziwego, i jasność (biała kartka ma `PAPER_WHITE`). */
+const SUN_DISC_RAD = 0.0095;
+const SUN_DISC_LIGHT = 14;
 
 /**
  * Siatka terenu bez dna morza: komórka powstaje tylko wtedy, gdy choć jeden jej róg wystaje nad ten poziom [m].
@@ -300,7 +306,10 @@ function createSkyDome(): Mesh<SphereGeometry, ShaderMaterial> {
       varying vec3 vDir;
       void main() {
         #include <logdepthbuf_fragment>
-        vec3 c = skyAt(normalize(vDir));
+        vec3 dir = normalize(vDir);
+        vec3 c = skyAt(dir);
+        // tarcza słońca: jasna na tyle, żeby dawała poświatę (bloom.ts); odblaski w obiektywie rysuje sun-flare.ts
+        c += step(0.0, dir.y) * vec3(1.0, 0.86, 0.66) * ${SUN_DISC_LIGHT.toFixed(1)} * smoothstep(${SUN_DISC_RAD.toFixed(5)}, ${(SUN_DISC_RAD * 0.7).toFixed(5)}, length(cross(dir, SKY_SUN)));
         #ifdef COMPACT_BUFFER
           // bufor 11/11/10 bitów ucina końcówkę liczby: losowa część kroku przed ucięciem daje średnio dobrą barwę
           c += dither() * exp2(floor(log2(c))) * vec3(0.015625, 0.015625, 0.03125);

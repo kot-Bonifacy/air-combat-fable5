@@ -12,6 +12,7 @@ const KEYS = {
   arrows: 'air-combat:offscreen-arrows',
   plane: 'air-combat:plane',
   fullscreen: 'air-combat:fullscreen',
+  motionBlur: 'air-combat:motion-blur',
   solo: 'air-combat:solo',
   pilotKey: 'air-combat:pilot-key',
 } as const;
@@ -81,6 +82,15 @@ export function loadFullscreen(): boolean {
 
 export function saveFullscreen(enabled: boolean): void {
   write(KEYS.fullscreen, enabled ? '1' : '0');
+}
+
+/** Rozmycie ruchu przy obrocie kamery; działa tylko na jakości „ultra”. */
+export function loadMotionBlur(): boolean {
+  return read(KEYS.motionBlur) !== '0';
+}
+
+export function saveMotionBlur(enabled: boolean): void {
+  write(KEYS.motionBlur, enabled ? '1' : '0');
 }
 
 export function loadSolo(): SoloSetup {

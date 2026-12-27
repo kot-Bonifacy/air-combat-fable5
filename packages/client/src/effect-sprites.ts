@@ -15,6 +15,7 @@ import {
   OneMinusSrcAlphaFactor,
   Vector3,
 } from 'three';
+import { hideBehind } from './frame-alpha';
 import { fogUniforms } from './sky-shader';
 import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
@@ -203,7 +204,7 @@ export function loadEffectAtlas(name: 'effects' | 'gunfire'): Texture {
 }
 
 function spriteMaterial(atlas: Texture): ShaderMaterial {
-  return new ShaderMaterial({
+  return hideBehind(new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: CustomBlending,
@@ -276,5 +277,5 @@ function spriteMaterial(atlas: Texture): ShaderMaterial {
         if (a > 0.002) gl_FragColor.rgb = inFog(gl_FragColor.rgb / a) * a;
       }
     `,
-  });
+  }));
 }

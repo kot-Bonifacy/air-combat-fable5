@@ -19,6 +19,7 @@ import {
   Vector3,
 } from 'three';
 import type { Terrain } from '@air-combat/shared';
+import { hideBehind } from './frame-alpha';
 import { fogUniforms } from './sky-shader';
 import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
@@ -199,7 +200,7 @@ function heightTexture(terrain: Terrain): DataTexture {
 
 function cloudMaterial(atlas: Texture, heights: Texture, terrain: Terrain, light: CloudLight): ShaderMaterial {
   const regionM = (terrain.gridN - 1) * terrain.gridSpacingM;
-  return new ShaderMaterial({
+  return hideBehind(new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     fog: true,
@@ -279,5 +280,5 @@ function cloudMaterial(atlas: Texture, heights: Texture, terrain: Terrain, light
         gl_FragColor.a = linearCover(alpha, screenShade(gl_FragColor.rgb));
       }
     `,
-  });
+  }));
 }

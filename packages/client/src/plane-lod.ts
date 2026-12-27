@@ -29,6 +29,7 @@ import {
 } from './plane-damage';
 import { GEAR_LEVELS, GearRig, type GearScenes } from './gear-rig';
 import { groundShadowMaterial } from './ground-shadow';
+import { hideBehind, markPlane } from './frame-alpha';
 import { setCoverLikeScreen } from './tone-mapping';
 
 // Samoloty z pipeline'u Blendera (docs/grafika-v2-blender.md, §5): GLB w metrach i w naszym body frame,
@@ -300,6 +301,7 @@ export function prepareLodScene(scene: Object3D): void {
   scene.traverse((o) => {
     if (!(o instanceof Mesh) || !(o.material instanceof MeshStandardMaterial)) return;
     const m = o.material;
+    if (!m.transparent) markPlane(m);
     // cień rzuca i przyjmuje samo poszycie: szyba zaciemniłaby kabinę, a obracające się łopaty migałyby na skrzydłach
     const solid = !/^(glass|prop_blades|prop_disc)/.test(o.name);
     o.castShadow = o.receiveShadow = solid;
@@ -316,6 +318,7 @@ export function prepareLodScene(scene: Object3D): void {
       m.blendDst = OneMinusSrcAlphaFactor;
       m.depthWrite = false;
       m.fog = false;
+      hideBehind(m);
     } else if (m.name === 'prop_disc') {
       m.depthWrite = false;
       m.forceSinglePass = true;

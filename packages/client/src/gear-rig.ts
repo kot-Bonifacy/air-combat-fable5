@@ -1,4 +1,5 @@
 import { type Material, Mesh, MeshStandardMaterial, type Object3D, Quaternion, Vector3 } from 'three';
+import { markPlane } from './frame-alpha';
 
 // Ruch podwozia (docs/lotnisko.md, N3). Plik z tools/blender/gear_parts.py ma każdą część w położeniu wysuniętym, z początkiem
 // w zawiasie, a obok pusty węzeł `<część>_up`: to samo miejsce po schowaniu. Kierunku składania kod więc nie zna.
@@ -100,6 +101,7 @@ export function prepareGearScenes({ base, parts }: GearScenes, anisotropy: numbe
   base.traverse((o) => {
     if (!(o instanceof Mesh) || !(o.material instanceof MeshStandardMaterial)) return;
     o.receiveShadow = true;
+    markPlane(o.material);
     paint = o.material;
     for (const tex of [o.material.map, o.material.normalMap, o.material.roughnessMap])
       if (tex) tex.anisotropy = anisotropy;

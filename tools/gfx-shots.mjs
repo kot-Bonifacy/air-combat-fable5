@@ -475,8 +475,17 @@ const SHOTS = {
   chmurygora: { ...VIEW, world: true, cam: [-5000, 2600, -5000], look: [0, 600, 0] },
   chmuryspod: { ...VIEW, world: true, cam: [5200, 250, -3000], look: [7000, 900, -5000] },
   // samolot na tle słońca: z bliska zasłania tarczę (odblasków nie ma), z 80 m leci tuż obok niej
-  podslonce: { ...VIEW, noseYawDeg: 0, cam: [-6.3, -5.88, -11.06], look: [0, 0, 0] },
-  celslonce: { ...VIEW, noseYawDeg: 0, cam: [-32, -34, -63], look: [0, 0, 0] },
+  podslonce: { ...VIEW, noseYawDeg: 0, contrast: true, cam: [-6.3, -5.88, -11.06], look: [0, 0, 0] },
+  celslonce: { ...VIEW, noseYawDeg: 0, contrast: true, cam: [-32, -34, -63], look: [0, 0, 0] },
+  celslonce300: { ...VIEW, noseYawDeg: 60, bankDeg: 50, contrast: true, cam: [-128, -126, -236], look: [0, 0, 0] },
+  // --- W3: obrót kamery w beczce i w zakręcie (rozmycie ruchu, tylko „ultra”)
+  beczka: { ...VIEW, noseYawDeg: -12, cam: [3.4, 4.5, -15.6], look: [-12, 0, 60], spin: [0, 0, 120] },
+  zakret: { ...VIEW, noseYawDeg: -12, cam: [3.4, 4.5, -15.6], look: [-12, 0, 60], spin: [0, 70, 0] },
+  // --- W3: słońce tuż za granią, promienie zza góry i zza chmur
+  promienielas: { ...VIEW, forest: [0, 0], sunny: 45 },
+  promieniechmura: { ...VIEW, world: true, cam: [0, 0, 0], look: [0, 0, 1], behindCloud: 1700 },
+  promienie: { ...VIEW, world: true, cam: [-1900, 125, -1500], look: [-1450, 480, -710] },
+  promieniebok: { ...VIEW, world: true, cam: [-1700, 392, 0], look: [-1150, 700, 700] },
   // --- G6: obiekty na ziemi. `aa` = [numer stanowiska, kierunek luf, zniszczone]; kadr względem osi luf
   aa0: { ...VIEW, aa: [0, [0.5, 0.45, 0.6]], cam: [7, 3.5, 9], look: [0, -0.8, 0] },
   aa1: { ...VIEW, aa: [1, [-0.7, 0.35, 0.3]], cam: [-9, 4, 8], look: [0, -0.8, 0] },
@@ -585,6 +594,20 @@ async function applyShot(page, shot) {
       cam.y = gfx.groundHeightM(cam.x, cam.z) + s.aboveGroundM;
       look.y = cam.y - 100;
     }
+    if (s.behindCloud) {
+      // kamera tyle metrów od kłębu, że zasłania on słońce; bierze największy z tych, które wiszą nad otwartym morzem
+      const { SUN_DIR } = await import('/src/island-light.ts');
+      const puffs = ['clouds_far', 'clouds_near'].flatMap((name) => {
+        const { geometry } = gfx.scene.getObjectByName(name);
+        const at = geometry.getAttribute('iPlace');
+        return Array.from({ length: geometry.instanceCount }, (_, i) => ({ at: new V(at.getX(i), at.getY(i), at.getZ(i)), size: at.getW(i) }));
+      });
+      const lone = puffs.filter((p) => Math.hypot(p.at.x, p.at.z) > 7000).sort((a, b) => b.size - a.size)[0];
+      cam = lone.at.clone().addScaledVector(SUN_DIR, -s.behindCloud);
+      cam.y = Math.max(cam.y, 60);
+      look = lone.at.clone();
+      look.y -= 0.25 * s.behindCloud;
+    }
     if (s.forest) {
       // środek gęstego zagajnika; z pozycji od strony morza (na zewnątrz wyspy)
       const g = gfx.grove();
@@ -593,10 +616,27 @@ async function applyShot(page, shot) {
       const [dist, up] = s.forest;
       cam = look.clone().addScaledVector(out, dist);
       cam.y = Math.max(gfx.groundHeightM(cam.x, cam.z) + up, look.y + up * 0.5);
+      if (s.sunny) {
+        // pod drzewami, prosto pod słońce
+        const { SUN_DIR } = await import('/src/island-light.ts');
+        cam = look.clone().addScaledVector(SUN_DIR, -s.sunny);
+        cam.y = Math.max(cam.y, gfx.groundHeightM(cam.x, cam.z) + 3);
+      }
     }
     gfx.scene.traverse((o) => {
       if (o.isSprite || o.name.startsWith('clouds')) o.visible = !s.horizon; // chmury zasłoniłyby linię horyzontu
     });
+    // obrót kamery [°/s] wokół osi x, y, z: na zmianę w przód i w tył o pół klatki, więc obraz stoi, a smuga jest jak w ruchu
+    let spinMs = performance.now();
+    let spinSide = 1;
+    gfx.spinStep = (spin) => {
+      const now = performance.now();
+      const half = (Math.PI / 180) * ((now - spinMs) / 1000) * 0.5 * (spinSide = -spinSide);
+      spinMs = now;
+      const Q = gfx.camera.quaternion.constructor;
+      const [x, y, z] = spin.map((v) => v * half * 0.5);
+      return new Q(x, y, z, 1).normalize();
+    };
     gfx.direct(() => {
       const mesh = gfx.localMesh();
       if (mesh) {
@@ -627,6 +667,7 @@ async function applyShot(page, shot) {
       gfx.camera.position.copy(cam);
       gfx.camera.up.set(0, 1, 0);
       gfx.camera.lookAt(look);
+      if (s.spin) gfx.camera.quaternion.multiply(gfx.spinStep(s.spin));
       gfx.camera.fov = s.fov ?? 60;
       gfx.camera.updateProjectionMatrix();
       gfx.camera.updateMatrixWorld();
@@ -824,7 +865,13 @@ const measureMs = (page, shot) =>
     gfx.scene.traverse((o) => {
       if (o.name.startsWith('forest_') && o.visible) trees.push(o);
     });
-    const median = (step = () => gfx.pipeline.render(gfx.scene, gfx.camera)) => {
+    const still = gfx.camera.quaternion.clone();
+    const frame = () => {
+      if (s.spin) gfx.camera.quaternion.copy(still).multiply(gfx.spinStep(s.spin)); // bez obrotu rozmycie ruchu nic nie kosztuje
+      gfx.camera.updateMatrixWorld();
+      gfx.pipeline.render(gfx.scene, gfx.camera);
+    };
+    const median = (step = frame) => {
       const t = [];
       for (let i = 0; i < 11; i++) {
         const t0 = performance.now();

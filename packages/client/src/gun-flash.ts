@@ -11,6 +11,7 @@ import {
   Vector3,
 } from 'three';
 import { instancedQuad, pixelScale, uploadInstances } from './axial-quad';
+import { hideBehind } from './frame-alpha';
 import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
 // Płomienie z luf wszystkich samolotów i dział w jednym draw callu. Obraz płomienia (tools/blender/gunfire.py) jest w dwóch
@@ -126,7 +127,7 @@ export class GunFlashes {
 }
 
 function flashMaterial(atlas: Texture): ShaderMaterial {
-  return new ShaderMaterial({
+  return hideBehind(new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: CustomBlending,
@@ -180,5 +181,5 @@ function flashMaterial(atlas: Texture): ShaderMaterial {
         gl_FragColor = screenOver(t * vOpacity);
       }
     `,
-  });
+  }));
 }

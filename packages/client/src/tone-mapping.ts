@@ -1,4 +1,5 @@
 import type { Material, WebGLProgramParametersWithUniforms } from 'three';
+import { hideBehind } from './frame-alpha';
 
 // Barwy między buforem HDR a ekranem (docs/grafika-v3-rtx.md, etap W1). Scena rysuje się w świetle liniowym, a na barwy
 // ekranu zamienia ją dopiero ostatni przebieg (render-pipeline.ts).
@@ -11,7 +12,27 @@ export const TONE_MAPPING_GLSL = /* glsl */ `
     float peak = max(c.r, max(c.g, c.b));
     if (peak < 0.76) return c;
     float squeezed = 1.0 - 0.0576 / (peak - 0.52);
-    return mix(vec3(squeezed), c * squeezed / peak, 1.0 / (0.15 * (peak - squeezed) + 1.0));
+    // rozżarzone żółknie, zanim zbieleje; sama biel dawałaby ogień różowy
+    float hot = smoothstep(0.55, 0.85, (c.r - c.b) / peak);
+    vec3 white = squeezed * mix(vec3(1.0), vec3(1.0, 0.82, 0.30), hot);
+    return mix(white, c * squeezed / peak, 1.0 / (0.15 * (peak - squeezed) + 1.0));
+  }
+`;
+
+/** Siła krzywej kontrastu i jasność ekranu, która się nie zmienia: ciemniejsze trochę ciemnieją, jaśniejsze jaśnieją. */
+const CONTRAST = 0.5;
+const CONTRAST_PIVOT = 0.23;
+/** Barwa, przez którą mnożą się najjaśniejsze miejsca. */
+const WARM_LIGHT = 'vec3(1.01, 1.0, 0.965)';
+
+/**
+ * Korekcja barw gotowego obrazu, w barwach ekranu. Ekspozycja jest stała: automatyczna ściemniałaby obraz w pościgu pod słońce.
+ */
+export const COLOR_GRADE_GLSL = /* glsl */ `
+  vec3 graded(vec3 c) {
+    c += ${CONTRAST.toFixed(2)} * c * (1.0 - c) * (c - ${CONTRAST_PIVOT.toFixed(2)});
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return c * mix(vec3(1.0), ${WARM_LIGHT}, smoothstep(0.45, 1.0, luma));
   }
 `;
 
@@ -29,6 +50,8 @@ const BACKDROP = 0.6;
  * dodawanie na ekranie; dobrane na zrzutach `ogienlufy`, `dym` i `trafienie`.
  */
 const GLOW_GAIN = 2.5;
+/** O tyle razy jaśniejszy od swojej barwy ekranowej jest rozżarzony ogień. */
+const FIRE_GAIN = 1.5;
 
 /**
  * Dla efektów z barwami ekranowymi (atlasy z Blendera, `ScreenColor`). `sceneLight` odwraca `toneMapped` i sRGB, a krycie
@@ -60,7 +83,10 @@ export const SCREEN_COLOR_GLSL = /* glsl */ `
   vec4 screenOver(vec4 premultiplied) {
     float cover = clamp(premultiplied.a, 0.0, 1.0);
     vec3 solid = min(premultiplied.rgb, vec3(cover));
-    vec3 light = sceneLight(solid / max(cover, 1e-4), cover * cover);
+    vec3 screen = solid / max(cover, 1e-4);
+    vec3 light = sceneLight(screen, cover * cover);
+    // rozżarzone (czerwień pełna, niebieskiego mało) świeci mocniej niż biel, więc ma poświatę
+    light *= 1.0 + ${FIRE_GAIN.toFixed(1)} * smoothstep(0.8, 1.0, screen.r) * smoothstep(0.25, 0.6, screen.r - screen.b);
     float a = linearCover(cover, screenShade(light));
     vec3 glow = premultiplied.rgb - solid;
     return vec4(light * a + ${GLOW_GAIN.toFixed(1)} * glow * glow, a);
@@ -80,4 +106,5 @@ export function coverLikeScreen(shader: Pick<WebGLProgramParametersWithUniforms,
 export function setCoverLikeScreen(material: Material): void {
   material.onBeforeCompile = coverLikeScreen;
   material.customProgramCacheKey = () => 'cover-like-screen';
+  hideBehind(material);
 }

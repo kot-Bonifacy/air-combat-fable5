@@ -132,6 +132,7 @@ import { soloBots } from './menu/solo-setup';
 import { difficultyLabelOf, pilotNameOf, teamLabelOf } from './labels';
 import {
   loadFullscreen,
+  loadMotionBlur,
   loadNick,
   loadOffscreenArrows,
   loadPilotKey,
@@ -139,6 +140,7 @@ import {
   loadSolo,
   loadSoloRoom,
   saveFullscreen,
+  saveMotionBlur,
   saveNick,
   saveOffscreenArrows,
   savePlane,
@@ -288,7 +290,8 @@ try {
 }
 renderer.shadowMap.enabled = true; // o cieniach decyduje preset (`shadowMapPx` = 0 → żadnego przebiegu)
 let graphicsQuality = loadGraphicsQuality();
-const pipeline = createRenderPipeline(renderer, QUALITY_PRESETS[graphicsQuality].hdr);
+let motionBlur = loadMotionBlur();
+const pipeline = createRenderPipeline(renderer, QUALITY_PRESETS[graphicsQuality]);
 app.appendChild(renderer.domElement);
 renderer.domElement.addEventListener('webglcontextlost', (event) => {
   event.preventDefault();
@@ -1777,7 +1780,7 @@ const fullscreen = new Fullscreen(loadFullscreen(), onFullscreenChange);
 function setGraphicsQuality(quality: GraphicsQuality): void {
   graphicsQuality = quality;
   world.setQuality(QUALITY_PRESETS[quality]);
-  pipeline.setHdr(QUALITY_PRESETS[quality].hdr);
+  pipeline.setPreset(QUALITY_PRESETS[quality]);
   explosions.density = QUALITY_PRESETS[quality].effectDensity;
   resize();
 }
@@ -1922,6 +1925,13 @@ const menu = new MenuUI({
   set offscreenArrows(enabled) {
     saveOffscreenArrows(enabled);
     setOffscreenArrows(enabled);
+  },
+  get motionBlur() {
+    return motionBlur;
+  },
+  set motionBlur(enabled) {
+    motionBlur = enabled;
+    saveMotionBlur(enabled);
   },
   get fullscreen() {
     return fullscreen.active;
@@ -3685,6 +3695,8 @@ renderer.setAnimationLoop(() => {
       extrapolatingCount,
     });
   }
+  // przy lunecie obraz ma być ostry, bo wtedy się celuje
+  pipeline.motionBlur = motionBlur && phase !== 'lobby' && camera.fov === BASE_FOV;
   pipeline.render(scene, camera);
 });
 

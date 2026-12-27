@@ -16,6 +16,7 @@ import {
   Vector3,
   type WebGLRenderer,
 } from 'three';
+import { FRAME_ALPHA_GLSL } from './frame-alpha';
 import { SUN_DIR } from './island-light';
 import { DITHER_GLSL } from './tone-mapping';
 
@@ -42,6 +43,7 @@ export class SunFlare {
   private readonly uSun: IUniform<Vector2> = { value: new Vector2() };
   private readonly uAspect: IUniform<number> = { value: 1 };
   private readonly uDepth: IUniform<DepthTexture | null> = { value: null };
+  private readonly uFrame: IUniform<Texture | null> = { value: null };
 
   /** `clearDepth` = głębia nieba w buforze. */
   constructor(clearDepth: number) {
@@ -66,18 +68,20 @@ export class SunFlare {
           uSun: this.uSun,
           uAspect: this.uAspect,
           uDepth: this.uDepth,
+          uFrame: this.uFrame,
           uMap: { value: map },
           uColor: { value: new Color(color) },
         },
         vertexShader: /* glsl */ `
           precision highp float;
-          uniform highp sampler2D uDepth;
+          uniform highp sampler2D uDepth, uFrame;
           uniform vec2 uSun;
           uniform float uAspect;
           in vec3 position;
           in vec2 uv;
           out vec2 vUv;
           out float vSeen;
+          ${FRAME_ALPHA_GLSL}
           void main() {
             ivec2 size = textureSize(uDepth, 0);
             vec2 center = (uSun * 0.5 + 0.5) * vec2(size);
@@ -86,7 +90,8 @@ export class SunFlare {
             for (int i = 0; i < 9; i++) {
               ivec2 p = ivec2(floor(center + stepPx * vec2(i % 3 - 1, i / 3 - 1)));
               if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, size))) continue;
-              vSeen += step(abs(texelFetch(uDepth, p, 0).r - ${clearDepth.toFixed(1)}), 1e-6) / 9.0;
+              if (abs(texelFetch(uDepth, p, 0).r - ${clearDepth.toFixed(1)}) > 1e-6) continue;
+              vSeen += seenThrough(texelFetch(uFrame, p, 0).a) / 9.0; // chmury i dym nie zapisują głębi
             }
             vUv = uv;
             vec2 at = uSun * ${(1 - 2 * along).toFixed(2)};
@@ -115,8 +120,8 @@ export class SunFlare {
     }
   }
 
-  /** Dorysowuje odblaski na ekranie; `depth` = głębia sceny z tej klatki. */
-  render(renderer: WebGLRenderer, camera: PerspectiveCamera, depth: DepthTexture): void {
+  /** Dorysowuje odblaski na ekranie; `frame` i `depth` = obraz i głębia sceny z tej klatki. */
+  render(renderer: WebGLRenderer, camera: PerspectiveCamera, frame: Texture, depth: DepthTexture): void {
     sun.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse);
     if (sun.z >= 0) return; // za plecami
     sun.applyMatrix4(camera.projectionMatrix);
@@ -124,6 +129,7 @@ export class SunFlare {
     this.uSun.value.set(sun.x, sun.y);
     this.uAspect.value = camera.aspect;
     this.uDepth.value = depth;
+    this.uFrame.value = frame;
     renderer.render(this.scene, camera);
   }
 }

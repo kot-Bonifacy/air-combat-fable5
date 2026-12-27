@@ -10,6 +10,7 @@ import {
   Texture,
   Vector3,
 } from 'three';
+import { markPlane } from './frame-alpha';
 import { nearestZoneToPoint, ZONE_COUNT, ZONE_ROLES, zoneRoleIndex, type HitZone } from '@air-combat/shared';
 
 // Uszkodzenia na poszyciu (docs/grafika-v2-blender.md, etap G5). Maska z tools/blender/damage.py leży w atlasie modelu,
@@ -71,6 +72,7 @@ export function damageMaterial(
   state: DamageUniforms,
 ): MeshStandardMaterial {
   const m = source.clone();
+  markPlane(m);
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, state, { uDamageMap: { value: mask } });
     shader.vertexShader = shader.vertexShader
@@ -122,6 +124,7 @@ export function damageMaterial(
 
 /** Wnętrze urwanego skrzydła i wraku: osmalona blacha. Jeden materiał dla wszystkich. */
 export const INNER_MATERIAL = new MeshStandardMaterial({ color: 0x24231f, metalness: 0.2, roughness: 0.85 });
+markPlane(INNER_MATERIAL);
 
 /** Części zestawu o danych nazwach (`x` i `x_inner`) z podstawionymi materiałami. */
 export function damageParts(kit: DamageKit, paint: MeshStandardMaterial, ...names: string[]): Group {

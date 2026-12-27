@@ -13,6 +13,12 @@ export interface QualityPreset {
   maxPixelRatio: number;
   /** Bufor obrazu z 16 bitami na kanał zamiast 32 bitów na piksel. */
   hdr: boolean;
+  /** Poświata wokół tego, co jaśniejsze od białej kartki w słońcu. */
+  bloom: boolean;
+  /** Cienie w zakamarkach i promienie słońca: 0 = brak, 1 = oszczędne, 2 = pełna jakość. */
+  depthEffects: 0 | 1 | 2;
+  /** Rozmycie ruchu przy obrocie kamery; gracz może je wyłączyć. */
+  motionBlur: boolean;
   /** Liczba drzew na wyspie. */
   treeCount: number;
   /** Druga, oddalona skala tekstur terenu: rozbija powtarzalny wzór, ale podwaja odczyty tekstur. */
@@ -26,11 +32,11 @@ export interface QualityPreset {
 }
 
 export const QUALITY_PRESETS: Record<GraphicsQuality, QualityPreset> = {
-  low: { maxPixelRatio: 1, hdr: false, treeCount: 5_000, terrainDetail: false, waterDetail: false, shadowMapPx: 0, effectDensity: 0.5 },
-  medium: { maxPixelRatio: 1.5, hdr: true, treeCount: 12_000, terrainDetail: true, waterDetail: true, shadowMapPx: 1024, effectDensity: 1 },
-  high: { maxPixelRatio: 2, hdr: true, treeCount: 16_000, terrainDetail: true, waterDetail: true, shadowMapPx: 2048, effectDensity: 1 },
-  // na razie tylko ostrzejszy cień; reszta dochodzi w kolejnych etapach (docs/grafika-v3-rtx.md §4.1)
-  ultra: { maxPixelRatio: 2, hdr: true, treeCount: 16_000, terrainDetail: true, waterDetail: true, shadowMapPx: 4096, effectDensity: 1 },
+  low: { maxPixelRatio: 1, hdr: false, bloom: false, depthEffects: 0, motionBlur: false, treeCount: 5_000, terrainDetail: false, waterDetail: false, shadowMapPx: 0, effectDensity: 0.5 },
+  medium: { maxPixelRatio: 1.5, hdr: true, bloom: true, depthEffects: 0, motionBlur: false, treeCount: 12_000, terrainDetail: true, waterDetail: true, shadowMapPx: 1024, effectDensity: 1 },
+  high: { maxPixelRatio: 2, hdr: true, bloom: true, depthEffects: 1, motionBlur: false, treeCount: 16_000, terrainDetail: true, waterDetail: true, shadowMapPx: 2048, effectDensity: 1 },
+  // reszta dochodzi w kolejnych etapach (docs/grafika-v3-rtx.md §4.1)
+  ultra: { maxPixelRatio: 2, hdr: true, bloom: true, depthEffects: 2, motionBlur: true, treeCount: 16_000, terrainDetail: true, waterDetail: true, shadowMapPx: 4096, effectDensity: 1 },
 };
 
 function isQuality(raw: string | null): raw is GraphicsQuality {

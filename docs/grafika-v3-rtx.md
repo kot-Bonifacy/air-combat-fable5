@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1 ✅ i W2 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W3–W17 ⏳, następny: W3.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1 ✅, W2 ✅ i W3 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W4–W17 ⏳, następny: W4.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -118,7 +118,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | **Światło** | | | | |
 | W1 | Obraz w HDR, poziom „ultra”, pomiary | — | — | ✅ |
 | W2 | Niebo i powietrze | — | W1 | ✅ |
-| W3 | Obróbka obrazu | — | W1, W2 | ⏳ |
+| W3 | Obróbka obrazu | — | W1, W2 | ✅ |
 | **Wyspa** | | | | |
 | W4 | Rzeźba i mapy wyspy | ✔ | — | ⏳ |
 | W5 | Teren w grze | — | W1, W4 | ⏳ |
@@ -283,6 +283,47 @@ Decyzje i pułapki:
 
 **Pułapki:** rozmycie nie może obejmować samolotów, celownika ani działać przy lunecie (PPM). Szarzenie i czerwienienie obrazu przy przeciążeniu (`greyout-overlay.ts`) sprawdzić po zmianie.
 Dym i szyby nie zapisują głębi, więc cienie w zakamarkach nie mogą się na nich rysować.
+
+#### Wynik W3 (2026-12-27)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Koszt ≤ 1,5 ms na „ultra” w 4K | ✅ cała obróbka obrazu 0,39–0,86 ms (najdrożej w lesie pod słońce); klatka dłuższa o 0,15–0,3 ms |
+| Cel na tle słońca czytelny jak dziś | ✅ różnica barwy względem tła z 300 m większa o 7–10 % u każdego samolotu (`celslonce300`), z 80 m też większa, a przy samolocie zasłaniającym słońce bez zmian (`podslonce`, od −1 do +2 %) |
+| Wróg widoczny (§5 pkt 9) | ✅ `z300` i `z200cale` różnica większa o 5–12 %, `z300las` o 1–7 %. Z 2 km na tle morza +10–12 %, na tle nieba bez zmian (od −2 do +4 %), 🟡 na tle wyspy 3–4 % mniejsza |
+| „Niska” na Radeonie ≤ 16,7 ms | ✅ `gestwina` 12,3 ms, `menu` 12,2 |
+| Szarzenie obrazu | ✅ sprawdzone w ciasnym wyrwaniu. Czerwienienia skrypt nie wywołał, ale to ta sama nakładka nad obrazem |
+| Oba tryby głębi, zmiana poziomu i rozmiaru okna, utrata kontekstu | ✅ na „ultra” |
+| Migotanie | ✅ linie na samolocie 3 / 27 / 41 / 44 ‰ z 16–300 m (po W1 5,5 / 33 / 61 / 109); brzeg 0–2 px na klatkę |
+| Akceptacja zrzutów | ⏳ user |
+
+Czas klatki [ms], Spitfire i 7 botów („przed” to stan po W2, zmierzony w tej samej sesji):
+
+| Ujęcie | Radeon 1080p, niska | RTX 1440p, średnia | RTX 1440p, wysoka | RTX 1440p, ultra | RTX 4K, ultra |
+| ------ | ------------------- | ------------------ | ----------------- | ---------------- | ------------- |
+| `poscig` | 8,6 → 8,9 | 0,68 → 0,76 | 0,69 → 0,80 | 0,73 → 0,85 | 1,19 → 1,44 |
+| `gestwina` | 11,7 → 12,3 | 1,04 → 1,10 | 1,06 → 1,20 | 1,06 → 1,26 | 2,06 → 2,36 |
+| `wchmurze` | 8,8 → 9,4 | 0,75 → 0,82 | 0,75 → 0,89 | 0,76 → 0,91 | 1,49 → 1,65 |
+| `wybuchy8` | 9,4 → 10,1 | 0,71 → 0,80 | 0,71 → 0,82 | 0,75 → 0,92 | 1,41 → 1,56 |
+| `beczka` (z rozmyciem ruchu) | — | — | — | 0,98 | 1,61 |
+
+Pamięć karty wzrosła najwyżej o 67 MB („ultra” w 4K: 1,27 GB z limitu 10).
+
+Co powstało: `bloom.ts`, `ambient-occlusion.ts`, `sun-rays.ts`, `motion-blur.ts`, krzywa barw w `tone-mapping.ts` i wspólne `full-screen-pass.ts`, `scene-depth.ts`, `frame-alpha.ts`; w ustawieniach
+wiersz „Rozmycie ruchu” (tylko na „ultra”). W `gfx-shots` ujęcia `promienie*`, `beczka`, `zakret` i `celslonce300`.
+
+Decyzje i pułapki:
+- **Czwarta składowa bufora HDR mówi, ile powierzchni z bufora głębi widać** (`frame-alpha.ts`): 1 = całą, 0 = nic, a samolot ma tę wartość razy 100. Stąd wiadomo, gdzie nie rysować cieni (dym, szyby, chmury) i czego
+  nie rozmywać. **Nowy materiał przezroczysty musi przejść przez `hideBehind`** (`setCoverLikeScreen` robi to samo), **a nieprzezroczysty materiał samolotu przez `markPlane`** (W14–W16; `clone()` gubi oznaczenie).
+  Własny shader nieprzezroczysty zapisuje alfę 1. Nakładki na grunt `hideBehind` nie potrzebują.
+- **Każdy efekt dodający światło trzeba gasić tą składową.** Promienie bez tego rysowały zarys góry na chmurze, która ją zasłania (przewaga na „wysokiej”, D6).
+- **Promienie zza chmur już działają**, bo chmury zmniejszają tę samą składową. W W8 zostaje sprawdzić je z chmurami wolumetrycznymi, które muszą ją zapisywać. Przy okazji słońce przestało świecić przez chmury.
+- **Cienie w zakamarkach na samolocie gasną między 60 a 180 m.** Bez tego Spitfire w cieniu był na tle lasu z 300 m o 7 % mniej widoczny.
+- Samolot nie rzuca smugi cienia w powietrzu i nie blednie od promieni, bo na tle słońca ma być czytelny.
+- **Cień samolotu na gruncie jest przysunięty do kamery**, więc zakamarki rysowały mu ciemną obwódkę; pomija je `LIFT`, który musi być większy od `PULL` w `ground-shadow.ts`.
+- **Ogień jaśniejszy od bieli różowiał**, więc tone mapping przesuwa rozżarzone barwy ku żółci. Dotyczy to też poziomu „niska”. Właściwe barwy ognia robi W13.
+- Próg poświaty to `PAPER_WHITE` z `world.ts` (biała kartka w słońcu). Po zmianie siły słońca przesunie się sam.
+- Rozmycie ruchu ma stały czas migawki (1/130 s), więc nie zależy od liczby klatek na sekundę. Wyłącza się przy lunecie, w menu i przy skoku kamery.
 
 ### W4 — Rzeźba i mapy wyspy (Blender)
 

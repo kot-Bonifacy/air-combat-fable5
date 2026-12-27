@@ -11,6 +11,7 @@ import {
 import { type Bullet, CANNON_DAMAGE_THRESHOLD } from '@air-combat/shared';
 import { instancedQuad, pixelScale, uploadInstances } from './axial-quad';
 import { type ScreenColor, screenColor } from './effect-sprites';
+import { hideBehind } from './frame-alpha';
 import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
 // Smugacze: jeden draw call na wszystkie. Każdy to świecąca kreska zwrócona do kamery (jasny rdzeń, barwna poświata,
@@ -89,7 +90,7 @@ export class BulletTracers {
 }
 
 function tracerMaterial(): ShaderMaterial {
-  return new ShaderMaterial({
+  return hideBehind(new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: CustomBlending,
@@ -155,5 +156,5 @@ function tracerMaterial(): ShaderMaterial {
         gl_FragColor.rgb *= 1.5; // świeci: cienka kreska wygładzona w świetle liniowym blednie na jasnym niebie
       }
     `,
-  });
+  }));
 }
