@@ -31,7 +31,7 @@ export class ReplaySession {
     private readonly stage: ReplayStage,
   ) {
     this.line = new ReplayTimeline(recording);
-    this.viewedId = summary.youId;
+    this.viewedId = summary.youId ?? -1; // widz nie leciał: `seek` wybierze pierwszego z brzegu
   }
 
   /** Co klatkę; oddaje, ile czasu gry minęło. */

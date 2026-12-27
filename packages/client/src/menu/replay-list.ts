@@ -46,11 +46,11 @@ export function clock(totalS: number): string {
   return `${String(Math.floor(s / 60))}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** Tryb, a w drużynowym także siły: własna strona pierwsza. */
+/** Tryb, a w drużynowym także siły: własna strona pierwsza, a w walce tylko oglądanej drużyna A. */
 export function sidesOf(replay: ReplaySummary): string {
   const mode = modeLabelOf(replay.mode);
   if (replay.mode !== 'team') return mode;
-  const faction = replay.pilots.find((p) => p.id === replay.youId)?.faction;
+  const faction = replay.youId === null ? 0 : replay.pilots.find((p) => p.id === replay.youId)?.faction;
   const own = replay.pilots.filter((p) => p.faction === faction).length;
   return t('replays.teams', { mode, own, others: replay.pilots.length - own });
 }

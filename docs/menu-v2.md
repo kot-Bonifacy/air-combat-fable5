@@ -415,7 +415,7 @@ Nazwy trybów, drużyn i poziomów są w `labels.ts`. `lobby-ui.ts` i jego tekst
 - Pola `trait`, `traitIcon` i `blurb` w `plane-type.ts` (shared) nie są już używane przez klienta.
 
 Decyzje i pułapki:
-- **Lista pokazuje same poczekalnie, bez kolumny „Stan” z §4.1.** Serwer nie mówi, czy trwający mecz jest czyjąś walką solo, a takich na liście ma nie być.
+- **Lista pokazuje same poczekalnie, bez kolumny „Stan” z §4.1.** Serwer nie mówi, czy trwający mecz jest czyjąś walką solo, a takich na liście ma nie być. (Od 2026-12-27 mówi: trwające walki są na liście do oglądania, a solo jest ukryte, [`obserwator-i-5v5.md`](obserwator-i-5v5.md).)
 - **Samoloty botów w solo losuje klient.** Serwer losuje je z numeru bota, więc w każdym nowym pokoju wychodził ten sam skład.
 - **Ekran, którego dane się zmieniają, nie jest budowany od zera** (`LiveScreen`): pola tekstowe zostają w drzewie. Inaczej wejście drugiego gracza
   przerywałoby pisanie na czacie, a następna litera kasowałaby tekst.

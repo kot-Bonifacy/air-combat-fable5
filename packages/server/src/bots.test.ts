@@ -12,7 +12,6 @@ import {
 } from '@air-combat/shared';
 import { aceWith, withLevels } from './frozen-ace';
 import { GameRoom, type RoomMember } from './game-room';
-import { MAX_BOTS_PER_ROOM } from './bot-manager';
 
 // Boty na serwerze (faza-12.md). Bot jest pełnoprawną encją pokoju: lata, walczy, ginie,
 // respawnuje i nalicza kredyt DOKŁADNIE tymi samymi ścieżkami co gracz (kryterium fazy:
@@ -343,12 +342,12 @@ describe('serwer — koordynacja skrzydłowych botów „as" (2026-07-19)', () =
   });
 });
 
-describe('serwer — wydajność botów (faza-12.md: 1 gracz + 7 botów < 50% budżetu ticku)', () => {
-  it('1 gracz + 7 botów: 10 s symulacji mieści się w budżecie czasu ticku', () => {
+describe('serwer — wydajność botów (faza-12.md: 1 gracz + 9 botów < 50% budżetu ticku)', () => {
+  it('1 gracz + 9 botów: 10 s symulacji mieści się w budżecie czasu ticku', () => {
     const room = new GameRoom('ABCD');
     const human = addHuman(room, 'gracz');
-    expect(MAX_BOTS_PER_ROOM).toBe(7);
-    for (let i = 0; i < MAX_BOTS_PER_ROOM; i++) room.addBot('trudny');
+    while (room.hasFreeSlot) room.addBot('trudny');
+    expect(room.botCount).toBe(9);
     room.start();
     room.applyInput(human, input({ fire: true }));
 
@@ -371,8 +370,8 @@ describe('serwer — wydajność botów (faza-12.md: 1 gracz + 7 botów < 50% bu
 
     // budżet 60 Hz = 16,7 ms/tick; kryterium fazy: < 50% = 8,3 ms. Próg testu luźny (CI bywa
     // wolne), realny pomiar dev grubo poniżej — patrz memory fazy 12.
-    console.info(`[faza12] 1 gracz + 7 botów: ${msPerTick.toFixed(3)} ms/tick`);
+    console.info(`[faza12] 1 gracz + 9 botów: ${msPerTick.toFixed(3)} ms/tick`);
     expect(msPerTick).toBeLessThan(5);
-    expect(room.botCount).toBe(7);
+    expect(room.botCount).toBe(9);
   });
 });

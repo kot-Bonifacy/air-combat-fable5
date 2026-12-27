@@ -38,7 +38,7 @@ export function setClickSound(play: () => void): void {
   clickSound = play;
 }
 
-export abstract class Panel implements Omit<ScreenKit, 'notice'> {
+export abstract class Panel implements Omit<ScreenKit, 'notice' | 'rebuild'> {
   readonly root = el('div', 'menu');
   protected readonly body = el('div', 'menu-body');
   protected readonly bar = el('div', 'menu-bar');

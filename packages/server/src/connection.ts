@@ -243,6 +243,8 @@ export class Connection implements RoomMember {
           bots,
           difficulty,
           clampMatchMode(msg.mode),
+          msg.observe === true,
+          msg.hidden === true,
         );
         this.enterRoom(room, playerId);
         return;
@@ -255,7 +257,7 @@ export class Connection implements RoomMember {
       }
       case 'joinRoom': {
         if (this.state === 'inRoom') return;
-        const result = this.lobby.joinRoom(msg.code, this.nick, this.token, this);
+        const result = this.lobby.joinRoom(msg.code, this.nick, this.token, this, msg.observe === true);
         if (!result.ok) {
           this.sendControl({ t: 'error', code: result.code, message: result.message });
           return;
@@ -277,6 +279,11 @@ export class Connection implements RoomMember {
         const team = typeof msg.team === 'number' && Number.isInteger(msg.team) ? msg.team : -1;
         if (team < 0 || team >= TEAM_COUNT) return;
         this.room.selectTeam(this.playerId, team);
+        return;
+      }
+      case 'setObserver': {
+        if (this.state !== 'inRoom' || !this.room || this.playerId === null) return;
+        this.room.setObserver(this.playerId, msg.observe === true);
         return;
       }
       case 'setReady': {
@@ -484,6 +491,7 @@ export class Connection implements RoomMember {
       mode: room.mode, // klient: render trybu (drużynowy pokazuje selektor drużyny; samolot niezależnie)
       difficulty: room.difficulty, // poczekalnia: selektor poziomu botów (host)
       players: room.roomPlayers(),
+      observers: room.roomObservers(),
     };
     this.sendControl(msg);
     // kontekst rozmowy dla nowego gracza: ostatnie wiadomości czatu jako zwykłe ChatMessage

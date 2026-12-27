@@ -1,6 +1,6 @@
 import { scorePoints, type MatchMode, type StandingRow } from '@air-combat/shared';
 import { t } from '../i18n';
-import { modeLabelOf } from '../labels';
+import { modeLabelOf, teamLabelOf } from '../labels';
 import { el, heading, text } from './menu-parts';
 
 // Tabela wyników: podgląd pod Tab i ekran końca meczu. Liczby przychodzą z serwera (standings).
@@ -60,13 +60,19 @@ function pilotRow(row: StandingRow, rank: number, localId: number | null, extra?
   ]);
 }
 
+/** Nazwa drużyny z punktu widzenia gracza; obserwator (`null`) nie ma swojej ani wrogiej. */
+export function sideLabelOf(faction: number, localFaction: number | null): string {
+  if (localFaction === null) return teamLabelOf(faction);
+  return t(faction === localFaction ? 'team.own' : 'team.enemies');
+}
+
 /** Drużyna: sumy z wierszy; czas strefy jest wspólny, więc liczy się raz. */
-function teamRow(faction: number, own: boolean, rows: readonly StandingRow[]): HTMLElement {
+function teamRow(faction: number, name: string, rows: readonly StandingRow[]): HTMLElement {
   const sum = (of: (r: StandingRow) => number): number => rows.reduce((n, r) => n + of(r), 0);
   const [kills, assists] = [sum((r) => r.kills), sum((r) => r.assists)];
   const zoneS = Math.max(0, ...rows.map((r) => r.zoneSeconds));
   const row = tableRow('menu-score-team', [
-    [t(own ? 'team.own' : 'team.enemies'), 'menu-score-team-name'],
+    [name, 'menu-score-team-name'],
     [String(kills), NUM],
     [String(sum((r) => r.deaths)), NUM],
     [String(assists), NUM],
@@ -85,7 +91,7 @@ export function standingsTable(
   rows: readonly StandingRow[],
   mode: MatchMode,
   localId: number | null,
-  localFaction: number,
+  localFaction: number | null,
   extras?: StandingExtras,
 ): HTMLElement {
   const table = el('div', 'menu-score');
@@ -101,7 +107,7 @@ export function standingsTable(
   );
   for (const faction of factions) {
     const team = rows.filter((r) => r.faction === faction);
-    table.append(teamRow(faction, faction === localFaction, team), ...pilots(team));
+    table.append(teamRow(faction, sideLabelOf(faction, localFaction), team), ...pilots(team));
   }
   return table;
 }
@@ -111,7 +117,7 @@ export class Scoreboard {
   private readonly root = el('div', 'menu-scoreboard');
   private rows: readonly StandingRow[] = [];
   private mode: MatchMode = 'ffa';
-  private localFaction = 0;
+  private localFaction: number | null = null;
   private localId: number | null = null;
   private extras: StandingExtras | undefined;
   private shown = false;
@@ -124,7 +130,7 @@ export class Scoreboard {
     this.localId = id;
   }
 
-  update(rows: readonly StandingRow[], mode: MatchMode, localFaction: number, extras?: StandingExtras): void {
+  update(rows: readonly StandingRow[], mode: MatchMode, localFaction: number | null, extras?: StandingExtras): void {
     this.rows = rows;
     this.mode = mode;
     this.localFaction = localFaction;

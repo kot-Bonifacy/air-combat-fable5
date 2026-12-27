@@ -20,7 +20,7 @@ model ich nie przykryje.
 | #  | Temat | Decyzja usera |
 | -- | ----- | ------------- |
 | D1 | Zakres | Renderer (kolory, tone mapping, cienie) wchodzi do projektu jako etap G0. Kolory akceptowane w fazie 20 wyraźnie się zmienią. |
-| D2 | Sprzęt | 60 fps w 1080p na zintegrowanej grafice; cienie do wyłączenia. |
+| D2 | Sprzęt | 60 fps w 1080p na zintegrowanej grafice, ale tylko na jakości niskiej; cienie do wyłączenia. Domyślna jest wysoka, dla nowoczesnych kart dedykowanych (**user, 2026-12-27**; wcześniej średnia). |
 | D3 | Oznaczenia | **Swastyka na Bf 109 i na grafice tytułowej ZOSTAJE** (realizm). Każde przemalowanie lub wypiek tekstur ma ją zachować. |
 | D4 | Zero | Jasnoszare malowanie z 1940 r., bez podwieszanego zbiornika. |
 | D5 | Wyspa | Kilka nowych obiektów w ostatnim etapie, sama dekoracja bez kolizji. |

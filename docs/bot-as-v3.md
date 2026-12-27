@@ -423,7 +423,7 @@ Opis dla gracza i programisty: [`nagrywanie-walk.md`](nagrywanie-walk.md). Bez z
 | Nagrania przetrwają ponowne wdrożenie | ✅ nowy proces serwera odczytuje listę (test), wolumen jest w `docker-compose.yml`; ⏳ na prawdziwym kontenerze niesprawdzone |
 | Nagrywanie nie wydłuża mierzalnie kroku serwera | ✅ 8 samolotów: średnio 5–10 µs na snapshot, raz na sekundę zapis ok. 0,25 ms |
 
-**Otwarte przed T7:** przy „tylko własnych walkach” user nie zobaczy u siebie powtórek doświadczonego gracza. Trzeba je oglądać na komputerze gracza albo dodać sposób udostępniania.
+**Przed T7:** user dostanie powtórki doświadczonego gracza, gdy wejdzie do jego pokoju jako obserwator ([`obserwator-i-5v5.md`](obserwator-i-5v5.md)). Gracz musi wtedy lecieć w pokoju z „Gry wieloosobowej”, bo „Walki z botami” nie ma na liście.
 
 ### T7. Sprawdzenie i domknięcie
 - Całość na ziarnach 101–180, raport przed/po w układzie §3, testy pilnujące wyniku. To zrobić **przed** wdrożeniem T6.

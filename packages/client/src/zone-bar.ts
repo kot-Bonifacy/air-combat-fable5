@@ -27,6 +27,14 @@ const STATUS_KEY: Record<ZoneBarState, 'zone.own' | 'zone.enemy' | 'zone.contest
   neutral: 'zone.neutral',
 };
 
+/** Obie strony z nazwy: tak widzi pasek obserwator, który nie ma swojej ani wrogiej. */
+export interface ZoneSides {
+  left: string;
+  right: string;
+  /** Kto teraz przejmuje strefę; pusty = nikt. */
+  holder: string;
+}
+
 function fmtClock(totalS: number): string {
   const s = Math.max(0, Math.floor(totalS));
   return `${String(Math.floor(s / 60))}:${String(s % 60).padStart(2, '0')}`;
@@ -44,6 +52,7 @@ export class ZoneBar {
   private readonly youLabel: HTMLSpanElement;
   private readonly targetLabel: HTMLSpanElement;
   private lastState: ZoneBarState = 'neutral';
+  private sides: ZoneSides | null = null;
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'zone-bar');
@@ -72,24 +81,33 @@ export class ZoneBar {
 
   /** Ustawia/odświeża statyczne etykiety (nagłówek WRÓG/TY, „cel MM:SS", bieżący status). */
   private applyStaticTexts(): void {
-    this.enemyLabel.textContent = t('zone.enemyLabel');
-    this.youLabel.textContent = t('zone.youLabel');
+    this.enemyLabel.textContent = this.sides?.left ?? t('zone.enemyLabel');
+    this.youLabel.textContent = this.sides?.right ?? t('zone.youLabel');
     this.targetLabel.textContent = t('zone.target', { clock: fmtClock(ZONE_CAPTURE_SECONDS) });
     this.showStatus();
   }
 
   private showStatus(): void {
-    this.status.textContent = t(STATUS_KEY[this.lastState]);
-    this.status.className = `zone-status ${STATUS_TONE[this.lastState]}`;
+    const { lastState, sides } = this;
+    const held = lastState === 'own' || lastState === 'enemy';
+    if (sides && held) this.status.textContent = t('zone.held', { who: sides.holder });
+    else this.status.textContent = t(sides && lastState === 'neutral' ? 'zone.open' : STATUS_KEY[lastState]);
+    this.status.className = `zone-status ${sides && held ? '' : STATUS_TONE[lastState]}`;
   }
 
   setVisible(visible: boolean): void {
     this.root.style.display = visible ? 'block' : 'none';
   }
 
-  /** Aktualizuje fronty i status. `*Sec` to sekundy wyłącznej kontroli (0..próg). */
-  update(state: ZoneBarState, playerSec: number, enemySec: number): void {
+  /** Aktualizuje fronty i status. `*Sec` to sekundy wyłącznej kontroli (0..próg); `sides` tylko u obserwatora. */
+  update(state: ZoneBarState, playerSec: number, enemySec: number, sides: ZoneSides | null = null): void {
     this.lastState = state;
+    if (sides?.left !== this.sides?.left || sides?.right !== this.sides?.right) {
+      this.sides = sides;
+      this.root.classList.toggle('is-teams', sides !== null);
+      this.applyStaticTexts();
+    }
+    this.sides = sides;
     this.showStatus();
 
     // każdy front zajmuje maks. połowę paska (od środka do końca) przy 100%

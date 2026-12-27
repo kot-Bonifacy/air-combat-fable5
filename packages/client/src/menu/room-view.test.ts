@@ -1,4 +1,4 @@
-import type { RoomPlayer, RoomSummary } from '@air-combat/shared';
+import { MAX_PLAYERS_PER_ROOM, type RoomPlayer, type RoomSummary } from '@air-combat/shared';
 import { describe, expect, it } from 'vitest';
 import { cleanRoomCode, openRooms, roomStatus, withPlayer, type RoomView } from './room-view';
 
@@ -7,7 +7,7 @@ function pilot(id: number, over: Partial<RoomPlayer> = {}): RoomPlayer {
 }
 
 function room(over: Partial<RoomView> = {}): RoomView {
-  return { code: 'KXRT', state: 'waiting', mode: 'team', players: [pilot(0)], hostId: 0, youId: 0, ...over };
+  return { code: 'KXRT', state: 'waiting', mode: 'team', players: [pilot(0)], observers: [], hostId: 0, youId: 0, ...over };
 }
 
 describe('stan pokoju', () => {
@@ -29,9 +29,18 @@ describe('stan pokoju', () => {
   });
 
   it('pełny pokój i trwający mecz', () => {
-    const players = Array.from({ length: 8 }, (_, id) => pilot(id));
+    const players = Array.from({ length: MAX_PLAYERS_PER_ROOM }, (_, id) => pilot(id));
     expect(roomStatus(room({ players, state: 'playing' }))).toMatchObject({ full: true, inProgress: true });
     expect(roomStatus(room())).toMatchObject({ full: false, inProgress: false });
+  });
+
+  it('obserwator nie liczy się do gości, a bez pilotów nie ma czego zaczynać', () => {
+    const observers = [{ id: 0, nick: 'P0' }];
+    const alone = roomStatus(room({ mode: 'ffa', players: [], observers }));
+    expect(alone).toMatchObject({ observing: true, isHost: true, noPilots: true, guests: 0 });
+    const withPilot = roomStatus(room({ mode: 'ffa', players: [pilot(1)], observers }));
+    expect(withPilot).toMatchObject({ observing: true, noPilots: false, guests: 1 });
+    expect(roomStatus(room())).toMatchObject({ observing: false, noPilots: false });
   });
 
   it('zmiana jednego pilota nie rusza pozostałych', () => {
@@ -44,17 +53,34 @@ describe('stan pokoju', () => {
 });
 
 describe('lista pokoi', () => {
-  const summary = (code: string, playerCount: number, state: RoomSummary['state'] = 'waiting'): RoomSummary => ({
+  const summary = (code: string, playerCount: number, state: RoomSummary['state'] = 'waiting', observersFull = false): RoomSummary => ({
     code,
     playerCount,
     maxPlayers: 8,
     state,
     mode: 'ffa',
+    observersFull,
   });
 
-  it('pokazuje poczekalnie z wolnym miejscem, od najpełniejszej', () => {
-    const rooms = [summary('BBBB', 1), summary('CCCC', 3), summary('AAAA', 1), summary('DDDD', 8), summary('EEEE', 2, 'playing')];
-    expect(openRooms(rooms).map((r) => r.code)).toEqual(['CCCC', 'AAAA', 'BBBB']);
+  const offers = (rooms: RoomSummary[], observe: boolean): string[] =>
+    openRooms(rooms, observe).map((r) => `${r.code}${r.observe ? '*' : ''}`);
+
+  it('pilot widzi poczekalnie z wolnym miejscem, od najpełniejszej, a trwające walki może tylko oglądać', () => {
+    const rooms = [
+      summary('EEEE', 2, 'playing'),
+      summary('BBBB', 1),
+      summary('CCCC', 3),
+      summary('AAAA', 1),
+      summary('DDDD', 8),
+      summary('FFFF', 4, 'ended'),
+      summary('GGGG', 4, 'playing', true),
+    ];
+    expect(offers(rooms, false)).toEqual(['CCCC', 'AAAA', 'BBBB', 'EEEE*']);
+  });
+
+  it('obserwator wejdzie też do pełnej poczekalni, byle miała miejsce dla niego', () => {
+    const rooms = [summary('AAAA', 1), summary('DDDD', 8), summary('HHHH', 2, 'waiting', true)];
+    expect(offers(rooms, true)).toEqual(['DDDD*', 'AAAA*']);
   });
 
   it('czyści wpisany kod', () => {

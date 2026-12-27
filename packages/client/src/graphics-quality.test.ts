@@ -17,7 +17,7 @@ describe('presety jakości', () => {
     expect(QUALITY_PRESETS.low.shadowMapPx).toBe(0);
   });
 
-  it('bez zapisu wybiera preset średni', () => {
-    expect(loadGraphicsQuality()).toBe('medium');
+  it('bez zapisu wybiera preset wysoki', () => {
+    expect(loadGraphicsQuality()).toBe('high');
   });
 });

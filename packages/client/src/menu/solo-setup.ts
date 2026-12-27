@@ -10,6 +10,8 @@ import {
 // Ustawienia „Walki z botami” bez DOM i bez sieci.
 
 export interface SoloSetup {
+  /** true = gracz tylko ogląda, a na jego miejscu leci jeszcze jeden bot. Liczby niżej nadal nie liczą gracza. */
+  observe: boolean;
   mode: MatchMode;
   enemies: number;
   /** Tylko w trybie drużynowym. */
@@ -25,13 +27,14 @@ export interface BotOrder {
   plane: PlaneType;
 }
 
-/** Gracz zajmuje jedno miejsce w pokoju. */
+/** Bez gracza, który zajmuje jedno miejsce, albo bez bota, który go zastępuje. */
 export const MAX_SOLO_BOTS = MAX_PLAYERS_PER_ROOM - 1;
 /** Drużyna gracza: pierwszy w nowym pokoju zawsze trafia do niej. */
 const OWN_TEAM = 0;
 const ENEMY_TEAM = 1;
 
 export const DEFAULT_SOLO: SoloSetup = {
+  observe: false,
   mode: 'ffa',
   enemies: 3,
   allies: 1,
@@ -48,6 +51,7 @@ export function sanitizeSolo(raw: unknown): SoloSetup {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   return withMode(
     {
+      observe: r['observe'] === true,
       mode: 'ffa',
       enemies: clampInt(r['enemies'], 1, MAX_SOLO_BOTS, DEFAULT_SOLO.enemies),
       allies: clampInt(r['allies'], 0, MAX_SOLO_BOTS - 1, DEFAULT_SOLO.allies),
@@ -80,13 +84,16 @@ export function stepAllies(setup: SoloSetup, step: -1 | 1): SoloSetup {
  * skład byłby za każdym razem ten sam. `random` zwraca [0, 1).
  */
 export function soloBots(setup: SoloSetup, random: () => number): BotOrder[] {
-  const { mode, difficulty, botPlane } = setup;
+  const { observe, mode, difficulty, botPlane } = setup;
+  const stand = observe ? 1 : 0; // bot na miejscu gracza
   const bot = (team?: number): BotOrder => ({
     ...(team === undefined ? {} : { team }),
     difficulty,
     plane: botPlane ?? PLANE_TYPES[Math.floor(random() * PLANE_TYPES.length)]!,
   });
-  const enemies = Array.from({ length: setup.enemies }, () => bot(mode === 'team' ? ENEMY_TEAM : undefined));
-  if (mode !== 'team') return enemies;
-  return [...Array.from({ length: setup.allies }, () => bot(OWN_TEAM)), ...enemies];
+  if (mode !== 'team') return Array.from({ length: setup.enemies + stand }, () => bot());
+  return [
+    ...Array.from({ length: setup.allies + stand }, () => bot(OWN_TEAM)),
+    ...Array.from({ length: setup.enemies }, () => bot(ENEMY_TEAM)),
+  ];
 }

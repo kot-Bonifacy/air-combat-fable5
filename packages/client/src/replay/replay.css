@@ -1,4 +1,4 @@
-/* Odtwarzacz powtórek. Kroje i barwy z menu.css, cienie liter z hud.css. */
+/* Panel widza: powtórki i mecz oglądany na żywo. Kroje i barwy z menu.css, cienie liter z hud.css. */
 .replay {
   position: fixed;
   right: 0;
@@ -37,7 +37,7 @@ body.replay-idle,
 body.replay-idle canvas {
   cursor: none;
 }
-/* przyrządy własnego samolotu: w powtórce nikt nim nie steruje */
+/* przyrządy własnego samolotu: widz żadnym nie steruje */
 body.replaying :is(#hud, #stall-warning, #arena-alert, #horizon, #reticle, #nose-marker),
 body.replay-clean > :not(#app, #loading, .menu) {
   display: none !important;
@@ -162,6 +162,11 @@ body.replay-clean > :not(#app, #loading, .menu) {
 }
 .replay :is(.menu-icon-play, .menu-icon-back, .menu-icon-forward) {
   fill: currentcolor;
+}
+.replay-live {
+  font: 400 1.9rem/1.2 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
 }
 .replay-clock {
   margin-left: 1.2rem;

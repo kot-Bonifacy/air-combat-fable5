@@ -201,7 +201,7 @@ Pięć punktów (kolejność P4→P2→P3→P1→P5), wszystkie zrobione, zielon
 - Własny samolot: client prediction + reconciliation (replay inputów od ack)
 - Obce samoloty: snapshot interpolation z buforem 100 ms
 - Pociski: lag compensation na serwerze (rewind świata, cap 200 ms)
-- Skala: 8 graczy/pokój; interest management dopiero gdy pomiary pokażą potrzebę
+- Skala: 10 samolotów/pokój (5 na 5, od 2026-12-27; wcześniej 8) i do 8 obserwatorów; interest management dopiero gdy pomiary pokażą potrzebę
 
 ---
 

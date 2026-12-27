@@ -10,6 +10,7 @@ import {
   MATCH_END_VIEW_DELAY_S,
   MATCH_END_WRECK_SETTLE_MAX_S,
   MAX_EVENTS_PER_FRAME,
+  MAX_OBSERVERS_PER_ROOM,
   MAX_PLAYERS_PER_ROOM,
   PHYSICS_HZ,
   DEFAULT_PLANE_TYPE,
@@ -100,6 +101,7 @@ import {
   type PlaneConfig,
   type PlaneState,
   type PlaneType,
+  type RoomObserver,
   type RoomPlayer,
   type RoomState,
   type RoomSummary,
@@ -134,8 +136,10 @@ const DISCONNECT_GEAR_DOWN_THROTTLE = 1;
 const AUTOPILOT_MAX_NOSE_UP_RAD = (12 * Math.PI) / 180;
 /** Promień pierścienia spawnów [m] (jak w kliencie: start na obrzeżach, nosem do środka). */
 const SPAWN_RING_RADIUS_M = 8000;
-/** Liczba slotów na pierścieniu = budżet snapshotu (do MAX_PLAYERS_PER_ROOM encji). */
-const SPAWN_RING_SLOTS = MAX_PLAYERS_PER_ROOM;
+/** Tyle slotów ma pierścień do 8 samolotów; na nim stoją wszystkie pomiary botów, więc się nie zmienia. */
+const SPAWN_RING_SLOTS = 8;
+/** Różnica wysokości sąsiednich slotów [m]. */
+const SPAWN_SLOT_CLIMB_M = 60;
 
 const FORWARD_Z = new Vector3(0, 0, 1);
 
@@ -159,7 +163,7 @@ const INPUT_QUEUE_MAX = 64;
 
 /** Sentinel „brak strzelca" w evencie KILL (śmierć od ziemi/kolizji). */
 const NO_KILLER = 0;
-/** Snapshot rejestratora nie oznacza żadnego samolotu jako własnego. */
+/** Snapshot rejestratora i obserwatorów nie oznacza żadnego samolotu jako własnego. */
 const NO_LOCAL_PLANE = -1;
 
 /** Limit historii czatu pokoju (poczekalnia) — tyle ostatnich wiadomości dostaje nowy gracz. */
@@ -197,18 +201,25 @@ const autopilotCommand: PilotCommand = {
  *  lider oscyluje wokół granicy trzymania skrzydłowego. */
 const WING_LEADER_HANDOFF_RANGE_M = 1100;
 
+interface SpawnSlot {
+  pos: Vector3;
+  dir: Vector3;
+}
+
 /**
  * Buduje pierścień slotów startowych: pozycja na obrzeżach areny, nos poziomo ku środkowi
  * (strefa kontroli w centrum). Wysokość rośnie ze slotem, żeby spawny się nie nakładały w
- * pionie. Sloty są jednocześnie kandydatami wyboru miejsca respawnu (shared/world/spawn).
+ * pionie; na większym pierścieniu każda połowa ma te same wysokości, więc w 5 na 5 żadna strona
+ * nie zaczyna wyżej. Sloty są jednocześnie kandydatami wyboru miejsca respawnu (shared/world/spawn).
  */
-function buildSpawnRing(): { pos: Vector3; dir: Vector3 }[] {
-  const ring: { pos: Vector3; dir: Vector3 }[] = [];
-  for (let slot = 0; slot < SPAWN_RING_SLOTS; slot++) {
-    const angle = (slot / SPAWN_RING_SLOTS) * Math.PI * 2;
+function buildSpawnRing(slots: number): SpawnSlot[] {
+  const ring: SpawnSlot[] = [];
+  for (let slot = 0; slot < slots; slot++) {
+    const angle = (slot / slots) * Math.PI * 2;
+    const step = slots > SPAWN_RING_SLOTS ? slot % Math.ceil(slots / 2) : slot;
     const pos = new Vector3(
       Math.cos(angle) * SPAWN_RING_RADIUS_M,
-      SPAWN_ALTITUDE_M + slot * 60,
+      SPAWN_ALTITUDE_M + step * SPAWN_SLOT_CLIMB_M,
       Math.sin(angle) * SPAWN_RING_RADIUS_M,
     );
     const dir = new Vector3(-Math.cos(angle), 0, -Math.sin(angle)).normalize();
@@ -232,9 +243,19 @@ export interface RoomMember {
   readonly pilotId?: string | null;
 }
 
-/** Stan gracza po stronie serwera: symulacja + filtr instruktora + ostatni input + tożsamość lobby. */
-interface ServerPlayer {
+/** Miejsce w pokoju: kto na nim siedzi i czy jest połączony. */
+interface Seat {
   readonly id: number;
+  nick: string;
+  readonly sessionToken: string;
+  /** Połączenie gracza; null = rozłączony, slot trzymany na reconnect do wygaśnięcia okna. */
+  member: RoomMember | null;
+  /** Moment rozłączenia [ms]; null gdy podłączony. Po RECONNECT_WINDOW_MS slot zwalniany. */
+  disconnectedAtMs: number | null;
+}
+
+/** Stan gracza po stronie serwera: symulacja + filtr instruktora + ostatni input + tożsamość lobby. */
+interface ServerPlayer extends Seat {
   /** Frakcja/drużyna (faza 18). FFA: frakcja = id (każdy osobno). Drużynowy: 0..TEAM_COUNT−1.
    *  Ustawiana przy wejściu i przy starcie meczu (auto-balans); stabilna w trakcie meczu. */
   faction: number;
@@ -277,12 +298,6 @@ interface ServerPlayer {
   pingMs: number;
   /** Id strzelców, którzy trafili tę maszynę w bieżącym życiu (kredyt asyst); czyszczone przy spawnie. */
   readonly damagedBy: Set<number>;
-  nick: string;
-  readonly sessionToken: string;
-  /** Połączenie gracza; null = rozłączony, slot trzymany na reconnect do wygaśnięcia okna. */
-  member: RoomMember | null;
-  /** Moment rozłączenia [ms]; null gdy podłączony. Po RECONNECT_WINDOW_MS slot zwalniany. */
-  disconnectedAtMs: number | null;
   /** Kolejka FIFO nieskonsumowanych inputów (jeden input = jeden krok fizyki — niezmiennik
    *  reconciliation). WS gwarantuje porządek dostarczania, więc kolejność przyjścia = kolejność
    *  sekwencji. Zastępuje model „latest wins", który gubił/powtarzał inputy → drżenie kamery. */
@@ -296,7 +311,7 @@ interface ServerPlayer {
   lastAckServerTick: number;
   readonly spawnPos: Vector3;
   readonly spawnDir: Vector3;
-  /** Slot pierścienia startowego. Wstępnie nextSlot++ % SPAWN_RING_SLOTS, ale start() przydziela go
+  /** Slot pierścienia startowego. Wstępnie kolejny (nextSlot), ale start() przydziela go
    *  na nowo (assignStartSlots) dla kolizyjnie-bezpiecznego, równomiernego rozrzutu uczestników. */
   slot: number;
   /** Pozycja na POCZĄTKU bieżącego ticku — początek zamiatanego odcinka kolizji (faza 15);
@@ -361,9 +376,13 @@ export class GameRoom {
    *  poczekalni (applyRoomSettings). Stosowany przy przebudowie rosteru botów (setBots). */
   difficulty: DifficultyLevel = 'normalny';
   hostId: number | null = null;
+  /** Prywatna walka z botami: lista pokoi jej nie pokazuje. */
+  hidden = false;
   /** Rejestrator walki (fight-recording.ts): dostaje to samo co gracze; null = wyłączony. */
   recorder: RoomMember | null = null;
   private readonly players = new Map<number, ServerPlayer>();
+  /** Obserwatorzy: osobno od `players`, więc symulacja, wyniki i snapshot w ogóle ich nie widzą. */
+  private readonly observers = new Map<number, Seat>();
   /** Ostatnie wiadomości czatu pokoju (poczekalnia) — wysyłane nowemu graczowi po wejściu, by
    *  widział kontekst rozmowy. Bufor pierścieniowy o pojemności CHAT_HISTORY_MAX. */
   private readonly chatHistory: ChatMessage[] = [];
@@ -390,8 +409,8 @@ export class GameRoom {
   winningFaction: number | null = null;
   lastEndReason: MatchEndReason | null = null;
   /** Pierścień slotów startowych (pozycja + nos ku środkowi) — kandydaci wyboru spawnu. */
-  private readonly spawnRing: { pos: Vector3; dir: Vector3 }[] = buildSpawnRing();
-  private readonly spawnRingPositions: Vector3[] = this.spawnRing.map((s) => s.pos);
+  private spawnRing = buildSpawnRing(SPAWN_RING_SLOTS);
+  private spawnRingPositions = this.spawnRing.map((s) => s.pos);
   /** Scratch pozycji żywych wrogów do wyboru spawnu (zero alokacji per respawn). */
   private readonly occupantScratch: Vector3[] = [];
   /** Scratch uczestników do oceny eliminacji (faza 18 / P1; factionsInPlay, zero alokacji). */
@@ -479,7 +498,7 @@ export class GameRoom {
   /** Liczba podłączonych (nie czekających na reconnect) graczy — do sprzątania pustych pokoi. */
   get connectedCount(): number {
     let n = 0;
-    for (const p of this.players.values()) if (p.member) n++;
+    for (const seat of this.seats()) if (seat.member) n++;
     return n;
   }
 
@@ -488,9 +507,23 @@ export class GameRoom {
     return this.players.size < MAX_PLAYERS_PER_ROOM;
   }
 
-  /** Liczba ludzi (graczy z połączeniem lub w oknie reconnectu) — boty NIE trzymają pokoju przy życiu. */
+  get hasFreeObserverSeat(): boolean {
+    return this.observers.size < MAX_OBSERVERS_PER_ROOM;
+  }
+
+  /** Wszystkie miejsca w pokoju: piloci (też boty), potem obserwatorzy. */
+  private *seats(): Generator<Seat> {
+    yield* this.players.values();
+    yield* this.observers.values();
+  }
+
+  private seat(id: number): Seat | undefined {
+    return this.players.get(id) ?? this.observers.get(id);
+  }
+
+  /** Liczba ludzi, także obserwatorów (z połączeniem lub w oknie reconnectu) — boty NIE trzymają pokoju przy życiu. */
   get humanCount(): number {
-    let n = 0;
+    let n = this.observers.size;
     for (const p of this.players.values()) if (!p.isBot) n++;
     return n;
   }
@@ -507,7 +540,12 @@ export class GameRoom {
       maxPlayers: MAX_PLAYERS_PER_ROOM,
       state: this.state,
       mode: this.mode,
+      observersFull: !this.hasFreeObserverSeat,
     };
+  }
+
+  roomObservers(): RoomObserver[] {
+    return Array.from(this.observers.values(), ({ id, nick }) => ({ id, nick }));
   }
 
   roomPlayers(): RoomPlayer[] {
@@ -539,6 +577,33 @@ export class GameRoom {
     if (this.hostId === null) this.hostId = player.id;
     this.enterWorld(player);
     return player.id;
+  }
+
+  /** Wpuszcza człowieka bez samolotu, w każdym stanie pokoju. Pierwszy w pokoju też zostaje hostem. */
+  addObserver(nick: string, sessionToken: string, member: RoomMember | null): number {
+    const id = this.nextId++;
+    this.observers.set(id, { id, nick, sessionToken, member, disconnectedAtMs: null });
+    if (this.hostId === null) this.hostId = id;
+    return id;
+  }
+
+  /** Zmiana roli w poczekalni; numer, połączenie i rola gospodarza zostają. Bez wolnego miejsca nic się nie zmienia. */
+  setObserver(id: number, observe: boolean): void {
+    if (this.state !== 'waiting') return;
+    const seat = observe ? this.players.get(id) : this.observers.get(id);
+    if (!seat || (observe ? !this.hasFreeObserverSeat : !this.hasFreeSlot)) return;
+    const { nick, sessionToken, member, disconnectedAtMs } = seat;
+    if (observe) {
+      if (this.players.get(id)?.isBot) return;
+      this.players.delete(id);
+      this.observers.set(id, { id, nick, sessionToken, member, disconnectedAtMs });
+      this.rebuildSnapshotSources();
+    } else {
+      this.observers.delete(id);
+      this.enterWorld(this.createPlayer(nick, sessionToken, member, false, undefined, id));
+    }
+    if (this.mode === 'team') this.assignFactions(); // boty wyrównują składy, jak przy każdej zmianie
+    this.broadcastRoomUpdate();
   }
 
   /**
@@ -593,9 +658,9 @@ export class GameRoom {
     member: RoomMember | null,
     isBot: boolean,
     forcedType?: PlaneType,
+    id = this.nextId++,
   ): ServerPlayer {
-    const id = this.nextId++;
-    const slot = this.nextSlot++ % SPAWN_RING_SLOTS;
+    const slot = this.nextSlot++ % this.spawnRing.length;
     // typ startowy: wymuszony (testy/balans) > losowy (bot) > domyślny Spitfire (gracz). Efektywny
     // typ na życie ustala spawn()→applyPlaneSelection (drużynowy nadpisuje wg strony).
     const initType = forcedType ?? (isBot ? this.randomBotType(id) : DEFAULT_PLANE_TYPE);
@@ -946,9 +1011,9 @@ export class GameRoom {
    * → no-op. Klient renderuje treść WYŁĄCZNIE przez textContent (XSS) — historia też jest czysta.
    */
   broadcastChat(senderId: number, text: string): void {
-    const player = this.players.get(senderId);
-    if (!player || text.length === 0) return;
-    const msg: ChatMessage = { t: 'chat', id: senderId, nick: player.nick, text };
+    const sender = this.seat(senderId);
+    if (!sender || text.length === 0) return;
+    const msg: ChatMessage = { t: 'chat', id: senderId, nick: sender.nick, text };
     this.pushChatHistory(msg);
     this.broadcastControl(msg);
   }
@@ -972,11 +1037,11 @@ export class GameRoom {
 
   /** Czy gracz o tym id istnieje (np. po reconnect/leave). */
   hasPlayer(id: number): boolean {
-    return this.players.has(id);
+    return this.seat(id) !== undefined;
   }
 
   nick(id: number): string | undefined {
-    return this.players.get(id)?.nick;
+    return this.seat(id)?.nick;
   }
 
   /** Czy w pokoju jest już gracz o tym nicku (ignorując rozłączonych — slot na reconnect). */
@@ -991,10 +1056,12 @@ export class GameRoom {
   /**
    * Host startuje mecz (waiting → playing) albo rewanż (ended → playing, faza 13). Zeruje
    * wynik, zegar meczu i licznik ekranu wyników; wszyscy gracze spawnują od nowa na swoich
-   * slotach (rozrzut), z ochroną respawnu. Z innych stanów = no-op (idempotentne).
+   * slotach (rozrzut), z ochroną respawnu. Z innych stanów = no-op (idempotentne). Bez żadnego
+   * samolotu (sami obserwatorzy) mecz nie rusza.
    */
   start(): void {
     if (this.state !== 'waiting' && this.state !== 'ended') return;
+    if (this.players.size === 0) return;
     this.state = 'playing';
     this.pendingEnd = null; // świeży mecz — bez zalegającej zwłoki końca z poprzedniego
     this.pendingEndTimerS = 0;
@@ -1082,11 +1149,11 @@ export class GameRoom {
    *  Bez tego strażnika spóźniony `close` STAREGO (zombie) połączenia wyzerowałby member świeżo
    *  wróconego gracza (reconnect podmienił już member) → kopnięcie tuż po powrocie. */
   detachMember(id: number, nowMs: number, member?: RoomMember): void {
-    const player = this.players.get(id);
-    if (!player) return;
-    if (member !== undefined && player.member !== member) return; // slot przejęło już nowe połączenie
-    player.member = null;
-    player.disconnectedAtMs = nowMs;
+    const seat = this.seat(id);
+    if (!seat) return;
+    if (member !== undefined && seat.member !== member) return; // slot przejęło już nowe połączenie
+    seat.member = null;
+    seat.disconnectedAtMs = nowMs;
     if (this.hostId === id) this.reassignHost();
     this.broadcastRoomUpdate();
   }
@@ -1100,39 +1167,47 @@ export class GameRoom {
    * wznawianie. Zombie-połączenie zamykamy (jeśli umie), a strażnik w detachMember broni przed jego
    * spóźnionym `close`.
    */
-  reconnectByToken(token: string, member: RoomMember): ServerPlayer | null {
-    for (const player of this.players.values()) {
-      if (player.sessionToken !== token) continue;
-      const stale = player.member;
+  reconnectByToken(token: string, member: RoomMember): Seat | null {
+    for (const seat of this.seats()) {
+      if (seat.sessionToken !== token) continue;
+      const stale = seat.member;
       if (stale && stale !== member) stale.close?.(); // domknij stare „zombie"-połączenie tego slotu
-      if (stale !== member) {
+      const player = this.players.get(seat.id);
+      if (player && stale !== member) {
         // sterowanie sprzed zerwania już nie obowiązuje: stary gaz ruszyłby samolot, który autopilot zatrzymał na
         // lotnisku. Numeracja od zera, bo po odświeżeniu strony klient liczy inputy od nowa.
         player.inputQueue.length = 0;
         player.lastInput = null;
         player.lastProcessedSeq = 0;
       }
-      player.member = member;
-      player.disconnectedAtMs = null;
-      if (this.hostId === null) this.hostId = player.id;
+      seat.member = member;
+      seat.disconnectedAtMs = null;
+      if (this.hostId === null) this.hostId = seat.id;
       this.broadcastRoomUpdate();
-      return player;
+      return seat;
     }
     return null;
   }
 
-  /** Połączeni gracze ze znanym kluczem: klucz i numer pilota. */
-  *connectedPilots(): Generator<[pilotId: string, playerId: number]> {
-    for (const { id, member } of this.players.values()) if (member?.pilotId) yield [member.pilotId, id];
+  /** Połączeni ludzie ze znanym kluczem: klucz i numer pilota, a u obserwatora null. */
+  *connectedPilots(): Generator<[pilotId: string, playerId: number | null]> {
+    for (const { id, member } of this.seats())
+      if (member?.pilotId) yield [member.pilotId, this.players.has(id) ? id : null];
   }
 
   /** Trwałe usunięcie gracza (wyjście z pokoju albo wygaśnięcie okna reconnectu). */
   removePlayer(id: number): void {
-    if (!this.players.delete(id)) return;
+    if (!this.players.delete(id) && !this.observers.delete(id)) return;
     this.botManager.remove(id); // no-op dla człowieka
     if (this.hostId === id) this.reassignHost();
     this.rebuildSnapshotSources();
+    this.abortIfEmpty();
     this.broadcastRoomUpdate();
+  }
+
+  /** Ostatni pilot wyszedł, a zostali obserwatorzy: mecz bez samolotów nigdy by się nie skończył. */
+  private abortIfEmpty(): void {
+    if (this.players.size === 0) this.abortMatch();
   }
 
   /** Zwalnia sloty graczy, których okno reconnectu wygasło. Zwraca tokeny sesji usuniętych graczy —
@@ -1140,15 +1215,17 @@ export class GameRoom {
    *  pokoju z innymi połączonymi graczami), inaczej slot rozłączonego wisiałby wiecznie = „duch gracza". */
   pruneExpiredReconnects(nowMs: number, windowMs: number): string[] {
     const removedTokens: string[] = [];
-    for (const player of [...this.players.values()]) {
-      if (player.member === null && player.disconnectedAtMs !== null && nowMs - player.disconnectedAtMs >= windowMs) {
-        this.players.delete(player.id);
-        if (this.hostId === player.id) this.reassignHost();
-        if (player.sessionToken) removedTokens.push(player.sessionToken); // boty mają '' — pomijamy
+    for (const { id, member, disconnectedAtMs, sessionToken } of [...this.seats()]) {
+      if (member === null && disconnectedAtMs !== null && nowMs - disconnectedAtMs >= windowMs) {
+        this.players.delete(id);
+        this.observers.delete(id);
+        if (this.hostId === id) this.reassignHost();
+        if (sessionToken) removedTokens.push(sessionToken); // boty mają '' — pomijamy
       }
     }
     if (removedTokens.length > 0) {
       this.rebuildSnapshotSources();
+      this.abortIfEmpty();
       this.broadcastRoomUpdate();
     }
     return removedTokens;
@@ -1156,9 +1233,9 @@ export class GameRoom {
 
   private reassignHost(): void {
     this.hostId = null;
-    for (const player of this.players.values()) {
-      if (player.member) {
-        this.hostId = player.id;
+    for (const seat of this.seats()) {
+      if (seat.member) {
+        this.hostId = seat.id;
         break;
       }
     }
@@ -2275,20 +2352,25 @@ export class GameRoom {
 
   /**
    * Przydziela każdej encji ODRĘBNY slot startowy, równomiernie rozłożony po pierścieniu, tuż przed
-   * masowym spawnem na start meczu. Konieczne, bo sticky `player.slot` (nextSlot++ % SPAWN_RING_SLOTS)
+   * masowym spawnem na start meczu. Konieczne, bo sticky `player.slot` (kolejny numer modulo pierścień)
    * churnuje się przy przebudowie botów (zmiana ustawień w poczekalni) i dwie encje mogły wylądować
    * na tym samym slocie → spawn w identycznym punkcie → zderzenie po wygaśnięciu ochrony. Liczba
-   * uczestników ≤ MAX_PLAYERS_PER_ROOM = SPAWN_RING_SLOTS, więc round(i·S/n) jest różnowartościowe
+   * uczestników ≤ długość pierścienia (S), więc round(i·S/n) jest różnowartościowe
    * (krok S/n ≥ 1 ⇒ ściśle rosnące, wartości w [0, S−1]) — także maksymalny rozrzut przy małym n
-   * (1v1: przeciwne sloty pierścienia zamiast sąsiednich). */
+   * (1v1: przeciwne sloty pierścienia zamiast sąsiednich). Powyżej 8 samolotów pierścień rośnie, a drużyny
+   * stają na nim po kolei, więc w 5 na 5 każda zaczyna na swojej połowie. */
   private assignStartSlots(): void {
     const n = this.players.size;
-    if (n === 0) return;
-    let i = 0;
-    for (const player of this.players.values()) {
-      player.slot = Math.round((i * SPAWN_RING_SLOTS) / n) % SPAWN_RING_SLOTS;
-      i++;
+    const slots = Math.max(SPAWN_RING_SLOTS, n);
+    if (slots !== this.spawnRing.length) {
+      this.spawnRing = buildSpawnRing(slots);
+      this.spawnRingPositions = this.spawnRing.map((s) => s.pos);
     }
+    const order = [...this.players.values()];
+    if (n > SPAWN_RING_SLOTS && this.mode === 'team') order.sort((a, b) => a.faction - b.faction);
+    order.forEach((player, i) => {
+      player.slot = Math.round((i * slots) / n) % slots;
+    });
   }
 
   /** Indeks slotu startowego najdalej od żywych wrogów (anty-spawn-kill); fallback = stały slot. */
@@ -2549,7 +2631,7 @@ export class GameRoom {
 
   /** Rozsyła wiadomość lobby (JSON) do wszystkich podłączonych członków. */
   broadcastControl(msg: ControlMessage): void {
-    for (const player of this.players.values()) player.member?.sendControl(msg);
+    for (const seat of this.seats()) seat.member?.sendControl(msg);
     this.recorder?.sendControl(msg);
   }
 
@@ -2562,6 +2644,7 @@ export class GameRoom {
       mode: this.mode, // faza 19b: poczekalnia wie, czy pokazać wybór samolotu (FFA)
       difficulty: this.difficulty, // poczekalnia: selektor poziomu botów po stronie hosta
       players: this.roomPlayers(),
+      observers: this.roomObservers(),
     });
   }
 
@@ -2579,9 +2662,10 @@ export class GameRoom {
       const len = encodeSnapshot(view, this.tick, player.lastProcessedSeq, player.id, entities);
       player.member.sendSnapshotBytes(scratch.slice(0, len));
     }
-    if (this.recorder) {
+    if (this.recorder || this.observers.size > 0) {
       const len = encodeSnapshot(view, this.tick, 0, NO_LOCAL_PLANE, entities);
-      this.recorder.sendSnapshotBytes(scratch.slice(0, len));
+      for (const { member } of this.observers.values()) member?.sendSnapshotBytes(scratch.slice(0, len));
+      this.recorder?.sendSnapshotBytes(scratch.slice(0, len));
     }
     this.flushEvents();
   }
@@ -2597,9 +2681,7 @@ export class GameRoom {
     const need = eventsByteLength(events);
     if (this.eventScratch.byteLength < need) this.eventScratch = new Uint8Array(need);
     const len = encodeEvents(new DataView(this.eventScratch.buffer), events);
-    for (const player of this.players.values()) {
-      if (player.member) player.member.sendSnapshotBytes(this.eventScratch.slice(0, len));
-    }
+    for (const { member } of this.seats()) member?.sendSnapshotBytes(this.eventScratch.slice(0, len));
     this.recorder?.sendSnapshotBytes(this.eventScratch.slice(0, len));
     events.length = 0;
   }

@@ -20,7 +20,8 @@ export interface ResultsActions {
 export interface Results {
   msg: MatchEndedMessage;
   localId: number | null;
-  localFaction: number;
+  /** null = obserwator. */
+  localFaction: number | null;
   extras: StandingExtras;
   /** Walka z botami nie ma poczekalni. */
   solo: boolean;

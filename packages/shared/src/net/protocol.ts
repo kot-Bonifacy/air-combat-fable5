@@ -771,8 +771,10 @@ export function decodeEvents(view: DataView): GameEvent[] {
 export const MAX_NICK_LENGTH = 16;
 /** Maksymalna długość pojedynczej wiadomości czatu (znaki po sanityzacji). */
 export const MAX_CHAT_LENGTH = 200;
-/** Maksymalna liczba graczy w jednym pokoju (budżet snapshotu fazy 8). */
-export const MAX_PLAYERS_PER_ROOM = 8;
+/** Najwięcej samolotów w jednym pokoju: 5 na 5. Obserwatorzy samolotu nie mają i się tu nie liczą. */
+export const MAX_PLAYERS_PER_ROOM = 10;
+/** Najwięcej obserwatorów w jednym pokoju; każdy dostaje pełne snapshoty jak gracz. */
+export const MAX_OBSERVERS_PER_ROOM = 8;
 /** Długość kodu pokoju (4 litery — dyktowane przez Discord). */
 export const ROOM_CODE_LENGTH = 4;
 /** Alfabet kodu pokoju bez mylących par O/0 oraz I/1 (pułapka faza-10.md). */
@@ -837,6 +839,14 @@ export interface RoomSummary {
   state: RoomState;
   /** Tryb meczu pokoju (faza 18): FFA albo drużynowy — lobby pokazuje go na liście. */
   mode: MatchMode;
+  /** Nie ma już miejsca dla kolejnego obserwatora. */
+  observersFull: boolean;
+}
+
+/** Człowiek w pokoju bez samolotu: ogląda walkę i dostaje jej powtórkę. Numer ma z tej samej puli co piloci. */
+export interface RoomObserver {
+  id: number;
+  nick: string;
 }
 
 /** Gracz w pokoju (lista poczekalni / scoreboard lobby). */
@@ -921,12 +931,24 @@ export interface CreateRoomMessage {
   /** Tryb meczu (faza 18): 'ffa' albo 'team'. Oba eliminacyjne jak SP (P1 2026-06-19: bez limitu
    *  zestrzeleń i czasu). Brak/nieznany → serwer klampuje do 'ffa' (clampMatchMode, niezm. nr 11). */
   mode?: MatchMode;
+  /** true = zakładający tylko ogląda, bez samolotu. */
+  observe?: boolean;
+  /** true = pokoju nie ma na liście („Walka z botami”); po kodzie nadal da się wejść. */
+  hidden?: boolean;
 }
 
 /** Klient → serwer: dołącz do pokoju o podanym kodzie. */
 export interface JoinRoomMessage {
   t: 'joinRoom';
   code: string;
+  /** true = wejście w roli obserwatora: także do pełnego pokoju i w trakcie meczu. */
+  observe?: boolean;
+}
+
+/** Klient → serwer: zmiana roli w poczekalni, pilot albo obserwator. W trakcie meczu ignorowana. */
+export interface SetObserverMessage {
+  t: 'setObserver';
+  observe: boolean;
 }
 
 /** Klient → serwer: wybór typu samolotu (faza 19b). W OBU trybach wprost wybór płatowca (od
@@ -1098,7 +1120,7 @@ export interface ReplayStartMessage {
 export interface RoomJoinedMessage {
   t: 'roomJoined';
   code: string;
-  /** Id TEGO gracza w pokoju (= playerId encji w snapshocie). */
+  /** Id TEGO gracza w pokoju (= playerId encji w snapshocie); obserwator ma numer, ale nie ma encji. */
   youId: number;
   hostId: number;
   state: RoomState;
@@ -1108,6 +1130,7 @@ export interface RoomJoinedMessage {
   /** Poziom trudności botów pokoju — poczekalnia odświeża selektor hosta (ustawienia na żywo). */
   difficulty: DifficultyLevel;
   players: RoomPlayer[];
+  observers: RoomObserver[];
 }
 
 /** Serwer → klient: zmiana składu/hosta/stanu/ustawień pokoju (broadcast do członków). */
@@ -1121,6 +1144,7 @@ export interface RoomUpdateMessage {
   /** Poziom trudności botów pokoju — poczekalnia odświeża selektor hosta (ustawienia na żywo). */
   difficulty: DifficultyLevel;
   players: RoomPlayer[];
+  observers: RoomObserver[];
 }
 
 /**
@@ -1225,6 +1249,7 @@ export type ControlMessage =
   | ListRoomsMessage
   | CreateRoomMessage
   | JoinRoomMessage
+  | SetObserverMessage
   | SelectPlaneMessage
   | SelectTeamMessage
   | SetReadyMessage
@@ -1261,6 +1286,7 @@ const CONTROL_TAGS: ReadonlySet<string> = new Set([
   'listRooms',
   'createRoom',
   'joinRoom',
+  'setObserver',
   'selectPlane',
   'selectTeam',
   'setReady',

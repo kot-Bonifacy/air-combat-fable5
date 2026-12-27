@@ -24,6 +24,10 @@ export function teamLabelOf(faction: number): string {
   return key ? t(key) : t('team.n', { n: faction + 1 });
 }
 
+export function roleLabelOf(observe: boolean): string {
+  return t(observe ? 'role.observer' : 'role.pilot');
+}
+
 const BOT_PREFIX = '[BOT] ';
 
 /** Nazwa pilota w HUD-zie: bez przedrostka, który serwer dokleja botom. */

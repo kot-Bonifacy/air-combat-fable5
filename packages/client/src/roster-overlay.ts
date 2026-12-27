@@ -2,6 +2,7 @@ import type { MatchMode } from '@air-combat/shared';
 import { t } from './i18n';
 import { pilotNameOf } from './labels';
 import { el, text } from './menu/menu-parts';
+import { sideLabelOf } from './menu/score-table';
 
 // Lista pilotów w locie (lewy górny róg): kto walczy, czym leci, ile ma zestrzeleń i asyst.
 // Kolor znacznika jest ten sam, co znacznika samolotu na niebie. Style: hud.css.
@@ -31,21 +32,19 @@ export interface RosterGroup {
   rows: readonly RosterRow[];
 }
 
-/** Drużyny (własna pierwsza) albo jedna grupa; w grupie zostaje kolejność z serwera, jak w tabeli pod Tab. */
-export function rosterGroups(rows: readonly RosterRow[], mode: MatchMode, localFaction: number): RosterGroup[] {
+/** Drużyny (własna pierwsza, u obserwatora A i B) albo jedna grupa; w grupie zostaje kolejność z serwera, jak w tabeli pod Tab. */
+export function rosterGroups(rows: readonly RosterRow[], mode: MatchMode, localFaction: number | null): RosterGroup[] {
   const group = (title: string, of: readonly RosterRow[]): RosterGroup => ({
     title,
     inFight: of.filter((r) => !r.isLost).length,
     rows: of,
   });
-  const groups =
-    mode === 'team'
-      ? [
-          group(t('team.own'), rows.filter((r) => r.faction === localFaction)),
-          group(t('team.enemies'), rows.filter((r) => r.faction !== localFaction)),
-        ]
-      : [group(t('roster.pilots'), rows)];
-  return groups.filter((g) => g.rows.length > 0);
+  if (rows.length === 0) return [];
+  if (mode !== 'team') return [group(t('roster.pilots'), rows)];
+  const factions = [...new Set(rows.map((r) => r.faction))].sort(
+    (a, b) => Number(b === localFaction) - Number(a === localFaction) || a - b,
+  );
+  return factions.map((faction) => group(sideLabelOf(faction, localFaction), rows.filter((r) => r.faction === faction)));
 }
 
 /** Każdemu pilotowi najniższy wolny numer koloru; kto już ma numer, zachowuje go, gdy inni dochodzą i odchodzą. */
@@ -107,7 +106,7 @@ export class RosterOverlay {
     document.body.append(this.root);
   }
 
-  update(rows: readonly RosterRow[], mode: MatchMode, localFaction: number): void {
+  update(rows: readonly RosterRow[], mode: MatchMode, localFaction: number | null): void {
     this.root.classList.toggle('show', rows.length > 0);
     const groups = rosterGroups(rows, mode, localFaction);
     const content = JSON.stringify(groups);

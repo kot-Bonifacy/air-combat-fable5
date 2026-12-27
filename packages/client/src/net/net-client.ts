@@ -256,12 +256,17 @@ export class NetClient {
     this.sendControl({ t: 'deleteReplays', ids });
   }
 
-  createRoom(bots = 0, difficulty?: DifficultyLevel, mode?: MatchMode): void {
-    this.sendControl({ t: 'createRoom', bots, difficulty, mode });
+  createRoom(bots = 0, difficulty?: DifficultyLevel, mode?: MatchMode, observe = false, hidden = false): void {
+    this.sendControl({ t: 'createRoom', bots, difficulty, mode, observe, hidden });
   }
 
-  joinRoom(code: string): void {
-    this.sendControl({ t: 'joinRoom', code });
+  joinRoom(code: string, observe = false): void {
+    this.sendControl({ t: 'joinRoom', code, observe });
+  }
+
+  /** Zmiana roli w poczekalni: pilot albo obserwator. */
+  setObserver(observe: boolean): void {
+    this.sendControl({ t: 'setObserver', observe });
   }
 
   /** Wybór typu samolotu w poczekalni (faza 19b; serwer klampuje i stosuje przy spawnie). */

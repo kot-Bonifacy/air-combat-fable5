@@ -4,7 +4,8 @@
 export const GRAPHICS_QUALITIES = ['low', 'medium', 'high'] as const;
 export type GraphicsQuality = (typeof GRAPHICS_QUALITIES)[number];
 
-const DEFAULT_QUALITY: GraphicsQuality = 'medium';
+/** Dla nowoczesnych kart dedykowanych; na zintegrowanej gracz wybiera niską (decyzja usera 2026-12-27). */
+const DEFAULT_QUALITY: GraphicsQuality = 'high';
 const QUALITY_STORAGE_KEY = 'air-combat:quality';
 
 export interface QualityPreset {

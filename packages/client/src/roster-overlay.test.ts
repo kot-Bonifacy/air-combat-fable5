@@ -27,6 +27,14 @@ describe('lista pilotów w locie', () => {
     expect(groups.map((g) => g.inFight)).toEqual([2, 1]);
   });
 
+  it('obserwator widzi drużyny A i B zamiast swojej i wrogów', () => {
+    const rows = [pilot(4, 1), pilot(2, 0)];
+    expect(rosterGroups(rows, 'team', null).map((g) => [g.title, idsOf(g.rows)])).toEqual([
+      ['Drużyna A', [2]],
+      ['Drużyna B', [4]],
+    ]);
+  });
+
   it('bez drużyn jest jedna grupa mimo różnych frakcji', () => {
     const groups = rosterGroups([pilot(1, 1), pilot(2, 2, true), pilot(3, 3)], 'ffa', 1);
     expect(groups).toHaveLength(1);

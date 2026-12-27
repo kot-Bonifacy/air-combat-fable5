@@ -56,11 +56,11 @@ export class Lobby {
     return this.rooms.values();
   }
 
-  /** Lista pokoi z wolnym miejscem (lobby pokazuje, gdzie można wejść). */
+  /** Pokoje, do których da się wejść jako pilot albo obserwator; bez prywatnych walk z botami. */
   list(): RoomSummary[] {
     const out: RoomSummary[] = [];
     for (const room of this.rooms.values()) {
-      if (room.hasFreeSlot) out.push(room.summary());
+      if (!room.hidden && (room.hasFreeSlot || room.hasFreeObserverSeat)) out.push(room.summary());
     }
     return out;
   }
@@ -85,7 +85,8 @@ export class Lobby {
 
   /**
    * Tworzy nowy pokój, wprowadza gracza jako hosta i dokłada `botCount` botów (faza 12).
-   * `botCount` jest klampowany do [0, MAX_BOTS_PER_ROOM] (obrona — connection waliduje wcześniej).
+   * `botCount` jest klampowany do [0, MAX_BOTS_PER_ROOM] (obrona — connection waliduje wcześniej) i do wolnych
+   * miejsc. `observe` = zakładający tylko ogląda, `hidden` = pokoju nie ma na liście.
    */
   createRoom(
     nick: string,
@@ -94,22 +95,25 @@ export class Lobby {
     botCount = 0,
     difficulty: DifficultyLevel = QUICKPLAY_DIFFICULTY,
     mode: MatchMode = 'ffa',
+    observe = false,
+    hidden = false,
   ): { room: GameRoom; playerId: number } {
     const room = new GameRoom(this.uniqueCode(), this.seed, this.onRoomError, this.onRoomInfo);
     this.onRoomCreated?.(room);
     // tryb meczu MUSI być ustawiony PRZED addPlayer: enterWorld przydziela frakcję wg trybu (faza 18)
     room.mode = clampMatchMode(mode);
+    room.hidden = hidden;
     room.difficulty = difficulty; // poziom botów pokoju (zmienialny później przez hosta w poczekalni)
     this.rooms.set(room.code, room);
-    const playerId = room.addPlayer(nick, token, member);
+    const playerId = observe ? room.addObserver(nick, token, member) : room.addPlayer(nick, token, member);
     this.sessions.set(token, room.code);
     const n = Math.max(0, Math.min(MAX_BOTS_PER_ROOM, Math.floor(botCount)));
-    for (let i = 0; i < n; i++) room.addBot(difficulty);
+    for (let i = 0; i < n && room.hasFreeSlot; i++) room.addBot(difficulty);
     return { room, playerId };
   }
 
-  /** Dołącza do pokoju o kodzie (zły kod / pełny → błąd dla klienta). */
-  joinRoom(code: string, nick: string, token: string, member: RoomMember): JoinResult {
+  /** Dołącza do pokoju o kodzie jako pilot albo obserwator (zły kod / pełny → błąd dla klienta). */
+  joinRoom(code: string, nick: string, token: string, member: RoomMember, observe = false): JoinResult {
     if (!isValidRoomCode(code)) {
       return { ok: false, code: 'badCode', message: `nieprawidłowy kod pokoju: ${code}` };
     }
@@ -117,10 +121,10 @@ export class Lobby {
     if (!room) {
       return { ok: false, code: 'badCode', message: `pokój ${code} nie istnieje` };
     }
-    if (!room.hasFreeSlot) {
+    if (observe ? !room.hasFreeObserverSeat : !room.hasFreeSlot) {
       return { ok: false, code: 'full', message: `pokój ${code} jest pełny` };
     }
-    const playerId = room.addPlayer(nick, token, member);
+    const playerId = observe ? room.addObserver(nick, token, member) : room.addPlayer(nick, token, member);
     this.sessions.set(token, room.code);
     return { ok: true, room, playerId };
   }
@@ -129,7 +133,7 @@ export class Lobby {
   quickPlay(nick: string, token: string, member: RoomMember): { room: GameRoom; playerId: number } {
     let target: GameRoom | undefined;
     for (const room of this.rooms.values()) {
-      if (room.state === 'ended' || !room.hasFreeSlot) continue;
+      if (room.hidden || room.state === 'ended' || !room.hasFreeSlot) continue;
       // preferuj trwający mecz (gracz od razu lata) nad poczekalnią
       if (!target || (room.state === 'playing' && target.state !== 'playing')) target = room;
     }

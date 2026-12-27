@@ -203,6 +203,19 @@
   left: 50%;
   background: var(--hud-good);
 }
+/* obserwator: strony z nazwy, w barwach drużyn */
+.zone-bar.is-teams .zone-line .is-enemy {
+  color: var(--team-a);
+}
+.zone-bar.is-teams .zone-line .is-own {
+  color: var(--team-b);
+}
+.zone-bar.is-teams .zone-fill.is-enemy {
+  background: var(--team-a);
+}
+.zone-bar.is-teams .zone-fill.is-own {
+  background: var(--team-b);
+}
 .zone-track::after {
   content: '';
   position: absolute;

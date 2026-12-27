@@ -4,6 +4,7 @@ import { difficultyLabelOf, pilotNameOf } from '../labels';
 import { replayOutcome } from './match-outcome';
 import { button, el, icon, text, type Item, type LiveScreen, type ScreenKit } from './menu-parts';
 import { clock, dateOf, hourOf, megabytes, replayDays, sidesOf } from './replay-list';
+import { sideLabelOf } from './score-table';
 
 // Powtórki (docs/bot-as-v3.md, T6): z lewej walki gracza dniami, z prawej szczegóły zaznaczonej. Kasowanie wymaga powtórzenia.
 
@@ -68,7 +69,7 @@ export class ReplaysScreen implements LiveScreen {
       text('b', '', t(outcome.short)),
       text('span', '', me ? planeLabelOf(me.planeType) : ''),
       text('span', '', replay.playable ? sidesOf(replay) : t('replays.outdated')),
-      text('span', 'menu-score-num', String(me?.kills ?? 0)),
+      text('span', 'menu-score-num', me ? String(me.kills) : ''),
       text('span', 'menu-score-num', clock(replay.durationS)),
     );
     row.append(
@@ -154,10 +155,10 @@ function dayHead(title: string, first: boolean): HTMLElement {
   return row;
 }
 
-/** Piloci od najlepszego; w trybie drużynowym w drużynach, własna pierwsza. */
+/** Piloci od najlepszego; w trybie drużynowym w drużynach, własna pierwsza, a w walce tylko oglądanej A i B. */
 function pilotTable(replay: ReplaySummary): HTMLElement {
   const table = el('div', 'menu-replay-pilots');
-  const own = replay.pilots.find((p) => p.id === replay.youId)?.faction;
+  const own = replay.pilots.find((p) => p.id === replay.youId)?.faction ?? null;
   const best = [...replay.pilots].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || b.assists - a.assists);
   const head = (title: string, team?: number): HTMLElement => {
     const row = el('div', 'menu-replay-pilot is-head');
@@ -186,9 +187,9 @@ function pilotTable(replay: ReplaySummary): HTMLElement {
     table.append(head(t('roster.pilots')), ...best.map(pilot));
     return table;
   }
-  const mine = best.filter((p) => p.faction === own);
-  const others = best.filter((p) => p.faction !== own);
-  table.append(head(t('team.own'), own), ...mine.map(pilot));
-  if (others[0]) table.append(head(t('team.enemies'), others[0].faction), ...others.map(pilot));
+  const factions = [...new Set(best.map((p) => p.faction))].sort((a, b) => Number(b === own) - Number(a === own) || a - b);
+  for (const faction of factions) {
+    table.append(head(sideLabelOf(faction, own), faction), ...best.filter((p) => p.faction === faction).map(pilot));
+  }
   return table;
 }

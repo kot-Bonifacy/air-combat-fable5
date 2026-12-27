@@ -56,8 +56,8 @@ export interface ReplaySummary {
   winningFaction: number | null;
   /** null = walka przerwana, zanim ktoś wygrał. */
   reason: MatchEndReason | null;
-  /** Pilot, którym leciał gracz pytający o listę. */
-  youId: number;
+  /** Pilot, którym leciał gracz pytający o listę; null = tylko oglądał tę walkę. */
+  youId: number | null;
   bytes: number;
   /** Nagranie z tej samej wersji gry (`isReplayable`). */
   playable: boolean;

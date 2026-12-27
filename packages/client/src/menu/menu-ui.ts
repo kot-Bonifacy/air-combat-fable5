@@ -15,7 +15,7 @@ import {
 import { isGestureKey } from '../fullscreen';
 import { GRAPHICS_QUALITIES, type GraphicsQuality } from '../graphics-quality';
 import { getLang, setLang, t, type Lang, type MessageKey } from '../i18n';
-import { difficultyLabelOf, modeLabelOf } from '../labels';
+import { difficultyLabelOf, modeLabelOf, roleLabelOf } from '../labels';
 import { CREDITS, licenseUrl } from './credits';
 import { cycleValue, moveSelection, parentOf, type MenuScreen } from './menu-nav';
 import { button, el, heading, link, text, type Item, type LiveScreen, type ScreenKit } from './menu-parts';
@@ -172,6 +172,10 @@ export class MenuUI extends Panel implements ScreenKit {
     this.showNotice(text);
   }
 
+  rebuild(): void {
+    this.render();
+  }
+
   // --- nawigacja ---
 
   private leaveScreen(): void {
@@ -264,28 +268,49 @@ export class MenuUI extends Panel implements ScreenKit {
     const change = (setup: SoloSetup): void => {
       host.solo = setup;
     };
-    const { mode } = host.solo;
+    const { mode, observe } = host.solo;
     list.append(
-      this.choice('plane', 'field.plane', () => planeCardInfoOf(host.plane).fullName, (step) => {
-        host.plane = cycleValue(PLANE_TYPES, host.plane, step);
+      this.choice('role', 'field.role', () => roleLabelOf(host.solo.observe), () => {
+        change({ ...host.solo, observe: !observe });
+        this.render(); // obserwator nie wybiera samolotu, a boty liczą się inaczej
       }),
+    );
+    if (!observe) {
+      list.append(
+        this.choice('plane', 'field.plane', () => planeCardInfoOf(host.plane).fullName, (step) => {
+          host.plane = cycleValue(PLANE_TYPES, host.plane, step);
+        }),
+      );
+    }
+    list.append(
       this.choice('mode', 'field.mode', () => modeLabelOf(host.solo.mode), () => {
         change(withMode(host.solo, mode === 'team' ? 'ffa' : 'team'));
         this.render(); // dochodzi albo znika wiersz sojuszników
       }),
-      this.choice('enemies', 'solo.enemies', () => String(host.solo.enemies), (step) => {
-        change(stepEnemies(host.solo, step));
-        this.refresh(); // mogło ubyć sojuszników
-      }),
     );
-    if (mode === 'team') {
-      list.append(
-        this.choice('allies', 'solo.allies', () => String(host.solo.allies), (step) => {
+    // obserwator widzi całe składy, razem z botem, który leci zamiast niego
+    const enemies = (): HTMLElement =>
+      this.choice(
+        'enemies',
+        !observe ? 'solo.enemies' : mode === 'team' ? 'team.b' : 'solo.pilots',
+        () => String(host.solo.enemies + (observe && mode !== 'team' ? 1 : 0)),
+        (step) => {
+          change(stepEnemies(host.solo, step));
+          this.refresh(); // mogło ubyć sojuszników
+        },
+      );
+    const allies = (): HTMLElement =>
+      this.choice(
+        'allies',
+        observe ? 'team.a' : 'solo.allies',
+        () => String(host.solo.allies + (observe ? 1 : 0)),
+        (step) => {
           change(stepAllies(host.solo, step));
           this.refresh();
-        }),
+        },
       );
-    }
+    if (mode === 'team' && observe) list.append(allies(), enemies()); // A przed B
+    else list.append(enemies(), ...(mode === 'team' ? [allies()] : []));
     list.append(
       this.choice('level', 'solo.level', () => difficultyLabelOf(host.solo.difficulty), (step) => {
         change({ ...host.solo, difficulty: cycleValue(DIFFICULTY_LEVELS, host.solo.difficulty, step) });

@@ -28,16 +28,16 @@ const FLUSH_EVERY_SNAPSHOTS = SNAPSHOT_HZ;
 export interface RecordingInfo extends Omit<ReplaySummary, 'id' | 'youId' | 'bytes' | 'playable'> {
   protocol: number;
   replay: number;
-  /** Klucz gracza (`Connection.pilotId`) → pilot, którym leciał. */
-  owners: Record<string, number>;
+  /** Klucz gracza (`Connection.pilotId`) → pilot, którym leciał; null = obserwator. */
+  owners: Record<string, number | null>;
 }
 
 export interface RecorderOptions {
   dir: string;
   roomCode: string;
   terrainSeed: number;
-  /** Gracze połączeni z pokojem: klucz i numer pilota. Pytane przy starcie i razem z tabelą wyników. */
-  owners?: () => Iterable<readonly [pilotId: string, playerId: number]>;
+  /** Ludzie połączeni z pokojem: klucz i numer pilota (obserwator: null). Pytane przy starcie i razem z tabelą wyników. */
+  owners?: () => Iterable<readonly [pilotId: string, playerId: number | null]>;
   /** Plik jest już cały na dysku. */
   onFinished?: (id: string, info: RecordingInfo, bytes: number) => void;
   onInfo?: (msg: string) => void;
@@ -162,7 +162,10 @@ export class FightRecorder implements RoomMember {
   }
 
   private noteOwners({ info }: Take): void {
-    for (const [pilotId, playerId] of this.options.owners?.() ?? []) info.owners[pilotId] = playerId;
+    for (const [pilotId, playerId] of this.options.owners?.() ?? []) {
+      // druga karta tej samej przeglądarki może oglądać własną walkę: liczy się pilot
+      info.owners[pilotId] = playerId ?? info.owners[pilotId] ?? null;
+    }
   }
 
   private flush(): void {

@@ -19,7 +19,7 @@ function recording(): Recording {
   return { header: {} as Recording['header'], snapshots, events: [], controls: [] };
 }
 
-function session(youId = 5): { replay: ReplaySession; stage: ReplayStage; stepped: [number, boolean][] } {
+function session(youId: number | null = 5): { replay: ReplaySession; stage: ReplayStage; stepped: [number, boolean][] } {
   const stepped: [number, boolean][] = [];
   const stage: ReplayStage = {
     restage: vi.fn(),
@@ -68,6 +68,12 @@ describe('sterowanie powtórką', () => {
     expect(stepped).toEqual([]);
     replay.seek(-4, true);
     expect(replay.line.timeS).toBe(0);
+  });
+
+  it('powtórka walki tylko oglądanej zaczyna od pierwszego samolotu', () => {
+    const { replay } = session(null);
+    replay.frame(0.1);
+    expect(replay.viewedId).toBe(3);
   });
 
   it('zmienia samolot po kolei, a gdy oglądany zniknie, przechodzi na następny', () => {

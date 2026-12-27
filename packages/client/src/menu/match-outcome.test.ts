@@ -31,6 +31,16 @@ describe('matchOutcome', () => {
     expect(team(null)).toMatchObject({ won: false, title: 'results.draw', reason: 'results.reason.bothTeams' });
   });
 
+  it('obserwator czyta, kto wygrał, z nazwy', () => {
+    expect(matchOutcome(ended({ mode: 'team', winningFaction: 1 }), null, null)).toMatchObject({
+      won: false,
+      title: 'results.teamWin',
+      params: { team: 'Drużyna B' },
+      reason: 'results.reason.otherTeamOut',
+    });
+    expect(matchOutcome(ended({ winnerId: 2 }), null, null)).toMatchObject({ title: 'results.playerWin', params: { nick: 'Mewa' } });
+  });
+
   it('strefa jest powodem w obu trybach', () => {
     expect(matchOutcome(ended({ winnerId: 2, reason: 'zone' }), 1, 1).reason).toBe('results.reason.zone');
     const team = ended({ mode: 'team', winningFaction: 1, reason: 'zone' });
@@ -58,6 +68,12 @@ describe('replayOutcome', () => {
     const lost = replayOutcome(replay({ winnerId: 2 }));
     expect(lost).toMatchObject({ won: false, short: 'replays.lost', title: 'results.playerWin', params: { nick: 'Mewa' } });
     expect(replayOutcome(replay({}))).toMatchObject({ short: 'results.draw' });
+  });
+
+  it('walka tylko oglądana nie jest ani wygrana, ani przegrana', () => {
+    const watched = replayOutcome(replay({ youId: null, winnerId: 1 }));
+    expect(watched).toMatchObject({ won: false, short: 'replays.observed', title: 'results.playerWin' });
+    expect(replayOutcome(replay({ youId: null, reason: null }))).toMatchObject({ short: 'replays.observed', title: 'replays.left' });
   });
 
   it('kto wyszedł po stracie samolotu, przegrał, a kto przed nią, ten walkę przerwał', () => {

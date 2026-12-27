@@ -38,6 +38,8 @@ export interface ScreenKit {
   /** Przycisk dla myszy wewnątrz pozycji, z dźwiękiem. */
   iconButton(icon: SVGElement, title: MessageKey, onClick: () => void): HTMLButtonElement;
   notice(text: string): void;
+  /** Buduje ekran od nowa; zaznaczenie zostaje na tej samej pozycji. */
+  rebuild(): void;
 }
 
 export interface ActionLook {

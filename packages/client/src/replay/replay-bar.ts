@@ -1,20 +1,15 @@
-import './replay.css';
 import { t, type MessageKey } from '../i18n';
-import { arrow, button, el, icon, text } from '../menu/menu-parts';
+import { arrow, button, el, icon } from '../menu/menu-parts';
 import { clock } from '../menu/replay-list';
+import { WatchBar, setText, type WatchControls, type WatchState } from './watch-bar';
 
-// Panel odtwarzacza: oś czasu ze znacznikami strat, przyciski, tempo, oglądany pilot i podpowiedzi klawiszy. Przygasa, gdy film
-// idzie, a gracz niczego nie rusza. Sam niczego nie rozstrzyga: czyta `ReplayBarState` i woła `ReplayControls`.
+// Panel odtwarzacza: do panelu widza (`watch-bar.ts`) dokłada oś czasu ze znacznikami strat, przewijanie i tempo.
 
-export interface ReplayControls {
+export interface ReplayControls extends WatchControls {
   togglePlay(): void;
   /** `settle` = koniec przewijania, a nie jego środek. */
   seek(timeS: number, settle: boolean): void;
   changeSpeed(step: -1 | 1): void;
-  changePilot(step: -1 | 1): void;
-  toggleCamera(): void;
-  click(): void;
-  exit(): void;
 }
 
 export interface ReplayMark {
@@ -24,54 +19,42 @@ export interface ReplayMark {
   tone: 'good' | 'bad' | 'plain';
 }
 
-export interface ReplayBarState {
+export interface ReplayBarState extends WatchState {
   timeS: number;
   playing: boolean;
   ended: boolean;
   speed: number;
-  camera: MessageKey;
-  pilot: string;
-  /** Samolot i poziom bota. */
-  plane: string;
-  colorCss: string;
-  /** Prędkość, wysokość, przeciążenie, zapasy; po stracie samolotu jedno słowo. */
-  data: readonly string[];
 }
 
 const SKIP_S = 5;
 const FINE_SKIP_S = 1;
 /** Kliknięty znacznik pokazuje, jak do tego doszło. */
 const MARK_LEAD_S = 4;
-const IDLE_MS = 3000;
 /** Odstęp skoków przy przytrzymanej strzałce. */
 const REPEAT_MS = 120;
 
-export class ReplayBar {
-  private readonly root = el('div', 'replay');
+export class ReplayBar extends WatchBar {
   private readonly track = el('div', 'replay-track');
   private readonly fill = el('div', 'replay-fill');
   private readonly tip = el('div', 'replay-tip');
   private readonly clock = el('span', 'replay-clock');
-  private readonly pilot = el('span', 'replay-pilot-name');
-  private readonly plane = el('span', 'replay-pilot-plane');
-  private readonly mark = el('i', 'replay-pilot-mark');
-  private readonly data = el('div', 'replay-data');
   private readonly speed = el('span', 'menu-value');
-  private readonly camera = el('span', 'menu-value');
   private readonly play: HTMLButtonElement;
-  private readonly listeners = new AbortController();
   private timeS = 0;
   private playIcon = '';
   private dragging = false;
-  private activeAtMs = performance.now();
   private repeatedAtMs = 0;
-  private clean = false;
+
+  protected override get exitLabel(): MessageKey {
+    return 'replay.exit';
+  }
 
   constructor(
     private readonly controls: ReplayControls,
     private readonly durationS: number,
     marks: readonly ReplayMark[],
   ) {
+    super(controls);
     this.play = this.iconButton('pause', 'replay.pause', () => controls.togglePlay());
     this.play.classList.add('replay-play');
     this.buildTrack(marks);
@@ -82,28 +65,24 @@ export class ReplayBar {
       this.iconButton('forward', 'replay.forward5', () => this.skip(SKIP_S)),
       this.clock,
     );
-    const pilot = el('div', 'replay-pilot');
-    const name = el('div', 'replay-pilot-card');
-    name.append(this.mark, this.pilot, this.plane);
-    pilot.append(
-      this.stepButton(-1, 'replay.previousPilot', () => controls.changePilot(-1)),
-      name,
-      this.stepButton(1, 'replay.nextPilot', () => controls.changePilot(1)),
+    this.assemble(
+      [this.track],
+      buttons,
+      [this.picker('replay.speed', this.speed, (step) => controls.changeSpeed(step))],
+      [
+        [[t('replay.key.space')], 'replay.pause'],
+        [[arrow('left'), arrow('right')], 'replay.skip'],
+        [[arrow('up'), arrow('down')], 'replay.speed'],
+      ],
     );
-    const options = el('div', 'replay-options');
-    options.append(
-      this.picker('replay.speed', this.speed, (step) => controls.changeSpeed(step)),
-      this.picker('replay.camera', this.camera, () => controls.toggleCamera()),
-    );
-    const row = el('div', 'replay-row');
-    row.append(buttons, pilot, options);
-    this.root.append(this.data, this.track, row, this.hints());
-    document.body.append(this.root);
-    document.body.classList.add('replaying');
-
-    const { signal } = this.listeners;
-    // przed sterowaniem lotem, które zużywa strzałki, Q i E
-    window.addEventListener('keydown', (e) => this.onKey(e), { signal, capture: true });
+    Object.assign(this.keys, {
+      Space: () => controls.togglePlay(),
+      ArrowUp: () => controls.changeSpeed(1),
+      ArrowDown: () => controls.changeSpeed(-1),
+      Home: () => controls.seek(0, true),
+      Escape: () => controls.exit(),
+      Backspace: () => controls.exit(),
+    });
     window.addEventListener(
       'keyup',
       (e) => {
@@ -111,16 +90,8 @@ export class ReplayBar {
         if (this.repeatedAtMs > 0 && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) this.controls.seek(this.timeS, true);
         this.repeatedAtMs = 0;
       },
-      { signal },
+      { signal: this.signal },
     );
-    for (const type of ['pointermove', 'pointerdown', 'wheel'] as const)
-      window.addEventListener(type, () => (this.activeAtMs = performance.now()), { signal, passive: true });
-  }
-
-  dispose(): void {
-    this.listeners.abort();
-    this.root.remove();
-    document.body.classList.remove('replaying', 'replay-idle', 'replay-clean');
   }
 
   /** Co klatkę. */
@@ -129,12 +100,6 @@ export class ReplayBar {
     this.fill.style.width = `${((state.timeS / this.durationS) * 100).toFixed(3)}%`;
     setText(this.clock, `${clock(state.timeS)} / ${clock(this.durationS)}`);
     setText(this.speed, `${state.speed.toLocaleString()}×`);
-    setText(this.camera, t(state.camera));
-    setText(this.pilot, state.pilot);
-    setText(this.plane, state.plane);
-    this.mark.style.background = state.colorCss;
-    while (this.data.childElementCount < state.data.length) this.data.append(el('span', ''));
-    [...this.data.children].forEach((cell, i) => setText(cell, state.data[i] ?? ''));
 
     const name = state.ended ? 'again' : state.playing ? 'pause' : 'play';
     if (name !== this.playIcon) {
@@ -144,8 +109,7 @@ export class ReplayBar {
       this.play.title = label;
       this.play.setAttribute('aria-label', label);
     }
-    const idle = state.playing && !this.dragging && performance.now() - this.activeAtMs > IDLE_MS && !this.root.matches(':hover');
-    document.body.classList.toggle('replay-idle', idle);
+    this.show(state, !state.playing || this.dragging);
   }
 
   // --- oś czasu ---
@@ -211,109 +175,13 @@ export class ReplayBar {
 
   // --- klawisze ---
 
-  private onKey(e: KeyboardEvent): void {
-    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
-    this.activeAtMs = performance.now();
-    const { controls } = this;
-    // Esc otwiera listę powtórek, a ta nie może dostać tego samego naciśnięcia
-    const use = (): void => {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    };
-    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-      use();
-      if (e.repeat && performance.now() - this.repeatedAtMs < REPEAT_MS) return;
-      if (e.repeat) this.repeatedAtMs = performance.now();
-      this.skip((e.code === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? FINE_SKIP_S : SKIP_S), !e.repeat);
-      return;
-    }
-    const run: Record<string, () => void> = {
-      Space: () => controls.togglePlay(),
-      ArrowUp: () => controls.changeSpeed(1),
-      ArrowDown: () => controls.changeSpeed(-1),
-      KeyQ: () => controls.changePilot(-1),
-      KeyE: () => controls.changePilot(1),
-      KeyC: () => controls.toggleCamera(),
-      KeyH: () => this.setClean(!this.clean),
-      Home: () => controls.seek(0, true),
-      Escape: () => (this.clean ? this.setClean(false) : controls.exit()),
-      Backspace: () => (this.clean ? this.setClean(false) : controls.exit()),
-    };
-    const action = run[e.code];
-    if (!action) return;
-    use();
-    if (e.repeat) return;
-    controls.click();
-    action();
+  protected override onKey(e: KeyboardEvent): boolean {
+    if (super.onKey(e)) return true;
+    if (e.code !== 'ArrowLeft' && e.code !== 'ArrowRight') return false;
+    this.consume(e);
+    if (e.repeat && performance.now() - this.repeatedAtMs < REPEAT_MS) return true;
+    if (e.repeat) this.repeatedAtMs = performance.now();
+    this.skip((e.code === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? FINE_SKIP_S : SKIP_S), !e.repeat);
+    return true;
   }
-
-  /** Sam obraz, bez żadnych napisów. */
-  private setClean(on: boolean): void {
-    this.clean = on;
-    document.body.classList.toggle('replay-clean', on);
-  }
-
-  private hints(): HTMLElement {
-    const row = el('div', 'replay-hints');
-    const hint = (keys: (string | HTMLElement)[], label: MessageKey, run?: () => void): void => {
-      const node = run ? this.button('replay-hint', run) : el('span', 'replay-hint');
-      const key = el('kbd', '');
-      key.append(...keys);
-      node.append(key, t(label));
-      row.append(node);
-    };
-    hint([t('replay.key.space')], 'replay.pause');
-    hint([arrow('left'), arrow('right')], 'replay.skip');
-    hint([arrow('up'), arrow('down')], 'replay.speed');
-    hint(['Q E'], 'replay.pilot');
-    hint(['C'], 'replay.camera');
-    hint(['Tab'], 'sb.title');
-    hint(['H'], 'replay.hide', () => this.setClean(true));
-    hint(['Esc'], 'replay.exit', () => this.controls.exit());
-    return row;
-  }
-
-  // --- przyciski ---
-
-  /** Przycisk nie bierze fokusu, bo Spacja by go wtedy „kliknęła”. */
-  private button(className: string, run: () => void): HTMLButtonElement {
-    const b = button(className, '', () => {
-      this.controls.click();
-      run();
-    });
-    b.tabIndex = -1;
-    b.addEventListener('mousedown', (e) => e.preventDefault());
-    return b;
-  }
-
-  private iconButton(name: Parameters<typeof icon>[0], label: MessageKey, run: () => void): HTMLButtonElement {
-    const b = this.button('replay-icon', run);
-    b.append(icon(name));
-    b.title = t(label);
-    b.setAttribute('aria-label', t(label));
-    return b;
-  }
-
-  private stepButton(step: -1 | 1, label: MessageKey, run: () => void): HTMLButtonElement {
-    const b = this.button('menu-step', run);
-    b.append(arrow(step < 0 ? 'left' : 'right'));
-    b.title = t(label);
-    b.setAttribute('aria-label', t(label));
-    return b;
-  }
-
-  private picker(label: MessageKey, value: HTMLElement, change: (step: -1 | 1) => void): HTMLElement {
-    const node = el('div', 'replay-option');
-    node.append(
-      text('span', 'replay-label', t(label)),
-      this.stepButton(-1, 'menu.previous', () => change(-1)),
-      value,
-      this.stepButton(1, 'menu.next', () => change(1)),
-    );
-    return node;
-  }
-}
-
-function setText(node: Element, content: string): void {
-  if (node.textContent !== content) node.textContent = content;
 }

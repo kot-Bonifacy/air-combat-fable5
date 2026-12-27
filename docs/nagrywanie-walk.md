@@ -4,7 +4,7 @@ Serwer sam nagrywa każdą walkę, a gracz ogląda swoje w menu „Powtórki”.
 
 ## Dla gracza
 
-- Na liście są tylko walki, w których leciał gracz z tej przeglądarki. Rozpoznaje je losowy klucz zapisany w przeglądarce, więc na innym komputerze albo po wyczyszczeniu danych strony lista zaczyna się od nowa.
+- Na liście są tylko walki, w których leciał gracz z tej przeglądarki albo które oglądał jako obserwator ([`obserwator-i-5v5.md`](obserwator-i-5v5.md)). Rozpoznaje je losowy klucz zapisany w przeglądarce, więc na innym komputerze albo po wyczyszczeniu danych strony lista zaczyna się od nowa.
 - Walka przerwana bez wyniku przed upływem 15 s się nie zapisuje.
 - Kasowanie (Delete albo krzyżyk) trzeba powtórzyć, żeby się wykonało. Jeśli w walce leciało kilka osób, plik znika dopiero, gdy usuną go wszyscy.
 - Nagrania z innej wersji gry są przygaszone i nie da się ich odtworzyć; „Usuń nieaktualne” kasuje je wszystkie naraz.
@@ -21,7 +21,7 @@ Serwer sam nagrywa każdą walkę, a gracz ogląda swoje w menu „Powtórki”.
 | Home | od początku |
 | Esc | lista powtórek |
 
-Znaczniki na osi czasu to straty: zielone po stronie wroga, czerwone po własnej. Kliknięty pokazuje walkę od 4 s przed stratą.
+Znaczniki na osi czasu to straty: zielone po stronie wroga, czerwone po własnej, a w walce tylko oglądanej wszystkie jasne. Kliknięty pokazuje walkę od 4 s przed stratą.
 
 ## Dla programisty
 

@@ -254,7 +254,12 @@ porównywać z `po-t4`. ⏳ user: obciążenie serwera w meczu z 7 asami (`docke
 **T6 (powtórki, 2026-12-27, 1541 testów zielonych, BEZ zmiany protokołu — v12, deploy front+back RAZEM, najlepiej z T2–T5):** serwer nagrywa każdą walkę (`server/replay-store.ts`, wolumen `replays`, najwyżej 300 MB), a w menu są „Powtórki”:
 lista własnych walk z kasowaniem i odtwarzacz z osią czasu, tempem, wyborem samolotu i swobodną kamerą (`client/src/replay/`, `menu/replays-screen.ts`). Decyzja usera: gracz widzi tylko swoje walki (klucz w przeglądarce).
 **Po zmianie terenu, lotniska, luf, stref, podwozia albo stanowisk podbić `REPLAY_VERSION`** (każe `scripts/replay-version.test.ts`): starsze nagrania zablokują się na liście. `npm run dev` nagrywa do `nagrania/`. Opis: `docs/nagrywanie-walk.md`.
-⏳ user: akceptacja zrzutów; po wdrożeniu sprawdzić, czy lista przetrwa kolejne; przed T7 zdecydować, jak user zobaczy powtórki innego gracza.
+⏳ user: akceptacja zrzutów; po wdrożeniu sprawdzić, czy lista przetrwa kolejne. Powtórki innego gracza user zdobędzie, oglądając jego walkę jako obserwator.
+
+**Obserwator i 5 na 5 (`docs/obserwator-i-5v5.md`, 2026-12-27, 1564 testów zielonych, BEZ zmiany protokołu — v12, deploy front+back RAZEM):** w pokoju mieści się 10 samolotów i do 8 obserwatorów. Rolę obserwatora wybiera się w „Walce z botami”,
+w „Grze wieloosobowej” i w poczekalni; działa też w pełnym pokoju i w trakcie walki, a powtórka trafia na listę obserwatora. Serwer trzyma obserwatorów poza `players` (symulacja ich nie widzi), klient ogląda w fazie `playing` z `live`
+i panelem wspólnym z powtórką (`replay/watch-bar.ts`). **Pierścień startowy do 8 samolotów zostawić bez zmian**, bo stoją na nim pomiary botów.
+**Decyzja usera o sprzęcie:** domyślna jakość grafiki to wysoka (nowoczesne karty dedykowane), a na zintegrowanej karcie gra ma działać tylko na niskiej. ⏳ user: akceptacja zrzutów, ocena oglądania, płynność 5 na 5.
 
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),
