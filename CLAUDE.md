@@ -99,7 +99,7 @@ na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mi
 kolizje bez zmian (poziom 0). Na RTX 5070 Ti tafla zajmuje ok. 0,1 ms, a liczenie fal najwyżej 0,3 ms; na słabej grafice nie mierzono. Pogodę ustawiają stałe w `water-spectrum.ts`.
 ⏳ user: akceptacja zrzutów, ocena w locie i fps na laptopie.
 
-**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W6.** Obraz w HDR, atmosfera, rzeźba wyspy,
+**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W7.** Obraz w HDR, atmosfera, rzeźba wyspy,
 chmury wolumetryczne, las, efekty, ruchome stery. Nowy poziom „ultra”, domyślna zostaje „wysoka”. Zmienia się tylko klient; kształt wyspy do kolizji (`terrain.ts`)
 i `SUN_DIR` bez zmian (decyzja usera: wielkość wyspy mniej więcej zachowana).
 
@@ -125,6 +125,10 @@ a pod obiektami, na lądowisku i poniżej 15 m n.p.m. o zero (`scripts/island-re
 kamienie i trawa z wypukłością (`island-mesh.ts`, `island-material.ts`, `ground-textures.ts`). Siatka 48, 24 albo 12 m według poziomu, w kaflach. **Rysowany grunt to `drawnTerrainHeightM` z `terrain.relief`; zmienia się po wczytaniu
 pliku i ze zmianą poziomu, więc to, co na nim leży, układa od nowa `world.onGroundMoved`.** Grunt, morze i niebo rysują się po drzewach (`DRAW_ORDER`). „Niska” na Radeonie z procesora do 14,2 ms, „ultra” w 4K do 2,75 ms.
 ⏳ user: akceptacja zrzutów.
+
+**W6 (plaża i brzeg, 2026-12-27, 1607 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W5):** fala wbiega na piasek i zostawia mokry ślad w rytmie piany na wodzie (`surf.ts`), na plaży są wydmy,
+kępy traw i wodorosty, poza nią bazaltowe skałki, a pas startowy wtapia się w piasek. **Po zmianie skał w `ground.py` puścić też `island_relief.py`.** „Ultra” w 4K do 0,14 ms drożej, „niska” na Radeonie z procesora do 13,3 ms.
+⏳ user: akceptacja zrzutów, ocena ruchu fali i widoczności pasa w locie.
 
 **Menu v2 (`docs/menu-v2.md`, etapy M1–M8), M1 (podwozie Spitfire'a, 2026-12-25, 1079 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane,
 nic do wdrożenia):** `spitfire-gear-v1.glb` ze skryptu `tools/blender/gear.py`: golenie, osłony i ugięte koła, otwarte wnęki zakrywające namalowane klapy

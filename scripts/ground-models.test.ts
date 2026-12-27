@@ -58,16 +58,16 @@ describe('obiekty na wyspie', () => {
     expect(key, 'teren się zmienił — uruchom tools/blender/ground.py').toBe(islandLightKey(terrain));
   });
 
-  it('mieszczą się w budżecie §6 G6', () => {
-    const glb = readGlb('ground-v1.glb');
+  it('mieszczą się w budżecie W6', () => {
+    const glb = readGlb('ground-v2.glb');
     const names = glb.nodes.filter((n) => n.mesh !== undefined).map((n) => n.name);
     for (const site of ['airfield', 'harbor', 'lighthouse']) {
       expect(names).toContain(site);
       expect(names).toContain(`${site}_decal`);
     }
-    expect(names.length).toBeLessThanOrEqual(15);
-    expect(names.reduce((sum, n) => sum + trianglesOf(glb, n), 0)).toBeLessThanOrEqual(40_000);
-    expect(statSync(resolve(dir, 'ground-v1.glb')).size).toBeLessThan(2_500_000);
+    expect(names.length).toBeLessThanOrEqual(18);
+    expect(names.reduce((sum, n) => sum + trianglesOf(glb, n), 0)).toBeLessThanOrEqual(70_000);
+    expect(statSync(resolve(dir, 'ground-v2.glb')).size).toBeLessThan(2_500_000);
   });
 
   it('żaden nie wisi ani nie tonie w terenie', () => {

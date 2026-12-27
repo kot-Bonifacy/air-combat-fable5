@@ -1,12 +1,13 @@
-"""Obiekty na wyspie (docs/grafika-v2-blender.md, etap G6): lotnisko polowe na plaży, port w zatoce, latarnia na
-zachodnim cyplu i skały przy brzegu.
+"""Obiekty na wyspie (docs/grafika-v2-blender.md, etap G6; brzeg i pas: docs/grafika-v3-rtx.md, W6): lotnisko polowe na
+plaży, port w zatoce, latarnia na zachodnim cyplu i bazaltowe skały przy brzegu.
 
     blender --background --python-exit-code 1 --python tools/blender/ground.py [-- --preview <katalog> [--views port,domy]]
 
 Heightmapę bierze wprost z kodu gry (`tools/export-island.ts`) i stawia obiekty na RYSOWANYCH trójkątach terenu.
-Wynik w `assets/models/ground/`: `ground-v1.glb` (jeden węzeł na miejsce, jeden materiał; węzły `*_decal` to nakładki
+Wynik w `assets/models/ground/`: `ground-v2.glb` (jeden węzeł na miejsce, jeden materiał; węzły `*_decal` to nakładki
 na grunt: pas startowy, ścieżki i cienie) oraz `ground.json` ze skrótem terenu i listą ustawionych obiektów, z których
-`scripts/ground-models.test.ts` sprawdza, że nic nie wisi i nie tonie. Po zmianie terenu puścić skrypt od nowa.
+`scripts/ground-models.test.ts` sprawdza, że nic nie wisi i nie tonie. Z listy skał biorą się też bazaltowe półki pod nimi (`tools/island-relief.ts`) i piana wokół nich
+(`water.ts`). Po zmianie terenu puścić skrypt od nowa, a po nim `island_relief.py`.
 
 Układ miejsca: początek w punkcie świata, lokalne +Y w kierunku `heading` (kąt w płaszczyźnie XZ gry), +Z góra.
 """
@@ -76,7 +77,7 @@ GLASS = material("glass", (60, 64, 62), (42, 46, 44), scale=1, dirt=0.1)
 DARK = material("dark", (46, 42, 36), (34, 31, 27), scale=2)
 ORANGE = material("orange", (214, 98, 44), (196, 84, 36), scale=2, dirt=0.15)
 BOARD = material("board", (232, 228, 214), (216, 210, 194), scale=2, dirt=0.2)
-ROCK = material("rock", (142, 134, 122), (96, 92, 86), scale=0.7, bump=0.25, dirt=0.45)
+ROCK = material("rock", (94, 90, 87), (52, 49, 48), scale=0.7, bump=0.25, dirt=0.45)
 
 # --- rodzaje obiektów --------------------------------------------------------------------------------
 
@@ -493,16 +494,38 @@ def rock(variant):
     shapes[s.name] = s
 
 
+def stack(variant):
+    """Skałka wystająca z morza: pęk bazaltowych słupów ściętych na różnej wysokości, u dołu rozmyty przez fale."""
+    r = np.random.default_rng(300 + variant)
+    s = Shape(f"stack{variant}", grounded=False, density=0.45, angle=32)
+    lean = Vector((r.uniform(-0.12, 0.12), r.uniform(-0.12, 0.12)))
+    for i in range(9):
+        a, d = 2.4 * i + r.uniform(-0.3, 0.3), 0.62 * math.sqrt(i)
+        x, y = 1.25 * d * math.cos(a), 0.85 * d * math.sin(a)
+        top, width = 3.4 * (1 - 0.42 * d) * r.uniform(0.72, 1.12), r.uniform(0.62, 0.86)
+        sides, turn = int(r.integers(5, 7)), r.uniform(0, 6.28)
+        ring = lambda z, k, tilt=0.0: [
+            (x + lean.x * z + k * math.cos(turn + q), y + lean.y * z + k * math.sin(turn + q), z + tilt * math.cos(q))
+            for q in (2 * math.pi * j / sides for j in range(sides))
+        ]
+        s.loft([ring(-2.6, 1.35 * width), ring(-0.2, 1.12 * width), ring(0.55 * top, width), ring(top, 0.86 * width, r.uniform(0.05, 0.3))], ROCK, caps=(False, True))
+    s.footprint = None
+    shapes[s.name] = s
+
+
 ROCKS = 5
+STACKS = 3
 for i in range(ROCKS):
     rock(i)
+for i in range(STACKS):
+    stack(i)
 
 print("INFO rodzaje:", len(shapes))
 models = {}
 for i, (name, s) in enumerate(shapes.items()):
     o = s.build()
     o.name = o.data.name = f"wzor_{name}"  # nazwy miejsc należą do węzłów w pliku
-    if name.startswith("rock"):
+    if name[:-1] == "rock":
         decimate(o, 108)
         smooth(o, 42)
     o.location = (45 * (i % 8), 45 * (i // 8), 0)
@@ -645,27 +668,28 @@ cape.put("crates", -5, 5, 20)
 cape.put("drums", -16.5, 5, 70)
 
 
-def boulder(site, x, y, size, z=None):
+def boulder(site, x, y, size, z=None, rng=rng, kind="rock"):
     """Skała zagłębiona w grunt albo w wodę; dół ciemny od wody."""
     ground = site.ground(x, y)
-    variant = f"rock{rng.integers(ROCKS)}"
+    variant = f"{kind}{rng.integers(ROCKS if kind == 'rock' else STACKS)}"
     o = models[variant].copy()
     o.data = o.data.copy()
     bpy.context.scene.collection.objects.link(o)
-    turn = Matrix.Rotation(rng.uniform(0, 6.28), 4, "Z") @ Matrix.Rotation(rng.uniform(-0.35, 0.35), 4, "X")
+    turn = Matrix.Rotation(rng.uniform(0, 6.28), 4, "Z") @ Matrix.Rotation(rng.uniform(-0.35, 0.35) * (1 if kind == "rock" else 0.3), 4, "X")
     o.data.transform(turn @ Matrix.Diagonal((size / 3, size / 3, size / 3 * rng.uniform(0.75, 1.1), 1)))
     v = gk.coords(o)
     height = v[:, 2].max()
+    reach = float(np.percentile(np.hypot(v[:, 0], v[:, 1]), 80))
     base = z if z is not None else max(ground, -0.25 * size)
     v += (x, y, base + height * rng.uniform(-0.25, 0.05))
     o.data.vertices.foreach_set("co", v.ravel())
     wet = smoothstep(1.3, 0.5, v[:, 2])
-    k = rng.uniform(0.78, 1.0) * (1 - 0.55 * wet)
+    k = rng.uniform(0.78, 1.0) * (1 - 0.45 * wet)
     gk.paint_vertices(o, np.stack([k, k, k * (1 - 0.06 * wet)], 1))
     site.objs.append(o)
     low = float(v[:, 2].min())
     gx, gz = site.world(x, y)
-    placed.append({"kind": "rock", "on": "rock", "x": round(gx, 2), "z": round(gz, 2), "y": round(low, 3), "top": round(float(v[:, 2].max()), 3)})
+    placed.append({"kind": "rock", "on": "rock", "x": round(gx, 2), "z": round(gz, 2), "y": round(low, 3), "top": round(float(v[:, 2].max()), 3), "r": round(reach, 2)})
 
 
 # falochron osłaniający port
@@ -695,6 +719,51 @@ for name, x, z, heading, spread, count in (
         raise SystemExit(f"{name}: brzeg poza zasięgiem")
     rocks.append(site)
 
+# skaliste odcinki brzegu poza plażą: skałki w wodzie, wokół nich głazy i drobnica wyrzucona na brzeg
+COAST = (  # punkt na linii brzegu i kierunek ku morzu [°]
+    ("coast_east", 2930, 160, 12, 230),
+    ("coast_northeast", 2560, 1440, 30, 200),
+    ("coast_north", 1480, 2060, 55, 230),
+    ("coast_northwest", -640, 2262, 105, 260),
+    ("coast_west", -2560, 860, 160, 180),
+    ("coast_southwest", -2700, -760, 196, 240),
+    ("coast_cove", -2330, -1500, 213, 200),
+    ("coast_southeast", 2560, -1100, 336, 230),
+)
+for number, (name, x, z, heading, spread) in enumerate(COAST):
+    own = np.random.default_rng(700 + number)  # osobny los: dalsze miejsca nie ruszają wcześniejszych
+    site = Site(name, x, z, heading)
+
+    def shore_y(px):
+        """Najdalszy od lądu punkt nad wodą na prostej px."""
+        ys = np.arange(330, -330, -3)
+        dry = [y for y in ys if site.ground(px, y) > 0]
+        return dry[0] if dry else None
+
+    made = 0
+    for _ in range(5):  # gromady: od największej skały do odłamków
+        cx = own.uniform(-spread, spread)
+        edge = shore_y(cx)
+        if edge is None:
+            continue
+        out = own.uniform(4, 26)
+        if site.ground(cx, edge + out) > -13:
+            boulder(site, cx, edge + out, own.uniform(5, 10), rng=own, kind="stack")
+            made += 1
+        for _ in range(int(own.integers(3, 6))):
+            px = cx + own.normal(0, 17)
+            edge = shore_y(px)
+            if edge is None:
+                continue
+            py = edge + own.normal(3, 8)
+            if -8 < site.ground(px, py) < 4:
+                boulder(site, px, py, min(1.6 + own.exponential(1.7), 6), rng=own)
+                made += 1
+    print("INFO", name, made, "skał")
+    if made < 12:
+        raise SystemExit(f"{name}: brzeg poza zasięgiem")
+    rocks.append(site)
+
 # --- nakładki na grunt: pas startowy, ścieżki, cienie --------------------------------------------------
 
 
@@ -711,7 +780,7 @@ def shadows(site, receiver, rect, px):
 # atlas nakładek 4096 × 1024: u góry lotnisko, na dole port i latarnia
 DW, DH = 4096, 1024
 decal = np.zeros((DH, DW, 4), np.float32)
-FIELD_RECT, FIELD_PX = (-625.0, -112.0, 625.0, 44.0), (4096, 500)
+FIELD_RECT, FIELD_PX = (-690.0, -112.0, 690.0, 56.0), (4096, 500)
 PORT_RECT, PORT_PX = (-60.0, -70.0, 70.0, 24.0), (720, 520)
 CAPE_RECT, CAPE_PX = (-40.0, -20.0, 40.0, 40.0), (680, 510)
 uv = lambda x, y, size: ((x / DW, y / DH), ((x + size[0]) / DW, (y + size[1]) / DH))
@@ -727,7 +796,9 @@ X, Y = gk.grid(FIELD_RECT, FIELD_PX)
 rough, fine = gk.value_noise(X.shape, 26, rng), gk.value_noise(X.shape, 5, rng, 3)
 wide = gk.value_noise(X.shape, 170, rng)
 edge = lambda d, soft: smoothstep(-soft, soft, d + (rough - 0.5) * 6)
-strip = np.minimum(edge(RUNWAY[1] - np.abs(Y), 1.4), edge(RUNWAY[0] - np.abs(X), 4))
+# pas najmocniej ubity jest środkiem; ku brzegom i za progami piasek przechodzi w plażę płatami, bez prostej krawędzi
+drift = 10 * (wide - 0.5) + 9 * (rough - 0.5) + 4 * (fine - 0.5)
+strip = smoothstep(-9, 9, RUNWAY[1] - 1 - np.abs(Y) + drift) * smoothstep(-34, 34, RUNWAY[0] - np.abs(X) + 3 * drift)
 TAXI = [
     [(-530, 0), (-505, -30), (-460, -38), (-190, -38), (-150, -38), (-100, -44), (-46, -52), (6, -44), (60, -44), (128, -38), (172, -38), (460, -38), (505, -30), (530, 0)],
     [(-190, -38), (-190, -60)], [(-150, -38), (-150, -60)], [(128, -38), (128, -60)], [(172, -38), (172, -60)], [(-46, -52), (-46, -4)],
@@ -735,9 +806,9 @@ TAXI = [
 taxi = np.maximum.reduce([gk.road(X, Y, t, 5.5, rough) for t in TAXI])
 apron = np.minimum(edge(15 - np.abs(Y + 64), 2), edge(34 - np.abs(X + 46), 3))
 trail = np.maximum.reduce([gk.road(X, Y, t, 1.9, rough, 0.8) for t in ([(-100, -46), (-98, -68)], [(20, -46), (26, -68), (60, -68), (64, -82)], [(4, -50), (4, -80)], [(26, -68), (26, -100), (60, -98)])])
-worn = np.maximum.reduce([strip * 0.92, taxi * 0.85, apron * 0.8, trail * 0.62])
-cover = worn * (0.74 + 0.3 * rough)
-light_soil, dark_soil = np.array(srgb(178, 156, 118)), np.array(srgb(124, 104, 74))
+worn = np.maximum.reduce([strip * 0.9, taxi * 0.78, apron * 0.8, trail * 0.55])
+cover = worn * (0.66 + 0.4 * rough)
+light_soil, dark_soil = np.array(srgb(180, 162, 130)), np.array(srgb(134, 116, 88))
 mix = np.clip(0.3 + 0.75 * (wide - 0.5) + 0.7 * (fine - 0.5), 0, 1)
 tracks = np.zeros(X.shape)
 for _ in range(44):  # ślady startów i lądowań: długie, prawie równoległe do osi
@@ -751,6 +822,23 @@ for t in TAXI:
 oil = np.zeros(X.shape)
 for x, y in ((-58, -70), (-34, -70), (-190, -52), (-150, -52), (172, -52), (-100, -58), (-40, -60), (-20, -62)):
     oil = np.maximum(oil, 0.6 * np.exp(-(((X - x) / 2.6) ** 2 + ((Y - y) / 2.0) ** 2)) * (0.6 + rough))
+# koleiny wychodzące poza ubity grunt: kołowanie na skróty, dobiegi za progiem, ciężarówki wzdłuż pasa i ku morzu
+stray = np.zeros(X.shape)
+for _ in range(15):
+    x, y = rng.uniform(-520, 520), rng.choice((-1, 1)) * RUNWAY[1]
+    bend, run = rng.uniform(40, 120), rng.choice((-1, 1))
+    away = np.sign(y) * rng.uniform(6, 26)
+    points = [(x + run * bend * t, y + away * math.sin(t * math.pi)) for t in np.linspace(0, 1, 9)]
+    stray = np.maximum(stray, rng.uniform(0.35, 0.7) * gk.ruts(X, Y, points, 0.95))
+for _ in range(26):
+    x, y, slope = rng.choice((-1, 1)) * RUNWAY[0], rng.normal(0, 8), rng.normal(0, 0.05)
+    end = x + np.sign(x) * rng.uniform(20, 85)
+    stray = np.maximum(stray, rng.uniform(0.35, 0.8) * gk.ruts(X, Y, [(x - np.sign(x) * 60, y), (x, y), (end, y + slope * 60)], 0.95))
+for points in ([(-330, -36), (-240, -29), (-60, -31), (60, -29), (240, -33), (420, -30)], [(70, -30), (110, 20), (150, 36), (320, 40), (520, 34), (640, 45)], [(-60, 24), (-110, 38), (-300, 33), (-480, 42), (-650, 36)]):
+    stray = np.maximum(stray, 0.6 * gk.ruts(X, Y, points, 0.85))
+stray *= 0.45 + 0.9 * (rough - 0.2)
+tracks = np.maximum(tracks, stray)
+cover = np.maximum(cover, 0.75 * np.clip(stray, 0, 1))
 paint = light_soil * (1 - mix[..., None]) + dark_soil * mix[..., None]
 paint = paint * (1 - 0.42 * tracks - 0.6 * oil)[..., None]
 cross = np.zeros(X.shape)  # białe znaki progów pasa
@@ -804,7 +892,7 @@ for site, o in ((field, field_decal), (port, port_decal), (cape, cape_decal)):
 print("INFO razem", sum(gk.tri_count(o) for o in exported), "trójkątów,", len(exported), "draw calli")
 for o in models.values():
     o.hide_render = True
-gk.export(exported, os.path.join(OUT, "ground-v1.glb"))
+gk.export(exported, os.path.join(OUT, "ground-v2.glb"))
 with open(os.path.join(OUT, "ground.json"), "w", encoding="utf8", newline="\n") as f:
     rows = ",\n".join("    " + json.dumps(p) for p in placed)
     f.write('{\n  "key": "%s",\n  "skirtM": %s,\n  "placed": [\n%s\n  ]\n}\n' % (terrain.key, SKIRT, rows))
@@ -843,6 +931,7 @@ if args.preview:
         ("domy", port, (70, 40, 40), (10, -20, 12), 50),
         ("latarnia", cape, (-30, 60, 22), (0, 8, 12), 50),
         ("skaly", rocks[0], (60, 160, 30), (0, 0, 0), 50),
+        ("brzeg", rocks[4], (90, 190, 28), (0, 0, 0), 55),
     ):
         if args.views and name not in args.views.split(","):
             continue

@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W5 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W6–W17 ⏳, następny: W6.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W6 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W7–W17 ⏳, następny: W7.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -122,7 +122,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | **Wyspa** | | | | |
 | W4 | Rzeźba i mapy wyspy | ✔ | — | ✅ |
 | W5 | Teren w grze | — | W1, W4 | ✅ |
-| W6 | Plaża i brzeg | ✔ | W5 | ⏳ |
+| W6 | Plaża i brzeg | ✔ | W5 | ✅ |
 | **Chmury** | | | | |
 | W7 | Chmury wolumetryczne | ✔ | W1, W2 | ⏳ |
 | W8 | Cienie chmur i dopracowanie | — | W5, W7 | ⏳ |
@@ -361,9 +361,9 @@ Kompresja KTX2 nie była potrzebna. Gra jeszcze z tych plików nie korzysta, wi�
 | Plik w `assets/textures/` | Zawartość |
 | ---- | --------- |
 | `terrain/island-height-v1.bin` | różnica wysokości co 12 m, 721 × 721 bajtów skompresowanych (`DecompressionStream('deflate')`); przeliczenie i rozmiary w `island-relief.ts` |
-| `terrain/island-normal-2k/4k/8k-v1.avif` | normalna świata: szarość = x, alfa = z, y z pierwiastka |
-| `terrain/island-masks-v1.avif` | R skała, G piarg, B lawa i żużel, alfa wilgoć w żlebach. B razem z R to zakrzepła lawa, samo B to czerwony żużel |
-| `terrain/island-light-v2.avif` | szarość = ile słońca widać, alfa = odsłonięcie nieba |
+| `terrain/island-normal-2k/4k/8k` (od W6 `-v2`) | normalna świata: szarość = x, alfa = z, y z pierwiastka |
+| `terrain/island-masks` (od W6 `-v2`) | R skała, G piarg (poniżej 60 m n.p.m. rośliny na piasku), B lawa i żużel, alfa wilgoć w żlebach. B razem z R to zakrzepła lawa, samo B to czerwony żużel |
+| `terrain/island-light` (od W6 `-v3`) | szarość = ile słońca widać, alfa = odsłonięcie nieba |
 | `ground/<materiał>-color-1k/2k/4k-v1.avif` | barwa ośmiu materiałów, wszystkie w tych samych rozmiarach (jedna tablica tekstur) |
 | `ground/<materiał>-detail-2k/4k-v1.avif` | RG normalna (Y w górę obrazu), B szorstkość, alfa wysokość |
 | `ground/ground.json` | bok kafla w metrach i średnia barwa |
@@ -455,6 +455,48 @@ Decyzje i pułapki:
 4. Lotnisko: ślady kół i ubity piasek wtopione w plażę zamiast ostrego prostokąta pasa.
 
 **Odbiór:** `plaza`, `plazagora`, `lotnisko`, `postojkamera`, `wodabrzeg`, `brzegklif` zaakceptowane; pas nadal czytelny w podejściu do lądowania; ≤ 0,3 ms na „ultra” w 4K.
+
+#### Wynik W6 (2026-12-27)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| ≤ 0,3 ms na „ultra” w 4K | ✅ klatka dłuższa o 0–0,14 ms; jeden z czterech pomiarów `plazagora` dał +0,32 |
+| Pas czytelny w podejściu do lądowania | ✅ na zrzucie `podejscie`: jaśniejszy piasek, koleiny, znaczniki i białe znaki progów |
+| „Niska” na Radeonie ≤ 16,7 ms | ✅ najwięcej 13,3 ms (`menu`); 🟡 ujęcia pełne piasku droższe o 0,9–1,8 ms (odczyt masek na plaży) |
+| Migotanie (`--migotanie`, `--brzeg`) | ✅ jak przed etapem: `plaza` 0,48 → 0,49 ‰, `plazagora` 0,82 → 0,83, `granica` 1,75 → 1,70; brzeg 0–2 px na klatkę |
+| Widoczność wroga (§5 pkt 9) | ✅ bez zmian: `z300` 58,2 → 58,4, `z300las` 22,3 → 22,3 |
+| Wysokość rysowanego gruntu | ✅ `island-height-v1.bin` co do bajtu ten sam |
+| Tryb logarytmiczny | ✅ sprawdzony na „niskiej” |
+| Zmiana poziomu w meczu, utrata kontekstu | nie sprawdzane w tym etapie |
+| Akceptacja zrzutów (sześć z odbioru oraz nowe `brzegfala`, `wydmy`, `granica`, `brzegskaly`) | ⏳ user |
+
+Czas klatki [ms], Spitfire i 7 botów („przed” to stan po W5, zmierzony w tej samej sesji):
+
+| Ujęcie | Radeon 1080p, niska | RTX 4K, ultra |
+| ------ | ------------------- | ------------- |
+| `plaza` | 8,2 → 9,0 | 1,82 → 1,89 |
+| `plazagora` | 10,0 → 11,5 | 2,22 → 2,35 |
+| `lotnisko` | 8,4 → 10,2 | 2,20 → 2,32 |
+| `wodabrzeg` | 8,5 → 10,1 | 1,85 → 1,94 |
+| `brzegklif` | 8,5 → 9,4 | 1,99 → 2,10 |
+| `poscig` | 9,2 → 9,7 | 2,01 → 2,13 |
+| `gestwina` | 10,6 → 11,3 | 2,56 → 2,64 |
+| `menu` | 14,1 → 13,3 | — |
+
+RTX w 1440p (`poscig`, `gestwina`, `plazagora`, `brzegklif`): średnia do 1,02 ms, wysoka do 1,22, ultra do 1,35. Pamięć karty bez zmian.
+
+Co powstało: `surf.ts` (wspólna faza fali dla wody i piasku), wybieganie fali, mokry piasek, wodorosty i kępy traw w `island-material.ts`, wydmy i bazaltowe półki w `tools/island-relief.ts`, osiem skalistych
+odcinków brzegu i nowy pas w `ground.py` (`ground-v2.glb`: 67 tys. trójkątów, 2,2 MB; limity w teście podniesione do 70 tys. i 18 draw calli). W `gfx-shots` opcja `--odstep`: przerwa między kolejnymi klatkami ujęcia.
+
+Decyzje i pułapki:
+- **Wydmy są tylko w mapie wypukłości, nie w siatce.** Dozwolone 0,3 m przy oczkach 12–48 m i tak nie byłoby widoczne. Na lotnisku i przy stanowisku z menu wydm nie ma.
+- **Zasięg fali na piasku liczy się po wysokości nad wodą**, a nie po odległości z mapy brzegu (piksel 8,4 m). Mapa mówi tylko, czy morze jest blisko: bez niej fala biła w zagłębieniu plaży 100 m od brzegu.
+- **Mapa brzegu ma teraz odległość ze znakiem** (na lądzie ujemną). Po wczytaniu `ground.json` dochodzą do niej skały, więc piana jest też wokół nich.
+- **Po zmianie skał w `ground.py` puścić `island_relief.py`**, bo pod skałami leży lity bazalt. Skały `coast_*` nie zerują rzeźby, inaczej spłaszczałyby zbocze za sobą.
+- **Maska piargu poniżej 60 m n.p.m. znaczy „rośliny na piasku”** (`SHORE_PLANTS_BELOW_M`); piarg zaczyna się od 90 m. W11 może z niej wziąć miejsca kęp na wydmach.
+- Zwykły odczyt tekstury wewnątrz `if` może zmusić kartę do liczenia obu gałęzi. W gałęziach używać `noiseIn` z jawnym nachyleniem.
+- Kępy traw muszą być drobne (1,7 m) i z daleka przechodzić w półprzezroczysty nalot; większe wyglądały jak plamy farby.
+- Barwa suchego piasku się nie zmieniła, więc stanowiska z menu nie trzeba było wypiekać od nowa.
 
 ### W7 — Chmury wolumetryczne
 

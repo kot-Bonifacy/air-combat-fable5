@@ -95,12 +95,12 @@ def prepared(folder, name, alpha=False, tiled=False):
 with open(os.path.join(GROUND, "ground.json"), encoding="utf8") as f:
     ground = json.load(f)
 arrays = {
-    "NORMAL": prepared(TERRAIN, "island-normal-8k-v1"),
-    "MASKS": prepared(TERRAIN, "island-masks-v1"),
-    "LIGHT": prepared(TERRAIN, "island-light-v2"),
-    "NORMAL_A": prepared(TERRAIN, "island-normal-8k-v1", alpha=True),
-    "MASKS_A": prepared(TERRAIN, "island-masks-v1", alpha=True),
-    "LIGHT_A": prepared(TERRAIN, "island-light-v2", alpha=True),
+    "NORMAL": prepared(TERRAIN, "island-normal-8k-v2"),
+    "MASKS": prepared(TERRAIN, "island-masks-v2"),
+    "LIGHT": prepared(TERRAIN, "island-light-v3"),
+    "NORMAL_A": prepared(TERRAIN, "island-normal-8k-v2", alpha=True),
+    "MASKS_A": prepared(TERRAIN, "island-masks-v2", alpha=True),
+    "LIGHT_A": prepared(TERRAIN, "island-light-v3", alpha=True),
     "SUN": ", ".join(str(v) for v in sun),
     "SIZE": str(float(2 * half)),
 }

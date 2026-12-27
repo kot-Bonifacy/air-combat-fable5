@@ -29,7 +29,9 @@ import { createIslandMaterial } from './island-material';
 import { IslandMesh } from './island-mesh';
 import { loadRelief } from './island-relief';
 import { createPlaneShadow } from './plane-shadow';
+import { createShoreMap, loadSeaRocks } from './shore-map';
 import { installFog, SKY_GLSL, skyUniforms } from './sky-shader';
+import { loadFoam } from './surf';
 import { DITHER_GLSL } from './tone-mapping';
 import { createOceanWater, OCEAN_COLOR } from './water';
 import type { DrawnTerrain } from './wreck-pose';
@@ -193,8 +195,10 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     sunDir: SUN_DIR,
   };
   const forest = createForest(scene, terrain, light, preset.treeCount);
+  const foam = loadFoam();
+  const shore = createShoreMap(terrain);
   let textures = plainGround(terrain);
-  const ground = createIslandMaterial(light, forest.shadow, textures);
+  const ground = createIslandMaterial(light, forest.shadow, textures, { foam, shore: shore.texture });
   const island = new IslandMesh(ground.material, DRAW_ORDER.ground);
   island.build(terrain);
   scene.add(island.object);
@@ -240,10 +244,13 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     },
   );
 
-  const water = createOceanWater(terrain, SUN_LIGHT, renderer);
+  const water = createOceanWater(shore.texture, SUN_LIGHT, renderer, foam);
   water.setDetail(preset.waterDetail);
   water.mesh.renderOrder = DRAW_ORDER.sea;
   scene.add(water.mesh);
+  loadSeaRocks().then(shore.addRocks, (err: unknown) => {
+    console.warn('[water] lista skał niewczytana, nie ma przy nich piany.', err);
+  });
 
   const sky = createSkyDome();
   const setCompactBuffer = (on: boolean): void => {
@@ -274,6 +281,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       sky.position.copy(cameraPosition);
       clouds.update(dtS, camera, effectsAt);
       water.update(elapsedS, cameraPosition);
+      ground.setTime(elapsedS); // ten sam zegar co morze: fala przechodzi z wody na piasek
       forest.update(camera, elapsedS);
       planeShadow.follow(viewedPlanePos);
     },

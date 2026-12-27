@@ -4,6 +4,7 @@
 // Kształt do kolizji zostaje; tu powstaje to, co na nim widać. Kolejność: gładka powierzchnia przez węzły gry → żebra
 // bazaltu → erozja wodna i osypywanie (siatka 8 m, potem 4 m) → języki lawy → drobna rzeźba co 1 m (tylko w mapie
 // wypukłości). Różnica wysokości to ta sama rzeźba ściśnięta do −2..+6 m i wyzerowana tam, gdzie coś stoi na gruncie.
+// Plaża (etap W6): wydmy, bazaltowe półki pod skałami z `ground.json` i rośliny na piasku; wysokości się od nich nie zmieniają.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -17,6 +18,7 @@ import {
   RELIEF_MIN_M,
   RELIEF_NODES,
   RELIEF_STEP_M,
+  SHORE_PLANTS_BELOW_M,
 } from '../packages/client/src/island-relief';
 import { drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
 import { createRng } from '../packages/shared/src/math/rng';
@@ -353,12 +355,41 @@ interface Fields {
   slopeZ: Float32Array;
   /** 0 tam, gdzie stoją obiekty i na plaży: grunt bez drobnej rzeźby. */
   detail: Float32Array;
+  /** Ile wydm (0 = lotnisko, mokry brzeg i wszystko powyżej plaży). */
+  dunes: Float32Array;
+}
+
+/**
+ * Wydmy: grzbiety w poprzek wiatru, łagodne od nawietrznej i strome od zawietrznej, a na nich mniejsze fałdy.
+ * Zwraca wysokość [m]; wiatr wieje tam, gdzie płyną chmury (`CLOUD_WIND`).
+ */
+function duneShape(): (x: number, z: number) => number {
+  const [warp, swell] = [noiseOf(20), noiseOf(21)];
+  const wind = Math.atan2(6, 11);
+  const [wx, wz] = [Math.cos(wind), Math.sin(wind)];
+  /** Asymetryczny grzbiet 0..1: 70 % długości to podejście, 30 % stok zawietrzny. */
+  const ridge = (t: number): number => {
+    const k = t - Math.floor(t);
+    return k < 0.7 ? smooth(0, 0.7, k) : smooth(1, 0.7, k);
+  };
+  return (x, z) => {
+    const [along, across] = [x * wx + z * wz, -x * wz + z * wx];
+    const bend = 24 * warp(across / 90, along / 210) + 9 * warp(across / 31, along / 70);
+    const big = smooth(-0.55, 0.5, swell(x / 190, z / 190));
+    const small = 0.4 + 0.6 * smooth(-0.4, 0.4, swell(x / 47, z / 47));
+    return (
+      2.8 * big * small * ridge((along + bend) / 43) +
+      0.3 * ridge((along + 0.6 * bend + 5 * warp(x / 17, z / 17)) / 9.5) +
+      0.9 * big * warp(x / 26, z / 26)
+    );
+  };
 }
 
 /** Wysokość z drobną rzeźbą w dowolnym punkcie wyspy. */
-function fineSurface({ height, rock, scree, across, along, slopeX, slopeZ, detail }: Fields): (x: number, z: number) => number {
+function fineSurface({ height, rock, scree, across, along, slopeX, slopeZ, detail, dunes }: Fields): (x: number, z: number) => number {
   const rough = noiseOf(5);
   const warp = noiseOf(6);
+  const dune = duneShape();
   const jitterRng = createRng(SEED + 7);
   const jitter = Float32Array.from({ length: 256 * 256 * 2 }, () => jitterRng());
   const w = (t: number): [number, number, number, number] => [
@@ -379,6 +410,8 @@ function fineSurface({ height, rock, scree, across, along, slopeX, slopeZ, detai
       for (let a = 0; a < 4; a++) h += wv[b]! * wu[a]! * height[o + (b - 1) * N + a - 1]!;
     const mix = (f: Float32Array): number =>
       (1 - fv) * ((1 - fu) * f[o]! + fu * f[o + 1]!) + fv * ((1 - fu) * f[o + N]! + fu * f[o + N + 1]!);
+    const sandy = mix(dunes);
+    if (sandy > 0) h += sandy * dune(x, z);
     const amount = mix(detail);
     if (amount <= 0) return h;
     const [r, s] = [mix(rock), mix(scree)];
@@ -498,7 +531,7 @@ function runJob(job: Job): void {
 // --- różnica wysokości i strefy zerowe ----------------------------------------------------------------------------
 
 interface GlbJson {
-  nodes: { mesh?: number; translation?: number[]; rotation?: number[] }[];
+  nodes: { name: string; mesh?: number; translation?: number[]; rotation?: number[] }[];
   meshes: { primitives: { attributes: Record<string, number> }[] }[];
   accessors: { min?: number[]; max?: number[] }[];
 }
@@ -513,11 +546,12 @@ function groundedPoints(terrain: Terrain): [number, number][] {
       for (let b = 0; b <= steps[1]!; b++)
         points.push(place(lo[0] + ((hi[0] - lo[0]) * a) / steps[0]!, lo[1] + ((hi[1] - lo[1]) * b) / steps[1]!));
   };
-  for (const file of ['ground-v1.glb', 'apron-v1.glb']) {
+  for (const file of ['ground-v2.glb', 'apron-v1.glb']) {
     const bytes = readFileSync(join(dir, file));
     const glb = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString('utf8')) as GlbJson;
     for (const node of glb.nodes) {
-      if (node.mesh === undefined) continue;
+      // skały na brzegu leżą poniżej 15 m, gdzie rzeźby i tak nie ma, a ich obrys sięgałby na zbocze
+      if (node.mesh === undefined || node.name.startsWith('coast_')) continue;
       const box = glb.accessors[glb.meshes[node.mesh]!.primitives[0]!.attributes['POSITION']!]!;
       const [x = 0, , z = 0] = node.translation ?? [];
       const [, qy = 0, , qw = 1] = node.rotation ?? []; // miejsca są obrócone tylko wokół pionu
@@ -534,6 +568,33 @@ function groundedPoints(terrain: Terrain): [number, number][] {
   });
   for (const p of emplacementBasePositions(terrain)) fill([-10, -10], [10, 10], (a, b) => [p.x + a, p.z + b]);
   return points;
+}
+
+/** Skały z `tools/blender/ground.py`, bez falochronu w porcie: pod nimi brzeg jest z litego bazaltu. */
+function coastRocks(): { x: number; z: number; r: number }[] {
+  const file = resolve(import.meta.dirname, '../assets/models/ground/ground.json');
+  const { placed } = JSON.parse(readFileSync(file, 'utf8')) as { placed: { kind: string; x: number; z: number; r: number }[] };
+  return placed.filter((p) => p.kind === 'rock' && Math.hypot(p.x - 660, p.z - 2310) > 150);
+}
+
+/** Lity bazalt na brzegu (0..1): płaty wokół skał, najszersze przy największych. */
+function shoreRock(): Float32Array {
+  const near = new Float32Array(N * N);
+  for (const { x, z, r } of coastRocks()) {
+    const reach = 9 + 4.5 * r;
+    const [ci, cj, k] = [(x + HALF) / STEP, (z + HALF) / STEP, (2 * reach) / STEP];
+    for (let j = Math.ceil(cj - k); j <= cj + k; j++)
+      for (let i = Math.ceil(ci - k); i <= ci + k; i++) {
+        const p = j * N + i;
+        near[p] = Math.max(near[p]!, Math.exp(-((((i - ci) ** 2 + (j - cj) ** 2) * STEP * STEP) / reach ** 2)));
+      }
+  }
+  const torn = noiseOf(22);
+  return near.map((v, p) => {
+    if (v < 0.02) return 0;
+    const [x, z] = [(p % N) * STEP, Math.floor(p / N) * STEP];
+    return smooth(0.42, 0.72, v + 0.3 * torn(x / 30, z / 30) + 0.16 * torn(x / 11, z / 11));
+  });
 }
 
 /** Oczka siatki 48 m, na których rysowany grunt ma zostać taki jak dotąd (1 = tak); indeks jak w `Terrain`. */
@@ -720,6 +781,28 @@ async function main(out: string): Promise<void> {
       slopeX[p] = (calm[p + 1]! - calm[p - 1]!) / (2 * STEP);
       slopeZ[p] = (calm[p + N]! - calm[p - N]!) / (2 * STEP);
     }
+  // plaża: w tych samych maskach skała na brzegu, wilgoć w zagłębieniach wydm i, zamiast piargu, rośliny (`SHORE_PLANTS_BELOW_M`)
+  const shelf = shoreRock();
+  const detail = shared(N * N);
+  const dunes = shared(N * N);
+  const dune = duneShape();
+  const [patch, spot] = [noiseOf(23), noiseOf(24)];
+  for (let p = 0; p < N * N; p++) {
+    const h = base[p]!;
+    detail[p] = Math.max(quiet[p]!, shelf[p]!);
+    if (h < -12 || h > 60) continue;
+    rock[p] = Math.max(rock[p]!, shelf[p]! * smooth(26, 12, h));
+    const free = smooth(0, 60, awayObjects[p]!);
+    dunes[p] = free * smooth(3, 6.5, h) * smooth(26, 13, h) * (1 - shelf[p]!);
+    const [x, z] = [(p % N) * STEP - HALF, Math.floor(p / N) * STEP - HALF];
+    const low = dunes[p]! * smooth(1.5, 0.3, dune(x, z));
+    wet[p] = Math.max(wet[p]!, 0.5 * low);
+    // rośliny: łąka wchodzi na piasek językami, dalej od niej zostają kępy w osłoniętych miejscach
+    const inland = smooth(7, 13.5, h + 2.2 * patch(x / 130, z / 130));
+    const oases = smooth(0.25, 0.75, patch(x / 210 + 9, z / 210)) * smooth(4.5, 8, h);
+    const plants = free * Math.max(0.75 * inland, 0.62 * oases) * (0.72 + 0.4 * spot(x / 34, z / 34)) * (1 - 0.8 * shelf[p]!);
+    scree[p] = h < SHORE_PLANTS_BELOW_M ? Math.max(0, Math.min(1, plants)) * smooth(SHORE_PLANTS_BELOW_M, 30, h) : scree[p]!;
+  }
   const masks = new Uint8Array(N * N * 4);
   const softMasks = [rock, scree, volcanic, wet].map((m) => blur(m, N, 1));
   for (let p = 0; p < N * N; p++) for (let c = 0; c < 4; c++) masks[p * 4 + c] = Math.round(255 * softMasks[c]![p]!);
@@ -734,7 +817,8 @@ async function main(out: string): Promise<void> {
     along,
     slopeX,
     slopeZ,
-    detail: quiet,
+    detail,
+    dunes,
     fine: shared(N * N),
     sun: u8(N * N),
     normal: u8(NORMAL_PX * NORMAL_PX * 2),

@@ -6,10 +6,10 @@ Kształt liczy `tools/island-relief.ts` z terenu gry (ok. 35 s): erozja, żebra 
 powstaje odsłonięcie nieba (Cycles), kontrola cieni i pliki w `assets/textures/terrain/`. Górny wiersz obrazów = najmniejsze z.
   island-height-v1.bin            różnica wysokości względem trójkątów 48 m, 721 × 721 bajtów co 12 m, skompresowane (deflate);
                                   odczyt: `reliefFromByte` w `packages/client/src/island-relief.ts`
-  island-normal-<2k|4k|8k>-v1     normalna świata: szarość = x, alfa = z (0,5 = zero), y = √(1 − x² − z²)
-  island-masks-v1                 R = lita skała, G = piarg, B = lawa i żużel, alfa = wilgoć w żlebach (0,02..1);
+  island-normal-<2k|4k|8k>-v2     normalna świata: szarość = x, alfa = z (0,5 = zero), y = √(1 − x² − z²)
+  island-masks-v2                 R = lita skała, G = piarg (poniżej 60 m n.p.m. rośliny na piasku), B = lawa i żużel, alfa = wilgoć w żlebach i między wydmami (0,02..1);
                                   B razem z R to zakrzepła lawa, samo B to sypki czerwony żużel
-  island-light-v2                 szarość = ile tarczy słońca widać (bez cieniowania normalną, inaczej niż w v1), alfa = odsłonięcie nieba
+  island-light-v3                 szarość = ile tarczy słońca widać (bez cieniowania normalną, inaczej niż w v1), alfa = odsłonięcie nieba
   island-relief.json              skrót terenu i słońca; pilnuje go `scripts/island-relief.test.ts`
 Podgląd: `tools/blender/island_preview.py`.
 """
@@ -79,14 +79,14 @@ with open(os.path.join(OUT, "island-height-v1.bin"), "wb") as f:
 size = meta["normalPx"]
 normal = numbers("normal.u8", np.uint8, size, size, 2)
 for label, quality in (("8k", 78), ("4k", 70), ("2k", 62)):
-    save(f"island-normal-{label}-v1", [normal[..., 0], normal[..., 1]], quality)
+    save(f"island-normal-{label}-v2", [normal[..., 0], normal[..., 1]], quality)
     if label != "2k":
         half_px = normal.shape[0] // 2
         normal = np.rint(normal.reshape(half_px, 2, half_px, 2, 2).mean((1, 3))).astype(np.uint8)
 
 mask_px = np.rint(to_pixels(masks.astype(np.float32))).astype(np.uint8)
 mask_px[..., 3] = np.maximum(mask_px[..., 3], 5)  # pod zerową alfą przeglądarka mogłaby zgubić barwę
-save("island-masks-v1", [mask_px[..., k] for k in range(4)], 80)
+save("island-masks-v2", [mask_px[..., k] for k in range(4)], 80)
 
 # --- światło: x gry → x, z gry → −y, wysokość → z
 
@@ -177,6 +177,6 @@ if np.mean(wrong < 0.15) < 0.9:
 light = np.stack([visible, np.clip(open_sky, 0.1, 1)], -1)
 light[sea] = 1  # dna nie widać, a jednolite pole mniej waży
 light = np.rint(light * 255).astype(np.uint8)
-save("island-light-v2", [light[..., 0], light[..., 1]], 80)
+save("island-light-v3", [light[..., 0], light[..., 1]], 80)
 with open(os.path.join(OUT, "island-relief.json"), "w", encoding="utf8", newline="\n") as f:
     f.write(json.dumps({"key": meta["key"]}) + "\n")

@@ -12,6 +12,8 @@ export const RELIEF_MIN_M = -2;
 export const RELIEF_MAX_M = 6;
 /** Poniżej tej wysokości [m] rysowany grunt zostaje dokładnie na trójkątach 48 m. */
 export const RELIEF_FLAT_BELOW_M = 15;
+/** Piarg zaczyna się dopiero od 90 m n.p.m., więc poniżej tej wysokości [m] ta sama maska mówi, ile na piasku jest roślin. */
+export const SHORE_PLANTS_BELOW_M = 60;
 
 /** Bajt pliku wysokości ↔ różnica [m]: krok 1/32 m, a 64 to dokładnie zero. */
 export const reliefFromByte = (byte: number): number => (byte - 64) / 32;

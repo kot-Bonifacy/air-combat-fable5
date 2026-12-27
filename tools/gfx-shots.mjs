@@ -4,7 +4,7 @@
 //
 //   node tools/gfx-shots.mjs --out <katalog> [--planes spitfire,bf109,zero] [--bots 1]
 //        [--quality low|medium|high|ultra] [--ms] [--brzeg] [--igpu] [--size 1600x900] [--dpr 1]
-//        [--klatki 6]  (tyle kolejnych zrzutów każdego ujęcia: ruch wody, piany)
+//        [--klatki 6] [--odstep 2000]  (tyle kolejnych zrzutów każdego ujęcia co tyle ms: ruch wody, piany)
 //        [--query "depth=log"] [--shots poscig,wyspa] [--no-images] [--linie] [--lod]
 //        [--migotanie]  (‰ pikseli kadru, które skaczą przy obrocie kamery o ułamek piksela)
 //
@@ -38,6 +38,7 @@ const { values: args } = parseArgs({
     dpr: { type: 'string', default: '1' },
     query: { type: 'string', default: '' },
     shots: { type: 'string' },
+    odstep: { type: 'string', default: '0' },
     klatki: { type: 'string', default: '1' },
     'no-images': { type: 'boolean', default: false },
   },
@@ -472,6 +473,11 @@ const SHOTS = {
   wodapion2: { ...VIEW, world: true, cam: [900, 1500, -6700], look: [920, 0, -6720] },
   wodadaleko: { ...VIEW, world: true, cam: [900, 3000, -4600], look: [5200, 0, -8200] },
   wodabrzeg: { ...VIEW, world: true, cam: [860, 22, -3760], look: [420, -6, -3520] },
+  // --- W6: fala wbiegająca na piasek, wydmy za lotniskiem i skały na brzegu poza plażą
+  brzegfala: { ...VIEW, world: true, cam: [330, 7, -3752], look: [270, -2, -3722] },
+  wydmy: { ...VIEW, world: true, cam: [-1150, 45, -3100], look: [-700, 0, -2850] },
+  granica: { ...VIEW, world: true, cam: [500, 55, -3050], look: [380, 0, -2750] },
+  brzegskaly: { ...VIEW, world: true, cam: [2990, 24, 330], look: [2890, 0, 150] },
   // w środku ławicy: chmury na całym ekranie, najgorszy przypadek dla karty
   wchmurze: { ...VIEW, world: true, cam: [-5700, 704, -9500], look: [-4700, 740, -8800] },
   chmury: { ...VIEW, world: true, cam: [-5000, 900, 3000], look: [-9000, 900, 4500] },
@@ -1241,7 +1247,10 @@ try {
       if (!args['no-images']) {
         const file = shot.world || shot.forest ? name : `${name}-${plane}`;
         await screenshot(page, `${file}.jpg`);
-        for (let i = 2; i <= Number(args.klatki); i++) await screenshot(page, `${file}-${i}.jpg`);
+        for (let i = 2; i <= Number(args.klatki); i++) {
+          await sleep(Number(args.odstep));
+          await screenshot(page, `${file}-${i}.jpg`);
+        }
       }
       if (shot.aa) await page.evaluate((i) => window.__acDebug.gfx.emplacements[i].setDestroyed(false), shot.aa[0]);
       console.log(plane, name, JSON.stringify(row));

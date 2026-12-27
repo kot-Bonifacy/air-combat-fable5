@@ -2,10 +2,12 @@ import { type Color, ShaderMaterial, type Texture } from 'three';
 import { FOREST_SHADOW_HALF_M } from './forest-layout';
 import { GROUND_MATERIALS, type GroundTextures, NOISE_CELLS, noiseTexture } from './ground-textures';
 import { SUN_DIR } from './island-light';
-import { RELIEF_HALF_M } from './island-relief';
-import { fogUniforms } from './sky-shader';
+import { RELIEF_HALF_M, SHORE_PLANTS_BELOW_M } from './island-relief';
+import { fogUniforms, SKY_GLSL } from './sky-shader';
+import { SHORE_REACH_M } from './shore-map';
+import { FOAM_LIGHT, SURF_GLSL } from './surf';
 
-// Wygląd gruntu wyspy (docs/grafika-v3-rtx.md, etap W5). Co gdzie leży, mówią maski z erozji, wysokość n.p.m. i pochylenie;
+// Wygląd gruntu wyspy (docs/grafika-v3-rtx.md, etapy W5 i W6). Co gdzie leży, mówią maski z erozji, wysokość n.p.m. i pochylenie;
 // trzy najsilniejsze materiały w pikselu mieszają się według wysokości ze swoich tekstur, więc kamienie wystają z trawy.
 
 const f = (v: number): string => v.toFixed(6);
@@ -14,6 +16,8 @@ const BUMPS_FADE_M = [900, 1800] as const;
 
 /** Odbicie nieba od gruntu, w ułamku światła rozproszonego. */
 const SKY_SHEEN = 0.055;
+/** Ile barwy zostaje nasiąkniętemu piaskowi. */
+const SOAKED = 0.6;
 /** Tony materiałów względem tekstur: piasek ma barwę, do której dobrano pas startowy i stanowisko z menu. */
 const TONE: Record<string, readonly [number, number, number]> = {
   basalt: [1.4, 1.33, 1.17],
@@ -21,7 +25,7 @@ const TONE: Record<string, readonly [number, number, number]> = {
   earth: [0.84, 0.94, 0.98],
   grass: [1.0, 1.12, 0.68],
   scree: [1.0, 1.0, 0.92],
-  wetsand: [1.3, 1.25, 1.15],
+  wetsand: [1.22, 1.28, 1.2], // z mokrym suchym piaskiem (SOAKED) ma tę samą barwę, więc granicy nie widać
   sand: [0.72, 0.72, 0.72],
 };
 
@@ -38,8 +42,12 @@ const FRAGMENT = /* glsl */ `
     uniform sampler2DArray uBumps;
   #endif
   uniform sampler2D uNormal, uMasks, uLight, uForest, uNoise;
+  uniform sampler2D uFoam, uShore;
+  uniform float uTime;
   uniform vec3 ambientColor, sunColor;
   varying vec3 vWorldPos;
+  ${SKY_GLSL}
+  ${SURF_GLSL}
 
   const vec3 SUN = vec3(${SUN_DIR.toArray().map(f).join(', ')});
   const int MATERIALS = ${String(GROUND_MATERIALS.length)};
@@ -60,6 +68,12 @@ const FRAGMENT = /* glsl */ `
   vec4 noise(vec2 at, float sizeM) {
     vec2 uv = at / (sizeM * ${f(NOISE_CELLS)});
     return (sizeM > 50.0 ? textureLod(uNoise, uv, 0.0) : texture(uNoise, uv)) * 2.0 - 1.0;
+  }
+
+  // to samo wewnątrz \`if\`: zwykły odczyt kazałby karcie liczyć obie gałęzie, więc nachylenie tekstury podaje się z góry
+  vec4 noiseIn(vec2 at, float sizeM, vec2 dx, vec2 dy) {
+    float s = 1.0 / (sizeM * ${f(NOISE_CELLS)});
+    return textureGrad(uNoise, at * s, dx * s, dy * s) * 2.0 - 1.0;
   }
 
   // najsilniejsze materiały w pikselu, od największej wagi
@@ -101,6 +115,25 @@ const FRAGMENT = /* glsl */ `
   }
 #endif
 
+  /**
+   * Woda wbiegająca na piasek. \`h\` = wysokość punktu jako ułamek zasięgu fali; x = mokra błyszcząca warstwa, y = piana.
+   * Woda wbiega w sekundę z małym okładem, cofa się pięć, a piasek po niej matowieje do następnej fali.
+   */
+  vec2 swash(vec2 at, float h, float soft, vec2 dx, vec2 dy) {
+    const float RISE = 0.1, FALL = 0.4;
+    float phase = surfPhase(surfNoise(uFoam, at, uTime, dx, dy), uTime);
+    float up = min(phase / RISE, 1.0), down = clamp((phase - RISE) / FALL, 0.0, 1.0);
+    float front = 0.14 + 0.86 * up * (2.0 - up) * (1.0 - down * down * (3.0 - 2.0 * down));
+    float under = smoothstep(-soft, soft, front - h);
+    float since = fract(phase - RISE - FALL * (1.0 - 0.8 * h)); // ile czasu temu woda stąd zeszła
+    float lace = textureGrad(uFoam, at / 11.0, dx / 11.0, dy / 11.0).r;
+    float edge = (1.0 - smoothstep(0.02, 0.14 + soft, abs(front - 0.05 - h))) * (1.0 - 0.55 * down);
+    float left = max(under * (0.75 - 0.5 * down), 0.45 * exp(-9.0 * since));
+    float foam = max(edge * (0.35 + 0.9 * lace), left * smoothstep(0.42, 0.7, lace));
+    float wet = max(under, exp(-3.5 * since));
+    return vec2(wet, foam) * (1.0 - smoothstep(0.9, 1.05, h));
+  }
+
   void main() {
     #include <logdepthbuf_fragment>
     vec3 p = vWorldPos;
@@ -121,36 +154,71 @@ const FRAGMENT = /* glsl */ `
     float away = length(toCamera);
     toCamera /= away;
 
-    // --- co tu leży; na plaży i w głębokim śniegu nie ma co liczyć skał
+    // --- co tu leży; w głębokim śniegu nie ma co liczyć skał
     float bent = 13.0 * mid.x + 4.5 * fine.x;
     float snow = smoothstep(730.0, 900.0, p.y + 3.0 * bent) * smoothstep(0.5, 0.78, n.y);
-    float sand = 1.0 - smoothstep(12.0, 26.0, p.y + 0.3 * bent);
-    float left = (1.0 - snow) * (1.0 - sand);
-    float shore = 0.0, lava = 0.0, damp = 0.0;
+    float left = 1.0 - snow;
+    float sand = 0.0, soaked = 0.0, lava = 0.0, damp = 0.0, tufts = 0.0, weed = 0.0;
+    vec2 wave = vec2(0.0); // mokra warstwa i piana
     most = vec4(0.0);
     which = ivec4(0);
     if (left > 0.0) {
       vec4 mask = textureLod(uMasks, at, max(0.0, log2(max(length(dx), length(dy)) / ${f((2 * RELIEF_HALF_M) / 2048)})));
+      float plants = mask.g * (1.0 - smoothstep(${f(SHORE_PLANTS_BELOW_M - 20)}, ${f(SHORE_PLANTS_BELOW_M)}, p.y));
+      mask.g -= plants;
       // maska ma piksel 4 m, więc sama dałaby rozmyte plamy: szum strzępi jej granice
       float torn = 0.16 * mid.w + 0.2 * fine.z + 0.1 * fine.x;
       vec3 kind = smoothstep(0.32, 0.68, mask.rgb + torn * smoothstep(0.02, 0.2, mask.rgb));
       float rock = kind.r, cinder = kind.b * (1.0 - kind.r), scree = kind.g * (1.0 - kind.b);
-      float bare = max(max(rock, cinder), scree);
-      // ziemia prześwituje na stromiznach, w plamach na łące i ponad granicą traw
-      float earth = max(0.8 * (1.0 - smoothstep(0.55, 0.88, n.y + 0.1 * fine.y)), 0.55 * smoothstep(0.15, 0.7, mid.z));
-      earth = (1.0 - bare) * max(earth, smoothstep(480.0, 640.0, p.y + 2.0 * bent));
-      put(${layerOf('grass')}, max(0.0, 1.0 - bare - earth) * left);
-      put(${layerOf('earth')}, earth * left);
-      put(${layerOf('scree')}, scree * left);
-      put(${layerOf('cinder')}, cinder * left);
+      damp = mask.a * left;
+      if (p.y < 32.0) {
+        // łąka kończy się postrzępionym brzegiem, a dalej na piasku rosną osobne kępy; z daleka zlewają się w półprzezroczysty nalot
+        float inland = smoothstep(12.0, 26.0, p.y + 0.3 * bent);
+        sand = 1.0 - inland;
+        if (plants > 0.06 || inland * sand > 0.0) { // na gołym piasku nie ma czego liczyć
+          float blur = smoothstep(0.4, 2.5, length(dx) + length(dy));
+          float leaf = noiseIn(p.xz, 1.7, dx.xz, dy.xz).w + 0.7 * noiseIn(p.xz + 31.0, 5.0, dx.xz, dy.xz).z;
+          float ragged = 0.45 * fine.w + 0.3 * fine.z + 0.5 * leaf;
+          float soft = 0.12 + 0.2 * blur;
+          sand = 1.0 - smoothstep(-soft, soft, inland - 0.5 + 0.8 * ragged * min(1.0, 3.0 * inland) * min(1.0, 3.0 - 3.0 * inland));
+          float few = 0.95 - plants; // próg szumu: im mniej roślin, tym wyższy
+          tufts = smoothstep(few - 0.12 - 0.5 * blur, few + 0.2 + 0.5 * blur, 0.42 + 0.75 * leaf + 0.35 * fine.w) * smoothstep(0.06, 0.25, plants) * sand * left;
+        }
+      }
+      if (sand < 1.0) {
+        float bare = max(max(rock, cinder), scree);
+        // ziemia prześwituje na stromiznach, w plamach na łące i ponad granicą traw
+        float earth = max(0.8 * (1.0 - smoothstep(0.55, 0.88, n.y + 0.1 * fine.y)), 0.55 * smoothstep(0.15, 0.7, mid.z));
+        earth = (1.0 - bare) * max(earth, smoothstep(480.0, 640.0, p.y + 2.0 * bent));
+        float land = left * (1.0 - sand);
+        put(${layerOf('grass')}, max(0.0, 1.0 - bare - earth) * land);
+        put(${layerOf('earth')}, earth * land);
+        put(${layerOf('scree')}, scree * land);
+        put(${layerOf('cinder')}, cinder * land);
+      }
       put(${layerOf('basalt')}, rock * left);
       lava = rock * kind.b * left;
-      damp = mask.a * left;
-    }
-    if (sand > 0.0) {
-      shore = 1.0 - smoothstep(1.2, 3.5, p.y);
-      put(${layerOf('wetsand')}, sand * shore);
-      put(${layerOf('sand')}, sand * (1.0 - shore));
+      sand *= 1.0 - rock;
+      float swept = 0.0;
+      if (p.y < 6.0) {
+        float seaM = (textureLod(uShore, at, 0.0).r * 2.0 - 1.0) * ${f(SHORE_REACH_M)}; // na lądzie ujemna; w zagłębieniach plaży fal nie ma
+        float near = smoothstep(-48.0, -30.0, seaM);
+        float reach = 1.2 + 0.45 * mid.y + 0.25 * fine.w; // jak wysoko [m] wbiegają tu fale
+        float pixelM = length(dx) + length(dy);
+        vec3 facet = cross(dx, dy);
+        float slope = max(length(facet.xz) / max(abs(facet.y), 1e-6), 0.03);
+        float h = max(p.y, 0.0) / reach;
+        soaked = near * (1.0 - smoothstep(0.9, 2.1, h + 0.25 * fine.z));
+        swept = near * (1.0 - smoothstep(0.7, 1.1, h));
+        if (h < 1.05) wave = near * swash(p.xz, h, 0.03 + 0.5 * pixelM * slope / reach, dx.xz, dy.xz);
+        // wodorosty: świeży wał nad zasięgiem fal i wyższy, rzadszy ze sztormu
+        vec2 off = (p.y - vec2(1.3 * reach + 0.15, 2.0 * reach + 0.8)) / slope + 1.2 * fine.zw;
+        vec2 lines = exp(-off * off / 0.35) * vec2(1.0, 0.6) + exp(-off * off / 5.0) * vec2(0.45, 0.25);
+        float strands = noiseIn(p.xz, 0.9, dx.xz, dy.xz).w + 0.6 * noiseIn(p.xz, 3.1, dx.xz, dy.xz).w;
+        weed = near * dot(lines, vec2(1.0)) * smoothstep(0.0, 0.35, strands - 0.1) * min(1.0, 0.8 / (0.3 + pixelM)) * sand;
+      }
+      put(${layerOf('wetsand')}, sand * swept * left);
+      put(${layerOf('sand')}, sand * (1.0 - swept) * left);
     }
     if (snow > 0.0) put(${layerOf('snow')}, snow);
 
@@ -231,12 +299,20 @@ const FRAGMENT = /* glsl */ `
     relief /= total;
 
     albedo *= mix(vec3(1.0), vec3(0.56, 0.52, 0.51), lava); // świeższa lawa jest prawie czarna
-    albedo *= mix(vec3(1.0), vec3(0.52, 0.62, 0.5), damp);
+    albedo *= mix(mix(vec3(1.0), vec3(0.52, 0.62, 0.5), damp), mix(vec3(1.0), vec3(0.76, 0.72, 0.67), min(1.0, 2.0 * damp)), sand);
+    if (soaked > 0.0) {
+      float byWetSand = 0.0; // barwa materiału „mokry piasek” ma już w sobie wilgoć
+      for (int i = 0; i < MIXED; i++) if (which[i] == ${layerOf('wetsand')} && high[i] > 0.0) byWetSand = max(0.0, high[i] - top + SEAM) / total;
+      albedo *= mix(1.0, ${f(SOAKED)}, soaked * sand * (1.0 - byWetSand));
+    }
+    albedo = mix(albedo, vec3(0.115, 0.108, 0.04) * (1.0 + 0.5 * mid.w + 0.35 * fine.x), 0.85 * tufts); // trawy na wydmach są wyschnięte
+    albedo = mix(albedo, vec3(0.055, 0.04, 0.02), min(weed, 0.7));
+    albedo *= 1.0 - 0.12 * wave.x;
     albedo *= 1.0 + 0.10 * broad.x + 0.07 * mid.y;
 
     // --- światło
     #ifdef BUMPS
-      n = normalize(n + 0.9 * push / total);
+      n = normalize(n + (0.9 - 0.75 * wave.x) * push / total); // warstwa wody wygładza piasek
     #endif
     float facing = max(dot(n, SUN), 0.0);
     float sun = baked.x * (1.0 - 0.9 * shade);
@@ -251,7 +327,8 @@ const FRAGMENT = /* glsl */ `
       light *= 0.84 + 0.16 * smoothstep(0.0, 0.5, relief);
       // połysk: mokra skała i śnieg pod słońce
       float shiny = max(mix(rough, 0.34, 0.8 * damp * (which.x == ${layerOf('basalt')} ? 1.0 : 0.35)), 0.3);
-      shiny = mix(mix(shiny, mix(0.9, 0.42, shore), sand), 0.42, snow);
+      shiny = mix(mix(shiny, mix(0.9, 0.42, soaked), sand), 0.42, snow);
+      shiny = mix(shiny, 0.2, wave.x * (1.0 - min(wave.y, 1.0)));
       float a2 = shiny * shiny * shiny * shiny;
       vec3 halfway = normalize(SUN + toCamera);
       float nh = max(dot(n, halfway), 0.0), nv = max(dot(n, toCamera), 0.05);
@@ -261,6 +338,12 @@ const FRAGMENT = /* glsl */ `
       light += sunColor * sun * facing * min(a2 / (spread * spread) * visibility * fresnel, 6.0)
         * smoothstep(0.8, 0.45, shiny); // trawa i kamienie zasłaniają się same, więc matowe nie błyszczą
     #endif
+    if (wave.x > 0.0) {
+      float mirror = 0.02 + 0.98 * pow(1.0 - max(dot(n, toCamera), 0.0), 5.0);
+      vec3 to = reflect(-toCamera, n);
+      light = mix(light, skyAt(normalize(vec3(to.x, abs(to.y), to.z))), mirror * wave.x * (1.0 - min(wave.y, 1.0)));
+    }
+    light = mix(light, vec3(${FOAM_LIGHT.toArray().map(f).join(', ')}), 0.85 * min(wave.y, 1.0)); // ta sama barwa co na wodzie
     gl_FragColor = vec4(light, 1.0);
     #include <fog_fragment>
   }
@@ -271,13 +354,17 @@ export interface IslandMaterial {
   use(textures: GroundTextures): void;
   /** Przesunięcia kafli i trzeci materiał w pikselu; bez nich shader jest o połowę tańszy. */
   setRich(on: boolean): void;
+  /** Zegar fal [s], ten sam co w `Water.update`. */
+  setTime(elapsedS: number): void;
 }
 
 export function createIslandMaterial(
   light: { ambient: Color; sun: Color },
   forestShadow: Texture,
   textures: GroundTextures,
+  waves: { foam: Texture; shore: Texture },
 ): IslandMaterial {
+  const uTime = { value: 0 };
   const uColor = { value: textures.color };
   const uBumps = { value: textures.bumps };
   const uNormal = { value: textures.normal };
@@ -295,6 +382,9 @@ export function createIslandMaterial(
       uLight,
       uForest: { value: forestShadow },
       uNoise: { value: noiseTexture() },
+      uFoam: { value: waves.foam },
+      uShore: { value: waves.shore },
+      uTime,
       ambientColor: { value: light.ambient },
       sunColor: { value: light.sun },
     },
@@ -331,6 +421,9 @@ export function createIslandMaterial(
     setRich(on) {
       rich = on;
       redefine();
+    },
+    setTime(elapsedS) {
+      uTime.value = elapsedS;
     },
   };
 }

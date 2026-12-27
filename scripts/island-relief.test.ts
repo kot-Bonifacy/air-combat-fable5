@@ -105,11 +105,11 @@ describe('rzeźba wyspy', () => {
   });
 
   it.each([
-    ['island-normal-2k-v1', 2048, 0.7],
-    ['island-normal-4k-v1', 4096, 2.6],
-    ['island-normal-8k-v1', 8192, 9],
-    ['island-masks-v1', 2048, 0.4],
-    ['island-light-v2', 2048, 0.5],
+    ['island-normal-2k-v2', 2048, 0.7],
+    ['island-normal-4k-v2', 4096, 2.6],
+    ['island-normal-8k-v2', 8192, 9],
+    ['island-masks-v2', 2048, 0.4],
+    ['island-light-v3', 2048, 0.5],
   ])('%s: %i px, najwyżej %f MB', (name, px, limitMb) => {
     const file = resolve(terrainDir, `${name}.avif`);
     expect(avifSize(file)).toEqual([px, px]);
@@ -140,7 +140,7 @@ describe('tekstury gruntu z bliska', () => {
     ['wysoka', ['color-2k', 'detail-2k'], '4k', 16],
     ['ultra', ['color-4k', 'detail-4k'], '8k', 50],
   ])('pobieranie na poziomie „%s” mieści się w §4', (_, parts, normal, limitMb) => {
-    const shared = ['island-height-v1.bin', 'island-masks-v1.avif', 'island-light-v2.avif', `island-normal-${normal}-v1.avif`];
+    const shared = ['island-height-v1.bin', 'island-masks-v2.avif', 'island-light-v3.avif', `island-normal-${normal}-v2.avif`];
     const files = [
       ...shared.map((f) => resolve(terrainDir, f)),
       ...Object.keys(materials).flatMap((m) => parts.map((p) => resolve(groundDir, `${m}-${p}-v1.avif`))),

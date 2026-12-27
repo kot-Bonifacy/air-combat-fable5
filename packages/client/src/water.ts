@@ -2,19 +2,15 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  DataTexture,
-  LinearFilter,
   Mesh,
-  RepeatWrapping,
-  RGFormat,
   ShaderMaterial,
-  TextureLoader,
+  type Texture,
   Vector3,
   type WebGLRenderer,
 } from 'three';
-import type { Terrain } from '@air-combat/shared';
-import { paintShoreMap, SHORE_DEPTH_M, SHORE_MAP_HALF_M, SHORE_MAP_PX, SHORE_REACH_M } from './shore-map';
+import { SHORE_DEPTH_M, SHORE_MAP_HALF_M, SHORE_REACH_M } from './shore-map';
 import { fogUniforms, SKY_GLSL } from './sky-shader';
+import { FOAM_LIGHT, SURF_GLSL } from './surf';
 import { WaterSim } from './water-sim';
 import { CASCADES, FULL_GRID } from './water-spectrum';
 
@@ -25,7 +21,6 @@ import { CASCADES, FULL_GRID } from './water-spectrum';
 export const OCEAN_COLOR = 0x1b4256;
 /** Światło wracające z głębi. Tone mapping odejmuje najsłabszą składową, więc bez zapasu czerwieni woda byłaby plastikowo niebieska. */
 const BODY_COLOR = 0x354a62;
-const FOAM_COLOR = 0xe9efec;
 const SEABED_COLOR = 0xc9b78c;
 /** Barwa światła przechodzącego przez cienki grzbiet fali. */
 const CREST_COLOR = 0x2f8f8c;
@@ -121,7 +116,8 @@ const SHORE_GLSL = /* glsl */ `
   vec2 shoreAt(vec2 p) {
     vec2 uv = p / ${f(2 * SHORE_MAP_HALF_M)} + 0.5;
     if (any(greaterThan(abs(uv - 0.5), vec2(0.5)))) return vec2(${f(SHORE_REACH_M)}, ${f(SHORE_DEPTH_M)});
-    return textureLod(uShore, uv, 0.0).rg * vec2(${f(SHORE_REACH_M)}, ${f(SHORE_DEPTH_M)});
+    vec2 map = textureLod(uShore, uv, 0.0).rg;
+    return vec2(max(map.r * 2.0 - 1.0, 0.0) * ${f(SHORE_REACH_M)}, map.g * ${f(SHORE_DEPTH_M)});
   }
 `;
 
@@ -135,14 +131,7 @@ const patchedWavesGlsl = (i: 0 | 1): string => /* glsl */ `
 `;
 
 /** `sunLight` = barwa białej matowej powierzchni zwróconej do słońca. */
-export function createOceanWater(terrain: Terrain, sunLight: Color, renderer: WebGLRenderer): Water {
-  const foamMap = new TextureLoader().load('/textures/water/foam-v1.webp');
-  foamMap.wrapS = foamMap.wrapT = RepeatWrapping;
-
-  const shore = new DataTexture(paintShoreMap(terrain), SHORE_MAP_PX, SHORE_MAP_PX, RGFormat);
-  shore.minFilter = shore.magFilter = LinearFilter;
-  shore.needsUpdate = true;
-
+export function createOceanWater(shore: Texture, sunLight: Color, renderer: WebGLRenderer, foamMap: Texture): Water {
   // uniformy animowane trzymane w lokalnych stałych (uniknięcie indeksowania
   // material.uniforms — strict noUncheckedIndexedAccess daje tam `| undefined`)
   const uTime = { value: 0 };
@@ -163,7 +152,7 @@ export function createOceanWater(terrain: Terrain, sunLight: Color, renderer: We
       bodyColor: { value: new Color(BODY_COLOR) },
       seabedColor: { value: new Color(SEABED_COLOR) },
       crestColor: { value: new Color(CREST_COLOR) },
-      foamColor: { value: new Color(FOAM_COLOR) },
+      foamColor: { value: FOAM_LIGHT },
     },
     vertexShader: /* glsl */ `
       #include <common>
@@ -211,6 +200,7 @@ export function createOceanWater(terrain: Terrain, sunLight: Color, renderer: We
       ${PATCH_GLSL}
       ${SHORE_GLSL}
       ${SKY_GLSL}
+      ${SURF_GLSL}
 
       void main() {
         #include <logdepthbuf_fragment>
@@ -285,14 +275,15 @@ export function createOceanWater(terrain: Terrain, sunLight: Color, renderer: We
           body = mix(body, seabed, clear);
           if (shore.x < 60.0) {
             // piana: stały postrzępiony pas przy piasku i fale, które nadchodzą, rosną i gasną
-            float a = textureGrad(uFoam, p / 97.0 + uTime * 0.004, dx / 97.0, dy / 97.0).g;
+            float a = surfNoise(uFoam, p, uTime, dx, dy);
             float b = textureGrad(uFoam, p.yx / 41.0 - uTime * 0.007, dx.yx / 41.0, dy.yx / 41.0).r;
             float rag = 0.6 * (a - 0.5) + 0.5 * (b - 0.45);
             float d = shore.x + rag * 9.0;
             // z daleka pas się rozmywa i blednie, zamiast migotać albo robić się grubym konturem
             float soft = 1.5 + pixelM;
-            float surf = 1.0 - smoothstep(3.5 - soft, 3.5 + soft, d);
-            float phase = fract(uTime * 0.075 + a * 0.6);
+            float fizz = textureGrad(uFoam, p / 11.0 + uTime * 0.006, dx / 11.0, dy / 11.0).r;
+            float surf = (1.0 - smoothstep(3.5 - soft, 3.5 + soft, d)) * mix(0.4 + 0.9 * smoothstep(0.3, 0.7, fizz), 0.85, min(1.0, pixelM));
+            float phase = surfPhase(a, uTime);
             float behind = d - 30.0 * (1.0 - phase); // za grzbietem zostaje rzednąca koronka
             float line = 1.0 - smoothstep(1.2, 1.2 + 1.5 * soft, abs(behind));
             float trail = smoothstep(0.0, 1.5, behind) * (1.0 - smoothstep(2.0, 13.0, behind)) * b;

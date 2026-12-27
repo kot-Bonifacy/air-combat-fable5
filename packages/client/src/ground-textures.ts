@@ -39,7 +39,7 @@ export interface GroundTextures {
   bumps: DataArrayTexture | null;
   /** Normalna wyspy: R = x, A = z. */
   normal: Texture;
-  /** R = skała, G = piarg, B = lawa i żużel, A = wilgoć. */
+  /** R = skała, G = piarg (nisko: rośliny na piasku), B = lawa i żużel, A = wilgoć. */
   masks: Texture;
   /** R = ile słońca widać, A = odsłonięcie nieba. */
   light: Texture;
@@ -88,7 +88,7 @@ export function disposeGround(textures: Partial<GroundTextures>): void {
 }
 
 async function decode(file: string): Promise<ImageBitmap> {
-  const response = await fetch(`/textures/${file}-v${file.endsWith('light') ? '2' : '1'}.avif`);
+  const response = await fetch(`/textures/${file}.avif`);
   if (!response.ok) throw new Error(`${file}: HTTP ${String(response.status)}`);
   // to dane, a nie zdjęcia: przeglądarka nie może ruszać barw ani mnożyć ich przez alfę
   return createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
@@ -113,7 +113,7 @@ async function materialArray(
   // pobieranie i rozpakowanie z wyprzedzeniem o jeden obraz: osiem obrazów 4K naraz to pół gigabajta
   const open = (layer: number): Promise<ImageBitmap> | null => {
     const material = GROUND_MATERIALS[layer];
-    const image = material ? decode(`ground/${material.name}-${part}`) : null;
+    const image = material ? decode(`ground/${material.name}-${part}-v1`) : null;
     image?.catch(() => {}); // błąd zgłosi `await` niżej
     return image;
   };
@@ -144,9 +144,9 @@ export async function loadIslandMaps(renderer: WebGLRenderer, { groundTextures: 
   const mapPx = Math.min(2 * size, renderer.capabilities.maxTextureSize / 1024 >= 8 ? 8 : 4);
   const sharp = size > 1 ? 8 : 1; // odczyty pod małym kątem na zintegrowanej karcie dużo kosztują
   const [normal, masks, light] = await Promise.all([
-    islandMap(renderer, `terrain/island-normal-${String(mapPx)}k`, sharp),
-    islandMap(renderer, 'terrain/island-masks', sharp),
-    islandMap(renderer, 'terrain/island-light', sharp),
+    islandMap(renderer, `terrain/island-normal-${String(mapPx)}k-v2`, sharp),
+    islandMap(renderer, 'terrain/island-masks-v2', sharp),
+    islandMap(renderer, 'terrain/island-light-v3', sharp),
   ]);
   return { normal, masks, light };
 }
