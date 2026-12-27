@@ -46,7 +46,7 @@ const ACE_KNOBS = [
   'separationRangeM', 'headOnAvoidRangeM', 'awarenessRangeM', 'breakTurnRad', 'jinkRangeM', 'reverseRangeM', 'regainTurnRad',
   'fullGunSolution', 'noseLeadS', 'presentTimeHits', 'attackDiveRad', 'chaseRangeM', 'slopeEscape', 'knowsAmmo', 'targetHoldS',
   'useWep', 'rollAuthorityMinFrac', 'overshootGuardClosureMs', 'burstFireRangeM', 'leadGravityFrac', 'steadyAimFrac',
-  'wingmanRangeM', 'detectRangeM', 'disengageRangeM', 'lowEnergyFrac', 'recoveredEnergyFrac', 'patrolSpeedFrac', 'pullGain',
+  'detectRangeM', 'disengageRangeM', 'lowEnergyFrac', 'recoveredEnergyFrac', 'patrolSpeedFrac', 'pullGain',
   'fireTargetRadiusM', 'breakawayRangeM', 'styleSpeedGain', 'coverRangeM',
 ] as const;
 
@@ -132,6 +132,14 @@ describe('loadBotConfig', () => {
       expect(as[key], key).toBeGreaterThan(0);
     }
     expect(as.headOnFireRangeM).toBeGreaterThan(as.fireRangeM); // kto pierwszy trafi, ten przeżywa
+  });
+
+  it('tylko as walczy mimo ciężkich uszkodzeń i nie wyznacza skrzydłowego, który nie strzela (bot-as-v3.md, T4)', () => {
+    const { latwy, normalny, trudny, as } = BOT_CONFIG.levels;
+    for (const level of [latwy, normalny, trudny]) expect(level.fightsDamaged).toBe(0);
+    expect(as.fightsDamaged).toBe(1);
+    expect(as.wingmanRangeM).toBe(0);
+    expect(trudny.wingmanRangeM).toBeGreaterThan(0);
   });
 
   it('as różni się od trudnego zasięgiem ataku i zawahaniem (decyzja usera 2026-12-26)', () => {

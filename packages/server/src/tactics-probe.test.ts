@@ -1,6 +1,6 @@
 import { createRng } from '@air-combat/shared';
 import { describe, expect, it } from 'vitest';
-import { aceWith, frozenAce } from './frozen-ace';
+import { aceWith, frozenAce, frozenAceT3 } from './frozen-ace';
 import {
   FIGHTS_PER_SEED,
   allFields,
@@ -46,9 +46,10 @@ describe('statystyka', () => {
 });
 
 describe('walki', () => {
-  it('zestaw ma 90 pól z botami i 12 celów z klawiatury', () => {
+  it('zestaw ma 108 pól z botami, 60 z grupami i 12 celów z klawiatury', () => {
     const fields = allFields();
-    expect(fields.filter((f) => f.kind === 'bots')).toHaveLength(90);
+    expect(fields.filter((f) => f.kind === 'bots')).toHaveLength(108);
+    expect(fields.filter((f) => f.kind === 'group')).toHaveLength(60);
     expect(fields.filter((f) => f.kind === 'keyboard')).toHaveLength(12);
   });
 
@@ -59,6 +60,14 @@ describe('walki', () => {
     expect(first.every((f) => f.errors === 0)).toBe(true);
     expect(runSeed(field, 1, frozenAce())).toEqual(first);
     expect(runSeed(field, 1, aceWith({ maxG: 3 }))).not.toEqual(first);
+  }, 30_000);
+
+  it('wynik grupy to różnica strat, a as przeciw samemu sobie wychodzi w sumie na zero', () => {
+    const field = { kind: 'group', ace: 'zero', enemy: 'zero', level: 'po-t3', size: 2 } as const;
+    const fights = [1, 2, 3].flatMap((seed) => runSeed(field, seed, frozenAceT3()));
+    expect(fights.every((f) => [-1, -0.5, 0, 0.5, 1].includes(f.points) && f.errors === 0)).toBe(true);
+    // każde ustawienie jest rozegrane z obu stron, więc zyski i straty się znoszą
+    expect(fights.reduce((sum, f) => sum + f.points, 0)).toBe(0);
   }, 30_000);
 
   it('literówka w nazwie pola wariantu to błąd, a nie wariant bez zmian', () => {

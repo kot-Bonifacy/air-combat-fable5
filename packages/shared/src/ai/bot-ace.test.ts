@@ -310,15 +310,15 @@ describe('as — krótkie serie na dalekim dystansie (oszczędza amunicję > 400
   });
 });
 
-describe('as — koordynacja skrzydłowego (lider atakuje, skrzydłowy ubezpiecza)', () => {
+describe('trudny — koordynacja skrzydłowego (lider atakuje, skrzydłowy ubezpiecza)', () => {
   it('skrzydłowy bez zagrożenia lidera NIE strzela do wspólnego celu; jako lider strzelałby', () => {
     // wspólny wróg na wprost w zasięgu (350 m), lider między nami a wrogiem, wróg leci od lidera
-    // (nie zagraża mu) → skrzydłowy trzyma dystans i ogień. Bez roli (lider) as strzela normalnie.
+    // (nie zagraża mu) → skrzydłowy trzyma dystans i ogień. Bez roli (lider) strzela normalnie.
     function fire(withWing: boolean): boolean {
       const self = flyingState(0, 3000, 0, FWD, 130);
       const leader = flyingState(0, 3000, 200, FWD, 130);
       const enemy = flyingState(0, 3000, 350, FWD, 120);
-      const bot = makeBot('as');
+      const bot = makeBot('trudny');
       bot.reset(self);
       const situation: BotSituation = { enemies: [enemy], traffic: [enemy, leader] };
       const wing: BotWingOrders | undefined = withWing ? { role: 'wingman', leader } : undefined;
@@ -326,7 +326,7 @@ describe('as — koordynacja skrzydłowego (lider atakuje, skrzydłowy ubezpiecz
         .fire;
     }
     expect(fire(true)).toBe(false); // skrzydłowy trzyma ogień dla lidera
-    expect(fire(false)).toBe(true); // ten sam as bez roli — strzela do wspólnego celu
+    expect(fire(false)).toBe(true); // ten sam bot bez roli — strzela do wspólnego celu
   });
 
   it('skrzydłowy broni lidera — przełącza cel na wroga wchodzącego liderowi na ogon i atakuje', () => {
@@ -335,7 +335,7 @@ describe('as — koordynacja skrzydłowego (lider atakuje, skrzydłowy ubezpiecz
     // napastnik 200 m za ogonem lidera, nosem +Z ku niemu (celuje w lidera); to nie wspólny cel
     const attacker = flyingState(0, 3000, 200, FWD, 130);
     const commonEnemy = flyingState(0, 3000, 1200, FWD, 120); // „wspólny" cel daleko z przodu
-    const bot = makeBot('as');
+    const bot = makeBot('trudny');
     bot.reset(self);
     const situation: BotSituation = {
       enemies: [commonEnemy, attacker],

@@ -2,7 +2,7 @@ import { fork } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { PLANE_TYPES, type BotDifficulty, type PlaneType } from '@air-combat/shared';
-import { aceWith, frozenAce } from './frozen-ace';
+import { aceWith, frozenAce, frozenAceT3 } from './frozen-ace';
 import {
   ENEMY_LEVELS,
   FIGHTS_PER_SEED,
@@ -30,12 +30,16 @@ const USAGE = `Użycie:
 
 Wariant:  as            bieżące ustawienia z difficulty.json
           zamrozony     as z 2026-12-27
+          po-t3         as po etapie T3
           pole=liczba,pole=liczba   bieżący as ze zmienionymi polami, np. breakawayRangeM=0
 Filtry:   ziarna=1-20   samolot=spitfire,bf109   wrog=zero   poziom=latwy,uparty
-          ile=1,2       klawiatura=0             procesy=6`;
+          ile=1,2       grupa=0 (albo 2,3)       klawiatura=0
+          procesy=6`;
 
 const PLANE_NAMES: Record<PlaneType, string> = { spitfire: 'Spitfire', bf109: 'Bf 109', zero: 'Zero' };
-const LEVEL_NAMES: Record<EnemyLevel, string> = { latwy: 'łatwy', normalny: 'normalny', trudny: 'trudny', as: 'as', uparty: 'uparty' };
+const LEVEL_NAMES: Record<EnemyLevel, string> = { latwy: 'łatwy', normalny: 'normalny', trudny: 'trudny', as: 'as', uparty: 'uparty', 'po-t3': 'as po T3' };
+const KINDS = ['bots', 'group', 'keyboard'] as const;
+const KIND_NAMES: Record<TacticsField['kind'], string> = { bots: 'boty', group: 'grupa', keyboard: 'klawiatura' };
 /** Walk w polu tabeli z §3; wyniki przy innej liczbie ziaren przelicza się na tyle. */
 const TABLE_FIGHTS = 80;
 
@@ -127,8 +131,13 @@ async function runAll(setup: Setup, seeds: readonly number[], processes: number)
   });
 }
 
+function groupName(field: TacticsField & { kind: 'group' }): string {
+  return field.size === 3 ? '3 na 3, po jednym z typu :' : `2 × ${PLANE_NAMES[field.ace]} : 2 × ${PLANE_NAMES[field.enemy]}`;
+}
+
 function fieldName(field: TacticsField): string {
   if (field.kind === 'keyboard') return `${PLANE_NAMES[field.ace]} : cel ${field.maneuver}`;
+  if (field.kind === 'group') return `${groupName(field)} ${LEVEL_NAMES[field.level]}`;
   return `${PLANE_NAMES[field.ace]} : ${field.enemies === 2 ? '2 × ' : ''}${PLANE_NAMES[field.enemy]} ${LEVEL_NAMES[field.level]}`;
 }
 
@@ -159,20 +168,33 @@ function printTable(setup: Setup, results: VariantResults): void {
       }
     }
   }
+  const groups = summaries.flatMap(({ field, summary }) => (field.kind === 'group' ? [{ field, summary }] : []));
+  if (groups.length > 0) {
+    const levels = ENEMY_LEVELS.filter((level) => groups.some((r) => r.field.level === level));
+    console.log(`\n| W grupie: mniej strat / więcej / po równo | ${levels.map((l) => LEVEL_NAMES[l]).join(' | ')} |`);
+    console.log(`|${'---|'.repeat(levels.length + 1)}`);
+    for (const name of new Set(groups.map((r) => groupName(r.field)))) {
+      const cells = levels.map((level) => {
+        const found = groups.find((r) => r.field.level === level && groupName(r.field) === name);
+        return found ? cell(found.summary) : '';
+      });
+      console.log(`| ${name} | ${cells.join(' | ')} |`);
+    }
+  }
   const keyboard = summaries.filter(({ field }) => field.kind === 'keyboard');
   if (keyboard.length > 0) console.log('\n| As : cel z klawiatury | wygrane / przegrane / bez rozstrzygnięcia |\n|---|---|');
   for (const { field, summary } of keyboard) console.log(`| ${fieldName(field)} | ${cell(summary)} |`);
 }
 
-/** Sumy całego wariantu: średni czas osobno dla botów i celów z klawiatury, bo mają różne limity. */
+/** Sumy całego wariantu: średni czas osobno dla botów, grup i celów z klawiatury, bo mają różne limity. */
 function printTotals(name: string, setup: Setup, results: VariantResults): void {
-  const parts = (['bots', 'keyboard'] as const).flatMap((kind) => {
+  const parts = KINDS.flatMap((kind) => {
     const picked = setup.fields.flatMap((field, f) => (field.kind === kind ? [{ field, r: results.fields[f] ?? [] }] : []));
     const first = picked[0];
     if (!first) return [];
     const s = summarize(picked.flatMap((p) => p.r), timeLimitS(first.field));
     return [
-      `${kind === 'bots' ? 'boty' : 'klawiatura'}: ${String(s.won)} / ${String(s.lost)} / ${String(s.unresolved)}, średnio ${s.meanTimeS.toFixed(1)} s, ` +
+      `${KIND_NAMES[kind]}: ${String(s.won)} / ${String(s.lost)} / ${String(s.unresolved)}, średnio ${s.meanTimeS.toFixed(1)} s, ` +
         `rozbicia ${String(s.crashed)}, zderzenia ${String(s.collided)}${s.errors > 0 ? `, BŁĘDY POKOJU ${String(s.errors)}` : ''}`,
     ];
   });
@@ -200,13 +222,13 @@ function printComparison(setup: Setup, base: VariantResults, candidate: VariantR
   );
   console.log(`${verdict(points.low > 0)} 1. wynik rośnie: ${range(points)} na ${String(TABLE_FIGHTS)} walk (wygrane minus przegrane)`);
 
-  for (const kind of ['bots', 'keyboard'] as const) {
+  for (const kind of KINDS) {
     const picked = setup.fields.flatMap((field, f) => (field.kind === kind ? [f] : []));
     const first = setup.fields[picked[0] ?? -1];
     if (!first) continue;
     const only = (r: VariantResults): FieldResults[] => picked.map((f) => r.fields[f] ?? []);
     const time = bootstrapDifference(seedDifferences(only(base), only(candidate), (f) => f.winS ?? timeLimitS(first)));
-    console.log(`${verdict(time.mean <= 0, time.low > 0)} 3. średni czas nie rośnie, ${kind === 'bots' ? 'boty' : 'klawiatura'}: ${range(time)} s`);
+    console.log(`${verdict(time.mean <= 0, time.low > 0)} 3. średni czas nie rośnie, ${KIND_NAMES[kind]}: ${range(time)} s`);
   }
 
   const fields = setup.fields.map((field, f) => {
@@ -247,6 +269,7 @@ function printComparison(setup: Setup, base: VariantResults, candidate: VariantR
 function parseVariant(text: string): BotDifficulty {
   if (text === 'as') return aceWith({});
   if (text === 'zamrozony') return frozenAce();
+  if (text === 'po-t3') return frozenAceT3();
   const patch: Record<string, number> = {};
   for (const part of text.split(',')) {
     const [key, value] = part.split('=');
@@ -266,7 +289,7 @@ function parseSeeds(text: string): number[] {
   });
 }
 
-const FILTERS = ['ziarna', 'samolot', 'wrog', 'poziom', 'ile', 'klawiatura', 'procesy'];
+const FILTERS = ['ziarna', 'samolot', 'wrog', 'poziom', 'ile', 'grupa', 'klawiatura', 'procesy'];
 
 async function main(args: readonly string[]): Promise<void> {
   const [command, ...rest] = args;
@@ -287,7 +310,8 @@ async function main(args: readonly string[]): Promise<void> {
   const fields = allFields().filter((f) => {
     if (!allows('samolot', f.ace)) return false;
     if (f.kind === 'keyboard') return filters.get('klawiatura') !== '0';
-    return allows('wrog', f.enemy) && allows('poziom', f.level) && allows('ile', String(f.enemies));
+    if (!allows('wrog', f.enemy) || !allows('poziom', f.level)) return false;
+    return f.kind === 'group' ? allows('grupa', String(f.size)) : allows('ile', String(f.enemies));
   });
   if (fields.length === 0) throw new Error(`filtry nie zostawiły żadnego pola\n\n${USAGE}`);
 

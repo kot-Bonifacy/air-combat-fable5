@@ -117,7 +117,7 @@ export interface BotDifficulty {
   /** Rewers, gdy napastnik przestrzeli tor asa bliżej niż to [m]; 0 = strona zrywu trzymana do końca. */
   reverseRangeM: number;
   /** Przy małej prędkości bot odzyskuje ją w zakręcie na wroga, najwyżej o tyle od kursu [rad]; 0 = odlatuje od wroga
-   *  i pokazuje mu ogon (O4). Ciężko uszkodzony ucieka zawsze. */
+   *  i pokazuje mu ogon (O4). Ciężko uszkodzony ucieka zawsze, chyba że ma `fightsDamaged`. */
   regainTurnRad: number;
   /** Wyprzedzenie asa (A3): 1 = liczone dla najgroźniejszej broni, z oporem pocisku i zakrętem celu; 0 = dla kaemów,
    *  bez oporu i po prostej (`solveLead`). */
@@ -168,7 +168,7 @@ export interface BotDifficulty {
   /** Dystans [m], na jaki SKRZYDŁOWY (koordynacja asów, 2026-07-19) trzyma się od wspólnego
    *  wroga, ORAZ włącznik całej koordynacji lider/skrzydłowy. Gdy dwa sojusznicze asy mają tego
    *  samego wroga za cel, jeden atakuje (lider), reszta trzyma ten dystans i ubezpiecza. 0 = brak
-   *  koordynacji (asy walczą niezależnie, jak dotąd). */
+   *  koordynacji: każdy atakuje. As ma 0 od T4, bo skrzydłowy, który nie strzela, tylko osłabiał grupę. */
   wingmanRangeM: number;
   /** Override tuning.detectRangeM [m]; 0 = wspólny. Trudny: 1000 m — wróg dalej → patrol, czyli lot do strefy
    *  (priorytet zajmowania terenu). As: 2000 m, czyli wszystko, co widzi (SPOT_RANGE_M). */
@@ -210,6 +210,8 @@ export interface BotDifficulty {
   /** Najmniejsza wysokość nad terenem [m], do jakiej bot schodzi za nisko lecącym celem i strzela do niego;
    *  0 = zwykłe unikanie ziemi także w pościgu. */
   lowAttackFloorM: number;
+  /** 1 = ciężko uszkodzony bot walczy dalej; 0 = przerywa walkę i ucieka, pokazując wrogowi ogon (docs/bot-as-v3.md, T4). */
+  fightsDamaged: number;
 }
 
 export type DifficultyLevel = 'latwy' | 'normalny' | 'trudny' | 'as';
@@ -326,6 +328,7 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   zoomSpeedEdgeMs: [0, 100],
   zoomRangeM: [0, 3000],
   lowAttackFloorM: [0, 400],
+  fightsDamaged: [0, 1],
 };
 
 function num(obj: Record<string, unknown>, key: string, prefix: string, problems: string[]): number {
@@ -473,6 +476,7 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       zoomSpeedEdgeMs: optNum(l, 'zoomSpeedEdgeMs', prefix, problems, 0),
       zoomRangeM: optNum(l, 'zoomRangeM', prefix, problems, 0),
       lowAttackFloorM: optNum(l, 'lowAttackFloorM', prefix, problems, 0),
+      fightsDamaged: optNum(l, 'fightsDamaged', prefix, problems, 0),
     };
   }
 

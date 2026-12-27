@@ -1643,7 +1643,7 @@ export class GameRoom {
    * Lider = najbliższy wrogowi as Z AMUNICJĄ, z histerezą: obecny lider trzyma rolę, dopóki ma
    * amunicję i jest ≤ WING_LEADER_HANDOFF_RANGE_M od wroga — dzięki temu skrzydłowy przejmuje atak
    * dokładnie wtedy, gdy liderowi skończy się amunicja albo oddali się od wroga (życzenie usera).
-   * Tylko poziomy z wingmanRangeM>0 („trudny" i „as"); pozostali zawsze 'none'.
+   * Tylko poziomy z wingmanRangeM>0 (od T4 już tylko „trudny"); pozostali zawsze 'none'.
    */
   private assignWingRoles(): void {
     // 1) żywe asy z aktywną koordynacją → slot (ace, wspólny wróg, dystans²). Bez wroga = 'none'.

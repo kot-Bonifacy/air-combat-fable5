@@ -57,6 +57,16 @@ const FROZEN_ACE_RAW = {
   lowAttackFloorM: 60,
 };
 
+/** Co T2 i T3 zmieniły w zamrożonym asie. */
+const AFTER_T3 = {
+  headOnAttackEdge: 0.1,
+  headOnBreakS: 1.0,
+  headOnBreakMissM: 300,
+  headOnNoseDeg: 80,
+  headOnFloorM: 120,
+  breakawayRangeM: 1500,
+};
+
 /** Poziom „as” z podmienionymi polami; nazwy i jednostki jak w difficulty.json, nieznane pole to błąd. */
 export function aceWith(patch: Readonly<Record<string, number>>): BotDifficulty {
   return loadAce({ ...BOT_CONFIG_RAW.levels.as, ...patch });
@@ -69,6 +79,11 @@ export function frozenAce(): BotDifficulty {
 /** Zamrożony as, który nie schodzi z czołówki i strzela do końca: zastępuje gracza, który nie ustępuje (T2). */
 export function stubbornAce(): BotDifficulty {
   return loadAce({ ...FROZEN_ACE_RAW, headOnAttackEdge: 0.1 });
+}
+
+/** As po T3: od T4 to on jest punktem odniesienia i najsilniejszym przeciwnikiem w zestawie. */
+export function frozenAceT3(): BotDifficulty {
+  return loadAce({ ...FROZEN_ACE_RAW, ...AFTER_T3 });
 }
 
 function loadAce(as: Record<string, number>): BotDifficulty {

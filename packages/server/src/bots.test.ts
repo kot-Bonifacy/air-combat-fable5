@@ -10,6 +10,7 @@ import {
   type GameEvent,
   type InputFrame,
 } from '@air-combat/shared';
+import { aceWith, withLevels } from './frozen-ace';
 import { GameRoom, type RoomMember } from './game-room';
 import { MAX_BOTS_PER_ROOM } from './bot-manager';
 
@@ -298,7 +299,8 @@ describe('serwer — koordynacja skrzydłowych botów „as" (2026-07-19)', () =
     expect(room.wingRoleOf(ace2)).toBe('wingman');
   });
 
-  it('as, który jeszcze się waha, nie dostaje roli', () => {
+  it('as, który jeszcze się waha, nie dostaje roli', () => withLevels({ as: aceWith({ wingmanRangeM: 1000 }) }, () => {
+    // as ma od T4 koordynację wyłączoną; tu włączona, bo tylko on się waha
     const room = new GameRoom('WING');
     const host = addHuman(room, 'host');
     room.applyRoomSettings({ mode: 'team' });
@@ -322,7 +324,7 @@ describe('serwer — koordynacja skrzydłowych botów „as" (2026-07-19)', () =
     expect(roles()).toEqual(['none', 'none']);
     hold(1200, 1);
     expect(roles()).toEqual(['wingman', 'leader']);
-  });
+  }));
 
   it('FFA: asy NIE koordynują się (są rywalami, nie sojusznikami)', () => {
     const room = new GameRoom('FFA0');

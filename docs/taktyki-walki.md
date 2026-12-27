@@ -89,6 +89,7 @@ Zmierzone 2026-12-27 na 1500 m, 100 % gazu **bez WEP**. To ta tabela rozstrzyga 
 - **Kanapka:** broniący się odchodzi, partner skręca w tę samą stronę i ma napastnika między nimi [A, Wikipedia BFM].
 - **Rozejście:** broniąca się para skręca w przeciwne strony. Napastnik może iść tylko za jednym, drugi go zachodzi [A, Wikipedia BFM].
 - **Podział ról:** jeden walczy, drugi ma swobodę i czeka na okazję; role zamieniają się w trakcie walki [A, NASA CR-4160, s. 1-15 i 1-16].
+- **W naszych pomiarach (T4) żadna z tych taktyk nie pomogła:** walki botów w grupie rozstrzyga pierwsze spotkanie. Pomogło tylko to, że strzela każdy.
 - **Sam przeciw dwóm: źródeł nie znalazłem.** Wnioski z zasad ogólnych: nie krążyć długo z jednym, bo drugi dostaje strzał; trzymać prędkość; ustawiać się tak, żeby obaj byli po tej samej stronie; strzelać do
   tego, który jest sam.
 

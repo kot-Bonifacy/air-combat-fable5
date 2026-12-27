@@ -322,7 +322,7 @@ export class Bot {
    * Jeden tick decyzji. Wypełnia `outDemands` (do pilotStep) i zwraca
    * {state, throttle, fire, wep}. `target` = null albo martwy → patrol.
    * `criticalDamage` (faza 22 cz.3): serwer sygnalizuje krytyczne uszkodzenia — bot przerywa walkę
-   * i ucieka (FSM → extend). Domyślnie false (sprawny / wywołania testów bez uszkodzeń).
+   * i ucieka (FSM → extend), chyba że poziom ma `fightsDamaged`. Domyślnie false (sprawny / wywołania testów bez uszkodzeń).
    * `situation` (poziom „as", 2026-07-12): pełne listy wrogów (ocena zagrożeń) i ruchu (separacja);
    * bez niej lub przy knobach 0 zachowanie jak dotąd.
    * `wing` (koordynacja asów, 2026-07-19): rola lider/skrzydłowy z serwera. Skrzydłowy trzyma
@@ -342,6 +342,7 @@ export class Bot {
     this.jinkTimeS += dtS;
     this.burstTimerS += dtS;
     this.updateHitReaction(dtS);
+    if (this.difficulty.fightsDamaged > 0) criticalDamage = false;
     getForward(self.orientation, scratchSelfFwd);
     getUp(self.orientation, scratchSelfUp);
     getRight(self.orientation, scratchSelfRight);
@@ -354,7 +355,7 @@ export class Bot {
     const gun = mainGun(plane.armament, this.difficulty.knowsAmmo > 0 ? situation?.ammo : undefined);
     if (!gun && !defending) target = null;
 
-    // Koordynacja skrzydłowego (as, wingmanRangeM>0): domyślnie trzyma dystans od WSPÓLNEGO wroga
+    // Koordynacja skrzydłowego (wingmanRangeM>0, od T4 tylko „trudny”): domyślnie trzyma dystans od WSPÓLNEGO wroga
     // (standoff — nie odbiera liderowi strzału), ale gdy wróg wchodzi LIDEROWI na ogon, przełącza
     // cel na tego napastnika i atakuje go normalnie (aktywne ubezpieczanie). Podmiana `target` musi
     // nastąpić PRZED geometrią/FSM (liczą się dla efektywnego celu). Lider (role='leader') leci bez

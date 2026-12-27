@@ -225,8 +225,8 @@ describe('odzyskiwanie prędkości (O4)', () => {
     expect(regainSpeedAim(slow(), SPITFIRE_MK2, NOSE, enemy, 0.6, 200, new Vector3()).y).toBeCloseTo(0);
   });
 
-  it('wolny as nie odwraca się ogonem do wroga z boku, a ciężko uszkodzony ucieka', () => {
-    const headingToEnemy = (critical: boolean): number => {
+  it('wolny as nie odwraca się ogonem do wroga z boku, nawet ciężko uszkodzony; trudny wtedy ucieka', () => {
+    const headingToEnemy = (critical: boolean, level: DifficultyLevel = 'as'): number => {
       const sim = createSimPlane();
       const self = sim.state;
       Object.assign(self, { iasMs: 50, throttle: 1 });
@@ -235,7 +235,7 @@ describe('odzyskiwanie prędkości (O4)', () => {
       const enemy = createPlaneState();
       enemy.position.set(-600, 3000, 200);
       pointAt(enemy, new Vector3(-600, 3000, 5000), 100); // leci obok i nie zagraża
-      const bot = new Bot(BOT_CONFIG.tuning, BOT_CONFIG.levels.as, 3);
+      const bot = new Bot(BOT_CONFIG.tuning, BOT_CONFIG.levels[level], 3);
       bot.reset(self);
       const demands = createPilotDemands();
       for (let t = 0; t < 6 / FIXED_DT_S; t++) {
@@ -250,7 +250,8 @@ describe('odzyskiwanie prędkości (O4)', () => {
       return Math.atan2(-self.velocity.x, self.velocity.z); // + w prawo, czyli na wroga
     };
     expect(headingToEnemy(false)).toBeGreaterThan(0.3);
-    expect(headingToEnemy(true)).toBeLessThan(-0.3);
+    expect(headingToEnemy(true)).toBeGreaterThan(0.3);
+    expect(headingToEnemy(true, 'trudny')).toBeLessThan(-0.3);
   });
 });
 

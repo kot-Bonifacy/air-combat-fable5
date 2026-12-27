@@ -1,6 +1,6 @@
 # Bot „as” v3: taktyka dobrana do samolotu i sytuacji
 
-**Status: T1, T2 i T3 ✅ (2026-12-27), T4–T7 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
+**Status: T1–T4 ✅ (2026-12-27), T5–T7 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
 historia asa jest w [`bot-as-v2.md`](bot-as-v2.md). Zmienia się tylko poziom „as”, bez protokołu, **deploy samego backendu** (wyjątek: powtórki z T6, front i backend razem; do tego czasu rejestrator z T1 działa tylko lokalnie).
 
 ---
@@ -78,13 +78,13 @@ a sonda porównuje z asem zamrożonym, więc jej ostatnia kolumna wychodzi troch
 - cztery poziomy botów, każdy z trzech samolotów, 1 na 1 i 1 na 2, a „as” w wersji **zamrożonej** z 2026-12-27 (`frozen-ace.ts`, wzór: `old-hard-level.ts`),
 - od T3 „uparty”: zamrożony as, który nie schodzi z czołówki (`stubbornAce`), czyli zastępca nieustępliwego gracza,
 - cele sterowane klawiaturą z `gunnery-probe.ts`: wiraż, nożyce, beczka, nurkowanie. Latają jak gracz i nie mają słabości botów,
-- od T4 także 2 na 2 i 3 na 3.
+- od T4 także 2 na 2 i 3 na 3 oraz „as po T3” (`frozenAceT3`), najsilniejszy przeciwnik i punkt odniesienia.
 
 **Miary:** wygrane minus przegrane oraz **średni czas do zwycięstwa, gdzie każda walka bez wygranej liczy się jako 300 s**. Sama mediana wygranych myli: gdy as zaczyna wygrywać trudniejsze walki, rośnie.
 
 **Zmiana zostaje tylko wtedy, gdy spełnia wszystko:**
 1. Wynik całego zestawu rośnie, a 95-procentowy przedział różnicy (losowanie ziaren, porównanie parami) leży powyżej zera.
-2. To samo potwierdzają ziarna, na których nikt nie stroił (101–180), uruchomione **raz**, na koniec. Jeśli po nich trzeba coś zmienić, następne sprawdzenie idzie na nowych ziarnach (zużyte do T3: 1–300).
+2. To samo potwierdzają ziarna, na których nikt nie stroił (101–180), uruchomione **raz**, na koniec. Jeśli po nich trzeba coś zmienić, następne sprawdzenie idzie na nowych ziarnach (zużyte do T4: 1–380).
 3. Średni czas do zwycięstwa nie rośnie.
 4. Żadne pole tabeli nie traci więcej niż 8 punktów na 80 walk (wygrane minus przegrane), chyba że ziarna 101–180 tego nie potwierdzą.
 5. Zero nowych rozbić sprawnych samolotów i zderzeń ponad dzisiejszy poziom; obrona (`ace-pursuit`), atak (`ace-attack`) i pościg nisko (`low-chase`) nadal zielone.
@@ -92,7 +92,7 @@ a sonda porównuje z asem zamrożonym, więc jej ostatnia kolumna wychodzi troch
 
 **Pułapka strojenia pod boty.** Zysk widoczny tylko przeciw jednemu poziomowi, a nieobecny u pozostałych i na celach z klawiatury, to najpewniej wykorzystanie błędu tego bota. Taką zmianę odrzucamy.
 
-**Szybkość:** pełny zestaw 1 na 1 i 1 na 2 trwa ok. 90 s w 6 procesach. Warianty porównywać w jednej puli procesów, do wstępnego odsiewu wystarczą pola, których zmiana dotyczy.
+**Szybkość:** pełny zestaw (od T4 180 pól) to w 6 procesach ok. 100 s na wariant przy 20 ziarnach i ok. 7 minut przy 80. Warianty porównywać w jednej puli procesów, do wstępnego odsiewu wystarczą pola, których zmiana dotyczy.
 
 ## 5. Etapy
 
@@ -124,6 +124,7 @@ a sonda porównuje z asem zamrożonym, więc jej ostatnia kolumna wychodzi troch
 | `npm run taktyka porownaj as breakawayRangeM=0 zoomRangeM=900,breakawayRangeM=0` | kilka wariantów naraz, nazwy i jednostki jak w `difficulty.json` |
 | `... wrog=zero samolot=spitfire,bf109 klawiatura=0` | tylko wybrane pola, do szybkiego odsiewu |
 | `... poziom=uparty` | tylko nieustępliwy przeciwnik (od T3) |
+| `... poziom=po-t3 grupa=2,3 ile=0 klawiatura=0` | tylko walki w grupie z asem po T3 (od T4); `grupa=0` je pomija |
 | `... ziarna=101-180` | sprawdzenie końcowe, tylko raz; ok. 6–10 minut na dwa warianty |
 
 Odpowiedzi przy kryteriach: `TAK`, `NIE` i `?`, czyli gorzej, ale w granicach przypadku; rozstrzygają wtedy ziarna 101–180. Kryterium 2 to właśnie ten drugi przebieg. Koszt decyzji porównywać na całym zestawie,
@@ -267,6 +268,62 @@ Większość porażek to dziś wymiana ognia nos w nos z działkami, której zgo
 ### T4. Sam przeciw dwóm i walka w grupie
 - 1 na 2: nie krążyć długo z jednym, wybierać odosobnionego, trzymać obu po jednej stronie, przerywać atak, gdy drugi wchodzi na ogon.
 - 2 na 2 i 3 na 3: splot Thacha i kanapka zamiast stałego wiszenia skrzydłowego 1000 m dalej; zamiana ról w trakcie walki.
+
+**Wynik T4 (2026-12-27, 1520 testów zielonych, BEZ protokołu — v12, deploy samego backendu):** zysk dały trzy proste zmiany, a nie manewry z podręcznika. Także przeciw dwóm walkę rozstrzygają zwykle pierwsze 3 sekundy, nos w nos.
+
+**Co się zmieniło** (tylko poziom „as”, ustawienia w `difficulty.json`):
+- **W grupie atakuje każdy** (`wingmanRangeM` 1000 → 0). Skrzydłowy czekał 1000 m dalej i nie strzelał do wspólnego celu, więc grupa walczyła bez jednego samolotu. To zastępuje życzenie usera z lipca 2026; „trudny” lata po staremu.
+  Obawa o trafianie swoich się nie potwierdziła: 0 trafień w sojusznika na prawie 11 tys.
+- **Ciężko uszkodzony walczy dalej** (nowe pole `fightsDamaged`). Wcześniej przerywał walkę, także czołówkę, i uciekał, zwykle bez skutku.
+- **Odbija 0,7 s przed zderzeniem zamiast 1 s** (`headOnBreakS`). Zderzeń w sumie nie przybyło (425 → 390).
+
+**Sprawdzenie końcowe, ziarna 301–380** (raz, 180 pól, 57 600 walk na wariant):
+
+| Kryterium z §4 | As po T3 | As po T4 |
+|---|---|---|
+| 1 i 2. Cały zestaw | | +2,9 [+2,7; +3,2] na 80 walk |
+| Sam przeciw jednemu i dwóm, wygrane / przegrane / bez rozstrzygnięcia | 26 230 / 7774 / 556 | **26 736 / 7334 / 490** |
+| W grupie, mniej strat / więcej / po równo | 16 401 / 2694 / 105 | **17 062 / 2063 / 75** |
+| 3. Średni czas do zwycięstwa, sam / w grupie | 85,8 s / 69,3 s | **80,4 s / 51,9 s** |
+| 4. Pola gorsze o ponad 8 punktów | | 0 ze 180 (najgorsze: 2 × Spitfire z normalnymi Spitfire'ami, −4,0) |
+| 5. Rozbicia / zderzenia | 10 / 425 | 14 / 390; wzrost rozbić w granicach przypadku |
+| 6. Koszt decyzji | 2,0 µs | 1,9 µs |
+
+Największe zmiany, wygrane : przegrane na 320 walk (w grupie: mniej strat : więcej strat), przed → po:
+
+| As : wróg | uparty | as po T3 |
+|---|---|---|
+| Spitfire : 2 × Spitfire | 119 : 192 → **153 : 152** | 41 : 275 → 66 : 250 |
+| Bf 109 : 2 × Spitfire | 168 : 149 → **193 : 124** | 67 : 250 → 80 : 239 |
+| Bf 109 : 2 × Zero | 176 : 143 → **194 : 126** | 43 : 276 → 55 : 264 |
+| 2 × Spitfire : 2 × Spitfire | 252 : 66 → 279 : 41 | 160 : 160 → **207 : 113** |
+| 2 × Bf 109 : 2 × Zero | 260 : 59 → 281 : 38 | 182 : 134 → **214 : 101** |
+| 2 × Spitfire : 2 × Zero | 194 : 122 → **239 : 81** | 137 : 180 → 160 : 157 |
+| 3 na 3, po jednym z typu | 236 : 81 → 261 : 55 | 157 : 157 → **191 : 121** |
+
+**Sam przeciw dwóm asom po T3 nadal przegrywa ok. 80 % walk.** Dwaj równie dobrzy przeciwnicy strzelają z przodu jednocześnie i żaden sprawdzony manewr tego nie zmienia. Z dwoma słabszymi albo upartymi jest wyraźnie lepiej.
+
+**Sprawdzone i odrzucone:**
+
+| Pomysł | Wynik |
+|---|---|
+| Ustępowanie z czołówki, gdy celują obaj | −5,6: potwierdza D8 |
+| Rozciąganie wrogów lotem w bok, żeby dolecieli po kolei | samo podejście 0, także w czołówce −2 do −4 |
+| Odejście po każdym minięciu albo po 4 s krążenia, gdy drugi jest blisko | −0,6 do −1,2 |
+| Zakręt w stronę drugiego wroga, żeby mieć obu po jednej stronie | 0 |
+| Splot Thacha (zryw w stronę sojusznika) | +0,3, a na drugich ziarnach 0 |
+| Osłona sojusznika z 2000 m albo wcale | 0: grupę rozstrzyga pierwsze spotkanie, zanim ktoś wejdzie na ogon |
+| Rozdzielanie celów między asów / wspólny cel | 0 / −1,2 |
+| Wybór odosobnionego wroga (3 na 3) | 0 |
+| Skrzydłowy 500 m zamiast 1000 m od wroga | +0,9, bez skrzydłowego +5,2 |
+| Większy zasięg czujności (900–1100 m) | raz +2,9, raz 0; dużo pól gorszych |
+
+**Sonda** mierzy teraz także 2 na 2 (te same samoloty) i 3 na 3 (po jednym z typu) oraz nowego przeciwnika „as po T3” (`po-t3`, `frozenAceT3`), który jest też punktem odniesienia dla następnych zmian. Filtry: `grupa=0` albo `grupa=2,3`.
+Test pilnujący celu: `ace-group.test.ts`.
+
+**Do decyzji usera (nic nie zmienione): wcześniejsze odbicie przed człowiekiem.** W symulacji (`humanHeadOnProbe`, 90 przelotów) człowiek, który leci prosto i strzela od 550 m, ginie dziś zawsze razem z asem. Gdyby as odbijał 3 s przed zderzeniem,
+człowiek ginąłby sam 44 razy, as sam 5, a obaj 6; gdy człowiek strzela od 900 m: 32, 18 i 19. As strzela wtedy pierwszy i schodzi z linii ognia. To jednak zmienia D8 (as ustępuje wcześniej), a wynik jest kruchy:
+przy 2 s i 3,5 s zysk znika, a z botami wcześniejsze odbicie szkodzi (T2). Prawdziwy gracz nie leci tak prosto, więc najlepiej rozstrzygnąć to w T5 albo na nagraniach z T7.
 
 ### T5. Wybór taktyki w trakcie walki
 Dwa podejścia, porównane na tym samym zestawie:

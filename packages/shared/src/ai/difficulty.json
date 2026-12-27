@@ -95,7 +95,7 @@
       "headOnMissM": 100,
       "headOnAttackEdge": 0.1,
       "headOnFireRangeM": 900,
-      "headOnBreakS": 1.0,
+      "headOnBreakS": 0.7,
       "headOnBreakMissM": 300,
       "headOnNoseDeg": 80,
       "headOnFloorM": 120,
@@ -118,7 +118,7 @@
       "burstFireRangeM": 400,
       "leadGravityFrac": 1.0,
       "steadyAimFrac": 1.0,
-      "wingmanRangeM": 1000,
+      "wingmanRangeM": 0,
       "detectRangeM": 2000,
       "disengageRangeM": 2200,
       "noticeDelayS": 2,
@@ -134,7 +134,8 @@
       "approachMaxS": 25,
       "zoomSpeedEdgeMs": 45,
       "zoomRangeM": 1200,
-      "lowAttackFloorM": 60
+      "lowAttackFloorM": 60,
+      "fightsDamaged": 1
     }
   }
 }
