@@ -110,6 +110,9 @@ Kokpit 1st person · gamepad/HOTAS · konta i statystyki · replay system · TDM
 cele naziemne / eskorta bombowca · pogoda i wiatr · większa mapa ze streamingiem ·
 więcej samolotów (Hurricane, Bf 110) · tryb treningowy z samouczkiem
 
+**Powtórki (życzenie usera, 2026-12-27):** (1) gracz może obejrzeć całą zakończoną walkę; (2) po zestrzeleniu gracza automatycznie
+odtwarza się ostatnie 20 s jego walki. Punkt startowy: format zapisu z rejestratora walki (`docs/bot-as-v3.md`, T1).
+
 **Z Fazy 20 (świadomie odłożone na koniec timeboxu, projekt zdrowy):**
 podpunkt 5 — druga mała wyspa / skały przybrzeżne z prymitywów (dekoracja, bez kolizji);
 realny sprite chmur (foto CC0) zamiast proceduralnego puffa — łatwy swap tekstury w `world.ts`;

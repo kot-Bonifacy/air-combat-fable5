@@ -222,6 +222,10 @@ Serwer wysyła HIT także dla trafienia dobijającego, tuż przed KILL. Dźwięk
 przy 400 km/h zabiera ok. 2 km/h na sekundę zamiast niecałego 1. Ruchy myszą i lotki kosztują prawie tyle co przedtem; to, że małe ruchy prawie nie hamują, jest zgodne z fizyką (opór rośnie z kwadratem przeciążenia).
 Balans botów bez zmian na 240 walkach na parę; testy balansu „trudnych” liczą teraz 80 walk, bo progi A4 spełniały tylko szczęśliwe ziarna. ⏳ user: czy hamowanie sterem kierunku czuć w grze.
 
+**Bot „as” v3 (`docs/bot-as-v3.md`, etapy T1–T6), plan i baza wiedzy `docs/taktyki-walki.md` 2026-12-27, kod bez zmian; następny etap: T1.** Zmiana wchodzi do gry tylko wtedy, gdy testy pokażą realny wzrost
+skuteczności asa na wszystkich poziomach botów, także 1 na 2, z pomiarem czasu zwycięstwa (decyzja usera). Ustalenie: Spitfire i Bf 109 asa nie umieją zestrzelić nawet łatwego Zero (23 i 20 wygranych na 80), głównie przez
+odchodzenie na 1850 m z A4; bez niego 80 i 77. Pierwszy kandydat dla T2.
+
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),
 L3 (nos staje na celu bez kołysania? trudny i as nie za celni?), L4 (czuć granicę zakrętu po drganiach? klawiatura nadal przyjemna?),
@@ -1040,6 +1044,7 @@ memory/
 - Pełny plan, decyzje, ryzyka: `PLAN.md`
 - Parytet MP↔SP (fazy 14–18 + domknięcie P1–P5): `docs/parytet-mp-sp.md` (przewodnik/indeks)
 - Projekt modelu lotu (fazy 1–3): `docs/fizyka-lotu.md`
+- Taktyki walki i przewagi trzech samolotów w liczbach: `docs/taktyki-walki.md`
 - Aktualna faza: `docs/phases/faza-NN.md` (NN z linii statusu)
 - Konfiguracja docelowego VPS (poza repo): `C:\AI\vps_home_pl_konfiguracja.md`
 - Poprzedni projekt jako referencja (poza repo, NIE kopiować na ślepo):

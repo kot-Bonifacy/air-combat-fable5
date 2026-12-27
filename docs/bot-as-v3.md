@@ -1,0 +1,146 @@
+# Bot „as” v3: taktyka dobrana do samolotu i sytuacji
+
+**Status: plan i baza wiedzy gotowe (2026-12-27), T1–T6 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
+historia asa jest w [`bot-as-v2.md`](bot-as-v2.md). Zmienia się tylko poziom „as”, bez protokołu, **deploy samego backendu** (wyjątek: rejestrator z T1 działa tylko lokalnie).
+
+---
+
+## 1. Cel
+
+As ma dobierać najlepszą taktykę do swojego samolotu, samolotu wroga i układu sił, i dzięki temu wygrywać częściej i szybciej. Docelowym przeciwnikiem jest człowiek.
+
+## 2. Decyzje
+
+| # | Temat | Decyzja |
+| - | ----- | ------- |
+| D1 | Warunek wdrożenia | **User:** nic nie wchodzi do gry, jeśli testy nie pokażą realnego wzrostu skuteczności. Etap bez zysku kończy się opisem prób i kodem bez zmian |
+| D2 | Zakres testów | **User:** wszystkie poziomy botów, także 1 na 2, z pomiarem czasu pokonania wroga |
+| D3 | Przeciwnik docelowy | **User:** człowiek, ale nie ma doświadczonego gracza do testów. Zastępuje go zestaw przeciwników (§4) |
+| D4 | Nagrania | **User:** rozegra ok. 10 walk, zaznaczając, że nie jest doświadczonym graczem. Nagrania służą więc do sprawdzenia, czy as nie robi głupstw przy człowieku, a **nie do strojenia** |
+| D5 | Siła | **User:** as może być tak silny, jak się da, przy tej samej fizyce i zasięgu widzenia. „Trudny”, normalny i łatwy bez zmian co do bitu |
+| D6 | Odejście z walki | **User:** wolno, najwyżej ok. 60 s i nie wtedy, gdy wróg przejmuje strefę |
+| D7 | Zero | Założenie: nie osłabiać sztucznie. Najpierw poprawić Spitfire'a i Bf 109 przeciw Zeru |
+
+## 3. Punkt wyjścia (2026-12-27, commit `343e87e`)
+
+As przeciw jednemu wrogowi. **Wygrane / przegrane / bez rozstrzygnięcia** na 80 walk, w nawiasie mediana czasu wygranych walk od wejścia w 800 m:
+
+| As : wróg | łatwy | normalny | trudny | as |
+|---|---|---|---|---|
+| Spitfire : Spitfire | 76 / 2 / 2 (38 s) | 74 / 2 / 4 (53 s) | 47 / 11 / 22 (34 s) | 31 / 31 / 18 (48 s) |
+| Spitfire : Bf 109 | 78 / 2 / 0 (39 s) | 75 / 5 / 0 (36 s) | 62 / 17 / 1 (51 s) | 17 / 62 / 1 (52 s) |
+| **Spitfire : Zero** | **23 / 3 / 54** (136 s) | **18 / 26 / 36** (132 s) | **21 / 53 / 6** (4 s) | 5 / 54 / 21 (4 s) |
+| Bf 109 : Spitfire | 78 / 0 / 2 (2 s) | 80 / 0 / 0 (2 s) | 59 / 14 / 7 (3 s) | 62 / 17 / 1 (14 s) |
+| Bf 109 : Bf 109 | 79 / 1 / 0 (54 s) | 78 / 1 / 1 (72 s) | 40 / 20 / 20 (25 s) | 30 / 30 / 20 (29 s) |
+| **Bf 109 : Zero** | **20 / 12 / 48** (97 s) | **20 / 14 / 46** (109 s) | **24 / 42 / 14** (4 s) | 12 / 67 / 1 (4 s) |
+| Zero : Spitfire | 79 / 1 / 0 (31 s) | 78 / 2 / 0 (32 s) | 74 / 4 / 2 (15 s) | 54 / 5 / 21 (37 s) |
+| Zero : Bf 109 | 78 / 1 / 1 (36 s) | 78 / 0 / 2 (21 s) | 71 / 7 / 2 (15 s) | 67 / 12 / 1 (74 s) |
+| Zero : Zero | 79 / 1 / 0 (36 s) | 79 / 1 / 0 (45 s) | 61 / 16 / 3 (15 s) | 39 / 39 / 2 (24 s) |
+
+As sam przeciw dwóm takim samym wrogom (wygrana = strącił obu):
+
+| As : dwóch wrogów | łatwy | normalny | trudny | as |
+|---|---|---|---|---|
+| Spitfire : Spitfire | 76 / 2 / 2 (116 s) | 61 / 3 / 16 (158 s) | 18 / 44 / 18 (83 s) | 2 / 68 / 10 (122 s) |
+| Spitfire : Bf 109 | 77 / 2 / 1 (100 s) | 76 / 3 / 1 (80 s) | 53 / 20 / 7 (89 s) | 13 / 67 / 0 (108 s) |
+| **Spitfire : Zero** | **11 / 14 / 55** (176 s) | **27 / 28 / 25** (152 s) | **2 / 65 / 13** (106 s) | 0 / 71 / 9 |
+| Bf 109 : Spitfire | 75 / 1 / 4 (26 s) | 65 / 3 / 12 (21 s) | 33 / 40 / 7 (19 s) | 42 / 36 / 2 (37 s) |
+| Bf 109 : Bf 109 | 59 / 4 / 17 (155 s) | 57 / 9 / 14 (163 s) | 9 / 34 / 37 (173 s) | 7 / 51 / 22 (90 s) |
+| **Bf 109 : Zero** | **13 / 13 / 54** (163 s) | **11 / 19 / 50** (164 s) | **8 / 62 / 10** (14 s) | 0 / 80 / 0 |
+| Zero : Spitfire | 70 / 4 / 6 (90 s) | 70 / 5 / 5 (92 s) | 65 / 10 / 5 (65 s) | 34 / 10 / 36 (84 s) |
+| Zero : Bf 109 | 72 / 3 / 5 (79 s) | 73 / 4 / 3 (62 s) | 60 / 15 / 5 (62 s) | 51 / 23 / 6 (68 s) |
+| Zero : Zero | 75 / 4 / 1 (86 s) | 52 / 5 / 23 (136 s) | 25 / 50 / 5 (39 s) | 8 / 71 / 1 (73 s) |
+
+**Najważniejsze wnioski:**
+
+1. **Spitfire i Bf 109 asa nie umieją zestrzelić nawet „łatwego” Zero.** Zwykle krążą 5 minut bez skutku.
+2. **Główną przyczyną jest odchodzenie na 1850 m** (styl z A4, pomysł usera). Dawniej mierzono go tylko na asach przeciw asom, więc tego nie było widać. Po wyłączeniu (`breakawayRangeM` 0), wygrane / przegrane:
+
+   | As : Zero | łatwy | normalny | trudny | as |
+   |---|---|---|---|---|
+   | Spitfire, dziś → bez odchodzenia | 23 / 3 → **80 / 0** | 18 / 26 → **63 / 3** | 21 / 53 → 25 / 52 | 5 / 54 → 14 / 66 |
+   | Bf 109, dziś → bez odchodzenia | 20 / 12 → **77 / 0** | 20 / 14 → **43 / 8** | 24 / 42 → 29 / 47 | 12 / 67 → 20 / 60 |
+   | Spitfire : 2 Zera | 11 / 14 → **76 / 3** | 27 / 28 → **45 / 7** | 2 / 65 → 6 / 73 | 0 / 71 → 0 / 80 |
+   | Bf 109 : 2 Zera | 13 / 13 → **54 / 2** | 11 / 19 → **31 / 10** | 8 / 62 → 10 / 65 | 0 / 80 → 2 / 77 |
+
+   Krótsze odejście (1000 m) pomogło tylko trochę. To jedna próba na ziarnach 1–20, więc gra pozostaje bez zmian do T2.
+3. **Dobry Zero nadal wygrywa także bez odchodzenia.** Tam potrzebna jest nowa taktyka, a nie wyłącznik.
+4. **Wygrane w 2–4 s to pierwsze spotkanie.** Między silnymi botami dużą część walk rozstrzyga czołówka i pierwszy przelot, a nie walka manewrowa.
+
+**Jak mierzono:** pełny `GameRoom`, tryb drużynowy, ziarna 1–20, obie strony, połowa walk ze spawnu i połowa z losowego ustawienia jak w `level-probe.ts`, limit 300 s. Śmierć asa kończy próbę jako przegraną,
+a strata obu stron w tym samym ticku liczy się jako brak rozstrzygnięcia. Skrypt był poza repo; T1 zastępuje go sondą.
+
+## 4. Jak oceniamy zmianę
+
+**Zestaw przeciwników:**
+- cztery poziomy botów, każdy z trzech samolotów, 1 na 1 i 1 na 2, a „as” w wersji **zamrożonej** z 2026-12-27 (`frozen-ace.ts`, wzór: `old-hard-level.ts`),
+- cele sterowane klawiaturą z `gunnery-probe.ts`: wiraż, nożyce, beczka, nurkowanie. Latają jak gracz i nie mają słabości botów,
+- od T4 także 2 na 2 i 3 na 3.
+
+**Miary:** wygrane minus przegrane oraz **średni czas do zwycięstwa, gdzie każda walka bez wygranej liczy się jako 300 s**. Sama mediana wygranych myli: gdy as zaczyna wygrywać trudniejsze walki, rośnie.
+
+**Zmiana zostaje tylko wtedy, gdy spełnia wszystko:**
+1. Wynik całego zestawu rośnie, a 95-procentowy przedział różnicy (losowanie ziaren, porównanie parami) leży powyżej zera.
+2. To samo potwierdzają ziarna, na których nikt nie stroił (101–180), uruchomione **raz**, na koniec.
+3. Średni czas do zwycięstwa nie rośnie.
+4. Żadne pole tabeli nie traci więcej niż 8 punktów na 80 walk (wygrane minus przegrane), chyba że ziarna 101–180 tego nie potwierdzą.
+5. Zero nowych rozbić sprawnych samolotów i zderzeń ponad dzisiejszy poziom; obrona (`ace-pursuit`), atak (`ace-attack`) i pościg nisko (`low-chase`) nadal zielone.
+6. Łatwy, normalny i trudny identyczni co do bitu, koszt decyzji najwyżej o 25 % większy.
+
+**Pułapka strojenia pod boty.** Zysk widoczny tylko przeciw jednemu poziomowi, a nieobecny u pozostałych i na celach z klawiatury, to najpewniej wykorzystanie błędu tego bota. Taką zmianę odrzucamy.
+
+**Szybkość:** pełny zestaw 1 na 1 i 1 na 2 trwa ok. 90 s w 6 procesach. Warianty porównywać w jednej puli procesów, do wstępnego odsiewu wystarczą pola, których zmiana dotyczy.
+
+## 5. Etapy
+
+### T1. Zestaw pomiarowy i rejestrator
+- `server/tactics-probe.ts`: tabele z §3 i miary z §4, porównanie dwóch wariantów na tych samych ziarnach, przedział ufności, pula procesów uruchamiana jednym poleceniem.
+- Zamrożony as i cele z klawiatury w tym samym zestawie.
+- Rejestrator walki po stronie serwera, włączany zmienną środowiskową tylko lokalnie: pozycje, prędkości, orientacje, strzały i trafienia. Format ma się nadawać do przyszłych powtórek (`PLAN.md`, backlog).
+- Krótki opis dla usera, jak uruchomić i nagrać 10 walk.
+
+**Kryteria:** sonda odtwarza tabele z §3; as przeciw samemu sobie daje różnicę nieodróżnialną od zera; rejestrator wyłączony nic nie zmienia.
+**User po T1:** 10 walk z asem, po trzy na każdym samolocie i jedna dowolna.
+
+### T2. Spitfire i Bf 109 przeciw Zeru
+Pomysły w kolejności sprawdzania:
+1. Bez odchodzenia albo odchodzenie tylko wtedy, gdy pomaga (np. pod ostrzałem lub przeciw dwóm).
+2. **Dolna granica prędkości:** nie krążyć poniżej ok. 380 km/h, bo tam wygrywa Zero (`taktyki-walki.md`, §1).
+3. **Wykorzystanie sztywnych lotek:** powyżej 400 km/h Zero przechyla się 2–4,5 razy wolniej, więc rewersy i zmiany płaszczyzny zamiast stałego zakrętu.
+4. **Obrona:** nurkowanie z beczką zamiast ciasnego zakrętu, gdy Zero siedzi na ogonie; Bf 109 także z ujemnym G.
+5. **Odejście wznoszeniem na WEP** (3–5 m/s przewagi) i powrót z góry, w granicach D6.
+
+**Kryterium:** as wygrywa z łatwym i normalnym Zerem co najmniej 60 z 80 walk na obu samolotach, a z trudnym co najmniej tyle, ile przegrywa. Jeśli trudnego się nie da, opisać dlaczego.
+
+### T3. Pozostałe pary i pierwsze spotkanie
+- Spitfire przeciw asowi w Bf 109 (17 : 62): jak przeżyć czołówkę z działkami.
+- Pierwszy przelot: wejście bokiem, wcześniejszy zakręt w minięciu, jeden krąg albo dwa zależnie od promienia i prędkości kątowej.
+- Bf 109 przeciw Bf 109 (20 z 80 bez rozstrzygnięcia z trudnym): skrócić walkę.
+
+### T4. Sam przeciw dwóm i walka w grupie
+- 1 na 2: nie krążyć długo z jednym, wybierać odosobnionego, trzymać obu po jednej stronie, przerywać atak, gdy drugi wchodzi na ogon.
+- 2 na 2 i 3 na 3: splot Thacha i kanapka zamiast stałego wiszenia skrzydłowego 1000 m dalej; zamiana ról w trakcie walki.
+
+### T5. Wybór taktyki w trakcie walki
+Dwa podejścia, porównane na tym samym zestawie:
+- **Tabela reguł:** z T2–T4 zostaje kilka sprawdzonych taktyk, a wybór zależy od pary samolotów, prędkości, wysokości, liczby wrogów i uszkodzeń.
+- **Metoda prób z programu NASA AML:** co 0,5–1 s kilka możliwych manewrów, przewidywanie 2–4 s naprzód, ocena punktowa. Odpowiada na zmienną sytuację, ale kosztuje czas serwera.
+
+Zostaje lepsze. Jeśli żadne nie wygrywa z ustawieniami z T2–T4, nie wchodzi nic (D1).
+
+### T6. Sprawdzenie i domknięcie
+- Całość na ziarnach 101–180, raport przed/po w układzie §3, testy pilnujące wyniku.
+- Odtworzenie nagrań usera: as w tych samych położeniach nie robi oczywistych głupstw.
+- Playtest usera i ewentualnie jedna poprawka.
+
+## 6. Ryzyka
+
+1. **Człowiek lata inaczej niż boty.** Także autorzy AML uznali, że same walki programów nie wystarczą. Rozstrzygnie dopiero gra z różnymi ludźmi; po wdrożeniu warto zbierać wyniki walk z asem.
+2. **Długie ucieczki nudzą**, nawet jeśli poprawiają bilans. Pilnuje tego miara czasu i D6.
+3. **Balans samolotów między asami się przesunie.** To dozwolone (D7), ale tabela „as : as” ma być w każdym raporcie.
+4. **Etap może nie dać nic.** Większa wysokość i boom and zoom już raz nie pomogły.
+
+## 7. Playtest
+
+- Czy as w Spitfirze i Bf 109 wygląda na pilota, który wie, czego chce, zamiast stale odlatywać?
+- Czy przeciw dwóm asom da się walczyć?
