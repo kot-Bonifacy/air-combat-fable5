@@ -46,9 +46,9 @@ describe('statystyka', () => {
 });
 
 describe('walki', () => {
-  it('zestaw ma 72 pola z botami i 12 celów z klawiatury', () => {
+  it('zestaw ma 90 pól z botami i 12 celów z klawiatury', () => {
     const fields = allFields();
-    expect(fields.filter((f) => f.kind === 'bots')).toHaveLength(72);
+    expect(fields.filter((f) => f.kind === 'bots')).toHaveLength(90);
     expect(fields.filter((f) => f.kind === 'keyboard')).toHaveLength(12);
   });
 

@@ -125,7 +125,9 @@ describe('loadBotConfig', () => {
 
   it('tylko as strzela w czołówce i schodzi z niej w ostatniej chwili (bot-as-v3.md, T2)', () => {
     const { latwy, normalny, trudny, as } = BOT_CONFIG.levels;
-    for (const key of ['headOnAttackEdge', 'headOnFireRangeM', 'headOnBreakS', 'headOnBreakMissM'] as const) {
+    for (const key of [
+      'headOnAttackEdge', 'headOnFireRangeM', 'headOnBreakS', 'headOnBreakMissM', 'headOnNoseRad', 'headOnFloorM',
+    ] as const) {
       for (const level of [latwy, normalny, trudny]) expect(level[key], key).toBe(0);
       expect(as[key], key).toBeGreaterThan(0);
     }

@@ -1,7 +1,7 @@
 import { fork } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { PLANE_TYPES, type BotDifficulty, type DifficultyLevel, type PlaneType } from '@air-combat/shared';
+import { PLANE_TYPES, type BotDifficulty, type PlaneType } from '@air-combat/shared';
 import { aceWith, frozenAce } from './frozen-ace';
 import {
   ENEMY_LEVELS,
@@ -15,6 +15,7 @@ import {
   takeDecisionCost,
   timeLimitS,
   type Difference,
+  type EnemyLevel,
   type FieldResults,
   type FieldSummary,
   type FightResult,
@@ -30,11 +31,11 @@ const USAGE = `Użycie:
 Wariant:  as            bieżące ustawienia z difficulty.json
           zamrozony     as z 2026-12-27
           pole=liczba,pole=liczba   bieżący as ze zmienionymi polami, np. breakawayRangeM=0
-Filtry:   ziarna=1-20   samolot=spitfire,bf109   wrog=zero   poziom=latwy,trudny
+Filtry:   ziarna=1-20   samolot=spitfire,bf109   wrog=zero   poziom=latwy,uparty
           ile=1,2       klawiatura=0             procesy=6`;
 
 const PLANE_NAMES: Record<PlaneType, string> = { spitfire: 'Spitfire', bf109: 'Bf 109', zero: 'Zero' };
-const LEVEL_NAMES: Record<DifficultyLevel, string> = { latwy: 'łatwy', normalny: 'normalny', trudny: 'trudny', as: 'as' };
+const LEVEL_NAMES: Record<EnemyLevel, string> = { latwy: 'łatwy', normalny: 'normalny', trudny: 'trudny', as: 'as', uparty: 'uparty' };
 /** Walk w polu tabeli z §3; wyniki przy innej liczbie ziaren przelicza się na tyle. */
 const TABLE_FIGHTS = 80;
 

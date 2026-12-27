@@ -585,7 +585,7 @@ export class Bot {
   /** Czołówka, z której as nie schodzi od razu: strzela z daleka i odbija dopiero przed zderzeniem. */
   private takesHeadOn(plane: PlaneConfig, target: PlaneState, situation?: BotSituation): boolean {
     const minEdge = this.difficulty.headOnAttackEdge;
-    if (minEdge <= 0 || !situation || !isHeadOnCourse(this.geom)) return false;
+    if (minEdge <= 0 || !situation || !isHeadOnCourse(this.geom, this.difficulty.headOnNoseRad)) return false;
     const enemyPlane = situation.enemyPlanes?.[situation.enemies.indexOf(target)];
     return headOnEdge(plane, enemyPlane, situation.ammo, situation.healthFrac) >= minEdge;
   }
@@ -1182,13 +1182,18 @@ export class Bot {
     return aglM < this.tuning.groundSafetyMarginM || effAglM < lo;
   }
 
-  /** Pościg za celem nisko nad ziemią (§15): nos schodzi tak nisko, jak pozwala teren na torze lotu, a spust zostaje wolny.
-   *  False = nie ten przypadek albo za mały zapas, wtedy obowiązuje zwykłe unikanie ziemi. */
+  /** Pościg za celem nisko nad ziemią (§15) albo czołówka z celem niżej (docs/bot-as-v3.md, T3): nos schodzi tak nisko,
+   *  jak pozwala teren na torze lotu, a spust zostaje wolny. False = nie ten przypadek albo za mały zapas, wtedy obowiązuje
+   *  zwykłe unikanie ziemi. */
   private chasesLow(self: PlaneState, plane: PlaneConfig, env: BotEnvironment, aim: Vector3, lossM: number): boolean {
-    const floorM = this.difficulty.lowAttackFloorM;
-    if (floorM <= 0 || !env.surfaceAt || this.state !== 'engage' || !this.isChasing()) return false;
+    const chasing = this.isChasing();
+    const headOnFloorM = this.headOnAttack ? this.difficulty.headOnFloorM : 0;
+    const floorM = chasing ? this.difficulty.lowAttackFloorM : headOnFloorM;
+    if (floorM <= 0 || !env.surfaceAt || this.state !== 'engage') return false;
     if (this.hitBreakRemainingS > 0 || self.iasMs < this.tuning.lowEnergyIasMs) return false;
-    const maxDiveRad = attackDiveLimitRad(plane, self.iasMs, this.difficulty.attackDiveRad);
+    // w czołówce nie stromiej niż zwykle: Zero w stromym nurkowaniu ma sztywne stery i ginęło bez trafienia
+    const limitRad = chasing ? this.difficulty.attackDiveRad : this.tuning.maxDiveRad;
+    const maxDiveRad = attackDiveLimitRad(plane, self.iasMs, limitRad);
     const minAimY = lowAttackMinAimY(self.position.y, self.velocity, aim, env.surfaceAt, lossM, floorM, maxDiveRad);
     if (minAimY === null) return false;
     if (aim.y < minAimY) {

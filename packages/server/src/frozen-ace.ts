@@ -66,6 +66,11 @@ export function frozenAce(): BotDifficulty {
   return loadAce(FROZEN_ACE_RAW);
 }
 
+/** Zamrożony as, który nie schodzi z czołówki i strzela do końca: zastępuje gracza, który nie ustępuje (T2). */
+export function stubbornAce(): BotDifficulty {
+  return loadAce({ ...FROZEN_ACE_RAW, headOnAttackEdge: 0.1 });
+}
+
 function loadAce(as: Record<string, number>): BotDifficulty {
   return loadBotConfig({ ...BOT_CONFIG_RAW, levels: { ...BOT_CONFIG_RAW.levels, as } }, 'wariant asa').levels.as;
 }

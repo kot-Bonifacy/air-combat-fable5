@@ -48,14 +48,16 @@ export function headOnProbe(aceType: PlaneType, enemyType: PlaneType, seeds: rea
   return withoutHesitation(() => withOldHard(() => runPasses(aceType, enemyType, seeds)));
 }
 
-/** Jak `headOnProbe`, ale z naprzeciwka leci człowiek, który nie ustępuje i strzela od `humanFireRangeM` (0 = wcale). */
+/** Jak `headOnProbe`, ale z naprzeciwka leci człowiek, który nie ustępuje i strzela od `humanFireRangeM` (0 = wcale).
+ *  `belowM` = o tyle niżej od asa startuje. */
 export function humanHeadOnProbe(
   aceType: PlaneType,
   humanType: PlaneType,
   seeds: readonly number[],
   humanFireRangeM: number,
+  belowM = 0,
 ): HeadOnStats {
-  return withoutHesitation(() => runPasses(aceType, humanType, seeds, humanFireRangeM));
+  return withoutHesitation(() => runPasses(aceType, humanType, seeds, humanFireRangeM, belowM));
 }
 
 function withoutHesitation<T>(run: () => T): T {
@@ -99,6 +101,7 @@ function runPasses(
   enemyType: PlaneType,
   seeds: readonly number[],
   humanFireRangeM?: number,
+  belowM = 0,
 ): HeadOnStats {
   const stats: HeadOnStats = { passes: 0, aceLost: 0, enemyLost: 0, bothShot: 0, collisions: 0, aceFired: 0 };
   const human = humanFireRangeM !== undefined;
@@ -139,7 +142,7 @@ function runPasses(
     placeFlying(ace, 6000, START_ALTITUDE_M, 4000, SPEED_MS);
     const sideM = (rng() * 2 - 1) * 200;
     const upM = (rng() * 2 - 1) * 150;
-    placeFlying(enemy, 6000 + sideM, START_ALTITUDE_M + upM, 4000 + START_RANGE_M, SPEED_MS);
+    placeFlying(enemy, 6000 + sideM, START_ALTITUDE_M + upM - belowM, 4000 + START_RANGE_M, SPEED_MS);
     enemy.orientation.set(0, 1, 0, 0);
     enemy.velocity.set(0, 0, -SPEED_MS);
 

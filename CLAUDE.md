@@ -222,7 +222,7 @@ Serwer wysyła HIT także dla trafienia dobijającego, tuż przed KILL. Dźwięk
 przy 400 km/h zabiera ok. 2 km/h na sekundę zamiast niecałego 1. Ruchy myszą i lotki kosztują prawie tyle co przedtem; to, że małe ruchy prawie nie hamują, jest zgodne z fizyką (opór rośnie z kwadratem przeciążenia).
 Balans botów bez zmian na 240 walkach na parę; testy balansu „trudnych” liczą teraz 80 walk, bo progi A4 spełniały tylko szczęśliwe ziarna. ⏳ user: czy hamowanie sterem kierunku czuć w grze.
 
-**Bot „as” v3 (`docs/bot-as-v3.md`, etapy T1–T7), plan i baza wiedzy `docs/taktyki-walki.md` 2026-12-27; T1 i T2 ✅, następny etap: T3.** Zmiana wchodzi do gry tylko wtedy, gdy testy pokażą realny wzrost
+**Bot „as” v3 (`docs/bot-as-v3.md`, etapy T1–T7), plan i baza wiedzy `docs/taktyki-walki.md` 2026-12-27; T1, T2 i T3 ✅, następny etap: T4.** Zmiana wchodzi do gry tylko wtedy, gdy testy pokażą realny wzrost
 skuteczności asa na wszystkich poziomach botów, także 1 na 2, z pomiarem czasu zwycięstwa (decyzja usera). Ustalenie: Spitfire i Bf 109 asa nie umieją zestrzelić nawet łatwego Zero (23 i 20 wygranych na 80), głównie przez
 odchodzenie na 1850 m z A4; bez niego 80 i 77.
 
@@ -235,6 +235,11 @@ Decyzja usera: nagrywanie na serwerze i lista powtórek w menu to T6, na końcu 
 i ze Spitfire'a przeciw działkom (decyzja usera, zastępuje obie notatki o czołówkach wyżej); potem odchodzi na 1500 m i wraca. Na ziarnach 101–180 wygrywa 19 355 zamiast 13 451 z 23 040 walk, średnio w 69 zamiast 164 s;
 trudne Zero: Spitfire 56 : 21, Bf 109 70 : 9 na 80 (było 22 : 52 i 26 : 41). Zderzeń trochę więcej (101 → 121). Działa też przeciw wrogowi, który nie ustępuje i strzela. Wznoszenie z koła, klapy, nurkowanie z rewersami i większa
 prędkość w zakręcie nic nie dały. ⏳ user: czy czołówki z asem nie są frustrujące (kto nie zejdzie z drogi, zwykle ginie razem z nim).
+
+**T3 (pierwsze spotkanie, 2026-12-27, 1516 testów zielonych, BEZ protokołu — v12, deploy samego backendu razem z T2):** as celuje w dół także w czołówce, według terenu przed sobą (`headOnFloorM`; wcześniej unikanie ziemi zadzierało mu nos,
+a wróg z dołu strzelał), i obraca się na wroga, zanim ten wyceluje (`headOnNoseDeg`). Na ziarnach 221–300 wygrywa 24 391 zamiast 21 651 z 28 800 walk, średnio w 62 zamiast 94 s; Spitfire z zamrożonym Bf 109 194 : 122 (było 143 : 175),
+stary as z nowym przegrywa 376 : 1046. W sondzie jest nowy przeciwnik `uparty`, który nie schodzi z czołówki. Uniki w czołówce, wcześniejszy ogień i dobór strony zakrętu po minięciu nic nie dały.
+Zużyte ziarna: 1–300. ⏳ user: czy as nie jest zbyt groźny nisko nad ziemią i nad zboczami.
 
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),

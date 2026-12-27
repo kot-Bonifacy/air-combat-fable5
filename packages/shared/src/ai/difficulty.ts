@@ -100,6 +100,11 @@ export interface BotDifficulty {
   /** Odchylenie przy takim odbiciu [m], zamiast `headOnMissM`: słabszy bot nie ustępuje i po płytkim odbiciu dochodziło do
    *  zderzeń; 0 = `headOnMissM`. */
   headOnBreakMissM: number;
+  /** Od takiego kąta nosa wroga [rad] as traktuje spotkanie jak czołówkę: obraca się na wroga, zanim ten wyceluje; 0 = 26°. */
+  headOnNoseRad: number;
+  /** W czołówce as celuje w dół według terenu przed sobą i schodzi najniżej na tyle [m] nad niego, jak w `lowAttackFloorM`;
+   *  0 = zwykłe unikanie ziemi, przez które wróg z dołu strzelał, a as nie mógł. */
+  headOnFloorM: number;
   /** Zasięg, w którym bot widzi zagrożenie od KAŻDEGO wroga i z każdej strony, także z boku, góry i dołu [m]
    *  (docs/bot-as-v2.md, D1); 0 = zagrożenie tylko od bieżącego celu i tylko z tyłu. */
   awarenessRangeM: number;
@@ -283,6 +288,8 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   headOnFireRangeM: [0, 1500],
   headOnBreakS: [0, 5],
   headOnBreakMissM: [0, 1000],
+  headOnNoseDeg: [0, 120],
+  headOnFloorM: [0, 400],
   awarenessRangeM: [0, 3000],
   breakTurnDeg: [0, 110],
   jinkRangeM: [0, 1500],
@@ -428,6 +435,8 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       headOnFireRangeM: optNum(l, 'headOnFireRangeM', prefix, problems, 0),
       headOnBreakS: optNum(l, 'headOnBreakS', prefix, problems, 0),
       headOnBreakMissM: optNum(l, 'headOnBreakMissM', prefix, problems, 0),
+      headOnNoseRad: optNum(l, 'headOnNoseDeg', prefix, problems, 0) * DEG_TO_RAD,
+      headOnFloorM: optNum(l, 'headOnFloorM', prefix, problems, 0),
       awarenessRangeM: optNum(l, 'awarenessRangeM', prefix, problems, 0),
       breakTurnRad: optNum(l, 'breakTurnDeg', prefix, problems, 0) * DEG_TO_RAD,
       jinkRangeM: optNum(l, 'jinkRangeM', prefix, problems, 0),

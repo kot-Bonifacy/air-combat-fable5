@@ -41,6 +41,8 @@ Zmierzone 2026-12-27 na 1500 m, 100 % gazu **bez WEP**. To ta tabela rozstrzyga 
 - **Nurkowanie i zoom prawie nie dają przewagi:** kilka procent różnicy. Ucieczka samym nurkowaniem przed Zerem nie wystarczy, musi dojść szybki przechył.
 - **WEP to największa przewaga nad Zerem:** ok. 60–70 km/h w poziomie i 3–5 m/s wznoszenia.
 - **Bf 109 traci w zakręcie najwięcej energii.** Nie powinien krążyć z nikim dłużej niż do pierwszego strzału.
+- **W pierwszym spotkaniu przewagę ma lecący niżej** (zmierzone w T3 na walkach botów): do wroga nad nosem wystarczy pociągnąć, a do wroga pod nosem trzeba się obrócić na plecy albo pchać drążek.
+  Z losowych ustawień as lecący 150–400 m niżej wygrywał z upartym 2,6 : 1, a o tyle samo wyżej przegrywał 1 : 1,4. Część tej różnicy robiło ograniczenie nurkowania asa, usunięte w T3.
 - **Spitfire nie ma działek**, więc potrzebuje kilku sekund ognia. Taktyka jednego krótkiego przelotu pasuje do Bf 109, a do Spitfire'a słabo.
 
 ## 2. Zasady ogólne

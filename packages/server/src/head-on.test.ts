@@ -30,6 +30,18 @@ it('w pojedynku Bf 109 asa wygrywa ze Spitfire’em trudnego co najmniej 2 razy 
   expect(stats.won[0]).toBeGreaterThan(2 * stats.won[1]);
 }, 60_000);
 
+// docs/bot-as-v3.md, T3: przeciwnik poniżej asa. Odrzucona wersja obracała się na plecy z daleka, chybiała i as ginął sam.
+
+it.each([
+  ['spitfire', 'spitfire'],
+  ['bf109', 'spitfire'],
+  ['zero', 'bf109'],
+] as const)('człowiek 600 m niżej nie wygrywa czołówki: %s przeciw %s', (ace, human) => {
+  const stats = humanHeadOnProbe(ace, human, ACE_DUEL_SEEDS, 550, 600);
+  expect(stats.enemyLost + stats.bothShot).toBeGreaterThanOrEqual(0.8 * stats.passes);
+  expect(stats.aceLost).toBeLessThanOrEqual(0.1 * stats.passes);
+}, 60_000);
+
 // Z człowiekiem tak samo, bo wymiana samolot za samolot to dla asa dobry wynik (bot-as-v2.md, §14).
 
 it.each([

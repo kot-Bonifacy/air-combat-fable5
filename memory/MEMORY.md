@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Bot „as” v3 T3 — decyzje](project_bot_as_t3_decisions.md) — przy odsiewie wszystkie poziomy, inne ziarna do wyboru i do strojenia, spawn powtarza te same walki, zmiany czołówki sprawdzać też człowiekiem lecącym niżej
 - [Bot „as” v3 T2 — decyzje](project_bot_as_t2_decisions.md) — czołówka zamiast taktyki energetycznej, „uparty” przeciwnik wykrywa wykorzystywanie słabości botów, zysk poniżej 20 punktów na 800 walk to szum
 - [Bot „as” v3 T1 — decyzje](project_bot_as_t1_decisions.md) — zamrożony as to kopia ustawień (nowe zachowania z 0 = wyłączone), szum mierzyć asem z zaburzonym celowaniem, losować całe ziarna, rejestrator udaje gracza
 - [Lotnisko N4 — decyzje](project_lotnisko_n4_decisions.md) — przyczynę rozbicia liczy klient, progi podpowiedzi z przelotu prostego pilota, „za szybko” = zabraknie pasa, pułapka próby w przeglądarce

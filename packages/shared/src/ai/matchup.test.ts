@@ -50,6 +50,7 @@ describe('kurs czołowy', () => {
   it('tylko gdy wróg leci na asa, zbliżają się szybko i as zdąży wycelować', () => {
     expect(isHeadOnCourse(geom({}))).toBe(true);
     expect(isHeadOnCourse(geom({ targetOffBoresightRad: 0.8 }))).toBe(false);
+    expect(isHeadOnCourse(geom({ targetOffBoresightRad: 0.8 }), 1.4)).toBe(true); // as obraca się, zanim wróg wyceluje (T3)
     expect(isHeadOnCourse(geom({ closureMs: 40 }))).toBe(false);
     expect(isHeadOnCourse(geom({ attackerOffBoresightRad: 1.6 }))).toBe(false);
   });

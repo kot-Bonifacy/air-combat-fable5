@@ -9,16 +9,20 @@ import {
   type PlaneType,
 } from '@air-combat/shared';
 import { BotManager } from './bot-manager';
-import { frozenAce, withLevels } from './frozen-ace';
+import { frozenAce, stubbornAce, withLevels } from './frozen-ace';
 import { GameRoom } from './game-room';
 import { gunneryProbe, type TargetManeuver } from './gunnery-probe';
 import { FIGHT_RANGE_M, scatter } from './level-probe';
 
 // Zestaw pomiarowy asa (docs/bot-as-v3.md, §3–4): as przeciw jednemu i dwóm botom każdego poziomu oraz celom z klawiatury.
-// Poziom „as” po stronie wroga to zawsze as zamrożony. Uruchamianie wielu procesów i raport są w tactics-cli.ts.
+// Poziom „as” po stronie wroga to zawsze as zamrożony, a „uparty” to on sam, tylko że nie schodzi z czołówki.
+// Uruchamianie wielu procesów i raport są w tactics-cli.ts.
+
+/** Przeciwnicy z zestawu: poziomy botów i zamrożony as, który nie ustępuje w czołówce, jak nieustępliwy gracz. */
+export type EnemyLevel = DifficultyLevel | 'uparty';
 
 export type TacticsField =
-  | { kind: 'bots'; ace: PlaneType; enemy: PlaneType; level: DifficultyLevel; enemies: 1 | 2 }
+  | { kind: 'bots'; ace: PlaneType; enemy: PlaneType; level: EnemyLevel; enemies: 1 | 2 }
   | { kind: 'keyboard'; ace: PlaneType; maneuver: TargetManeuver };
 
 export interface FightResult {
@@ -34,14 +38,14 @@ export interface FightResult {
   errors: number;
 }
 
-export const ENEMY_LEVELS: readonly DifficultyLevel[] = ['latwy', 'normalny', 'trudny', 'as'];
+export const ENEMY_LEVELS: readonly EnemyLevel[] = ['latwy', 'normalny', 'trudny', 'as', 'uparty'];
 export const KEYBOARD_MANEUVERS: readonly TargetManeuver[] = ['wiraż', 'nożyce', 'beczka', 'nurkowanie'];
 /** Tyle walk daje jedno ziarno w każdym polu, więc 20 ziaren to 80 walk. */
 export const FIGHTS_PER_SEED = 4;
 
 const BOT_FIGHT_LIMIT_S = 300;
 const KEYBOARD_LIMIT_S = 40;
-/** Miejsce w konfiguracji dla zamrożonego asa jako wroga; bieżący as zajmuje własne. */
+/** Miejsce w konfiguracji dla zamrożonego i upartego asa jako wroga; bieżący as zajmuje własne. */
 const FROZEN_SLOT = 'normalny' satisfies DifficultyLevel;
 const ENGINE_ZONE = ZONE_ROLES.indexOf('engine');
 const DEAD_ZONE_LEVEL = 3;
@@ -98,7 +102,7 @@ function fightBots(
   let errors = 0;
   const room = new GameRoom('TAKTYKA', seed, () => errors++);
   room.applyRoomSettings({ mode: 'team' });
-  const enemySlot = field.level === 'as' ? FROZEN_SLOT : field.level;
+  const enemySlot = field.level === 'as' || field.level === 'uparty' ? FROZEN_SLOT : field.level;
   let aceId = -1;
   for (const side of [0, 1] as const) {
     if (side === aceSide) aceId = room.addBot('as', field.ace, side);
@@ -153,7 +157,9 @@ function fightKeyboard(field: TacticsField & { kind: 'keyboard' }, seed: number)
 
 /** Wszystkie walki jednego ziarna, zawsze w tej samej kolejności, żeby warianty dało się porównywać parami. */
 export function runSeed(field: TacticsField, seed: number, ace: BotDifficulty): FightResult[] {
-  return withLevels({ as: ace, ...(field.kind === 'bots' && field.level === 'as' ? { [FROZEN_SLOT]: frozenAce() } : {}) }, () => {
+  const enemyLevel = field.kind === 'bots' ? field.level : null;
+  const enemyAce = enemyLevel === 'as' ? frozenAce() : enemyLevel === 'uparty' ? stubbornAce() : null;
+  return withLevels({ as: ace, ...(enemyAce ? { [FROZEN_SLOT]: enemyAce } : {}) }, () => {
     if (field.kind === 'keyboard') {
       return Array.from({ length: FIGHTS_PER_SEED }, (_, i) => fightKeyboard(field, seed + 1000 * i));
     }

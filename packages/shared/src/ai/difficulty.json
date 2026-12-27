@@ -97,6 +97,8 @@
       "headOnFireRangeM": 900,
       "headOnBreakS": 1.0,
       "headOnBreakMissM": 300,
+      "headOnNoseDeg": 80,
+      "headOnFloorM": 120,
       "awarenessRangeM": 800,
       "breakTurnDeg": 80,
       "jinkRangeM": 550,

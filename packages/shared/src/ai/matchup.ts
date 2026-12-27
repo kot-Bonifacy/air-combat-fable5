@@ -37,11 +37,11 @@ export function headOnEdge(
   return surviveS * killPerS;
 }
 
-/** Czy as i wróg lecą na siebie tak, że as zdąży ustawić się do strzału z przodu. */
-export function isHeadOnCourse(geom: AirCombatGeometry): boolean {
+/** Czy as i wróg lecą na siebie tak, że as zdąży ustawić się do strzału z przodu. `enemyNoseRad` 0 = domyślny stożek wroga. */
+export function isHeadOnCourse(geom: AirCombatGeometry, enemyNoseRad = 0): boolean {
   return (
     geom.closureMs > MIN_CLOSURE_MS &&
-    geom.targetOffBoresightRad < ENEMY_NOSE_RAD &&
+    geom.targetOffBoresightRad < (enemyNoseRad > 0 ? enemyNoseRad : ENEMY_NOSE_RAD) &&
     geom.attackerOffBoresightRad < OWN_NOSE_RAD
   );
 }

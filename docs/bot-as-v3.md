@@ -1,6 +1,6 @@
 # Bot „as” v3: taktyka dobrana do samolotu i sytuacji
 
-**Status: T1 i T2 ✅ (2026-12-27), T3–T7 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
+**Status: T1, T2 i T3 ✅ (2026-12-27), T4–T7 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
 historia asa jest w [`bot-as-v2.md`](bot-as-v2.md). Zmienia się tylko poziom „as”, bez protokołu, **deploy samego backendu** (wyjątek: powtórki z T6, front i backend razem; do tego czasu rejestrator z T1 działa tylko lokalnie).
 
 ---
@@ -76,6 +76,7 @@ a sonda porównuje z asem zamrożonym, więc jej ostatnia kolumna wychodzi troch
 
 **Zestaw przeciwników:**
 - cztery poziomy botów, każdy z trzech samolotów, 1 na 1 i 1 na 2, a „as” w wersji **zamrożonej** z 2026-12-27 (`frozen-ace.ts`, wzór: `old-hard-level.ts`),
+- od T3 „uparty”: zamrożony as, który nie schodzi z czołówki (`stubbornAce`), czyli zastępca nieustępliwego gracza,
 - cele sterowane klawiaturą z `gunnery-probe.ts`: wiraż, nożyce, beczka, nurkowanie. Latają jak gracz i nie mają słabości botów,
 - od T4 także 2 na 2 i 3 na 3.
 
@@ -83,7 +84,7 @@ a sonda porównuje z asem zamrożonym, więc jej ostatnia kolumna wychodzi troch
 
 **Zmiana zostaje tylko wtedy, gdy spełnia wszystko:**
 1. Wynik całego zestawu rośnie, a 95-procentowy przedział różnicy (losowanie ziaren, porównanie parami) leży powyżej zera.
-2. To samo potwierdzają ziarna, na których nikt nie stroił (101–180), uruchomione **raz**, na koniec.
+2. To samo potwierdzają ziarna, na których nikt nie stroił (101–180), uruchomione **raz**, na koniec. Jeśli po nich trzeba coś zmienić, następne sprawdzenie idzie na nowych ziarnach (zużyte do T3: 1–300).
 3. Średni czas do zwycięstwa nie rośnie.
 4. Żadne pole tabeli nie traci więcej niż 8 punktów na 80 walk (wygrane minus przegrane), chyba że ziarna 101–180 tego nie potwierdzą.
 5. Zero nowych rozbić sprawnych samolotów i zderzeń ponad dzisiejszy poziom; obrona (`ace-pursuit`), atak (`ace-attack`) i pościg nisko (`low-chase`) nadal zielone.
@@ -122,7 +123,8 @@ a sonda porównuje z asem zamrożonym, więc jej ostatnia kolumna wychodzi troch
 | `npm run taktyka porownaj zamrozony as` | bieżący as względem wersji z 2026-12-27, z kryteriami z §4 |
 | `npm run taktyka porownaj as breakawayRangeM=0 zoomRangeM=900,breakawayRangeM=0` | kilka wariantów naraz, nazwy i jednostki jak w `difficulty.json` |
 | `... wrog=zero samolot=spitfire,bf109 klawiatura=0` | tylko wybrane pola, do szybkiego odsiewu |
-| `... ziarna=101-180` | sprawdzenie końcowe, tylko raz; ok. 10 minut na dwa warianty |
+| `... poziom=uparty` | tylko nieustępliwy przeciwnik (od T3) |
+| `... ziarna=101-180` | sprawdzenie końcowe, tylko raz; ok. 6–10 minut na dwa warianty |
 
 Odpowiedzi przy kryteriach: `TAK`, `NIE` i `?`, czyli gorzej, ale w granicach przypadku; rozstrzygają wtedy ziarna 101–180. Kryterium 2 to właśnie ten drugi przebieg. Koszt decyzji porównywać na całym zestawie,
 bo w krótkich próbach waha się o 20 %. Testy z kryterium 5 (`ace-pursuit`, `ace-attack`, `low-chase`) uruchamia `npm test`.
@@ -199,6 +201,68 @@ zestawu z §4, bo bez niego sonda nie widzi najbardziej „ludzkiego” zachowan
 - Uparty przeciwnik z „Wyniku T2” w zestawie pomiarowym.
 - Pierwszy przelot: wejście bokiem, wcześniejszy zakręt w minięciu, jeden krąg albo dwa zależnie od promienia i prędkości kątowej.
 - Bf 109 przeciw Bf 109 (20 z 80 bez rozstrzygnięcia z trudnym): skrócić walkę.
+
+**Wynik T3 (2026-12-27, 1516 testów zielonych, BEZ protokołu — v12, deploy samego backendu):** pierwsze spotkanie rozstrzyga to, **kto pierwszy ustawi nos na wroga**. As przegrywał, bo gdy był wyżej, nie mógł
+wycelować w dół.
+
+**Co się zmieniło** (tylko poziom „as”, dwa pola w `difficulty.json`):
+- **Celuje w dół także w czołówce** (`headOnFloorM` 120 m). Zwykłe unikanie ziemi zadzierało mu nos poniżej ok. 800 m nad terenem, także nad zboczem przed sobą, a wróg z dołu celował w górę bez przeszkód. Teraz as sprawdza teren przed sobą, jak w pościgu
+  nisko nad ziemią (`low-attack.ts`), i schodzi najniżej 120 m nad niego, nie stromiej niż dotąd (28°).
+- **Obraca się na wroga, zanim ten wyceluje** (`headOnNoseDeg` 80° zamiast 26°). Wcześniej w tym czasie jeszcze podchodził za jego ogon.
+
+**Sprawdzenie końcowe, ziarna 221–300** (28 800 walk z botami na wariant; dlaczego nie 101–180, niżej):
+
+| Kryterium z §4 | As po T2 | As po T3 |
+|---|---|---|
+| 1 i 2. Wygrane / przegrane / bez rozstrzygnięcia | 21 651 / 6367 / 782 | **24 391 / 3900 / 509**, czyli +12,8 [+12,1; +13,4] na 80 walk |
+| 3. Średni czas do zwycięstwa | 93,7 s | **61,6 s** |
+| 4. Pola gorsze o ponad 8 punktów | | 0 ze 102 (najgorsze: Spitfire z dwoma normalnymi Bf 109, −3,0) |
+| 5. Rozbicia / zderzenia | 8 / 157 | 5 / 156 |
+| 6. Koszt decyzji | 2,5 µs | 2,6 µs |
+
+Wygrane : przegrane na 320 walk, przed → po:
+
+| As : wróg | trudny | as zamrożony | uparty |
+|---|---|---|---|
+| Spitfire : Spitfire | 265 : 40 → 304 : 13 | 278 : 32 → 307 : 13 | 180 : 135 → 241 : 73 |
+| **Spitfire : Bf 109** | 248 : 70 → 297 : 22 | 143 : 175 → **194 : 122** | 137 : 179 → **189 : 124** |
+| Spitfire : Zero | 216 : 91 → 300 : 17 | 268 : 52 → 300 : 19 | 101 : 214 → 211 : 107 |
+| Bf 109 : Spitfire | 258 : 52 → 299 : 18 | 275 : 45 → 310 : 10 | 213 : 104 → 264 : 54 |
+| Bf 109 : Bf 109 | 244 : 47 → 293 : 12 | 265 : 37 → 296 : 10 | 172 : 134 → 250 : 62 |
+| Bf 109 : Zero | 264 : 46 → 304 : 16 | 275 : 44 → 307 : 13 | 202 : 113 → 257 : 57 |
+| Zero : Spitfire | w granicach przypadku | w granicach przypadku | 210 : 103 → 253 : 61 |
+| Zero : Bf 109 | 288 : 31 → 304 : 15 | 290 : 29 → 305 : 15 | 154 : 159 → 237 : 79 |
+| Zero : Zero | 270 : 43 → 301 : 19 | 268 : 48 → 299 : 19 | 164 : 156 → 241 : 79 |
+
+- **Sam przeciw dwóm** też zyskał (najwięcej Spitfire z dwoma trudnymi Zerami, 109 : 187 → 241 : 77). Z dwoma upartymi nadal częściej przegrywa, zwłaszcza Spitfire.
+- **3 na 3 z trudnym** (56 walk): straty 24 : 157 → 6 : 165.
+- **Bf 109 z trudnym Bf 109:** bez rozstrzygnięcia 29 → 15 na 320 walk (w §3 było 20 na 80).
+
+**Czy to nie jest wykorzystanie słabości botów?** Boty z zestawu nadal mają stare ograniczenie nurkowania, więc osobno walczyły dwa asy po T3 (ziarna 221–260, 160 walk na parę). Stary as z nowym przegrywa 376 : 1046, czyli przewaga nie
+znika, gdy przeciwnik umie to samo. Balans samolotów między nowymi asami jest najrówniejszy z dotychczasowych: Spitfire : Zero 79 : 80, Zero : Bf 109 68 : 89, Bf 109 : Spitfire 108 : 52.
+
+**Człowiek w symulacji** (`humanHeadOnProbe` z nowym parametrem `belowM`): gdy obaj od początku lecą nosami na siebie, nic się nie zmienia, giną zwykle obaj. Zysk jest tam, gdzie trzeba się dopiero obrócić na przeciwnika. Z prawdziwym graczem nie sprawdzono.
+
+**Pierwsza wersja odpadła na ziarnach 101–180.** Miała trzecie pole: szybkie dociąganie nosa i pchanie drążka na wroga pod nosem. Suma była dobra (+12,3), ale Spitfire z łatwym Zerem stracił 12,8 punktu, a z człowiekiem lecącym
+600–750 m niżej as ginął sam. Pole niczego nie wnosiło (−0,3 punktu po usunięciu), więc go nie ma. Ziarna 101–180 były już zużyte, stąd sprawdzenie na 221–300.
+
+**Sprawdzone i odrzucone:**
+
+| Pomysł | Wynik |
+|---|---|
+| Otwarcie ognia od 1200–1500 m | 1 na 1 +1,4 do +2,1, ale 1 na 2 −2,3: kończą się naboje do działek |
+| Uniki (falowanie) w czołówce, żeby przeżyć działka | −2 do −6: traci się czas własnego ognia |
+| Instruktor asa co tick jak u gracza, zamiast co 6 ticków | −1,5 do −3 |
+| Wolniejszy albo szybszy pomiar ruchu celu | gorzej / przypadkowo |
+| Mniejsze prowadzenie nosa (`noseLeadS` 0,4) | czołówki +1,9 na jednych ziarnach i +0,7 na drugich, za to gorsza celność na celach z klawiatury |
+| Strona zakrętu po minięciu: jeden krąg, dwa kręgi, na odwrót | −0,2 / −0,9 / −1,1 |
+| Wejście celowo niżej od wroga (patrol 200 m niżej, zniżanie w podejściu) | +1,3 i +0,4, w granicach przypadku |
+| Podejście bokiem wyłączone, inne odbicie i odejście | bez różnicy |
+
+**Dla T4:** zamrożony as i trudny przestają być wymagający (1 na 1 as wygrywa ponad 90 % walk, poza Spitfirem z zamrożonym Bf 109), więc następne zmiany mierzyć głównie na `uparty` i na dwóch wrogach, a do porównań warto zamrozić asa po T3.
+Większość porażek to dziś wymiana ognia nos w nos z działkami, której zgodnie z D8 as nie unika. Test pilnujący celu: `ace-vs-stubborn.test.ts`.
+
+**Po stronie usera:** czy as atakujący z góry nie jest za groźny nisko nad ziemią i nad zboczami wyspy (dotąd była to dobra kryjówka).
 
 ### T4. Sam przeciw dwóm i walka w grupie
 - 1 na 2: nie krążyć długo z jednym, wybierać odosobnionego, trzymać obu po jednej stronie, przerywać atak, gdy drugi wchodzi na ogon.
