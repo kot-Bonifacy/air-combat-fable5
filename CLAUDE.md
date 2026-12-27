@@ -182,7 +182,7 @@ Starsze notatki o „asie” dotyczą obu poziomów, a „trudny” w starych ta
 **As: podejście i boom and zoom (2026-12-26, 1437 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko backend):** as przewiduje tor wroga i między 2000 a 800 m leci za jego przyszły ogon
 (`ai/approach.ts`), do strefy dolatuje wyżej, a szybszy o ponad 160 km/h odchodzi w górę i podchodzi od nowa (`zoomSpeedEdgeMs`). Unik czołówki wcześniejszy, ale płytszy (`headOnMissM`), i to on daje prawie cały zysk.
 Z trudnym 3 na 3 traci 113 samolotów na 338 (było 183 : 290), w pojedynku tym samym samolotem 87 : 203 (było po równo). Większa przewaga wysokości pogarszała wynik. Pozostałe poziomy bez zmian co do bitu.
-Sonda: `server/level-probe.ts`, szczegóły: `docs/bot-as-v2.md` §12. ⏳ user: czy as nie jest za trudny i czy boom and zoom widać w grze.
+Sonda: `server/level-probe.ts`, szczegóły: `docs/bot-as-v2.md` §12. ⏳ user: czy boom and zoom widać w grze.
 
 **As: czołówka z przewagą (2026-12-26, 1450 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko backend):** as porównuje siłę ognia i wytrzymałość obu samolotów oraz swoją amunicję i uszkodzenia
 (`ai/matchup.ts`); z przewagą co najmniej 2,6 leci na wroga, strzela od 900 m i odbija 1,5 s przed zderzeniem. Dziś dotyczy to tylko Bf 109 ze Spitfire'em (decyzja usera: kruche Zero i samoloty o podobnej sile ognia dalej
@@ -195,7 +195,7 @@ Szczegóły: `docs/bot-as-v2.md` §14. ⏳ user: czy as na czołówce nie jest z
 
 **As: cel nisko nad ziemią (2026-12-26, 1484 testy zielone, BEZ zmiany protokołu — v12, zmienił się tylko backend):** as schodzi za celem do ok. 60 m nad teren i strzela do niego (`ai/low-attack.ts`, `lowAttackFloorM`);
 wcześniej cel poniżej ok. 200 m był prawie bezpieczny. Zero rozbić na 1440 prób pięciu asów na jednego. Pozostałe poziomy bez zmian. Po zmianie terenu, sterów lub unikania ziemi puścić `low-chase.test.ts`.
-Szczegóły: `docs/bot-as-v2.md` §15. ⏳ user: czy ucieczka przy ziemi nie jest za trudna i czy as nie jest zbyt groźny dla lądującego.
+Szczegóły: `docs/bot-as-v2.md` §15.
 
 **Lotnisko (`docs/lotnisko.md`, etapy N1–N4), N1 (fizyka i protokół, 2026-12-26, 1329 testów zielonych, BUMP protokołu v12, w grze jeszcze niewidoczne; wdrażać front+back RAZEM
 dopiero po N2):** podwozie (`physics/gear.ts`, sekcja `gear` w JSON), ruch po ziemi (`physics/ground-step.ts`, zamiast `pilotStep`, gdy `state.onGround`), decyzja o przyziemieniu
@@ -234,12 +234,12 @@ Decyzja usera: nagrywanie na serwerze i lista powtórek w menu to T6, na końcu 
 **T2 (Spitfire i Bf 109 przeciw Zeru, 2026-12-27, 1509 testów zielonych, BEZ protokołu — v12, deploy samego backendu):** as w każdym samolocie nie schodzi z czołówki, strzela od 900 m i odbija 1 s przed zderzeniem, także z botami
 i ze Spitfire'a przeciw działkom (decyzja usera, zastępuje obie notatki o czołówkach wyżej); potem odchodzi na 1500 m i wraca. Na ziarnach 101–180 wygrywa 19 355 zamiast 13 451 z 23 040 walk, średnio w 69 zamiast 164 s;
 trudne Zero: Spitfire 56 : 21, Bf 109 70 : 9 na 80 (było 22 : 52 i 26 : 41). Zderzeń trochę więcej (101 → 121). Działa też przeciw wrogowi, który nie ustępuje i strzela. Wznoszenie z koła, klapy, nurkowanie z rewersami i większa
-prędkość w zakręcie nic nie dały. ⏳ user: czy czołówki z asem nie są frustrujące (kto nie zejdzie z drogi, zwykle ginie razem z nim).
+prędkość w zakręcie nic nie dały.
 
 **T3 (pierwsze spotkanie, 2026-12-27, 1516 testów zielonych, BEZ protokołu — v12, deploy samego backendu razem z T2):** as celuje w dół także w czołówce, według terenu przed sobą (`headOnFloorM`; wcześniej unikanie ziemi zadzierało mu nos,
 a wróg z dołu strzelał), i obraca się na wroga, zanim ten wyceluje (`headOnNoseDeg`). Na ziarnach 221–300 wygrywa 24 391 zamiast 21 651 z 28 800 walk, średnio w 62 zamiast 94 s; Spitfire z zamrożonym Bf 109 194 : 122 (było 143 : 175),
 stary as z nowym przegrywa 376 : 1046. W sondzie jest nowy przeciwnik `uparty`, który nie schodzi z czołówki. Uniki w czołówce, wcześniejszy ogień i dobór strony zakrętu po minięciu nic nie dały.
-Zużyte ziarna: 1–300. ⏳ user: czy as nie jest zbyt groźny nisko nad ziemią i nad zboczami.
+Zużyte ziarna: 1–300. **Decyzja usera: nie ma „zbyt groźnego” asa**, ma być wyzwaniem; komu za trudno, wybiera łatwiejszy poziom.
 
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),

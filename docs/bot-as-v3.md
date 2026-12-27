@@ -17,7 +17,7 @@ As ma dobierać najlepszą taktykę do swojego samolotu, samolotu wroga i układ
 | D2 | Zakres testów | **User:** wszystkie poziomy botów, także 1 na 2, z pomiarem czasu pokonania wroga |
 | D3 | Przeciwnik docelowy | **User:** człowiek. Doświadczony gracz będzie dopiero na końcu prac (T7), do tego czasu zastępuje go zestaw przeciwników (§4) |
 | D4 | Nagrania | **User (zmiana 2026-12-27):** nagrywanie wchodzi na serwer na końcu prac, z listą powtórek w menu (T6), a nagrania zrobi doświadczony gracz (T7). Wcześniejsze 10 walk usera odpada |
-| D5 | Siła | **User:** as może być tak silny, jak się da, przy tej samej fizyce i zasięgu widzenia. „Trudny”, normalny i łatwy bez zmian co do bitu |
+| D5 | Siła | **User:** as może być tak silny, jak się da, przy tej samej fizyce i zasięgu widzenia. Nie ma „zbyt groźnego” asa: ma być wyzwaniem, a kto sobie nie radzi, wybiera łatwiejszy poziom (potwierdzone po T3). „Trudny”, normalny i łatwy bez zmian co do bitu |
 | D6 | Odejście z walki | **User:** wolno, najwyżej ok. 60 s i nie wtedy, gdy wróg przejmuje strefę |
 | D7 | Zero | Założenie: nie osłabiać sztucznie. Najpierw poprawić Spitfire'a i Bf 109 przeciw Zeru |
 | D8 | Czołówki | **User (2026-12-27, zmienia §13 i §14 z `bot-as-v2.md`):** z człowiekiem as idzie na czołówkę zawsze, także Spitfirem przeciw działkom. Z botem strzela do nadlatującego jak najdłużej i schodzi dopiero w ostatniej chwili, nawet z ryzykiem zderzenia |
@@ -194,7 +194,7 @@ Dawny as był więc bezradny wobec każdego, kto po prostu leciał na wprost i s
 **Dla T3–T5:** pierwsze spotkanie jest w dużej części załatwione, a większość wygranych pada teraz w pierwszych sekundach. Walka po minięciu nadal jest słabą stroną Spitfire'a. Uparty przeciwnik powinien wejść do stałego
 zestawu z §4, bo bez niego sonda nie widzi najbardziej „ludzkiego” zachowania. Test pilnujący celu: `ace-vs-zero.test.ts`. Tabele z §3 dla nowego asa: `npm run taktyka tabela`.
 
-**Po stronie usera:** czy czołówki z asem są emocjonujące, a nie frustrujące (gracz, który nie zejdzie z drogi, zwykle ginie razem z nim).
+**Po stronie usera:** nic; siły asa nie oceniamy pod kątem trudności (D5).
 
 ### T3. Pozostałe pary i pierwsze spotkanie
 - Spitfire przeciw asowi w Bf 109 (17 : 62, po T2 35 : 43): jak przeżyć czołówkę z działkami.
@@ -262,7 +262,7 @@ znika, gdy przeciwnik umie to samo. Balans samolotów między nowymi asami jest 
 **Dla T4:** zamrożony as i trudny przestają być wymagający (1 na 1 as wygrywa ponad 90 % walk, poza Spitfirem z zamrożonym Bf 109), więc następne zmiany mierzyć głównie na `uparty` i na dwóch wrogach, a do porównań warto zamrozić asa po T3.
 Większość porażek to dziś wymiana ognia nos w nos z działkami, której zgodnie z D8 as nie unika. Test pilnujący celu: `ace-vs-stubborn.test.ts`.
 
-**Po stronie usera:** czy as atakujący z góry nie jest za groźny nisko nad ziemią i nad zboczami wyspy (dotąd była to dobra kryjówka).
+**Po stronie usera:** nic; siły asa nie oceniamy pod kątem trudności (D5).
 
 ### T4. Sam przeciw dwóm i walka w grupie
 - 1 na 2: nie krążyć długo z jednym, wybierać odosobnionego, trzymać obu po jednej stronie, przerywać atak, gdy drugi wchodzi na ogon.
