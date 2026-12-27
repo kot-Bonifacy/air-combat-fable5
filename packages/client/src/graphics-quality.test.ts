@@ -21,8 +21,10 @@ describe('presety jakości', () => {
     const presets = GRAPHICS_QUALITIES.map((q) => QUALITY_PRESETS[q]);
     presets.slice(1).forEach((next, i) => {
       const lower = presets[i]!;
-      for (const key of Object.keys(lower) as (keyof typeof lower)[])
-        expect(Number(next[key]), key).toBeGreaterThanOrEqual(Number(lower[key]));
+      for (const key of Object.keys(lower) as (keyof typeof lower)[]) {
+        const sign = key === 'terrainStepM' ? -1 : 1; // rozstaw siatki: mniej znaczy dokładniej
+        expect(sign * Number(next[key]), key).toBeGreaterThanOrEqual(sign * Number(lower[key]));
+      }
     });
   });
 

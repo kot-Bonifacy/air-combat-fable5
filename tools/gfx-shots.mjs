@@ -6,6 +6,7 @@
 //        [--quality low|medium|high|ultra] [--ms] [--brzeg] [--igpu] [--size 1600x900] [--dpr 1]
 //        [--klatki 6]  (tyle kolejnych zrzutów każdego ujęcia: ruch wody, piany)
 //        [--query "depth=log"] [--shots poscig,wyspa] [--no-images] [--linie] [--lod]
+//        [--migotanie]  (‰ pikseli kadru, które skaczą przy obrocie kamery o ułamek piksela)
 //
 // Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
 // `window.__acDebug.gfx` z online-main.ts (tylko DEV): samolot gracza stoi w stałym punkcie świata, więc
@@ -30,6 +31,7 @@ const { values: args } = parseArgs({
     ms: { type: 'boolean', default: false },
     brzeg: { type: 'boolean', default: false },
     linie: { type: 'boolean', default: false },
+    migotanie: { type: 'boolean', default: false },
     lod: { type: 'boolean', default: false },
     igpu: { type: 'boolean', default: false },
     size: { type: 'string', default: '1600x900' },
@@ -452,6 +454,8 @@ const SHOTS = {
   wyspabok: { ...VIEW, world: true, cam: [-4300, 700, 2200], look: [0, 300, 0] },
   gorablisko: { ...VIEW, world: true, cam: [-1900, 900, -300], look: [0, 600, 100] },
   dolina: { ...VIEW, world: true, cam: [-2400, 260, -1700], look: [-900, 260, -500] },
+  // przelot 20 m nad gruntem: tekstury z bliska
+  przelot: { ...VIEW, world: true, cam: [1150, 0, 800], look: [500, 0, 500], aboveGroundM: 20 },
   plaza: { ...VIEW, world: true, cam: [700, 60, -4150], look: [0, 0, -3500] },
   plazagora: { ...VIEW, world: true, cam: [300, 500, -4500], look: [0, 0, -3500] },
   zatoka: { ...VIEW, world: true, cam: [500, 420, 3700], look: [0, 0, 2400] },
@@ -950,10 +954,12 @@ const measureShore = (page) =>
     const swapped = [];
     const hidden = [];
     for (const o of scene.children) {
-      const u = o.material?.uniforms;
-      if (u?.uGrass || o.name === 'ocean') {
-        swapped.push([o, o.material]);
-        o.material = flat(u.uGrass ? 0xff0000 : 0x0000ff, o.material);
+      const land = o.name === 'island';
+      if (land || o.name === 'ocean') {
+        for (const part of land ? o.children : [o]) {
+          swapped.push([part, part.material]);
+          part.material = flat(land ? 0xff0000 : 0x0000ff, part.material);
+        }
       } else if (o.visible) {
         hidden.push(o);
         o.visible = false;
@@ -986,6 +992,48 @@ const measureShore = (page) =>
     for (const [o, m] of swapped) o.material = m;
     for (const o of hidden) o.visible = true;
     return result;
+  });
+
+/**
+ * Migotanie całego kadru: kamera obraca się po 0,3 px, a piksel, który w trzech kolejnych klatkach skacze tam i z powrotem
+ * o ≥ 10/255, migocze. Bez morza, chmur i samolotów, które ruszają się same.
+ */
+const measureShimmer = (page) =>
+  page.evaluate(() => {
+    const { gfx } = window.__acDebug;
+    const { scene, camera, renderer, pipeline } = gfx;
+    const moving = [gfx.scene.getObjectByName('ocean'), ...gfx.models().map((m) => m.object)];
+    scene.traverse((o) => {
+      if (o.name.startsWith('clouds')) moving.push(o);
+    });
+    const hidden = moving.filter((o) => o?.visible);
+    for (const o of hidden) o.visible = false;
+    const gl = renderer.getContext();
+    const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+    const still = camera.quaternion.clone();
+    const Q = still.constructor;
+    const stepRad = (0.3 * camera.fov * Math.PI) / 180 / h;
+    const buf = new Uint8Array(w * h * 4);
+    let [a, b, flicker, count] = [null, null, 0, 0];
+    for (let step = 0; step < 14; step++) {
+      camera.quaternion.copy(still).multiply(new Q(0.35 * step * stepRad, 0.5 * step * stepRad, 0, 1).normalize());
+      camera.updateMatrixWorld();
+      pipeline.render(scene, camera);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      const c = new Float32Array(w * h);
+      for (let i = 0; i < c.length; i++) c[i] = 0.3 * buf[i * 4] + 0.6 * buf[i * 4 + 1] + 0.1 * buf[i * 4 + 2];
+      if (a && b)
+        for (let i = 0; i < c.length; i++) {
+          const [u, v] = [b[i] - a[i], b[i] - c[i]];
+          count++;
+          if (Math.min(Math.abs(u), Math.abs(v)) >= 10 && u * v > 0) flicker++;
+        }
+      a = b;
+      b = c;
+    }
+    camera.quaternion.copy(still);
+    for (const o of hidden) o.visible = true;
+    return Number(((1000 * flicker) / count).toFixed(2));
   });
 
 /**
@@ -1187,6 +1235,7 @@ try {
       await applyShot(page, { ...shot, type: plane });
       const row = (rows[name] = await counters(page));
       if (args.ms) Object.assign(row, await measureMs(page, shot));
+      if (args.migotanie) row.migotaniePromile = await measureShimmer(page);
       if (shot.horizon) row.horyzont = await measureHorizon(page);
       if (shot.contrast) row.kontrast = await measureContrast(page);
       if (!args['no-images']) {

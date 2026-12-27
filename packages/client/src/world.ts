@@ -1,41 +1,41 @@
 import {
   BackSide,
-  BufferAttribute,
-  BufferGeometry,
   Color,
-  DataTexture,
   DirectionalLight,
   Fog,
   Mesh,
   PMREMGenerator,
-  RepeatWrapping,
   Scene,
   ShaderMaterial,
   SphereGeometry,
-  SRGBColorSpace,
-  Texture,
-  TextureLoader,
-  Vector3,
+  type Texture,
+  type Vector3,
   type PerspectiveCamera,
   type WebGLRenderer,
 } from 'three';
-import type { Terrain } from '@air-combat/shared';
 import { atmosphere, tinted } from './atmosphere';
 import { createCloudField } from './clouds';
 import { createForest, type ForestLight } from './forest';
-import { FOREST_SHADOW_HALF_M } from './forest-layout';
 import type { QualityPreset } from './graphics-quality';
-import { ISLAND_LIGHT_HALF_M, ISLAND_LIGHT_URL, SUN_DIR } from './island-light';
+import {
+  disposeGround,
+  type GroundTextures,
+  loadGroundLook,
+  loadIslandMaps,
+  plainGround,
+} from './ground-textures';
+import { SUN_DIR } from './island-light';
+import { createIslandMaterial } from './island-material';
+import { IslandMesh } from './island-mesh';
+import { loadRelief } from './island-relief';
 import { createPlaneShadow } from './plane-shadow';
-import { fogUniforms, installFog, SKY_GLSL, skyUniforms } from './sky-shader';
+import { installFog, SKY_GLSL, skyUniforms } from './sky-shader';
 import { DITHER_GLSL } from './tone-mapping';
 import { createOceanWater, OCEAN_COLOR } from './water';
+import type { DrawnTerrain } from './wreck-pose';
 
-// Świat fazy 4 → Faza 20 (teren v2): JEDEN mesh wyspy (vertex colors wg wysokości
-// + szum, flat shading), płaszczyzna oceanu, kopuła nieba (gradient + glow słońca)
-// i mgła dystansowa. Mgła celowo maskuje brak LOD (faza-04.md) — to feature.
-// Faza 20 „złota godzina lekka": ciepłe światło kierunkowe + chłodne wypełnienie,
-// cieplejszy horyzont/mgła. Tarczę słońca i odblaski rysuje sun-flare.ts.
+// Składa świat: wyspa (island-mesh.ts, island-material.ts), las, morze, chmury, niebo i światło słońca. Tarczę słońca
+// rysuje kopuła nieba, a odblaski sun-flare.ts.
 
 /** Zasłania kraniec tafli (`MESH_FAR_M` w water.ts), a sama mieści się przed `CAMERA_FAR_M`. */
 const SKY_RADIUS_M = 55_000;
@@ -65,222 +65,15 @@ const CLOUD_SUN_GAIN = 1.7;
 /** Cień chmury jest niebieskawy: oświetla go samo niebo i sąsiednie obłoki. */
 const CLOUD_SKY = tinted(air.sky, 0.4).add(tinted(air.sun, 0.4));
 
+/**
+ * Kolejność rysowania nieprzezroczystych: samoloty i drzewa (0), grunt, morze, niebo. Każde następne zajmuje pół ekranu i kosztuje
+ * w pikselach, więc idzie po tym, co je zasłania.
+ */
+const DRAW_ORDER = { ground: 1, sea: 2, sky: 3 } as const;
+
 /** Tarcza słońca na niebie: promień [rad], dwa razy większy od prawdziwego, i jasność (biała kartka ma `PAPER_WHITE`). */
 const SUN_DISC_RAD = 0.0095;
 const SUN_DISC_LIGHT = 14;
-
-/**
- * Siatka terenu bez dna morza: komórka powstaje tylko wtedy, gdy choć jeden jej róg wystaje nad ten poziom [m].
- * Woda jest nieprzezroczysta, więc reszty nigdy nie widać, a karta liczyłaby jej piksele na darmo.
- */
-const TERRAIN_MIN_VISIBLE_M = -1;
-
-/** Mesh wyspy z siatki heightmapy. Bez UV — barwa z tekstur rzutowanych po osiach świata. */
-function createTerrainMesh(terrain: Terrain, material: ShaderMaterial): Mesh {
-  const n = terrain.gridN;
-  const positions = new Float32Array(n * n * 3);
-  for (let iz = 0; iz < n; iz++)
-    for (let ix = 0; ix < n; ix++)
-      positions.set(
-        [terrain.nodeCoordM(ix), terrain.nodeHeightM(ix, iz), terrain.nodeCoordM(iz)],
-        (iz * n + ix) * 3,
-      );
-  const visible = (i: number): boolean => positions[i * 3 + 1]! > TERRAIN_MIN_VISIBLE_M;
-
-  const all: number[] = [];
-  const shown: number[] = [];
-  for (let iz = 0; iz < n - 1; iz++) {
-    for (let ix = 0; ix < n - 1; ix++) {
-      const a = iz * n + ix;
-      const [b, c, d] = [a + 1, a + n, a + n + 1];
-      all.push(a, c, b, b, c, d);
-      if (visible(a) || visible(b) || visible(c) || visible(d)) shown.push(a, c, b, b, c, d);
-    }
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setIndex(all);
-  geometry.computeVertexNormals(); // z pełnej siatki, żeby brzeg miał poprawne normalne
-  geometry.setIndex(shown);
-  return new Mesh(geometry, material);
-}
-
-// --- Materiał terenu (faza 20, tekstury; doszlif 2026-06-21): triplanarne
-// mieszanie 4 tekstur 2K (trawa/skała/śnieg/piasek, Polyhaven CC0) wg wysokości
-// i nachylenia. Bez UV (siatka ich nie ma) — projekcja po 3 osiach świata, więc
-// strome stoki się nie rozmazują. Anti-tiling 3-warstwowy (większy okres kafla +
-// druga oddalona skala + proceduralny makro-szum jasności) usuwa widoczną „kratę"
-// powtórzeń. Oświetlenie ambient+słońce jak dawny Lambert. ---
-const TERRAIN_TEX = [
-  { url: '/textures/terrain/grass.webp', fallback: 0x5e7a3e },
-  { url: '/textures/terrain/rock.webp', fallback: 0x8f8d88 }, // szary piarg (gray_rocks) — neutralny placeholder
-  { url: '/textures/terrain/snow.webp', fallback: 0xeef2f4 },
-  { url: '/textures/terrain/sand.webp', fallback: 0xcdbb86 },
-] as const;
-
-/** Placeholder 1×1 (kolor średni warstwy) — teren ma sensowny kolor zanim doczyta się JPG. */
-function colorDataTexture(hex: number): DataTexture {
-  const data = new Uint8Array([(hex >> 16) & 255, (hex >> 8) & 255, hex & 255, 255]);
-  const t = new DataTexture(data, 1, 1);
-  t.colorSpace = SRGBColorSpace;
-  t.needsUpdate = true;
-  return t;
-}
-
-function createTerrainMaterial(light: ForestLight, forestShadow: Texture): ShaderMaterial {
-  const loader = new TextureLoader();
-  const holders = TERRAIN_TEX.map((t) => {
-    const holder: { value: Texture } = { value: colorDataTexture(t.fallback) };
-    loader.load(t.url, (tex) => {
-      tex.wrapS = RepeatWrapping;
-      tex.wrapT = RepeatWrapping;
-      tex.colorSpace = SRGBColorSpace;
-      tex.anisotropy = 8; // ostrość tekstury na stokach widzianych skośnie (three clampuje do maks.)
-      holder.value = tex;
-    });
-    return holder;
-  });
-  // wypiek z Blendera; do wczytania wyspa stoi w równym, rozproszonym słońcu
-  const baked: { value: Texture } = { value: colorDataTexture(0x808080) };
-  loader.load(ISLAND_LIGHT_URL, (tex) => {
-    tex.anisotropy = 4;
-    baked.value = tex; // bez przestrzeni barw: to wartości światła, nie kolor
-  });
-  return new ShaderMaterial({
-    fog: true,
-    uniforms: {
-      ...fogUniforms(),
-      uGrass: holders[0]!,
-      uRock: holders[1]!,
-      uSnow: holders[2]!,
-      uSand: holders[3]!,
-      uForest: { value: forestShadow },
-      uLight: baked,
-      ambientColor: { value: light.ambient },
-      sunColor: { value: light.sun },
-    },
-    vertexShader: /* glsl */ `
-      #include <common>
-      #include <fog_pars_vertex>
-      #include <logdepthbuf_pars_vertex>
-      varying vec3 vWorldPos;
-      varying vec3 vNormal;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        vNormal = normalize(mat3(modelMatrix) * normal);
-        vec4 mvPosition = viewMatrix * wp;
-        gl_Position = projectionMatrix * mvPosition;
-        #include <logdepthbuf_vertex>
-        #include <fog_vertex>
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      #include <common>
-      #include <logdepthbuf_pars_fragment>
-      #include <fog_pars_fragment>
-      uniform sampler2D uGrass, uRock, uSnow, uSand, uForest, uLight;
-      uniform vec3 ambientColor, sunColor;
-      varying vec3 vWorldPos;
-      varying vec3 vNormal;
-
-      // odczyty z jawnymi pochodnymi, bo w gałęziach if automatyczne są nieokreślone; oś o zerowej wadze nie czyta
-      vec3 tri(sampler2D t, vec3 p, vec3 dx, vec3 dy, vec3 bw) {
-        vec3 c = vec3(0.0);
-        if (bw.x > 0.0) c += textureGrad(t, p.zy, dx.zy, dy.zy).rgb * bw.x;
-        if (bw.y > 0.0) c += textureGrad(t, p.xz, dx.xz, dy.xz).rgb * bw.y;
-        if (bw.z > 0.0) c += textureGrad(t, p.xy, dx.xy, dy.xy).rgb * bw.z;
-        return c;
-      }
-      // anti-tiling 1: ta sama tekstura w drugiej, mocno ODDALONEJ i przesuniętej
-      // skali (okres ~2.7× większy i niewspółmierny) — regularna „krata" się rozmywa
-      vec3 layer(sampler2D t, vec3 p, vec3 dx, vec3 dy, vec3 bw, float s) {
-        vec3 a = tri(t, p * s, dx * s, dy * s, bw);
-        #ifdef TERRAIN_DETAIL
-          float s2 = s * 0.37;
-          a = mix(a, tri(t, (p + vec3(41.7, 0.0, 23.3)) * s2, dx * s2, dy * s2, bw), 0.45);
-        #endif
-        return a;
-      }
-      // anti-tiling 2: tani proceduralny value-noise (bez tekstur) do wielkoskalowej,
-      // NIEokresowej wariacji jasności — rozbija resztę powtarzalnego wzoru widzianego z lotu
-      float hash21(vec2 p) {
-        p = fract(p * vec2(127.1, 311.7));
-        p += dot(p, p + 34.23);
-        return fract(p.x * p.y);
-      }
-      float vnoise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        float a = hash21(i), b = hash21(i + vec2(1.0, 0.0));
-        float c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-      }
-
-      void main() {
-        #include <logdepthbuf_fragment>
-        vec3 n = normalize(vNormal);
-        // odjęty próg: na łagodnym stoku zostaje sam rzut z góry (1 odczyt zamiast 3)
-        vec3 bw = max(abs(n) - 0.2, 0.0);
-        bw /= (bw.x + bw.y + bw.z);
-        float h = vWorldPos.y;
-        float flatness = clamp(n.y, 0.0, 1.0);
-        vec3 dx = dFdx(vWorldPos), dy = dFdy(vWorldPos);
-
-        // alpejsko: zielona łąka w dolnych partiach, szary piarg w środkowych/górnych
-        // (próg wysokości podniesiony z 300 → 440 m, by zieleń sięgała wyżej), a do tego
-        // skała na stromiznach (klify) niezależnie od wysokości
-        float rockByHeight = smoothstep(440.0, 760.0, h);
-        float rockBySlope = 1.0 - smoothstep(0.50, 0.74, flatness);
-        float rockW = max(rockByHeight, rockBySlope);
-        // śnieg: czapa szczytowa na łagodniejszych powierzchniach (na klifie zostaje skała)
-        float snowW = smoothstep(720.0, 980.0, h) * smoothstep(0.45, 0.72, flatness);
-        // plaża / niski ląd przy wodzie: pas piasku (lokalna plaża na −Z na ~+10 m;
-        // piasek dominuje do ~15 m, gaśnie ku trawie do ~28 m)
-        float sandW = smoothstep(28.0, 2.0, h);
-        // każda warstwa przykrywa poprzednie → udział w sumie; zerowych nie czytamy
-        snowW *= 1.0 - sandW;
-        rockW *= (1.0 - sandW) * (1.0 - snowW / max(1.0 - sandW, 1e-3));
-        float grassW = max(1.0 - rockW - snowW - sandW, 0.0);
-
-        vec3 col = vec3(0.0);
-        // większe okresy kafli (45–50 m zamiast 18–40) → mniej powtórzeń na zbocze
-        if (grassW > 0.004) {
-          vec3 grass = layer(uGrass, vWorldPos, dx, dy, bw, 1.0 / 45.0);
-          // tekstura (rocky_terrain_02) jest oliwkowo-przygaszona → narzucamy ŻYWĄ zieleń, zachowując
-          // detal jasności; mocny mix, bo user chce wyraźną zieleń łąki
-          float gluma = dot(grass, vec3(0.299, 0.587, 0.114));
-          col += mix(grass, gluma * vec3(0.56, 0.78, 0.36), 0.6) * grassW;
-        }
-        if (rockW > 0.004) {
-          // szary alpejski piarg (gray_rocks): odsycony (kilka rdzawych okruchów) i lekko rozjaśniony
-          vec3 rock = layer(uRock, vWorldPos, dx, dy, bw, 1.0 / 40.0);
-          col += mix(rock, vec3(dot(rock, vec3(0.299, 0.587, 0.114))), 0.15) * 1.12 * rockW;
-        }
-        if (snowW > 0.004) col += layer(uSnow, vWorldPos, dx, dy, bw, 1.0 / 40.0) * snowW;
-        if (sandW > 0.004) {
-          // plaża z góry jest szarawa → ocieplamy ku piaskowi
-          col += layer(uSand, vWorldPos, dx, dy, bw, 1.0 / 22.0) * vec3(1.12, 1.02, 0.82) * sandW;
-        }
-
-        // wielkoskalowa, NIEokresowa wariacja jasności (period ~600 m + ~220 m) —
-        // łamie resztę widocznej „kraty" powtórzeń tekstury oglądanej z lotu
-        float macro = vnoise(vWorldPos.xz / 600.0) * 0.6 + vnoise(vWorldPos.xz / 220.0) * 0.4;
-        col *= mix(0.90, 1.10, macro); // ±10% (było ±16%) — bez ciemnych „kałuż" cienia
-
-        // światło z Blendera: r = słońce z cieniem góry, a = widoczna część nieba
-        vec4 light = texture2D(uLight, vec2(0.5) + vec2(vWorldPos.x, -vWorldPos.z) / ${(2 * ISLAND_LIGHT_HALF_M).toFixed(1)});
-        // cień lasu gasi słońce, a pod koronami jest też mniej nieba
-        float shade = texture2D(uForest, vWorldPos.xz / ${(2 * FOREST_SHADOW_HALF_M).toFixed(1)} + 0.5).r;
-        // w cieniu góry dochodzi światło odbite od jasnych zboczy i morza
-        float bounce = 1.0 + 0.35 * (1.0 - light.r);
-        col *= ambientColor * light.a * bounce * (1.0 - 0.45 * shade) + sunColor * light.r * (1.0 - 0.9 * shade);
-        gl_FragColor = vec4(col, 1.0);
-        #include <fog_fragment>
-      }
-    `,
-  });
-}
 
 function createSkyDome(): Mesh<SphereGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
@@ -369,13 +162,19 @@ export interface World {
   update(camera: PerspectiveCamera, viewedPlanePos: Vector3 | null, effectsAt: Vector3 | null): void;
   /** Zmiana presetu grafiki (poczekalnia) — bez przeładowania strony. */
   setQuality(preset: QualityPreset): void;
+  /** Wołane, gdy zmieni się kształt rysowanego gruntu (wczytana rzeźba, inny poziom): to, co na nim leży, trzeba ułożyć od nowa. */
+  onGroundMoved: () => void;
+  /** Tekstury gruntu są wczytane (albo wiadomo, że się nie da); wcześniej wyspa ma barwy zastępcze. */
+  groundReady: boolean;
+  /** Po utracie kontekstu WebGL tekstury gruntu trzeba wczytać jeszcze raz, bo ich kopie w pamięci są zwolnione. */
+  reloadGround(): void;
   /** [0..1] jak bardzo punkt świata jest spowity chmurą — do przygaszania znacznika HUD. */
   cloudCoverAt(point: Vector3): number;
   /** Przelicza wszystkie fale bez czekania na zegar (pomiar kosztu w `tools/gfx-shots.mjs`). */
   recomputeWaves(): void;
 }
 
-export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPreset, renderer: WebGLRenderer): World {
+export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: QualityPreset, renderer: WebGLRenderer): World {
   installFog();
   scene.fog = new Fog(0); // sam włącznik: barwę i zasięg ma `installFog`
 
@@ -394,16 +193,56 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
     sunDir: SUN_DIR,
   };
   const forest = createForest(scene, terrain, light, preset.treeCount);
-  const terrainMaterial = createTerrainMaterial(light, forest.shadow);
-  const setTerrainDetail = (on: boolean): void => {
-    terrainMaterial.defines = on ? { TERRAIN_DETAIL: '' } : {};
-    terrainMaterial.needsUpdate = true;
+  let textures = plainGround(terrain);
+  const ground = createIslandMaterial(light, forest.shadow, textures);
+  const island = new IslandMesh(ground.material, DRAW_ORDER.ground);
+  island.build(terrain);
+  scene.add(island.object);
+  /** Każda zmiana poziomu unieważnia wczytywanie poprzedniego. */
+  let request = 0;
+  const loadTextures = async (): Promise<void> => {
+    const own = ++request;
+    const wanted = preset;
+    const put = (loaded: Partial<GroundTextures>): void => {
+      if (own !== request) {
+        disposeGround(loaded);
+        return;
+      }
+      const old = textures;
+      textures = { ...textures, ...loaded };
+      ground.use(textures);
+      disposeGround(Object.fromEntries(Object.keys(loaded).map((k) => [k, old[k as keyof GroundTextures]])));
+    };
+    try {
+      put(await loadIslandMaps(renderer, wanted));
+      if (own === request) put(await loadGroundLook(renderer, wanted));
+    } catch (err) {
+      console.warn('[island] tekstury gruntu niewczytane, zostają poprzednie.', err);
+    }
+    if (own === request) world.groundReady = true;
   };
-  setTerrainDetail(preset.terrainDetail);
-  scene.add(createTerrainMesh(terrain, terrainMaterial));
+  const reshape = (): void => {
+    if (!terrain.relief || terrain.relief.stepM === preset.terrainStepM) return;
+    terrain.relief = { ...terrain.relief, stepM: preset.terrainStepM };
+    island.build(terrain);
+    forest.settle();
+    world.onGroundMoved();
+  };
+  ground.setRich(preset.groundTextures > 1);
+  void loadTextures();
+  loadRelief().then(
+    (bytes) => {
+      terrain.relief = { bytes, stepM: 0 };
+      reshape();
+    },
+    (err: unknown) => {
+      console.warn('[island] rzeźba niewczytana, zostaje gładka góra.', err);
+    },
+  );
 
   const water = createOceanWater(terrain, SUN_LIGHT, renderer);
   water.setDetail(preset.waterDetail);
+  water.mesh.renderOrder = DRAW_ORDER.sea;
   scene.add(water.mesh);
 
   const sky = createSkyDome();
@@ -412,6 +251,7 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
     sky.material.needsUpdate = true;
   };
   setCompactBuffer(!preset.hdr);
+  sky.renderOrder = DRAW_ORDER.sky;
   scene.add(sky);
 
   const clouds = createCloudField(scene, terrain, {
@@ -422,7 +262,7 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
 
   let lastT = performance.now();
   let elapsedS = 0;
-  return {
+  const world: World = {
     update: (camera, viewedPlanePos, effectsAt) => {
       const cameraPosition = camera.position;
       const now = performance.now();
@@ -437,8 +277,19 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
       forest.update(camera, elapsedS);
       planeShadow.follow(viewedPlanePos);
     },
+    onGroundMoved: () => {},
+    groundReady: false,
+    reloadGround: () => {
+      textures = plainGround(terrain); // poprzednie przepadły razem z kontekstem
+      ground.use(textures);
+      void loadTextures();
+    },
     setQuality: (next) => {
-      setTerrainDetail(next.terrainDetail);
+      const sameTextures = next.groundTextures === preset.groundTextures && next.groundBumps === preset.groundBumps;
+      preset = next;
+      reshape();
+      ground.setRich(next.groundTextures > 1);
+      if (!sameTextures) void loadTextures();
       setCompactBuffer(!next.hdr);
       water.setDetail(next.waterDetail);
       forest.setTreeCount(next.treeCount);
@@ -447,4 +298,5 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
     cloudCoverAt: (point) => clouds.coverAt(point),
     recomputeWaves: water.recompute,
   };
+  return world;
 }

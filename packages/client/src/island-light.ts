@@ -1,16 +1,14 @@
 import { Vector3 } from 'three';
 import type { Terrain } from '@air-combat/shared';
 
-// Światło wyspy wypieczone w Blenderze (docs/grafika-v2-blender.md, etap G4): słońce z cieniem góry i odsłonięcie
-// nieba w jednej teksturze. Wypiek pasuje tylko do terenu i słońca, z których powstał, dlatego obok tekstury leży
-// ich skrót, a `scripts/island-light.test.ts` porównuje go z bieżącym kodem.
+// Słońce nad wyspą. Rzeźba i światło wypieczone w Blenderze (tools/blender/island_relief.py) pasują tylko do terenu i słońca,
+// z których powstały, dlatego obok plików leży ich skrót, a `scripts/island-relief.test.ts` porównuje go z bieżącym kodem.
 
 /** Kierunek DO słońca (znormalizowany). Niskie popołudniowe słońce, ok. 25° nad horyzontem. */
 export const SUN_DIR = new Vector3(0.45, 0.42, 0.79).normalize();
 
 /** Tekstura obejmuje kwadrat ±N m wokół środka wyspy; granica wypada na węzłach siatki terenu. */
 export const ISLAND_LIGHT_HALF_M = 4320;
-export const ISLAND_LIGHT_URL = '/textures/terrain/island-light-v1.webp';
 
 /** Skrót (FNV-1a) wysokości terenu z dokładnością 10 cm i kierunku słońca. */
 export function islandLightKey(terrain: Terrain, sunDir: Vector3 = SUN_DIR): string {

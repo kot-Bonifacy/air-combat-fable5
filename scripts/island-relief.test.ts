@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { GROUND_MATERIALS } from '../packages/client/src/ground-textures';
 import { islandLightKey } from '../packages/client/src/island-light';
 import {
   RELIEF_FLAT_BELOW_M,
@@ -11,6 +12,7 @@ import {
   RELIEF_NODES,
   RELIEF_STEP_M,
   reliefFromByte,
+  reliefHeightM,
 } from '../packages/client/src/island-relief';
 import { drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
 import { airfieldToWorld } from '../packages/shared/src/world/airfield';
@@ -25,16 +27,7 @@ const terrain = createTerrain();
 const bytes = inflateSync(readFileSync(resolve(terrainDir, 'island-height-v1.bin')));
 const offsetAt = (ix: number, iz: number): number => reliefFromByte(bytes[iz * RELIEF_NODES + ix]!);
 
-/** Różnica wysokości na siatce o danym kroku, w trójkątach dzielonych jak w grze. */
-function drawnOffset(stepM: number, x: number, z: number): number {
-  const k = stepM / RELIEF_STEP_M;
-  const [gx, gz] = [(x + RELIEF_HALF_M) / stepM, (z + RELIEF_HALF_M) / stepM];
-  const [ix, iz] = [Math.floor(gx), Math.floor(gz)];
-  const [fx, fz] = [gx - ix, gz - iz];
-  const at = (a: number, b: number): number => offsetAt((ix + a) * k, (iz + b) * k);
-  if (fx + fz <= 1) return at(0, 0) + fx * (at(1, 0) - at(0, 0)) + fz * (at(0, 1) - at(0, 0));
-  return at(1, 1) + (1 - fx) * (at(0, 1) - at(1, 1)) + (1 - fz) * (at(1, 0) - at(1, 1));
-}
+const drawnOffset = (stepM: number, x: number, z: number): number => reliefHeightM({ bytes, stepM }, x, z);
 
 /** Szerokość i wysokość z nagłówka AVIF (pole `ispe`). */
 function avifSize(file: string): [number, number] {
@@ -134,6 +127,11 @@ describe('tekstury gruntu z bliska', () => {
     for (const name of Object.keys(materials))
       for (const [part, px] of [['color-1k', 1024], ['color-2k', 2048], ['color-4k', 4096], ['detail-2k', 2048], ['detail-4k', 4096]] as const)
         expect(avifSize(resolve(groundDir, `${name}-${part}-v1.avif`)), `${name} ${part}`).toEqual([px, px]);
+  });
+
+  it('gra zna boki kafli i barwy z pliku', () => {
+    for (const { name, tileM, color } of GROUND_MATERIALS) expect(materials[name], name).toMatchObject({ tileM, color });
+    expect(GROUND_MATERIALS).toHaveLength(Object.keys(materials).length);
   });
 
   it.each([

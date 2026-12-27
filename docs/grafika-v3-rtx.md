@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W4 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W5–W17 ⏳, następny: W5 (po akceptacji podglądu z W4).** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W5 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W6–W17 ⏳, następny: W6.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -121,7 +121,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | W3 | Obróbka obrazu | — | W1, W2 | ✅ |
 | **Wyspa** | | | | |
 | W4 | Rzeźba i mapy wyspy | ✔ | — | ✅ |
-| W5 | Teren w grze | — | W1, W4 | ⏳ |
+| W5 | Teren w grze | — | W1, W4 | ✅ |
 | W6 | Plaża i brzeg | ✔ | W5 | ⏳ |
 | **Chmury** | | | | |
 | W7 | Chmury wolumetryczne | ✔ | W1, W2 | ⏳ |
@@ -353,7 +353,7 @@ Przeczytać: `island_light.py`, `terrain_textures.py`, `tools/export-island.ts`,
 | Światło zgodne z rzeźbą | ✅ 99,4 % zgodności cieni z niezależnym renderem |
 | Przeglądarka czyta pliki tak jak Blender | ✅ Chrome przez WebGL: szarość i alfa co do bitu, przy barwach średnio 1–4/255 (inne odtwarzanie barw o połowie rozdzielczości); 8192² dekoduje się w 0,4 s |
 | Powtarzalność | ✅ drugi przebieg generatora daje ten sam plik wysokości |
-| Akceptacja podglądu | ⏳ user, **przed W5** |
+| Akceptacja podglądu | user zlecił W5, zrzuty z gry ocenia przy W5 |
 
 Pobieranie nowych plików: niska 2,5 MB, średnia 7,6, wysoka 14,6, ultra 45 MB. Od „niskiej” i „średniej” odejdzie 3 MB dzisiejszych tekstur, które zastąpią.
 Kompresja KTX2 nie była potrzebna. Gra jeszcze z tych plików nie korzysta, więc nie ma czego wdrażać ani mierzyć.
@@ -404,6 +404,46 @@ Przeczytać: `world.ts` (siatka i shader terenu), `wreck-pose.ts`, `forest-layou
 
 **Pułapki:** pliki lotniska i portu (`ground.py`, `apron.py`) mają krawędzie dopasowane do trójkątów 48 m, więc w strefach zerowych drobniejsza siatka musi leżeć dokładnie na nich.
 Linia brzegu (`shore-map.ts`) liczy się z obecnych trójkątów i ma taka zostać.
+
+#### Wynik W5 (2026-12-27)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Brak szpar między kaflami | ✅ test: każda krawędź trójkąta nad wodą ma sąsiada, na siatce 48, 24 i 12 m |
+| Brak migotania | ✅ przy obrocie kamery o ułamek piksela skacze najwyżej 0,85 ‰ kadru (nowe `--migotanie`), brzeg 0–2 px na klatkę |
+| Wszystko stoi na gruncie | ✅ drzewa co do milimetra na każdym poziomie, wrak do 1 m (test); stanowiska, lotnisko i port leżą w strefach, których rzeźba nie rusza |
+| ≤ 2 ms na „ultra” w 4K | ✅ klatka dłuższa o 0,2–1,0 ms |
+| „Niska” nie wolniejsza niż po W1 | 🟡 `gestwina` 10,6 ms (po W1 12,1), `menu` 14,2 (14,2), `poscig` 9,1–9,6 (8,5), `wybuchy8` 10,1 (9,6); tyle samo co tuż przed etapem, limit to 16,7 |
+| Widoczność wroga (§5 pkt 9) | ✅ różnica barwy względem tła: `z300` 59 → 60, `z200cale` 63 → 62, 🟡 `z300las` 23,9 → 23,2 |
+| Zmiana poziomu w meczu, szybkie przełączanie, utrata kontekstu | ✅ w przeglądarce; pamięć wraca do tej samej wartości |
+| Oba tryby głębi | ✅ |
+| Akceptacja zrzutów (`gorablisko`, `dolina`, `wyspa`, `poscig`, nowe `przelot`) | ⏳ user |
+
+Czas klatki [ms], Spitfire i 7 botów („przed” to stan po W4, zmierzony w tej samej sesji):
+
+| Ujęcie | Radeon 1080p, niska | RTX 1440p, średnia | RTX 1440p, wysoka | RTX 1440p, ultra | RTX 4K, ultra |
+| ------ | ------------------- | ------------------ | ----------------- | ---------------- | ------------- |
+| `poscig` | 9,1 → 9,6 | 0,77 → 0,79 | 0,79 → 0,97 | 0,84 → 1,15 | 1,54 → 1,97 |
+| `gestwina` | 11,6 → 10,6 | 1,09 → 1,00 | 1,26 → 1,21 | 1,29 → 1,31 | 2,32 → 2,51 |
+| `gorablisko` | 7,8 → 7,5 | 0,76 → 0,84 | 0,88 → 1,20 | 0,91 → 1,40 | 1,57 → 2,53 |
+| `dolina` | — | 0,80 → 0,86 | 0,85 → 1,28 | 0,93 → 1,51 | 1,74 → 2,75 |
+| `menu` | 13,9 → 14,2 | — | — | — | — |
+
+Pamięć karty: „wysoka” w 1440p 1,2 GB, „ultra” w 4K 2,9 GB (limit 10). Pobieranie jak w „Wyniku W4”.
+
+Co powstało: `island-mesh.ts` (siatka w kaflach 1440 m), `island-material.ts` (shader gruntu), `ground-textures.ts` (wczytywanie i tablice tekstur), rzeźba w `drawnTerrainHeightM`;
+w presetach `terrainStepM`, `groundTextures` i `groundBumps`. Usunięte: cztery stare tekstury z oryginałami, światło v1 i `terrain_textures.py`.
+
+Decyzje i pułapki:
+- **Kształt rysowanego gruntu siedzi w `terrain.relief`** (`DrawnTerrain`). Dochodzi po wczytaniu pliku i zmienia się z poziomem grafiki, a wtedy `world.onGroundMoved` układa wraki od nowa.
+  Nowa rzecz stojąca na stoku musi się tam dopisać albo pytać o wysokość co klatkę.
+- **Kamera, wybuch przy rozbiciu i pociski też biorą wysokość rysowaną.** Kolizja bywa kilka metrów niżej, więc wybuch chował się pod gruntem.
+- **Grunt, morze i niebo rysują się po drzewach i samolotach** (`DRAW_ORDER` w `world.ts`). Las (W10) i trawa (W11) mają zostać przed gruntem; w `gestwina` dało to 5 ms na „niskiej”.
+- Shader ma dwie wersje: `ROAM` (od „średniej”) czyta trzy materiały z trzech stron z losowym przesunięciem kafli, a „niska” dwa materiały z jednej strony, więc z bliska widać na niej powtarzający się wzór.
+- **Barwy materiałów stroi `TONE`** w `island-material.ts`. Piasek jest przyciemniony do barwy, pod którą zrobiono pas startowy i stanowisko z menu; W6 może to zmienić tylko razem z nimi.
+- **Menu czeka na tekstury gruntu** (`groundReady`), najwyżej 12 s. Najpierw dochodzą mapy całej wyspy, potem materiały.
+- Tekstury gruntu nie mają kopii w pamięci, więc po utracie kontekstu wczytuje je `reloadGround`.
+- Drzewa rosną miejscami na skale i lawie, bo miejsca sadzenia zależą tylko od wysokości i stoku. Przesunąć je według masek może W10.
 
 ### W6 — Plaża i brzeg
 

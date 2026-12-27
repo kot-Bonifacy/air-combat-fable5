@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { drawnTerrainHeightM } from './wreck-pose';
 import { createTerrain } from '@air-combat/shared';
 import {
   FOREST_SHADOW_HALF_M,
@@ -30,7 +31,7 @@ describe('rozmieszczenie lasu', () => {
 
   it('drzewa stoją na gruncie, nad plażą i poniżej skał', () => {
     for (const t of high) {
-      expect(t.y).toBe(terrain.heightAt(t.x, t.z));
+      expect(t.y).toBe(drawnTerrainHeightM(terrain, t.x, t.z));
       expect(t.y).toBeGreaterThan(15);
       expect(t.y).toBeLessThan(400);
       expect(TREE_NAMES[t.kind]).toBeDefined();

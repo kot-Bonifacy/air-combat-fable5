@@ -1,4 +1,5 @@
 import { emplacementBasePositions, SEA_LEVEL_M, type Terrain } from '@air-combat/shared';
+import { type DrawnTerrain, drawnTerrainHeightM } from './wreck-pose';
 
 // Rozmieszczenie lasu i podział na poziomy szczegółów — czysta logika bez WebGL (rysuje `forest.ts`).
 // Drzewa są ozdobą po stronie klienta: bez kolizji i bez synchronizacji w sieci.
@@ -87,9 +88,10 @@ function plantable(terrain: Terrain, x: number, z: number): boolean {
 
 /**
  * Drzewa zagajnik po zagajniku, aż do `count`. Mniejsza liczba daje POCZĄTEK tej samej listy, więc niższy
- * preset ma mniej zagajników, ale każdy tak samo gęsty (rzadkie pojedyncze drzewa nie wyglądają jak las).
+ * preset ma mniej zagajników, ale każdy tak samo gęsty (rzadkie pojedyncze drzewa nie wyglądają jak las). Miejsca wybiera
+ * teren gry, a rysowany daje tylko wysokość pnia: las jest taki sam na każdym poziomie.
  */
-export function plantForest(terrain: Terrain, count: number): Tree[] {
+export function plantForest(terrain: DrawnTerrain, count: number): Tree[] {
   const rng = mulberry32(SEED);
   const trees: Tree[] = [];
   const cells = new Map<string, Tree[]>();
@@ -131,7 +133,7 @@ export function plantForest(terrain: Terrain, count: number): Tree[] {
         : Math.floor(rng() * CONIFER_COUNT);
       if (!plantable(terrain, x, z) || crowded(x, z)) continue;
       if (guns.some((g) => Math.hypot(g.x - x, g.z - z) < CLEARING_M)) continue;
-      const tree = { x, y: terrain.heightAt(x, z), z, rotY, scale, tint, kind };
+      const tree = { x, y: drawnTerrainHeightM(terrain, x, z), z, rotY, scale, tint, kind };
       trees.push(tree);
       const key = cellKey(Math.floor(x / MIN_SPACING_M), Math.floor(z / MIN_SPACING_M));
       const cell = cells.get(key);

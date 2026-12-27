@@ -26,7 +26,6 @@ import {
 } from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { Terrain } from '@air-combat/shared';
 import {
   FOREST_SHADOW_PX,
   paintForestShadow,
@@ -39,6 +38,7 @@ import {
 } from './forest-layout';
 import { sunVisibility } from './island-light';
 import { fogUniforms } from './sky-shader';
+import { type DrawnTerrain, drawnTerrainHeightM } from './wreck-pose';
 
 // Las (docs/grafika-v2-blender.md, etap G1). Modele i atlas impostorów buduje tools/blender/trees.py.
 // Rysowanie: po jednym meshu na (drzewo × LOD0/LOD1) i jeden wspólny na wszystkie impostory, czyli najwyżej 15
@@ -80,6 +80,8 @@ export interface Forest {
   update(camera: PerspectiveCamera, elapsedS: number): void;
   /** Zmiana presetu: sadzi podaną liczbę drzew. */
   setTreeCount(count: number): void;
+  /** Stawia drzewa na gruncie, którego kształt się zmienił. */
+  settle(): void;
 }
 
 /** Bufor instancji jednego mesha: (x, y, z, skala), (cos, sin obrotu, jasność, numer drzewa) i słońce ponad górą. */
@@ -344,7 +346,7 @@ async function loadBatches(light: ForestLight): Promise<Batch[]> {
  */
 export function createForest(
   scene: Scene,
-  terrain: Terrain,
+  terrain: DrawnTerrain,
   light: ForestLight,
   treeCount: number,
 ): Forest {
@@ -434,6 +436,10 @@ export function createForest(
   return {
     shadow,
     setTreeCount,
+    settle() {
+      for (const t of trees) t.y = drawnTerrainHeightM(terrain, t.x, t.z); // kilka metrów mieści się w zapasie sfer kafli
+      dirty = true;
+    },
     update(camera, elapsedS) {
       if (batches.length === 0) return;
       const eye = camera.position;

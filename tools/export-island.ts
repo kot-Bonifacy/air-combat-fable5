@@ -1,4 +1,4 @@
-// Heightmapa i słońce z kodu gry dla `tools/blender/island_light.py` (uruchamia go sam skrypt Blendera):
+// Heightmapa i słońce z kodu gry dla `tools/blender/island_relief.py` (uruchamia go sam skrypt Blendera):
 //   node --import tsx tools/export-island.ts <katalog>
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

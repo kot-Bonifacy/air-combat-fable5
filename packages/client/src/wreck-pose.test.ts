@@ -16,7 +16,7 @@ describe('drawnTerrainHeightM', () => {
     ];
     const [a, b, c, d] = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
     const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array([a, c, b, b, c, d].flat()), 3)); // jak createTerrainMesh
+    g.setAttribute('position', new BufferAttribute(new Float32Array([a, c, b, b, c, d].flat()), 3)); // jak island-mesh.ts
     const cell = new Mesh(g, new MeshBasicMaterial({ side: DoubleSide }));
     for (const [fx, fz] of [[0.2, 0.3], [0.7, 0.8], [0.9, 0.05], [0.45, 0.5]] as const) {
       const x = terrain.nodeCoordM(ix) + fx * terrain.gridSpacingM;

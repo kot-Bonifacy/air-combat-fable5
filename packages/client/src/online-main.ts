@@ -82,6 +82,7 @@ import { airfieldCaption, landingCrashReason, landingHint, landingReasons, type 
 import { landingRows, ServiceCountdown } from './landing-hud';
 import { getLang, onLangChange, t, type MessageKey } from './i18n';
 import { KeyboardInput } from './input';
+import { RELIEF_MAX_M } from './island-relief';
 import { MouseAim, projectDirToScreen } from './mouse-aim';
 import { NetClient, defaultServerUrl } from './net/net-client';
 import { SnapshotInterpolator, createInterpolatedState } from './net/interpolation';
@@ -107,7 +108,7 @@ import {
 } from './smoke';
 import { createPlaneMesh, type PlaneModel } from './plane-mesh';
 import { WING_SIDES } from './plane-damage';
-import { drawnTerrainHeightM, wreckPose } from './wreck-pose';
+import { type DrawnTerrain, drawnTerrainHeightM, wreckPose } from './wreck-pose';
 import { LoadFactorEstimate, vaporStrength, WingVapor } from './wing-vapor';
 import { DamageHud, criticalZoneLabel } from './damage-hud';
 import { plantForest } from './forest-layout';
@@ -302,6 +303,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
   message.set(null);
   scene.environment = createSkyEnvironment(renderer);
   menuScene.restoreEnvironment(scene.environment);
+  world.reloadGround();
 });
 
 // Przybliżenie pod prawym przyciskiem myszy (tylko tryb sterowania myszą = kamera pościgowa):
@@ -357,7 +359,9 @@ let spectatedOnGround = false;
 let spectatedValid = false;
 
 // teren z TYM SAMYM seedem co serwer (TERRAIN_SEED) — świat zgodny po obu stronach
-const terrain = createTerrain();
+const terrain: DrawnTerrain = createTerrain();
+/** Rysowana powierzchnia pod punktem: grunt z rzeźbą albo tafla morza. */
+const drawnSurfaceM = (x: number, z: number): number => Math.max(SEA_LEVEL_M, drawnTerrainHeightM(terrain, x, z));
 const world = createWorld(scene, terrain, QUALITY_PRESETS[graphicsQuality], renderer);
 
 // Ozdoby wyspy (etap G6): lotnisko, port, latarnia, skały — bez kolizji.
@@ -1044,7 +1048,7 @@ if (import.meta.env.DEV) {
       renderer,
       pipeline,
       localMesh: () => meshes.get(net?.localPlayerId ?? -1)?.object ?? null,
-      groundHeightM: (x, z) => surfaceHeightM(terrain, x, z),
+      groundHeightM: drawnSurfaceM,
       wreckPose: (at, turn) => wreckPose(terrain, at, turn),
       grove: () => plantForest(terrain, 1)[0] ?? { x: 0, z: 0 },
       direct: (fn) => {
@@ -1113,7 +1117,7 @@ const MAX_EFFECT_SPRITES = 1100;
 const effectSprites = new EffectSprites(scene, loadEffectAtlas('effects'), MAX_EFFECT_SPRITES);
 const debris = new Debris(
   scene,
-  (x, z) => Math.max(SEA_LEVEL_M, drawnTerrainHeightM(terrain, x, z)),
+  drawnSurfaceM,
   (x, z) => terrain.heightAt(x, z) <= SEA_LEVEL_M,
   (at) => explosions.splash(at, 0.3),
 );
@@ -1121,7 +1125,7 @@ const explosions: Explosions = new Explosions(effectSprites, debris);
 explosions.density = QUALITY_PRESETS[graphicsQuality].effectDensity;
 const wingVapor = new WingVapor(scene, MAX_PLAYERS_PER_ROOM * 2);
 const loadFactorById = new Map<number, LoadFactorEstimate>();
-let highestGroundM = 0;
+let highestGroundM = 0; // bez rzeźby, więc niżej z zapasem na nią
 for (let i = 0; i < terrain.gridN ** 2; i++)
   highestGroundM = Math.max(highestGroundM, terrain.nodeHeightM(i % terrain.gridN, Math.floor(i / terrain.gridN)));
 const surfaceUnderBullet = { heightM: 0, water: true };
@@ -1134,7 +1138,7 @@ const gunfire = new Gunfire(
     surfaceUnderBullet.heightM = Math.max(SEA_LEVEL_M, groundM);
     return surfaceUnderBullet;
   },
-  highestGroundM,
+  highestGroundM + RELIEF_MAX_M,
 );
 gunfire.density = QUALITY_PRESETS[graphicsQuality].effectDensity;
 const greyoutOverlay = new GreyoutOverlay();
@@ -1237,6 +1241,9 @@ const shadowPlane = new Vector4();
 const burningWreckIds = new Set<number>();
 /** Ułożenie wraku na gruncie (położenie i obrót); encje bez wpisu leżą tak, jak uderzyły. */
 const wreckPoseById = new Map<number, { position: Vector3; quaternion: Quaternion }>();
+world.onGroundMoved = () => {
+  for (const [id, { position, quaternion }] of wreckPoseById) wreckPoseById.set(id, wreckPose(terrain, position, quaternion));
+};
 /**
  * Encje rozbite o WODĘ — wrak osiada na tafli, po chwili tonie i znika (życzenie usera 2026-06-23).
  * Mapuje id → czas [s] od uderzenia; pętla renderu opuszcza mesh pod wodę i po WATER_SINK_TOTAL_S
@@ -1633,6 +1640,7 @@ function onKill(killerId: number, victimId: number, cause: KillCause, localId: n
 function handleSurfaceImpact(id: number, m: PlaneModel): void {
   const p = m.object.position;
   if (terrain.heightAt(p.x, p.z) > SEA_LEVEL_M) {
+    p.y = drawnSurfaceM(p.x, p.z); // kolizja nie zna rzeźby, więc uderzenie bywa kilka metrów pod rysowanym gruntem
     explosions.spawn(p, 1); // krótki ognisty wybuch przy zderzeniu
     if (!quietStep) audio.playAt('explosion', p, 1); // huk rozbicia (pozycyjny — tłumiony odległością)
     layWreck(id, m);
@@ -3574,7 +3582,7 @@ function followPlane(dtS: number, pos: Vector3, quat: Quaternion, vel: Vector3, 
   if (cameraMode === 'orbitalna') orbit.update(pos);
   else chaseCamera.update(dtS, pos, quat, vel, buffet, onGround);
   // kamera nigdy pod powierzchnią (wrak/orbita nisko nad ziemią wbijały ją w teren)
-  const cameraFloorM = surfaceHeightM(terrain, camera.position.x, camera.position.z) + 3;
+  const cameraFloorM = drawnSurfaceM(camera.position.x, camera.position.z) + 3;
   if (camera.position.y < cameraFloorM) camera.position.y = cameraFloorM;
 }
 
@@ -3663,9 +3671,9 @@ renderer.setAnimationLoop(() => {
     if (mine && !soloStarting) menuScene.show(mine.planeType);
     menuScene.update(frameDtS);
     if (loading.visible && menu.visible) {
-      // grafika tytułowa znika, gdy samolot stoi na lotnisku i był już raz narysowany
+      // grafika tytułowa znika, gdy samolot stoi na lotnisku pod gotową górą i był już raz narysowany
       if (menuPainted) loading.hide();
-      menuPainted = menuScene.settled || now > MENU_LOADING_MAX_MS;
+      menuPainted = (menuScene.settled && world.groundReady) || now > MENU_LOADING_MAX_MS;
     }
   }
 

@@ -25,7 +25,7 @@ function waterline(a: Point, b: Point, c: Point): [number, number, number, numbe
   return cut.length === 4 ? (cut as [number, number, number, number]) : null;
 }
 
-/** Linia brzegu na RYSOWANYCH trójkątach siatki (podział komórki jak w `createTerrainMesh`). */
+/** Linia brzegu na RYSOWANYCH trójkątach siatki (podział komórki jak w `island-mesh.ts`). */
 export function shoreline(terrain: Terrain): [number, number, number, number][] {
   const segments: [number, number, number, number][] = [];
   const at = (ix: number, iz: number): Point => [
