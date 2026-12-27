@@ -14,8 +14,8 @@ import {
 } from '@air-combat/shared';
 import { Connection, type Logger } from './connection';
 import type { DbLogger } from './db-logger';
-import { FightRecorder } from './fight-recording';
 import { Lobby } from './lobby';
+import { ReplayStore } from './replay-store';
 
 // Złożenie serwera: serwer HTTP (healthcheck /health) z zamontowanym WebSocketServer +
 // lobby (rejestr pokoi) + pętla czasu. Pętla 60 Hz kroczy fizyką KAŻDEGO pokoju w stanie
@@ -33,6 +33,8 @@ export interface GameServerOptions {
   dbLogger?: DbLogger;
   /** Katalog nagrań walk (docs/nagrywanie-walk.md); brak = bez nagrywania. */
   recordDir?: string;
+  /** Najwięcej bajtów na nagrania; potem znikają najstarsze. */
+  recordLimitBytes?: number;
 }
 
 export interface GameServer {
@@ -61,15 +63,14 @@ const consoleLogger: Logger = {
 export function createGameServer(port: number, options: GameServerOptions = {}): GameServer {
   const log = options.log ?? consoleLogger;
   const { recordDir } = options;
+  const replays = recordDir
+    ? new ReplayStore(recordDir, options.recordLimitBytes, (msg) => log.info({ ctx: 'nagranie' }, msg))
+    : undefined;
   const lobby = new Lobby(
     options.seed,
     (msg) => log.error({ ctx: 'room' }, msg),
     (msg) => log.info({ ctx: 'room' }, msg),
-    recordDir
-      ? (room) => {
-          room.recorder = new FightRecorder(recordDir, room.code, options.seed ?? TERRAIN_SEED, (msg) => log.info({ ctx: 'nagranie' }, msg));
-        }
-      : undefined,
+    (room) => replays?.attach(room, options.seed ?? TERRAIN_SEED),
   );
 
   // HTTP tylko dla healthchecku; cała gra leci po WebSocket zamontowanym na tym serwerze.
@@ -81,7 +82,7 @@ export function createGameServer(port: number, options: GameServerOptions = {}):
 
   wss.on('connection', (socket, request) => {
     const remote = clientIp(request);
-    const conn = new Connection(socket, lobby, log, remote, options.dbLogger);
+    const conn = new Connection(socket, lobby, log, remote, options.dbLogger, replays);
     connections.add(conn);
     socket.on('close', () => connections.delete(conn));
   });
@@ -135,6 +136,7 @@ export function createGameServer(port: number, options: GameServerOptions = {}):
     }
     const msg: ServerShutdownMessage = { t: 'serverShutdown', message: SHUTDOWN_MESSAGE };
     for (const conn of connections) conn.sendControl(msg);
+    for (const room of lobby.allRooms()) room.recorder?.close?.(); // trwająca walka też trafia na listę
   }
 
   return {

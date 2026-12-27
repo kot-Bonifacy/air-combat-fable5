@@ -228,6 +228,8 @@ export interface RoomMember {
   /** Zamknięcie połączenia z inicjatywy serwera (przejęcie slotu przez świeży reconnect zamyka
    *  stare „zombie"-połączenie). Opcjonalne — mocki testowe go nie implementują. */
   close?(): void;
+  /** Skrót klucza przeglądarki gracza: po nim serwer poznaje, czyja jest powtórka. */
+  readonly pilotId?: string | null;
 }
 
 /** Stan gracza po stronie serwera: symulacja + filtr instruktora + ostatni input + tożsamość lobby. */
@@ -1117,6 +1119,11 @@ export class GameRoom {
       return player;
     }
     return null;
+  }
+
+  /** Połączeni gracze ze znanym kluczem: klucz i numer pilota. */
+  *connectedPilots(): Generator<[pilotId: string, playerId: number]> {
+    for (const { id, member } of this.players.values()) if (member?.pilotId) yield [member.pilotId, id];
   }
 
   /** Trwałe usunięcie gracza (wyjście z pokoju albo wygaśnięcie okna reconnectu). */

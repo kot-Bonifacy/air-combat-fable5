@@ -1,14 +1,24 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { WebSocket } from 'ws';
 import {
+  FIXED_DT_S,
   INPUT_BYTES,
   MSG_EVENT,
+  MSG_REPLAY,
+  PHYSICS_HZ,
   PROTOCOL_VERSION,
+  SNAPSHOT_HZ,
+  TERRAIN_SEED,
   decodeEvents,
   decodeSnapshot,
   encodeInput,
   parseControlMessage,
+  readRecording,
   type ControlMessage,
   type EntitySnapshot,
   type GameEvent,
@@ -19,6 +29,8 @@ import {
 } from '@air-combat/shared';
 import { createGameServer, type GameServer } from './server';
 import type { Logger } from './connection';
+import { GameRoom } from './game-room';
+import { ReplayStore } from './replay-store';
 
 // Test integracyjny faz 8–10: serwer w procesie testowym + realny klient `ws`.
 // Pełny przepływ lobby (hello → welcome → createRoom → startMatch → gra), że samolot
@@ -48,6 +60,7 @@ class TestClient {
   private readonly control: ControlMessage[] = [];
   latestSnapshot: Snapshot | undefined;
   readonly events: GameEvent[] = [];
+  readonly replay: Buffer[] = [];
 
   constructor(port: number) {
     this.ws = new WebSocket(`ws://localhost:${port}`);
@@ -57,7 +70,8 @@ class TestClient {
       if (isBinary) {
         const view = new DataView(data as ArrayBuffer);
         // ramki binarne: snapshot albo paczka EVENT — rozróżniamy po pierwszym bajcie
-        if (view.getUint8(0) === MSG_EVENT) this.events.push(...decodeEvents(view));
+        if (view.getUint8(0) === MSG_REPLAY) this.replay.push(Buffer.from(data as ArrayBuffer, 1));
+        else if (view.getUint8(0) === MSG_EVENT) this.events.push(...decodeEvents(view));
         else this.latestSnapshot = decodeSnapshot(view);
         return;
       }
@@ -236,5 +250,76 @@ describe('integracja klient↔serwer (faza 10: lobby + gra)', () => {
     // slot trzymany na reconnect (okno 60 s) — pokój NIE znika natychmiast
     await sleep(50);
     expect(server!.lobby.roomCount).toBe(1);
+  });
+});
+
+describe('powtórki przez połączenie gry', () => {
+  let dir = '';
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'powtorki-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true });
+  });
+
+  /** Walka z serwera, zapisana bez czekania na prawdziwy czas. */
+  function record(pilotKey: string): string {
+    const store = new ReplayStore(dir);
+    const room = new GameRoom('ABCD');
+    store.attach(room, TERRAIN_SEED);
+    const pilotId = createHash('sha256').update(pilotKey).digest('hex').slice(0, 32);
+    room.addPlayer('Ania', 'token', { pilotId, sendControl: () => {}, sendSnapshotBytes: () => {} });
+    room.addBot('as');
+    room.start();
+    const scratch = new Uint8Array(4096);
+    for (let t = 0; t < 40 * PHYSICS_HZ; t++) {
+      room.step(FIXED_DT_S);
+      if (t % 2 === 0) room.sendSnapshots(scratch);
+    }
+    room.abortMatch();
+    return store.list(pilotId)[0]!.id;
+  }
+
+  async function connect(pilotKey?: string): Promise<TestClient> {
+    server = createGameServer(0, { log: silentLog, recordDir: dir });
+    const client = new TestClient(await server.ready);
+    await client.open();
+    client.send({ t: 'hello', v: PROTOCOL_VERSION, nick: 'Ania', pilotKey });
+    await client.waitControl('welcome');
+    return client;
+  }
+
+  it('gracz pobiera swoją powtórkę w całości i może ją usunąć', async () => {
+    const key = '0123456789abcdef'.repeat(2);
+    const id = record(key);
+    const client = await connect(key);
+    client.send({ t: 'listReplays' });
+    const { recording, replays } = await client.waitControl('replayList');
+    expect(recording).toBe(true);
+    expect(replays.map((r) => r.id)).toEqual([id]);
+
+    client.send({ t: 'getReplay', id });
+    const { bytes } = await client.waitControl('replayStart');
+    expect(bytes).toBe(replays[0]!.bytes);
+    for (let i = 0; i < 200 && Buffer.concat(client.replay).length < bytes; i++) await sleep(10);
+    const file = Buffer.concat(client.replay);
+    expect(client.replay.length).toBeGreaterThan(1); // po kawałku
+    expect(file.equals(readFileSync(join(dir, `${id}.walka`)))).toBe(true);
+    expect(readRecording(file).snapshots.length).toBe(40 * SNAPSHOT_HZ);
+
+    client.send({ t: 'deleteReplays', ids: [id] });
+    await sleep(100);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('bez klucza albo z cudzym nie widać i nie da się pobrać niczego', async () => {
+    const id = record('0123456789abcdef'.repeat(2));
+    const client = await connect('../../etc/passwd');
+    client.send({ t: 'listReplays' });
+    expect((await client.waitControl('replayList')).replays).toEqual([]);
+    client.send({ t: 'deleteReplays', ids: [id] });
+    client.send({ t: 'getReplay', id });
+    expect((await client.waitControl('error')).code).toBe('noReplay');
+    expect(readdirSync(dir)).toHaveLength(2);
   });
 });

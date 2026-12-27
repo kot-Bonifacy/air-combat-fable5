@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import type { RawData, WebSocket } from 'ws';
 import {
   DIFFICULTY_LEVELS,
   INPUT_BYTES,
   INPUT_HZ,
+  MSG_REPLAY,
   PHYSICS_HZ,
   PROTOCOL_VERSION,
   SNAPSHOT_HZ,
@@ -10,6 +12,7 @@ import {
   clampPlaneType,
   TEAM_COUNT,
   decodeInput,
+  isPilotKey,
   parseControlMessage,
   sanitizeChat,
   sanitizeNick,
@@ -24,6 +27,7 @@ import { MAX_BOTS_PER_ROOM } from './bot-manager';
 import type { DbLogger, DbSession } from './db-logger';
 import type { GameRoom, RoomMember } from './game-room';
 import type { Lobby } from './lobby';
+import type { ReplayStore } from './replay-store';
 
 /** Domyślny poziom trudności botów, gdy host nie poda (lub poda nieznany). */
 const DEFAULT_BOT_DIFFICULTY: DifficultyLevel = 'normalny';
@@ -79,6 +83,10 @@ export class Connection implements RoomMember {
   private playerId: number | null = null;
   private token = '';
   private nick = '';
+  /** Na serwerze tylko skrót: z opisu nagrania nie da się odtworzyć klucza gracza. */
+  pilotId: string | null = null;
+  /** Numer ostatniej prośby o powtórkę; nowsza przerywa wysyłanie poprzedniej. */
+  private replayRequest = 0;
   private violations = 0;
   // uchwyt otwartego wiersza sesji w MySQL (logowanie „kto/kiedy gra"); null = brak/domknięty
   private dbSession: DbSession | null = null;
@@ -96,6 +104,8 @@ export class Connection implements RoomMember {
     private readonly remote: string,
     // logger sesji do MySQL (opcjonalny — bez niego zachowanie bez zmian; wyłączony w testach/dev)
     private readonly dbLogger?: DbLogger,
+    /** Nagrania walk; brak = serwer nie nagrywa. */
+    private readonly replays?: ReplayStore,
   ) {
     socket.on('message', (data: RawData, isBinary: boolean) => {
       try {
@@ -151,6 +161,9 @@ export class Connection implements RoomMember {
         this.flagViolation();
         return;
       }
+      if (isPilotKey(msg.pilotKey)) {
+        this.pilotId = createHash('sha256').update(msg.pilotKey).digest('hex').slice(0, 32);
+      }
       this.handleHello(msg.v, msg.nick, msg.token);
       return;
     }
@@ -205,6 +218,17 @@ export class Connection implements RoomMember {
         return; // powtórny hello — ignoruj
       case 'listRooms':
         this.sendControl({ t: 'roomList', rooms: this.lobby.list() });
+        return;
+      case 'listReplays':
+        this.sendReplayList();
+        return;
+      case 'deleteReplays':
+        if (this.pilotId && Array.isArray(msg.ids)) this.replays?.remove(this.pilotId, msg.ids);
+        this.sendReplayList();
+        return;
+      case 'getReplay':
+        // w pokoju to samo łącze niesie snapshoty, a megabajty powtórki by je wstrzymały
+        if (this.state === 'lobby') void this.sendReplay(msg.id);
         return;
       case 'createRoom': {
         if (this.state === 'inRoom') return;
@@ -370,6 +394,35 @@ export class Connection implements RoomMember {
         return;
       default:
         return; // wiadomości serwer→klient nie powinny tu trafiać
+    }
+  }
+
+  private sendReplayList(): void {
+    this.sendControl({
+      t: 'replayList',
+      recording: this.replays !== undefined,
+      replays: (this.pilotId && this.replays?.list(this.pilotId)) || [],
+    });
+  }
+
+  /** Wysyła plik po kawałku, każdy dopiero po odebraniu poprzedniego, żeby całość nie leżała w pamięci. */
+  private async sendReplay(id: string): Promise<void> {
+    const request = ++this.replayRequest;
+    const file = this.pilotId ? this.replays?.open(this.pilotId, id) : null;
+    if (!file) {
+      this.sendControl({ t: 'error', code: 'noReplay', message: 'nie ma takiej powtórki' });
+      return;
+    }
+    this.sendControl({ t: 'replayStart', id, bytes: file.bytes });
+    try {
+      for await (const chunk of file.chunks) {
+        if (request !== this.replayRequest || this.socket.readyState !== this.socket.OPEN) return;
+        const frame = Buffer.concat([Buffer.of(MSG_REPLAY), chunk]);
+        await new Promise<void>((resolve) => this.socket.send(frame, () => resolve()));
+      }
+    } catch (err) {
+      this.log.warn({ remote: this.remote, id, err: errMsg(err) }, 'nie udało się wysłać powtórki');
+      this.sendControl({ t: 'error', code: 'noReplay', message: 'nie udało się wczytać powtórki' });
     }
   }
 

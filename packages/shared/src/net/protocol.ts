@@ -5,6 +5,7 @@ import type { LifePhase, PlaneState } from '../physics/state';
 import type { MatchMode } from '../world/team';
 import { planeTypeFromCode, planeTypeToCode, type PlaneType } from '../planes/plane-type';
 import { ZONE_COUNT } from '../combat/damage-model';
+import type { ReplaySummary } from './recording';
 
 // Protokół sieciowy fazy 8 (docs/phases/faza-08.md).
 //
@@ -77,6 +78,8 @@ export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 /** Tag pierwszego bajtu ramki binarnej: paczka zdarzeń walki (serwer → klient, faza 11). */
 export const MSG_EVENT = 3;
+/** Tag pierwszego bajtu ramki binarnej: kawałek pliku powtórki (serwer → klient), tylko w odpowiedzi na `getReplay`. */
+export const MSG_REPLAY = 4;
 
 const I16_MAX = 32767;
 
@@ -876,6 +879,30 @@ export interface HelloMessage {
   nick?: string;
   /** Token sesji z poprzedniego połączenia (localStorage) — próba reconnectu. */
   token?: string;
+  /** Stały klucz tej przeglądarki (`isPilotKey`): po nim serwer poznaje, czyje są powtórki. */
+  pilotKey?: string;
+}
+
+/** Klucz przeglądarki: 128 bitów losowych szesnastkowo. */
+export function isPilotKey(raw: unknown): raw is string {
+  return typeof raw === 'string' && /^[0-9a-f]{32}$/.test(raw);
+}
+
+/** Klient → serwer: powtórki walk, w których leciał gracz; odpowiedzią jest `ReplayListMessage`. */
+export interface ListReplaysMessage {
+  t: 'listReplays';
+}
+
+/** Klient → serwer: przyślij plik powtórki (`replayStart`, potem ramki `MSG_REPLAY`). */
+export interface GetReplayMessage {
+  t: 'getReplay';
+  id: string;
+}
+
+/** Klient → serwer: usuń powtórki z listy gracza. Odpowiedzią jest nowa lista. */
+export interface DeleteReplaysMessage {
+  t: 'deleteReplays';
+  ids: string[];
 }
 
 /** Klient → serwer: poproś o listę otwartych pokoi. */
@@ -1052,6 +1079,21 @@ export interface RoomListMessage {
   rooms: RoomSummary[];
 }
 
+/** Serwer → klient: powtórki gracza, od najnowszej. */
+export interface ReplayListMessage {
+  t: 'replayList';
+  /** false = ten serwer nie nagrywa walk. */
+  recording: boolean;
+  replays: ReplaySummary[];
+}
+
+/** Serwer → klient: zaraz przyjdzie plik powtórki tej wielkości. */
+export interface ReplayStartMessage {
+  t: 'replayStart';
+  id: string;
+  bytes: number;
+}
+
 /** Serwer → klient: potwierdzenie wejścia do pokoju (po create/join/quickPlay/reconnect). */
 export interface RoomJoinedMessage {
   t: 'roomJoined';
@@ -1174,7 +1216,7 @@ export interface ServerShutdownMessage {
 /** Serwer → klient: odrzucenie/błąd. Część kodów zamyka połączenie, część zostaje w lobby. */
 export interface ErrorMessage {
   t: 'error';
-  code: 'version' | 'malformed' | 'full' | 'internal' | 'badCode' | 'notHost' | 'notInRoom';
+  code: 'version' | 'malformed' | 'full' | 'internal' | 'badCode' | 'notHost' | 'notInRoom' | 'noReplay';
   message: string;
 }
 
@@ -1198,8 +1240,13 @@ export type ControlMessage =
   | EndMatchMessage
   | LeaveMatchMessage
   | ReturnToWaitingMessage
+  | ListReplaysMessage
+  | GetReplayMessage
+  | DeleteReplaysMessage
   | WelcomeMessage
   | RoomListMessage
+  | ReplayListMessage
+  | ReplayStartMessage
   | RoomJoinedMessage
   | RoomUpdateMessage
   | ChatMessage
@@ -1229,8 +1276,13 @@ const CONTROL_TAGS: ReadonlySet<string> = new Set([
   'endMatch',
   'leaveMatch',
   'returnToWaiting',
+  'listReplays',
+  'getReplay',
+  'deleteReplays',
   'welcome',
   'roomList',
+  'replayList',
+  'replayStart',
   'roomJoined',
   'roomUpdate',
   'chat',

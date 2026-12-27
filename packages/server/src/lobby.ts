@@ -151,7 +151,12 @@ export class Lobby {
     if (!room) return;
     room.removePlayer(playerId);
     // boty nie utrzymują pokoju przy życiu — gdy wyszedł ostatni człowiek, kasujemy pokój (i jego boty)
-    if (room.humanCount === 0) this.rooms.delete(code);
+    if (room.humanCount === 0) this.dropRoom(room);
+  }
+
+  private dropRoom(room: GameRoom): void {
+    room.recorder?.close?.();
+    this.rooms.delete(room.code);
   }
 
   /**
@@ -168,7 +173,7 @@ export class Lobby {
       // pokój żyje, dopóki jest w nim choć jeden człowiek (połączony lub w oknie reconnectu);
       // sam-boty nie utrzymują pokoju (inaczej wyciek: boty latałyby po wyjściu wszystkich ludzi)
       if (room.humanCount === 0) {
-        this.rooms.delete(code);
+        this.dropRoom(room);
         for (const [token, c] of this.sessions) if (c === code) this.sessions.delete(token);
       }
     }
