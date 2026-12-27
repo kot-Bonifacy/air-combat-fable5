@@ -168,8 +168,8 @@ export interface World {
   onGroundMoved: () => void;
   /** Tekstury gruntu są wczytane (albo wiadomo, że się nie da); wcześniej wyspa ma barwy zastępcze. */
   groundReady: boolean;
-  /** Po utracie kontekstu WebGL tekstury gruntu trzeba wczytać jeszcze raz, bo ich kopie w pamięci są zwolnione. */
-  reloadGround(): void;
+  /** Po utracie kontekstu WebGL: tekstury gruntu i pole chmur trzeba wczytać jeszcze raz, bo nie mają kopii w pamięci. */
+  reload(): void;
   /** [0..1] jak bardzo punkt świata jest spowity chmurą — do przygaszania znacznika HUD. */
   cloudCoverAt(point: Vector3): number;
   /** Przelicza wszystkie fale bez czekania na zegar (pomiar kosztu w `tools/gfx-shots.mjs`). */
@@ -265,7 +265,8 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     sun: light.sun.clone().multiplyScalar(CLOUD_SUN_GAIN),
     sky: CLOUD_SKY,
     sunDir: SUN_DIR,
-  });
+  }, renderer);
+  clouds.setDetail(preset.clouds);
 
   let lastT = performance.now();
   let elapsedS = 0;
@@ -287,10 +288,11 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     },
     onGroundMoved: () => {},
     groundReady: false,
-    reloadGround: () => {
+    reload: () => {
       textures = plainGround(terrain); // poprzednie przepadły razem z kontekstem
       ground.use(textures);
       void loadTextures();
+      clouds.reload();
     },
     setQuality: (next) => {
       const sameTextures = next.groundTextures === preset.groundTextures && next.groundBumps === preset.groundBumps;
@@ -300,6 +302,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       if (!sameTextures) void loadTextures();
       setCompactBuffer(!next.hdr);
       water.setDetail(next.waterDetail);
+      clouds.setDetail(next.clouds);
       forest.setTreeCount(next.treeCount);
       planeShadow.setMapSize(next.shadowMapPx);
     },

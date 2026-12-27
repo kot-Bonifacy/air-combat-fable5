@@ -3,11 +3,13 @@ import {
   type Material,
   type MeshStandardMaterial,
   NormalBlending,
+  OneFactor,
   OneMinusSrcAlphaFactor,
   ShaderChunk,
   SrcAlphaFactor,
   ZeroFactor,
 } from 'three';
+import { addVeil } from './cloud-veil';
 
 // Czwarta składowa bufora HDR (docs/grafika-v3-rtx.md, etap W3): ile powierzchni z bufora głębi widać spod dymu, chmur i szyb.
 // 1 = całą, 0 = nic. Dzięki temu cienie w zakamarkach nie rysują się na dymie, choć głębia o nim nie wie. Samolot ma tę wartość
@@ -24,6 +26,7 @@ export const FRAME_ALPHA_GLSL = /* glsl */ `
 /**
  * Materiał przezroczysty zasłania to, co za nim, także w czwartej składowej. Zwykłe mieszanie zostawiłoby tam 1. Nakładek
  * na grunt (pas, cienie) to nie dotyczy: leżą na powierzchni, więc zakamarki mają być widoczne także na nich.
+ * Przy okazji materiał przygasza się chmurami, które ma przed sobą. Wołać po ustawieniu mieszania i `onBeforeCompile`.
  */
 export function hideBehind<T extends Material>(material: T): T {
   if (material.blending === NormalBlending) {
@@ -33,6 +36,7 @@ export function hideBehind<T extends Material>(material: T): T {
   }
   material.blendSrcAlpha = ZeroFactor;
   material.blendDstAlpha = OneMinusSrcAlphaFactor;
+  addVeil(material, material.blendSrc === OneFactor);
   return material;
 }
 

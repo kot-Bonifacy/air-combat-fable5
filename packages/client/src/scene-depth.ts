@@ -17,6 +17,16 @@ export function setDepth(uniforms: DepthUniforms, depth: DepthTexture, camera: P
   uniforms.uRange.value.set(camera.near, camera.far);
 }
 
+/** Odwrotność `depthM`: odległość [m] → wartość do `gl_FragDepth`. */
+export function depthOfGlsl({ capabilities }: WebGLRenderer): string {
+  const depth = capabilities.logarithmicDepthBuffer
+    ? 'log2(m + 1.0) / log2(uRange.y + 1.0)'
+    : capabilities.reversedDepthBuffer
+      ? '(uRange.x * uRange.y / m - uRange.x) / (uRange.y - uRange.x)'
+      : '(uRange.y - uRange.x * uRange.y / m) / (uRange.y - uRange.x)';
+  return `float depthOf(float meters) { float m = clamp(meters, uRange.x, uRange.y); return ${depth}; }`;
+}
+
 /** `depthM(piksel)` = odległość [m] wzdłuż osi patrzenia; samo niebo ma `uRange.y`, bo nie zapisuje głębi. */
 export function sceneDepthGlsl({ capabilities }: WebGLRenderer): string {
   const meters = capabilities.logarithmicDepthBuffer

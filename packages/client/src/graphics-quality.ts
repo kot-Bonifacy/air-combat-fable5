@@ -29,6 +29,8 @@ export interface QualityPreset {
   groundBumps: boolean;
   /** Najdrobniejsze fale i ostrzejsze odczyty tafli pod małym kątem. */
   waterDetail: boolean;
+  /** Chmury: 0 = obrazki, 1 = bryły liczone oszczędnie, 2 = bryły w pełnej jakości. */
+  clouds: 0 | 1 | 2;
   /** Bok mapy cienia oglądanego samolotu [px]; 0 = bez cieni. */
   shadowMapPx: number;
   /** Mnożnik liczby kłębów dymu i odłamków. */
@@ -36,11 +38,11 @@ export interface QualityPreset {
 }
 
 export const QUALITY_PRESETS: Record<GraphicsQuality, QualityPreset> = {
-  low: { maxPixelRatio: 1, hdr: false, bloom: false, depthEffects: 0, motionBlur: false, treeCount: 5_000, terrainStepM: 48, groundTextures: 1, groundBumps: false, waterDetail: false, shadowMapPx: 0, effectDensity: 0.5 },
-  medium: { maxPixelRatio: 1.5, hdr: true, bloom: true, depthEffects: 0, motionBlur: false, treeCount: 12_000, terrainStepM: 48, groundTextures: 2, groundBumps: false, waterDetail: true, shadowMapPx: 1024, effectDensity: 1 },
-  high: { maxPixelRatio: 2, hdr: true, bloom: true, depthEffects: 1, motionBlur: false, treeCount: 16_000, terrainStepM: 24, groundTextures: 2, groundBumps: true, waterDetail: true, shadowMapPx: 2048, effectDensity: 1 },
+  low: { maxPixelRatio: 1, hdr: false, bloom: false, depthEffects: 0, motionBlur: false, treeCount: 5_000, terrainStepM: 48, groundTextures: 1, groundBumps: false, waterDetail: false, clouds: 0, shadowMapPx: 0, effectDensity: 0.5 },
+  medium: { maxPixelRatio: 1.5, hdr: true, bloom: true, depthEffects: 0, motionBlur: false, treeCount: 12_000, terrainStepM: 48, groundTextures: 2, groundBumps: false, waterDetail: true, clouds: 0, shadowMapPx: 1024, effectDensity: 1 },
+  high: { maxPixelRatio: 2, hdr: true, bloom: true, depthEffects: 1, motionBlur: false, treeCount: 16_000, terrainStepM: 24, groundTextures: 2, groundBumps: true, waterDetail: true, clouds: 1, shadowMapPx: 2048, effectDensity: 1 },
   // reszta dochodzi w kolejnych etapach (docs/grafika-v3-rtx.md §4.1)
-  ultra: { maxPixelRatio: 2, hdr: true, bloom: true, depthEffects: 2, motionBlur: true, treeCount: 16_000, terrainStepM: 12, groundTextures: 4, groundBumps: true, waterDetail: true, shadowMapPx: 4096, effectDensity: 1 },
+  ultra: { maxPixelRatio: 2, hdr: true, bloom: true, depthEffects: 2, motionBlur: true, treeCount: 16_000, terrainStepM: 12, groundTextures: 4, groundBumps: true, waterDetail: true, clouds: 2, shadowMapPx: 4096, effectDensity: 1 },
 };
 
 function isQuality(raw: string | null): raw is GraphicsQuality {

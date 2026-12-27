@@ -57,6 +57,40 @@ const TOE_GLSL = /* glsl */ `
   }
 `;
 
+/** Udział mgły i jej barwa (pierwiastek, bez progu tone mappingu); `to` = od kamery do punktu, w osiach świata. */
+const AMOUNT_GLSL = /* glsl */ `
+  vec3 fogAmountOf(vec3 to, float cameraY) {
+    float fogClear = clamp((cameraY + 0.5 * to.y) / ${f(FOG_CLEAR_M)}, 0.0, 1.0);
+    float fogX = length(to) / mix(${f(FOG_REACH_LOW_M)}, ${f(FOG_REACH_HIGH_M)}, fogClear);
+    return 1.0 - exp(-fogX * fogX * fogX * vec3(${FOG_CHANNELS.map(f).join(', ')}));
+  }
+  vec3 fogHazeOf(vec3 to) {
+    vec3 haze = skyAt(to / max(length(to), 1e-3));
+    return sqrt(haze - fogToe(haze));
+  }
+`;
+const MIX_GLSL = /* glsl */ `
+  vec3 throughFog(vec3 light, vec3 amount, vec3 haze) {
+    // blask słońca na wodzie gaśnie w mgle jak zwykła biel, choć jest wielokrotnie jaśniejszy
+    light = clamp(light, 0.0, 1.0 + 0.1 / (amount.g * amount.g + 1e-4));
+    vec3 c = mix(sqrt(light - fogToe(light)), haze, amount);
+    c *= c;
+    float low = min(c.r, min(c.g, c.b));
+    return c + (low < 0.04 ? 0.4 * sqrt(low) - low : 0.04);
+  }
+`;
+
+/** Mgła przebiegu na całym ekranie, który nie ma wierzchołków (chmury z brył): `inAir(światło, wektor od kamery, wysokość kamery)`. */
+export const AIR_GLSL = /* glsl */ `
+  ${SKY_GLSL}
+  ${TOE_GLSL}
+  ${AMOUNT_GLSL}
+  ${MIX_GLSL}
+  vec3 inAir(vec3 light, vec3 to, float cameraY) {
+    return throughFog(light, fogAmountOf(to, cameraY), fogHazeOf(to));
+  }
+`;
+
 /**
  * Mgła wszystkich materiałów, własnych i z three: barwa nieba za punktem, liczona w wierzchołkach. Miesza mniej więcej barwy
  * ekranu (pierwiastki światła po odjęciu progu tone mappingu): zwykła średnia w świetle liniowym chowałaby ciemny samolot
@@ -68,31 +102,22 @@ export function installFog(): void {
       varying vec3 vFogAmount, vFogHaze;
       ${SKY_GLSL}
       ${TOE_GLSL}
+      ${AMOUNT_GLSL}
     #endif
   `;
   ShaderChunk.fog_vertex = /* glsl */ `
     #ifdef USE_FOG
       vec3 fogTo = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz; // od kamery do punktu, w osiach świata
-      float fogAway = length(fogTo);
-      float fogClear = clamp((cameraPosition.y + 0.5 * fogTo.y) / ${f(FOG_CLEAR_M)}, 0.0, 1.0);
-      float fogX = fogAway / mix(${f(FOG_REACH_LOW_M)}, ${f(FOG_REACH_HIGH_M)}, fogClear);
-      vFogAmount = 1.0 - exp(-fogX * fogX * fogX * vec3(${FOG_CHANNELS.map(f).join(', ')}));
-      vFogHaze = skyAt(fogTo / max(fogAway, 1e-3));
-      vFogHaze = sqrt(vFogHaze - fogToe(vFogHaze));
+      vFogAmount = fogAmountOf(fogTo, cameraPosition.y);
+      vFogHaze = fogHazeOf(fogTo);
     #endif
   `;
   ShaderChunk.fog_pars_fragment = /* glsl */ `
     #ifdef USE_FOG
       varying vec3 vFogAmount, vFogHaze;
       ${TOE_GLSL}
-      vec3 inFog(vec3 light) {
-        // blask słońca na wodzie gaśnie w mgle jak zwykła biel, choć jest wielokrotnie jaśniejszy
-        light = clamp(light, 0.0, 1.0 + 0.1 / (vFogAmount.g * vFogAmount.g + 1e-4));
-        vec3 c = mix(sqrt(light - fogToe(light)), vFogHaze, vFogAmount);
-        c *= c;
-        float low = min(c.r, min(c.g, c.b));
-        return c + (low < 0.04 ? 0.4 * sqrt(low) - low : 0.04);
-      }
+      ${MIX_GLSL}
+      vec3 inFog(vec3 light) { return throughFog(light, vFogAmount, vFogHaze); }
     #endif
   `;
   ShaderChunk.fog_fragment = /* glsl */ `

@@ -7,6 +7,7 @@
 //        [--klatki 6] [--odstep 2000]  (tyle kolejnych zrzutów każdego ujęcia co tyle ms: ruch wody, piany)
 //        [--query "depth=log"] [--shots poscig,wyspa] [--no-images] [--linie] [--lod]
 //        [--migotanie]  (‰ pikseli kadru, które skaczą przy obrocie kamery o ułamek piksela)
+//        [--smugi]  (chmury z brył uśredniają klatki: ‰ pikseli innych w ruchu niż w bezruchu)
 //
 // Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
 // `window.__acDebug.gfx` z online-main.ts (tylko DEV): samolot gracza stoi w stałym punkcie świata, więc
@@ -32,6 +33,7 @@ const { values: args } = parseArgs({
     brzeg: { type: 'boolean', default: false },
     linie: { type: 'boolean', default: false },
     migotanie: { type: 'boolean', default: false },
+    smugi: { type: 'boolean', default: false },
     lod: { type: 'boolean', default: false },
     igpu: { type: 'boolean', default: false },
     size: { type: 'string', default: '1600x900' },
@@ -138,6 +140,7 @@ function countGpuMemory() {
     const [w, h] = image ? [image.width, image.height] : rest;
     return [t, w * h * pixel(f), level > 0 || (t !== gl2.TEXTURE_2D && t !== gl2.TEXTURE_CUBE_MAP_POSITIVE_X)];
   });
+  watch('texImage3D', (t, level, f, w, h, d) => [t, w * h * d * pixel(f), level > 0]);
   watch('compressedTexImage2D', (t, level, f, w, h, border, data) => [t, data.byteLength, level > 0]);
   watch('renderbufferStorage', (t, f, w, h) => [t, w * h * pixel(f)]);
   watch('renderbufferStorageMultisample', (t, samples, f, w, h) => [t, w * h * pixel(f) * Math.max(samples, 1)]);
@@ -483,6 +486,13 @@ const SHOTS = {
   chmury: { ...VIEW, world: true, cam: [-5000, 900, 3000], look: [-9000, 900, 4500] },
   chmuryslonce: { ...VIEW, world: true, cam: [-3000, 900, -6000], look: [-1000, 1200, -2500] },
   chmurygora: { ...VIEW, world: true, cam: [-5000, 2600, -5000], look: [0, 600, 0] },
+  // --- W7: chmury z brył
+  chmurabok: { ...VIEW, world: true, cam: [-3300, 900, -9700], look: [-5200, 800, -8500] },
+  chmurabrzeg: { ...VIEW, world: true, cam: [-4700, 760, -8000], look: [-5200, 800, -8500] },
+  // samolot 300 m przed kamerą w kłębie, na osi patrzenia coraz głębiej (części szerokości kłębu od jego środka)
+  ...Object.fromEntries([-0.42, -0.3, -0.22, -0.15, 0].map((deep, i) => [`wrogchmura${i + 1}`, { ...VIEW, inCloud: deep, contrast: true, cam: [0, 0, 0], look: [0, 0, 1] }])),
+  dymchmura: { ...VIEW, inCloud: -0.05, effects: 'dym', cam: [0, 0, 0], look: [0, 0, 1] },
+  tlochmura: { ...VIEW, inCloud: -1, away: 22, cam: [0, 0, 0], look: [0, 0, 1] },
   chmuryspod: { ...VIEW, world: true, cam: [5200, 250, -3000], look: [7000, 900, -5000] },
   // samolot na tle słońca: z bliska zasłania tarczę (odblasków nie ma), z 80 m leci tuż obok niej
   podslonce: { ...VIEW, noseYawDeg: 0, contrast: true, cam: [-6.3, -5.88, -11.06], look: [0, 0, 0] },
@@ -604,14 +614,19 @@ async function applyShot(page, shot) {
       cam.y = gfx.groundHeightM(cam.x, cam.z) + s.aboveGroundM;
       look.y = cam.y - 100;
     }
+    if (s.inCloud !== undefined) {
+      // samolot tyle szerokości kłębu od jego środka (w poziomie, na osi patrzenia), kamera `away` metrów za nim
+      const puffs = gfx.scene.getObjectByName('clouds_far').userData.puffs;
+      const lone = puffs.filter((p) => Math.hypot(p.position.x, p.position.z) > 6500).sort((a, b) => b.position.y - a.position.y)[0];
+      const dir = new V(0.8, 0, 0.6);
+      plane.copy(lone.position).addScaledVector(dir, s.inCloud * lone.sizeM);
+      cam = plane.clone().addScaledVector(dir, -(s.away ?? 300));
+      look = plane.clone();
+    }
     if (s.behindCloud) {
       // kamera tyle metrów od kłębu, że zasłania on słońce; bierze największy z tych, które wiszą nad otwartym morzem
       const { SUN_DIR } = await import('/src/island-light.ts');
-      const puffs = ['clouds_far', 'clouds_near'].flatMap((name) => {
-        const { geometry } = gfx.scene.getObjectByName(name);
-        const at = geometry.getAttribute('iPlace');
-        return Array.from({ length: geometry.instanceCount }, (_, i) => ({ at: new V(at.getX(i), at.getY(i), at.getZ(i)), size: at.getW(i) }));
-      });
+      const puffs = gfx.scene.getObjectByName('clouds_far').userData.puffs.map((p) => ({ at: p.position, size: p.sizeM }));
       const lone = puffs.filter((p) => Math.hypot(p.at.x, p.at.z) > 7000).sort((a, b) => b.size - a.size)[0];
       cam = lone.at.clone().addScaledVector(SUN_DIR, -s.behindCloud);
       cam.y = Math.max(cam.y, 60);
@@ -810,21 +825,22 @@ function measureHorizon(page) {
  * Rozpoznawalność samolotu: piksele, które zmienia jego zniknięcie, i ich średnia różnica barwy i samej jasności względem tła (0–255).
  * `suma` = pole razy różnica, czyli to, co oko widzi z daleka.
  */
-function measureContrast(page) {
-  return page.evaluate(() => {
+function measureContrast(page, inCloud = false) {
+  return page.evaluate((keepClouds) => {
     const { gfx } = window.__acDebug;
     const { scene, camera, renderer, pipeline } = gfx;
     const mesh = gfx.localMesh();
     const others = gfx.models().map((m) => m.object).filter((o) => o !== mesh && o.visible);
     const clouds = [];
     scene.traverse((o) => {
-      if (o.name.startsWith('clouds') && o.visible) clouds.push(o);
+      if (!keepClouds && o.name.startsWith('clouds') && o.visible) clouds.push(o);
     });
     for (const o of [...others, ...clouds]) o.visible = false;
     const gl = renderer.getContext();
     const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
     const grab = () => {
-      pipeline.render(scene, camera);
+      // chmury z brył uśredniają kolejne klatki
+      for (let i = keepClouds ? 40 : 1; i > 0; i--) pipeline.render(scene, camera);
       const b = new Uint8Array(w * h * 4);
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b);
       return b;
@@ -845,7 +861,7 @@ function measureContrast(page) {
       light += Math.abs(0.21 * r + 0.72 * g + 0.07 * b);
     }
     return { piksele: px, roznica: Number((diff / Math.max(px, 1)).toFixed(1)), jasnosc: Number((light / Math.max(px, 1)).toFixed(1)), suma: Math.round(diff) };
-  });
+  }, inCloud);
 }
 
 /** Liczniki całej klatki. Three zeruje je w każdym przebiegu i PO mapie cienia, więc zerujemy sami raz przed klatką. */
@@ -1040,6 +1056,69 @@ const measureShimmer = (page) =>
     camera.quaternion.copy(still);
     for (const o of hidden) o.visible = true;
     return Number(((1000 * flicker) / count).toFixed(2));
+  });
+
+/**
+ * Smugi po uśrednianiu klatek: obraz po 30 klatkach szybkiego ruchu porównany z tym samym kadrem po 60 klatkach bezruchu.
+ * Beczka i zakręt po 2° na klatkę, lot do przodu 3 m na klatkę, samolot przelatujący w poprzek kadru i skok kamery w jednej klatce.
+ */
+const measureGhosts = (page) =>
+  page.evaluate(() => {
+    const { gfx } = window.__acDebug;
+    const { scene, camera, renderer, pipeline } = gfx;
+    const gl = renderer.getContext();
+    const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+    const still = { p: camera.position.clone(), q: camera.quaternion.clone() };
+    const Q = still.q.constructor;
+    const mesh = gfx.localMesh();
+    const parked = mesh.position.clone();
+    const { motionBlur } = pipeline;
+    pipeline.motionBlur = false;
+    const draw = () => {
+      camera.updateMatrixWorld();
+      pipeline.render(scene, camera);
+    };
+    const grab = () => {
+      const b = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b);
+      return b;
+    };
+    const rad = Math.PI / 180;
+    // `left` = ile klatek zostało do kadru, w którym porównujemy
+    const moves = {
+      bezruch: () => {},
+      beczka: (left) => camera.quaternion.copy(still.q).multiply(new Q(0, 0, Math.sin(left * rad), Math.cos(left * rad))),
+      zakret: (left) => camera.quaternion.copy(still.q).multiply(new Q(0, Math.sin(left * rad), 0, Math.cos(left * rad))),
+      lot: (left) => camera.position.copy(still.p).addScaledVector(camera.getWorldDirection(still.p.clone()), -3 * left),
+      samolot: (left) => {
+        const side = camera.position.clone().set(1, 0, 0).applyQuaternion(still.q);
+        mesh.position.copy(still.p).addScaledVector(camera.getWorldDirection(still.p.clone()), 30).addScaledVector(side, 12 - 0.8 * left);
+      },
+      skok: (left) => camera.position.copy(still.p).setX(still.p.x + (left ? 900 : 0)),
+    };
+    const result = {};
+    for (const [name, move] of Object.entries(moves)) {
+      for (let left = 30; left >= 0; left--) {
+        move(left);
+        draw();
+      }
+      const moving = grab();
+      for (let i = 0; i < 60; i++) draw();
+      const calm = grab();
+      let bad = 0;
+      let worst = 0;
+      for (let i = 0; i < calm.length; i += 4) {
+        const d = Math.max(Math.abs(calm[i] - moving[i]), Math.abs(calm[i + 1] - moving[i + 1]), Math.abs(calm[i + 2] - moving[i + 2]));
+        if (d >= 12) bad++;
+        worst = Math.max(worst, d);
+      }
+      result[name] = [Number(((1000 * bad) / (w * h)).toFixed(2)), worst];
+      camera.position.copy(still.p);
+      camera.quaternion.copy(still.q);
+      mesh.position.copy(parked);
+    }
+    pipeline.motionBlur = motionBlur;
+    return result;
   });
 
 /**
@@ -1242,8 +1321,9 @@ try {
       const row = (rows[name] = await counters(page));
       if (args.ms) Object.assign(row, await measureMs(page, shot));
       if (args.migotanie) row.migotaniePromile = await measureShimmer(page);
+      if (args.smugi) row.smugiPromile = await measureGhosts(page);
       if (shot.horizon) row.horyzont = await measureHorizon(page);
-      if (shot.contrast) row.kontrast = await measureContrast(page);
+      if (shot.contrast) row.kontrast = await measureContrast(page, shot.inCloud !== undefined);
       if (!args['no-images']) {
         const file = shot.world || shot.forest ? name : `${name}-${plane}`;
         await screenshot(page, `${file}.jpg`);
@@ -1279,6 +1359,7 @@ try {
   if (page.errors.length) console.log('BŁĘDY KONSOLI:', page.errors.slice(0, 5).join('\n'));
 } catch (err) {
   console.error(err);
+  if (page?.errors.length) console.error('BŁĘDY KONSOLI:', page.errors.slice(0, 3).join('\n'));
   process.exitCode = 1;
 } finally {
   // Chrome potrafi zamknąć gniazdo bez odpowiedzi

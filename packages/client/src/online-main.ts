@@ -303,7 +303,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
   message.set(null);
   scene.environment = createSkyEnvironment(renderer);
   menuScene.restoreEnvironment(scene.environment);
-  world.reloadGround();
+  world.reload();
 });
 
 // Przybliżenie pod prawym przyciskiem myszy (tylko tryb sterowania myszą = kamera pościgowa):
@@ -920,6 +920,8 @@ if (import.meta.env.DEV) {
       stageEffects: (steps: (() => void)[] | null) => void;
       /** Fale morza od nowa, do pomiaru ich kosztu. */
       recomputeWaves: () => void;
+      /** Zmiana poziomu w trakcie meczu, bez zapisywania. */
+      setQuality: (quality: GraphicsQuality) => void;
     };
   }
   const orderedTelemetry = (): AcTelemetrySample[] =>
@@ -1066,6 +1068,7 @@ if (import.meta.env.DEV) {
       effects: () => ({ explosions, sprites: effectSprites, vapor: wingVapor, gunfire }),
       landing: () => landingOf(net?.localPlayerId ?? -1),
       recomputeWaves: world.recomputeWaves,
+      setQuality: setGraphicsQuality,
       stageEffects: (steps) => {
         gfxEffectsStaged = steps !== null;
         effectSprites.clear();

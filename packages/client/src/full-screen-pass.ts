@@ -11,12 +11,12 @@ import {
 } from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
-/** Przebieg na całym ekranie: shader dostaje `vUv` i zapisuje `outColor`. */
+/** Przebieg na całym ekranie: shader dostaje `vUv` i zapisuje `outColor` (a przy `second` także `outSecond`, do drugiej tekstury bufora). */
 export class FullScreenPass {
   readonly material: RawShaderMaterial;
   private readonly quad: FullScreenQuad;
 
-  constructor(fragmentShader: string, uniforms: Record<string, IUniform>) {
+  constructor(fragmentShader: string, uniforms: Record<string, IUniform>, second = false) {
     this.material = new RawShaderMaterial({
       glslVersion: GLSL3,
       depthTest: false,
@@ -30,13 +30,14 @@ export class FullScreenPass {
           gl_Position = vec4(position.xy, 0.0, 1.0);
         }
       `,
-      fragmentShader: `precision highp float;\nin highp vec2 vUv;\nout vec4 outColor;\n${fragmentShader}`,
+      fragmentShader: `precision highp float;\nin highp vec2 vUv;\nlayout(location = 0) out vec4 outColor;\n${second ? 'layout(location = 1) out vec4 outSecond;\n' : ''}${fragmentShader}`,
     });
     this.quad = new FullScreenQuad(this.material);
   }
 
-  render(renderer: WebGLRenderer, target: WebGLRenderTarget | null): void {
-    renderer.setRenderTarget(target);
+  /** `layer` = warstwa bufora 3D. */
+  render(renderer: WebGLRenderer, target: WebGLRenderTarget | null, layer = 0): void {
+    renderer.setRenderTarget(target, layer);
     this.quad.render(renderer);
   }
 }

@@ -26,6 +26,20 @@ describe('czwarta składowa bufora obrazu', () => {
     expect(m.blendSrc).toBe(OneFactor);
   });
 
+  it('przygasza się za chmurą także wtedy, gdy shader kończy się wcześniejszym `return`, i tylko raz', () => {
+    const m = hideBehind(new ShaderMaterial({ blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor }));
+    hideBehind(m);
+    const shader = { uniforms: {}, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); return; }' };
+    m.onBeforeCompile(shader as never, null as never);
+    expect(shader.fragmentShader.match(/void main\(\)/g)).toHaveLength(1);
+    expect(shader.fragmentShader).toMatch(/unveiled\(\);\s+gl_FragColor \*= cloudVeil\(\);/);
+    expect(shader.uniforms).toHaveProperty('uVeilOn');
+    // przy zwykłym mieszaniu gaśnie samo krycie
+    const plain = { uniforms: {}, fragmentShader: 'void main() {}' };
+    hideBehind(new MeshBasicMaterial({ transparent: true })).onBeforeCompile(plain as never, null as never);
+    expect(plain.fragmentShader).toContain('gl_FragColor.a *= cloudVeil();');
+  });
+
   it('poszycie z uszkodzeniami zostaje oznaczone jako samolot, choć clone() gubi oznaczenie', () => {
     const source = new MeshStandardMaterial();
     markPlane(source);

@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W6 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W7–W17 ⏳, następny: W7.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W7 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W8–W17 ⏳, następny: W8.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -124,7 +124,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | W5 | Teren w grze | — | W1, W4 | ✅ |
 | W6 | Plaża i brzeg | ✔ | W5 | ✅ |
 | **Chmury** | | | | |
-| W7 | Chmury wolumetryczne | ✔ | W1, W2 | ⏳ |
+| W7 | Chmury wolumetryczne | ✔ | W1, W2 | ✅ |
 | W8 | Cienie chmur i dopracowanie | — | W5, W7 | ⏳ |
 | **Las** | | | | |
 | W9 | Nowe drzewa, krzewy i głazy | ✔ | — | ⏳ |
@@ -516,7 +516,55 @@ w podobnym miejscu; `wchmurze` ≤ 3 ms na „ultra” w 4K; brak smużenia przy
 **Pułapki:** uśrednianie klatek myli się przy zmianie obserwowanego samolotu i skoku w powtórce, więc wtedy trzeba je zerować. Ten etap może nie zmieścić się w jednej sesji:
 w takim razie zamknąć go po punkcie 2 w pełnej rozdzielczości, a punkty 3 i 4 przenieść do osobnej sesji (W7b).
 
+#### Wynik W7 (2026-12-27)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Krycie jak w wersji z obrazkami | ✅ test na promieniach przez kłęby z `placeClouds`: różnica najwyżej 0,03 (środek 1,00 i 1,00, brzeg 0,56 i 0,53) |
+| Wróg znika na każdym poziomie w podobnym miejscu | ✅ test na 1500 losowych pościgach w chmurach: cel niknie w 26 % z nich za obrazkami i w 30 % w bryłach, a w 86 % wynik jest ten sam. 🟡 Wymagało to przysunięcia obrazków (niżej), bo dotąd chowały tylko 12 % |
+| `wchmurze` ≤ 3 ms na „ultra” w 4K | ✅ 2,99 ms: na styk, ale sama klatka bez chmur to 1,66 |
+| Brak smużenia | ✅ nowe `--smugi`: po 30 klatkach beczki lub zakrętu 120°/s i lotu 180 m/s inaczej niż w bezruchu wygląda 1–6 ‰ pikseli, tyle co po skoku kamery (2–10 ‰); samolot w poprzek chmury 0–0,1 ‰ |
+| Bez aureoli wokół samolotów | ✅ zbliżenie `tlochmura` |
+| Dym i ogień w chmurze | ✅ znikają razem z samolotem (`dymchmura`) |
+| „Niska” na Radeonie ≤ 16,7 ms | ✅ bez zmian, najwięcej 13,2 ms (`menu`) |
+| Widoczność wroga poza chmurami (§5 pkt 9) | ✅ `z300` 59,2 → 59,2, `z300las` 22,9 → 23,2, `z200cale` 62,7 → 61,8, `celslonce300` 48,7 → 49,6 |
+| Oba tryby głębi, zmiana poziomu w meczu, rozmiar okna, utrata kontekstu | ✅ w przeglądarce |
+| Akceptacja zrzutów (`wchmurze`, `chmury*`, `promieniechmura`, `podslonce`, nowe `chmurabok`, `chmurabrzeg`, `tlochmura`) | ⏳ user |
+
+Czas klatki [ms], Spitfire i 7 botów („przed” to stan po W6, zmierzony w tej samej sesji):
+
+| Ujęcie | Radeon 1080p, niska | RTX 1440p, średnia | RTX 1440p, wysoka | RTX 1440p, ultra | RTX 4K, ultra |
+| ------ | ------------------- | ------------------ | ----------------- | ---------------- | ------------- |
+| `poscig` | 10,3 → 10,3 | 0,89 → 0,82 | 1,04 → 1,25 | 1,24 → 1,51 | 2,07 → 2,56 |
+| `gestwina` | 11,3 → 10,9 | 1,04 → 1,01 | 1,27 → 1,50 | 1,34 → 1,64 | 2,56 → 3,04 |
+| `wchmurze` | 9,1 → 9,2 | 0,86 → 0,89 | 0,94 → 1,30 | 1,01 → 1,55 | 1,84 → 2,99 |
+| `chmurygora` | 9,8 → 9,8 | 0,85 → 0,81 | 1,00 → 1,25 | 1,16 → 1,48 | 1,99 → 2,54 |
+| `wybuchy8` | 10,5 → 10,3 | 0,90 → 0,82 | 1,03 → 1,20 | 1,08 → 1,35 | 1,86 → 2,41 |
+
+Pamięć karty: „wysoka” w 1440p 1,3 GB, „ultra” w 4K 3,1 GB (limit 10). Do pobrania doszło 2,8 MB, tylko na „wysokiej” i „ultra”.
+
+Co powstało: `cloud_volumes.py` (8 brył i kafelkowy szum; kształty wspólne z `clouds.py` siedzą w `cloudkit.py`), `cloud-volume.ts` (przepis na gęstość), `cloud-field.ts` (całe pole w teksturach 3D),
+`cloud-march.ts` (promienie, uśrednianie klatek, składanie), `cloud-veil.ts` (przygaszanie tego, co przezroczyste); w presetach `clouds`. W `gfx-shots` opcja `--smugi` i ujęcia `chmurabok`, `chmurabrzeg`, `wrogchmura1–5`, `dymchmura`, `tlochmura`.
+
+Decyzje i pułapki:
+- **Bryły to te same 8 kłębów co obrazki**, a nie nowe kształty, więc krycie zgadza się z budowy. Po zmianie `cloudkit.py` puścić `clouds.py` i `cloud_volumes.py`.
+- **Obrazki na „niskiej” i „średniej” zasłaniają teraz wroga wcześniej** (`HIDE_AHEAD`): dotąd chowały dopiero to, co za środkiem kłębu, więc te poziomy miałyby przewagę. Wygląd obrazków się nie zmienił.
+- **Promień nie sumuje 130 kłębów.** Dryfują razem i zawijają się na brzegu, więc pole składa się raz (12 ms na karcie) do tekstury 1024 × 1024 × 104, a dryf to przesunięcie odczytu. Druga, rzadka tekstura
+  zna słońce, niebo i odległość do najbliższego kłębu, po której promień przeskakuje pustkę.
+- **Pole powtarza się co 22 km**, więc na „wysokiej” i „ultra” chmury ciągną się dalej za arenę (±10 km). Wewnątrz areny powtórek nie ma.
+- **Limit kroków ucinał dalekie chmury pionową kreską**, gdy promień długo leciał obok bliskiej. Pomogły kroki trzy razy dłuższe w pustym powietrzu.
+- **Chmury rysuje siatka w scenie** (`clouds_volume`, `renderOrder` −0,25): jej `onBeforeRender` w środku klatki odczytuje głębię i liczy promienie. Siatka zapisuje `gl_FragDepth`, więc o tym, czy samolot jest przed chmurą,
+  decyduje karta osobno dla każdej próbki MSAA. Dzięki temu nie ma obwódek.
+- **`hideBehind` przygasza też materiał chmurami przed nim**, więc musi być wołane po ustawieniu `blendSrc` i `onBeforeCompile`. Pominięty materiał świeciłby przez chmurę i zdradzał wroga.
+- **Własny samolot zawsze widać**: do 25 m od kamery chmury nie ma, a pełną gęstość ma od 260 m.
+- **Zgodność poziomów jest średnia, a nie co do miejsca.** W 14 % pościgów wynik się różni: w ujęciach `wrogchmura1`–`3` (samolot tuż pod brzegiem kłębu) „średnia” już go chowa, a „ultra” jeszcze pokazuje; głębiej (`wrogchmura5`) nie widać go nigdzie.
+- W środku kłębu na „niskiej” i „średniej” obrazek gaśnie, więc widać stamtąd na zewnątrz lepiej niż z bryły. Wyrównać to ma mgła wokół kamery z W8 pkt 3.
+
 ### W8 — Cienie chmur i dopracowanie
+
+Wskazówka z W7: gęstość całego pola jest już w teksturze 3D (`cloud-field.ts`), więc mapę cienia da się policzyć raz, przy składaniu pola, i tylko przesuwać z dryfem.
+Poziomy z obrazkami tej tekstury nie wczytują, więc cień dla nich trzeba policzyć osobno.
+
 
 1. Mapa cienia chmur liczona z kłębów, odczytywana przez teren, wodę, las, samoloty i obiekty na ziemi. Tania, więc na wszystkich poziomach.
 2. Promienie słońca z W3 uwzględniają chmury. Chmury odbijają się w wodzie i w mapie otoczenia samolotu.
