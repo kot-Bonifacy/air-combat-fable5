@@ -1,7 +1,7 @@
 # Bot „as” v3: taktyka dobrana do samolotu i sytuacji
 
-**Status: T1 ✅ (2026-12-27), T2–T6 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
-historia asa jest w [`bot-as-v2.md`](bot-as-v2.md). Zmienia się tylko poziom „as”, bez protokołu, **deploy samego backendu** (wyjątek: rejestrator z T1 działa tylko lokalnie).
+**Status: T1 ✅ (2026-12-27), T2–T7 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
+historia asa jest w [`bot-as-v2.md`](bot-as-v2.md). Zmienia się tylko poziom „as”, bez protokołu, **deploy samego backendu** (wyjątek: powtórki z T6, front i backend razem; do tego czasu rejestrator z T1 działa tylko lokalnie).
 
 ---
 
@@ -15,8 +15,8 @@ As ma dobierać najlepszą taktykę do swojego samolotu, samolotu wroga i układ
 | - | ----- | ------- |
 | D1 | Warunek wdrożenia | **User:** nic nie wchodzi do gry, jeśli testy nie pokażą realnego wzrostu skuteczności. Etap bez zysku kończy się opisem prób i kodem bez zmian |
 | D2 | Zakres testów | **User:** wszystkie poziomy botów, także 1 na 2, z pomiarem czasu pokonania wroga |
-| D3 | Przeciwnik docelowy | **User:** człowiek, ale nie ma doświadczonego gracza do testów. Zastępuje go zestaw przeciwników (§4) |
-| D4 | Nagrania | **User:** rozegra ok. 10 walk, zaznaczając, że nie jest doświadczonym graczem. Nagrania służą więc do sprawdzenia, czy as nie robi głupstw przy człowieku, a **nie do strojenia** |
+| D3 | Przeciwnik docelowy | **User:** człowiek. Doświadczony gracz będzie dopiero na końcu prac (T7), do tego czasu zastępuje go zestaw przeciwników (§4) |
+| D4 | Nagrania | **User (zmiana 2026-12-27):** nagrywanie wchodzi na serwer na końcu prac, z listą powtórek w menu (T6), a nagrania zrobi doświadczony gracz (T7). Wcześniejsze 10 walk usera odpada |
 | D5 | Siła | **User:** as może być tak silny, jak się da, przy tej samej fizyce i zasięgu widzenia. „Trudny”, normalny i łatwy bez zmian co do bitu |
 | D6 | Odejście z walki | **User:** wolno, najwyżej ok. 60 s i nie wtedy, gdy wróg przejmuje strefę |
 | D7 | Zero | Założenie: nie osłabiać sztucznie. Najpierw poprawić Spitfire'a i Bf 109 przeciw Zeru |
@@ -98,10 +98,10 @@ a sonda porównuje z asem zamrożonym, więc jej ostatnia kolumna wychodzi troch
 - `server/tactics-probe.ts`: tabele z §3 i miary z §4, porównanie dwóch wariantów na tych samych ziarnach, przedział ufności, pula procesów uruchamiana jednym poleceniem.
 - Zamrożony as i cele z klawiatury w tym samym zestawie.
 - Rejestrator walki po stronie serwera, włączany zmienną środowiskową tylko lokalnie: pozycje, prędkości, orientacje, strzały i trafienia. Format ma się nadawać do przyszłych powtórek (`PLAN.md`, backlog).
-- Krótki opis dla usera, jak uruchomić i nagrać 10 walk.
+- Krótki opis dla usera, jak nagrywać.
 
 **Kryteria:** sonda odtwarza tabele z §3; as przeciw samemu sobie daje różnicę nieodróżnialną od zera; rejestrator wyłączony nic nie zmienia.
-**User po T1:** 10 walk z asem, po trzy na każdym samolocie i jedna dowolna; instrukcja: [`nagrywanie-walk.md`](nagrywanie-walk.md).
+**User po T1:** nic; nagrywanie walk przeniesione do T7 (D4). Lokalnie działa już teraz: [`nagrywanie-walk.md`](nagrywanie-walk.md).
 
 **Wynik T1 (2026-12-27, gra bez zmian, BEZ protokołu, nic do wdrożenia):**
 - Sonda (`server/tactics-probe.ts`, `tactics-cli.ts`) odtwarza wszystkie 72 pola z §3 co do walki i mediany czasu, a także tabelę „bez odchodzenia” poza kolumną „as” (powód w §3).
@@ -152,14 +152,29 @@ Dwa podejścia, porównane na tym samym zestawie:
 
 Zostaje lepsze. Jeśli żadne nie wygrywa z ustawieniami z T2–T4, nie wchodzi nic (D1).
 
-### T6. Sprawdzenie i domknięcie
-- Całość na ziarnach 101–180, raport przed/po w układzie §3, testy pilnujące wyniku.
-- Odtworzenie nagrań usera: as w tych samych położeniach nie robi oczywistych głupstw.
-- Playtest usera i ewentualnie jedna poprawka.
+### T6. Nagrywanie na serwerze i powtórki w menu
+Życzenie usera z 2026-12-27. Etap wchodzi po T2–T5, żeby doświadczony gracz walczył z gotowym asem. Deploy front i backend razem.
+- **Serwer:** nagrywanie działa na produkcji (dziś jest tam zablokowane w `index.ts`). Kontener potrzebuje wolumenu, bo bez niego nagrania znikają przy każdym wdrożeniu, i limitu miejsca z kasowaniem najstarszych.
+  Walka dwóch samolotów zajmuje ok. 0,8 MB na 5 minut, ośmiu ok. 3 MB. Dziś wyjście z pokoju w trakcie meczu może uciąć ostatnią sekundę; domknąć plik przy usuwaniu pokoju.
+- **Lista:** data, gracze, samoloty, poziom botów, czas i wynik. Podsumowanie zapisywać przy końcu walki, a nie liczyć z całych plików (serwer ma 256 MB pamięci i pół rdzenia).
+- **Menu:** pozycja „Powtórki” z listą obsługiwaną z klawiatury i odtwarzaniem w grze: pauza, przewijanie, prędkość, wybór oglądanego samolotu. Odtwarzacz dostaje te same ramki co gra, więc korzysta z jej interpolacji;
+  nikt nie jest „własnym” samolotem.
+- **Pobieranie:** nginx przepuszcza dziś do backendu tylko `/ws`, więc plik idzie przez to połączenie albo dochodzi osobna ścieżka.
+- **Zgodność:** plik czyta tylko ta sama wersja protokołu. Po jej zmianie stare nagrania trzeba oznaczyć na liście jako nie do odtworzenia albo umieć je czytać.
+- Automatyczna powtórka ostatnich 20 s po zestrzeleniu (`PLAN.md`, backlog) zostaje osobnym zadaniem, ale odtwarzacz ma się do niej nadawać.
+
+**Do decyzji usera na początku etapu** (propozycje): kto widzi listę (wszyscy, nicki i tak widać w poczekalni), które walki nagrywać (wszystkie), ile trzymać (najnowsze do 1 GB).
+
+**Kryteria:** walka rozegrana na serwerze pojawia się na liście i odtwarza zgodnie z tym, co widział gracz; nagrania przetrwają ponowne wdrożenie; nagrywanie nie wydłuża mierzalnie kroku serwera.
+
+### T7. Sprawdzenie i domknięcie
+- Całość na ziarnach 101–180, raport przed/po w układzie §3, testy pilnujące wyniku. To zrobić **przed** wdrożeniem T6.
+- **Walki doświadczonego gracza z asem na serwerze**, po kilka na każdym samolocie. User ogląda je w menu, a z plików liczymy wyniki, celność i sytuacje, w których as popełnia błędy.
+- Poprawki po nagraniach nadal podlegają D1: zostają tylko te, które nie psują wyniku zestawu z §4.
 
 ## 6. Ryzyka
 
-1. **Człowiek lata inaczej niż boty.** Także autorzy AML uznali, że same walki programów nie wystarczą. Rozstrzygnie dopiero gra z różnymi ludźmi; po wdrożeniu warto zbierać wyniki walk z asem.
+1. **Człowiek lata inaczej niż boty.** Także autorzy AML uznali, że same walki programów nie wystarczą. Rozstrzygnie dopiero gra z różnymi ludźmi: nagrania doświadczonego gracza (T7), a potem wyniki innych.
 2. **Długie ucieczki nudzą**, nawet jeśli poprawiają bilans. Pilnuje tego miara czasu i D6.
 3. **Balans samolotów między asami się przesunie.** To dozwolone (D7), ale tabela „as : as” ma być w każdym raporcie.
 4. **Etap może nie dać nic.** Większa wysokość i boom and zoom już raz nie pomogły.

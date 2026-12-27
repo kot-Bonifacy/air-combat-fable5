@@ -111,7 +111,8 @@ cele naziemne / eskorta bombowca · pogoda i wiatr · większa mapa ze streaming
 więcej samolotów (Hurricane, Bf 110) · tryb treningowy z samouczkiem
 
 **Powtórki (życzenie usera, 2026-12-27):** (1) gracz może obejrzeć całą zakończoną walkę; (2) po zestrzeleniu gracza automatycznie
-odtwarza się ostatnie 20 s jego walki. Punkt startowy: format zapisu z rejestratora walki (`docs/bot-as-v3.md`, T1).
+odtwarza się ostatnie 20 s jego walki. Format zapisu jest gotowy (T1), a nagrywanie na serwerze i lista powtórek w menu
+to etap T6 w `docs/bot-as-v3.md`; tutaj zostaje punkt (2).
 
 **Z Fazy 20 (świadomie odłożone na koniec timeboxu, projekt zdrowy):**
 podpunkt 5 — druga mała wyspa / skały przybrzeżne z prymitywów (dekoracja, bez kolizji);
