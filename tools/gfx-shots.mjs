@@ -384,6 +384,7 @@ const SHOTS = {
     bankDeg: 50,
     cam: [-190, 60, -224],
     look: [0, 0, 0],
+    contrast: true,
   },
   z300las: {
     plane: [900, 420, -4600],
@@ -391,6 +392,7 @@ const SHOTS = {
     bankDeg: 50,
     cam: [-190, 60, -224],
     look: [0, 0, 0],
+    contrast: true,
   },
   // teleobiektyw z odległości, przy której wchodzi dany poziom szczegółów
   lod1: { plane: [900, 420, -4600], noseYawDeg: -12, cam: [90, 40, 130], look: [0, 0, 0], fov: 4 },
@@ -419,8 +421,8 @@ const SHOTS = {
   ciezkie: { ...VIEW, cam: [-7, 6, -6.5], look: [-0.6, 0, 0], levels: [2, 2, 2, 2, 2, 2] },
   skrzydlo: { ...VIEW, cam: [8, 4.5, -7], look: [1, 0, 0], levels: [2, 0, 1, 3, 1, 0] },
   kikut: { ...VIEW, cam: [5.6, 1.6, 2.2], look: [2.9, 0, 0], levels: [0, 0, 0, 3, 0, 0] },
-  z200: { ...VIEW, noseYawDeg: 120, bankDeg: 50, cam: [-127, 40, -149], look: [0, 0, 0], levels: [0, 0, 0, 2, 0, 0], effects: 'skrzydlo' },
-  z200cale: { ...VIEW, noseYawDeg: 120, bankDeg: 50, cam: [-127, 40, -149], look: [0, 0, 0] },
+  z200: { ...VIEW, noseYawDeg: 120, bankDeg: 50, contrast: true, cam: [-127, 40, -149], look: [0, 0, 0], levels: [0, 0, 0, 2, 0, 0], effects: 'skrzydlo' },
+  z200cale: { ...VIEW, noseYawDeg: 120, bankDeg: 50, cam: [-127, 40, -149], look: [0, 0, 0], contrast: true },
   wrak: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [8, 5, 9], look: [0, 0.5, 0] },
   wraktyl: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [-7, 4.5, -10], look: [0, 0.5, -1] },
   dym: { ...VIEW, cam: [16, 5, 14], look: [-2, 1, -26], levels: [3, 1, 1, 2, 0, 0], effects: 'dym' },
@@ -536,6 +538,15 @@ const SHOTS = {
     look: [-12000, 470, -9000],
     horizon: true,
   },
+  horyzont10: { ...VIEW, world: true, cam: [-6000, 10, -6000], look: [-12000, 9.6, -9000], horizon: true },
+  horyzont3000: { ...VIEW, world: true, cam: [-6000, 3000, -6000], look: [-12000, 2700, -9000], horizon: true },
+  // --- W2: dal i słońce nisko nad kadrem; samolot z 2 km na tle nieba pod słońce, nieba ze słońcem z tyłu, morza i wyspy
+  horyzontslonce: { ...VIEW, world: true, cam: [2600, 500, 4600], look: [5450, 620, 9600], horizon: true },
+  dal: { ...VIEW, world: true, cam: [7200, 350, -5200], look: [0, 420, 0] },
+  z2000slonce: { ...VIEW, bankDeg: 40, contrast: true, cam: [-980, -120, -1740], look: [0, 0, 0], fov: 2.5 },
+  z2000tyl: { ...VIEW, bankDeg: 40, contrast: true, cam: [980, -120, 1740], look: [0, 0, 0], fov: 2.5 },
+  z2000morze: { ...VIEW, bankDeg: 40, contrast: true, cam: [1500, 700, 1130], look: [0, 0, 0], fov: 2.5 },
+  z2000wyspa: { ...VIEW, bankDeg: 40, contrast: true, cam: [1950, 60, -430], look: [0, 0, 0], fov: 2.5 },
 };
 
 async function applyShot(page, shot) {
@@ -741,6 +752,48 @@ function measureHorizon(page) {
       return mean.map((v) => Math.round(v));
     };
     return { niebo: band(y0 + 3), morze: band(y0 - 30) };
+  });
+}
+
+/**
+ * Rozpoznawalność samolotu: piksele, które zmienia jego zniknięcie, i ich średnia różnica barwy i samej jasności względem tła (0–255).
+ * `suma` = pole razy różnica, czyli to, co oko widzi z daleka.
+ */
+function measureContrast(page) {
+  return page.evaluate(() => {
+    const { gfx } = window.__acDebug;
+    const { scene, camera, renderer, pipeline } = gfx;
+    const mesh = gfx.localMesh();
+    const others = gfx.models().map((m) => m.object).filter((o) => o !== mesh && o.visible);
+    const clouds = [];
+    scene.traverse((o) => {
+      if (o.name.startsWith('clouds') && o.visible) clouds.push(o);
+    });
+    for (const o of [...others, ...clouds]) o.visible = false;
+    const gl = renderer.getContext();
+    const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+    const grab = () => {
+      pipeline.render(scene, camera);
+      const b = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b);
+      return b;
+    };
+    const withPlane = grab();
+    mesh.visible = false;
+    const bare = grab();
+    for (const o of [mesh, ...others, ...clouds]) o.visible = true;
+    let px = 0;
+    let diff = 0;
+    let light = 0;
+    for (let i = 0; i < bare.length; i += 4) {
+      const [r, g, b] = [0, 1, 2].map((c) => withPlane[i + c] - bare[i + c]);
+      const d = Math.hypot(r, g, b) / Math.sqrt(3);
+      if (d < 3) continue;
+      px++;
+      diff += d;
+      light += Math.abs(0.21 * r + 0.72 * g + 0.07 * b);
+    }
+    return { piksele: px, roznica: Number((diff / Math.max(px, 1)).toFixed(1)), jasnosc: Number((light / Math.max(px, 1)).toFixed(1)), suma: Math.round(diff) };
   });
 }
 
@@ -1088,6 +1141,7 @@ try {
       const row = (rows[name] = await counters(page));
       if (args.ms) Object.assign(row, await measureMs(page, shot));
       if (shot.horizon) row.horyzont = await measureHorizon(page);
+      if (shot.contrast) row.kontrast = await measureContrast(page);
       if (!args['no-images']) {
         const file = shot.world || shot.forest ? name : `${name}-${plane}`;
         await screenshot(page, `${file}.jpg`);

@@ -20,13 +20,14 @@ import {
   type WebGLRenderer,
 } from 'three';
 import type { Terrain } from '@air-combat/shared';
+import { atmosphere, tinted } from './atmosphere';
 import { createCloudField } from './clouds';
 import { createForest, type ForestLight } from './forest';
 import { FOREST_SHADOW_HALF_M } from './forest-layout';
 import type { QualityPreset } from './graphics-quality';
 import { ISLAND_LIGHT_HALF_M, ISLAND_LIGHT_URL, SUN_DIR } from './island-light';
 import { createPlaneShadow } from './plane-shadow';
-import { fogUniforms, HORIZON_COLOR, installFog, SKY_GLSL, skyUniforms } from './sky-shader';
+import { fogUniforms, installFog, SKY_GLSL, skyUniforms } from './sky-shader';
 import { DITHER_GLSL } from './tone-mapping';
 import { createOceanWater, OCEAN_COLOR } from './water';
 
@@ -36,27 +37,31 @@ import { createOceanWater, OCEAN_COLOR } from './water';
 // Faza 20 „złota godzina lekka": ciepłe światło kierunkowe + chłodne wypełnienie,
 // cieplejszy horyzont/mgła. Tarczę słońca i odblaski rysuje sun-flare.ts.
 
-/** Mgła = horyzont: wtedy zlewają się w jedną linię. */
-const FOG_COLOR = new Color(HORIZON_COLOR);
-const FOG_NEAR_M = 2_500;
-const FOG_FAR_M = 12_500;
-const SKY_RADIUS_M = 24_000;
+/** Zasłania kraniec tafli (`MESH_FAR_M` w water.ts), a sama mieści się przed `CAMERA_FAR_M`. */
+const SKY_RADIUS_M = 55_000;
+export const CAMERA_FAR_M = 66_000;
 
-/** Ciepłe światło kluczowe (złota godzina). */
-const SUN_LIGHT_COLOR = 0xffe6c4;
 /**
- * Jasność białej matowej powierzchni zwróconej do słońca. Shader terenu mnoży przez nią albedo wprost;
- * materiały three dzielą światło przez π, więc `DirectionalLight` dostaje ją pomnożoną przez π — dzięki
- * temu teren, drzewa i samoloty są oświetlone jednakowo.
+ * Światło słońca i nieba: barwy z `atmosphere.ts`, siła dobrana do tekstur i wypieków. Jasność białej matowej powierzchni
+ * zwróconej do słońca: shader terenu mnoży przez nią albedo wprost, a materiały three dzielą światło przez π, więc
+ * `DirectionalLight` dostaje je pomnożone przez π. Dzięki temu teren, drzewa i samoloty są oświetlone jednakowo.
  */
-const SUN_BRIGHTNESS = 1.8;
+const SUN_BRIGHTNESS = 1.47;
 /** Światło rozproszone nieba w shaderze terenu; samoloty i drzewa biorą je z mapy otoczenia. */
-const AMBIENT_COLOR = 0xc4d2e4;
-const AMBIENT_BRIGHTNESS = 0.7;
-export const GROUND_AMBIENT = new Color(AMBIENT_COLOR).multiplyScalar(AMBIENT_BRIGHTNESS);
+const AMBIENT_BRIGHTNESS = 0.44;
+/** Reszta światła rozproszonego to słońce odbite od chmur, morza i zboczy; samo niebo dawałoby granatowe cienie. */
+const AMBIENT_SKY_SHARE = 0.4;
+const air = atmosphere();
+const SUN_LIGHT = tinted(air.sun, SUN_BRIGHTNESS);
+export const GROUND_AMBIENT = tinted(air.sky, AMBIENT_BRIGHTNESS * AMBIENT_SKY_SHARE).add(
+  tinted(air.sun, AMBIENT_BRIGHTNESS * (1 - AMBIENT_SKY_SHARE)),
+);
+/** Ten sam udział światła odbitego od chmur w mapie otoczenia samolotów. */
+const CLOUD_GLOW = tinted(air.sun, 0.14);
 /** Jasność chmur w słońcu i w cieniu względem światła na ziemi: białe obłoki odbijają je wielokrotnie. */
-const CLOUD_SUN_GAIN = 1.5;
-const CLOUD_SKY_GAIN = 1.6;
+const CLOUD_SUN_GAIN = 1.7;
+/** Cień chmury jest niebieskawy: oświetla go samo niebo i sąsiednie obłoki. */
+const CLOUD_SKY = tinted(air.sky, 0.4).add(tinted(air.sun, 0.4));
 
 /**
  * Siatka terenu bez dna morza: komórka powstaje tylko wtedy, gdy choć jeden jej róg wystaje nad ten poziom [m].
@@ -316,7 +321,7 @@ export function createSkyEnvironment(renderer: WebGLRenderer, below = new Color(
   const envScene = new Scene();
   const material = new ShaderMaterial({
     side: BackSide,
-    uniforms: { ...skyUniforms(), waterColor: { value: below } },
+    uniforms: { ...skyUniforms(), waterColor: { value: below }, cloudGlow: { value: CLOUD_GLOW } },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -326,13 +331,13 @@ export function createSkyEnvironment(renderer: WebGLRenderer, below = new Color(
     `,
     fragmentShader: /* glsl */ `
       ${SKY_GLSL}
-      uniform vec3 waterColor;
+      uniform vec3 waterColor, cloudGlow;
       varying vec3 vDir;
       void main() {
         vec3 dir = normalize(vDir);
         // zamglone morze: bez domieszki horyzontu spody samolotów byłyby prawie czarne
-        vec3 sea = mix(horizonColor, waterColor, 0.75 * smoothstep(0.0, 0.4, -dir.y));
-        gl_FragColor = vec4(dir.y > 0.0 ? skyAt(dir) : sea, 1.0);
+        vec3 light = mix(skyAt(dir) + cloudGlow, waterColor, 0.75 * smoothstep(0.0, 0.4, -dir.y));
+        gl_FragColor = vec4(light, 1.0);
       }
     `,
   });
@@ -363,13 +368,12 @@ export interface World {
 
 export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPreset, renderer: WebGLRenderer): World {
   installFog();
-  scene.fog = new Fog(FOG_COLOR, FOG_NEAR_M, FOG_FAR_M);
-  scene.background = FOG_COLOR;
+  scene.fog = new Fog(0); // sam włącznik: barwę i zasięg ma `installFog`
 
   // Światła scentralizowane tu (faza 20): kierunek słońca = SUN_DIR, wspólny z
   // glow nieba i lens flare — by świecenie i cień zgadzały się po obu stronach. Światło
   // rozproszone daje mapa otoczenia (`createSkyEnvironment`), więc bez AmbientLight.
-  const sunLight = new DirectionalLight(SUN_LIGHT_COLOR, SUN_BRIGHTNESS * Math.PI);
+  const sunLight = new DirectionalLight(SUN_LIGHT, Math.PI);
   sunLight.position.copy(SUN_DIR).multiplyScalar(10_000);
   scene.add(sunLight, sunLight.target); // cel w scenie, bo przesuwa się razem z mapą cienia
   const planeShadow = createPlaneShadow(sunLight, SUN_DIR, preset.shadowMapPx);
@@ -377,7 +381,7 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
   // teren i las liczą światło we własnych shaderach z tych samych wartości
   const light: ForestLight = {
     ambient: GROUND_AMBIENT,
-    sun: new Color(SUN_LIGHT_COLOR).multiplyScalar(SUN_BRIGHTNESS),
+    sun: SUN_LIGHT,
     sunDir: SUN_DIR,
   };
   const forest = createForest(scene, terrain, light, preset.treeCount);
@@ -389,7 +393,7 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
   setTerrainDetail(preset.terrainDetail);
   scene.add(createTerrainMesh(terrain, terrainMaterial));
 
-  const water = createOceanWater(terrain, SUN_BRIGHTNESS * Math.PI, renderer);
+  const water = createOceanWater(terrain, SUN_LIGHT, renderer);
   water.setDetail(preset.waterDetail);
   scene.add(water.mesh);
 
@@ -403,7 +407,7 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
 
   const clouds = createCloudField(scene, terrain, {
     sun: light.sun.clone().multiplyScalar(CLOUD_SUN_GAIN),
-    sky: light.ambient.clone().multiplyScalar(CLOUD_SKY_GAIN),
+    sky: CLOUD_SKY,
     sunDir: SUN_DIR,
   });
 

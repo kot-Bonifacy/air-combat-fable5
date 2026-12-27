@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Grafika v3 W2 — decyzje](project_grafika_v3_w2_decisions.md) — niebo z modelu powietrza liczone na procesorze, kontrast mierzyć barwą, pas mgły brał się z krańca siatki morza, pomiary 4K robić dwa razy
 - [Grafika v3 W1 — decyzje](project_grafika_v3_w1_decisions.md) — bufor HDR, krycie przeliczane na światło liniowe, mgła w barwach ekranowych, mapa otoczenia ginie z kontekstem, jak porównywać zrzuty
 - [Obserwator i 5 na 5 — decyzje](project_obserwator_5v5_decisions.md) — obserwator poza `players`, pierścień startowy do 8 samolotów bez zmian, numer protokołu blokuje powtórki, osobne profile Chrome do prób
 - [Bot „as” v3, T7 — decyzje](project_bot_as_t7_decisions.md) — zestaw nie widzi asa czekającego w strefie, sonda `zone-watch-probe.ts`, kruche liczenie rozbić sprawnych, brak nagrań gracza

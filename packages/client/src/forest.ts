@@ -38,6 +38,7 @@ import {
   treeLod,
 } from './forest-layout';
 import { sunVisibility } from './island-light';
+import { fogUniforms } from './sky-shader';
 
 // Las (docs/grafika-v2-blender.md, etap G1). Modele i atlas impostorów buduje tools/blender/trees.py.
 // Rysowanie: po jednym meshu na (drzewo × LOD0/LOD1) i jeden wspólny na wszystkie impostory, czyli najwyżej 15
@@ -114,9 +115,7 @@ const FRAGMENT_CUTOUT = /* glsl */ `
 
 function lightUniforms(light: ForestLight): Record<string, { value: unknown }> {
   return {
-    fogColor: { value: new Color() }, // mgłę wpisuje renderer z `scene.fog`
-    fogNear: { value: 0 },
-    fogFar: { value: 0 },
+    ...fogUniforms(),
     ambientColor: { value: light.ambient },
     sunColor: { value: light.sun },
     sunDir: { value: light.sunDir },

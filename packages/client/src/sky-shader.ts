@@ -1,60 +1,94 @@
-import { Color, ShaderChunk, type Vector3 } from 'three';
+import { Color, type DataTexture, ShaderChunk, ShaderLib } from 'three';
+import { SKY_MAP_SIZE, skyMap } from './atmosphere';
 import { SUN_DIR } from './island-light';
 
-// Niebo i mgła wspólne dla własnych shaderów świata (world.ts, water.ts).
+// Niebo i mgła wspólne dla wszystkich materiałów. Barwy liczy `atmosphere.ts`, tu są ich odczyty na karcie.
 
-/** Kolor horyzontu nieba (subtelnie ciepły, złota godzina lekka). */
-export const HORIZON_COLOR = 0xddd8c6;
-const ZENITH_COLOR = 0x3472b4;
-const SUN_GLOW_COLOR = new Color(0xffe7b8);
+const f = (v: number): string => v.toFixed(6);
+const sunAcross = Math.hypot(SUN_DIR.x, SUN_DIR.z);
+const [MAP_W, MAP_H] = SKY_MAP_SIZE;
 
-/** Gradient nieba z poblaskiem słońca — wspólny dla kopuły, odbicia w wodzie i mapy otoczenia. */
+/** Ciepła poświata wokół tarczy słońca (duże krople, których model nie ma); samą tarczę rysuje sun-flare.ts. */
+const AUREOLE = 'vec3(1.0, 0.78, 0.45) * (0.5 * pow(s, 260.0) + 0.3 * pow(s, 24.0))';
+/** Załamanie nieba na linii horyzontu rozłożone na tyle (sinus kąta), żeby nie było widać krawędzi. */
+const HORIZON_SOFTNESS = 0.06;
+
+/** Jedyna funkcja nieba: kopuła, odbicie w wodzie, mapa otoczenia i barwa mgły. Poniżej horyzontu trwa barwa horyzontu. */
 export const SKY_GLSL = /* glsl */ `
-  uniform vec3 zenithColor, horizonColor, sunColor, sunDir;
-  vec3 skyGradient(float up) {
-    return mix(horizonColor, zenithColor, pow(up, 0.6));
-  }
+  uniform sampler2D skyMap;
+  const vec3 SKY_SUN = vec3(${SUN_DIR.toArray().map(f).join(', ')});
   vec3 skyAt(vec3 dir) {
-    float up = clamp(dir.y, 0.0, 1.0);
-    vec3 c = skyGradient(up);
-    // atmosferyczny poblask wokół słońca: ostry rdzeń + wąska ciepła aureola (stonowana);
-    // gaśnie przy horyzoncie, bo mgła ma jedną barwę we wszystkich kierunkach
-    float s = max(dot(dir, sunDir), 0.0);
-    float glow = pow(s, 260.0) * 0.6 + pow(s, 16.0) * 0.16 + pow(s, 4.0) * 0.04;
-    return c + sunColor * glow * smoothstep(0.0, 0.2, up);
+    float up = min(0.5 * (dir.y + sqrt(dir.y * dir.y + ${f(HORIZON_SOFTNESS ** 2)})), 1.0);
+    float across = dot(dir.xz, vec2(${f(SUN_DIR.x / sunAcross)}, ${f(SUN_DIR.z / sunAcross)})) / max(length(dir.xz), 1e-4);
+    vec2 uv = sqrt(vec2(max(0.5 - 0.5 * across, 0.0), 1.0 - sqrt(1.0 - up))); // jak skyMapUv w atmosphere.ts
+    uv = uv * vec2(${f((MAP_W - 1) / MAP_W)}, ${f((MAP_H - 1) / MAP_H)}) + vec2(${f(0.5 / MAP_W)}, ${f(0.5 / MAP_H)});
+    float s = max(dot(dir, SKY_SUN), 0.0);
+    return textureLod(skyMap, uv, 0.0).rgb + ${AUREOLE};
   }
 `;
 
-export function skyUniforms(): Record<string, { value: Color | Vector3 }> {
-  return {
-    zenithColor: { value: new Color(ZENITH_COLOR) },
-    horizonColor: { value: new Color(HORIZON_COLOR) },
-    sunColor: { value: SUN_GLOW_COLOR },
-    sunDir: { value: SUN_DIR },
-  };
+export function skyUniforms(): { skyMap: { value: DataTexture } } {
+  return { skyMap: { value: skyMap() } };
 }
 
 /**
- * Mgła wszystkich materiałów, własnych i z three. Miesza mniej więcej barwy ekranu (pierwiastki światła po odjęciu progu tone
- * mappingu): zwykła średnia w świetle liniowym chowałaby ciemny samolot wyraźnie wcześniej, a dalekie morze czerwieniała.
- * Wołać przed skompilowaniem pierwszego materiału.
+ * Zasięg mgły [m] nad samą wodą i na wysokości `FOG_CLEAR_M` (średnia z kamery i oglądanego punktu): w górze powietrze jest
+ * czystsze. Na krańcu morza (55 km) mgła musi być pełna, inaczej widać krawędź tafli.
+ */
+const FOG_REACH_LOW_M = 9_500;
+const FOG_REACH_HIGH_M = 26_000;
+const FOG_CLEAR_M = 2_000;
+/** Krótkie fale rozpraszają się mocniej, więc dal najpierw niebieszczeje, a dopiero potem znika. */
+const FOG_CHANNELS = [0.8, 1, 1.5] as const;
+
+/** Udział mgły w barwie punktu [0..1] dla R, G, B. Trzecia potęga: w zasięgu walki prawie czysto (wróg widoczny jak dotąd). */
+export function fogAmount(distanceM: number, meanHeightM: number): [number, number, number] {
+  const clear = Math.min(Math.max(meanHeightM / FOG_CLEAR_M, 0), 1);
+  const x = distanceM / (FOG_REACH_LOW_M + (FOG_REACH_HIGH_M - FOG_REACH_LOW_M) * clear);
+  const [r, g, b] = FOG_CHANNELS.map((k) => 1 - Math.exp(-(x ** 3) * k)) as [number, number, number];
+  return [r, g, b];
+}
+
+/** To, co tone mapping odejmie od najsłabszej składowej (tone-mapping.ts). */
+const TOE_GLSL = /* glsl */ `
+  float fogToe(vec3 c) {
+    float low = min(c.r, min(c.g, c.b));
+    return low < 0.08 ? low - 6.25 * low * low : 0.04;
+  }
+`;
+
+/**
+ * Mgła wszystkich materiałów, własnych i z three: barwa nieba za punktem, liczona w wierzchołkach. Miesza mniej więcej barwy
+ * ekranu (pierwiastki światła po odjęciu progu tone mappingu): zwykła średnia w świetle liniowym chowałaby ciemny samolot
+ * wyraźnie wcześniej, a dalekie morze czerwieniała. Wołać przed skompilowaniem pierwszego materiału.
  */
 export function installFog(): void {
+  ShaderChunk.fog_pars_vertex = /* glsl */ `
+    #ifdef USE_FOG
+      varying vec3 vFogAmount, vFogHaze;
+      ${SKY_GLSL}
+      ${TOE_GLSL}
+    #endif
+  `;
+  ShaderChunk.fog_vertex = /* glsl */ `
+    #ifdef USE_FOG
+      vec3 fogTo = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz; // od kamery do punktu, w osiach świata
+      float fogAway = length(fogTo);
+      float fogClear = clamp((cameraPosition.y + 0.5 * fogTo.y) / ${f(FOG_CLEAR_M)}, 0.0, 1.0);
+      float fogX = fogAway / mix(${f(FOG_REACH_LOW_M)}, ${f(FOG_REACH_HIGH_M)}, fogClear);
+      vFogAmount = 1.0 - exp(-fogX * fogX * fogX * vec3(${FOG_CHANNELS.map(f).join(', ')}));
+      vFogHaze = skyAt(fogTo / max(fogAway, 1e-3));
+      vFogHaze = sqrt(vFogHaze - fogToe(vFogHaze));
+    #endif
+  `;
   ShaderChunk.fog_pars_fragment = /* glsl */ `
     #ifdef USE_FOG
-      uniform vec3 fogColor;
-      uniform float fogNear, fogFar;
-      varying float vFogDepth;
-      // to, co tone mapping odejmie od najsłabszej składowej (tone-mapping.ts), i odwrotność
-      float fogToe(vec3 c) {
-        float low = min(c.r, min(c.g, c.b));
-        return low < 0.08 ? low - 6.25 * low * low : 0.04;
-      }
+      varying vec3 vFogAmount, vFogHaze;
+      ${TOE_GLSL}
       vec3 inFog(vec3 light) {
-        float fog = smoothstep(fogNear, fogFar, vFogDepth);
         // blask słońca na wodzie gaśnie w mgle jak zwykła biel, choć jest wielokrotnie jaśniejszy
-        light = clamp(light, 0.0, 1.0 + 0.1 / (fog * fog + 1e-4));
-        vec3 c = mix(sqrt(light - fogToe(light)), sqrt(fogColor - fogToe(fogColor)), fog);
+        light = clamp(light, 0.0, 1.0 + 0.1 / (vFogAmount.g * vFogAmount.g + 1e-4));
+        vec3 c = mix(sqrt(light - fogToe(light)), vFogHaze, vFogAmount);
         c *= c;
         float low = min(c.r, min(c.g, c.b));
         return c + (low < 0.04 ? 0.4 * sqrt(low) - low : 0.04);
@@ -66,9 +100,14 @@ export function installFog(): void {
       gl_FragColor.rgb = inFog(gl_FragColor.rgb);
     #endif
   `;
+  for (const { uniforms } of Object.values(ShaderLib))
+    if ('fogColor' in uniforms) Object.assign(uniforms, skyUniforms());
 }
 
-/** Uniformy mgły three — wartości wpisuje renderer z `scene.fog` (materiał z `fog: true`). */
-export function fogUniforms(): Record<string, { value: Color | number }> {
-  return { fogColor: { value: new Color() }, fogNear: { value: 0 }, fogFar: { value: 0 } };
+/**
+ * Uniformy mgły dla materiału z `fog: true`. Trzy ostatnie wpisuje renderer z `scene.fog`, więc muszą istnieć, choć shader ich
+ * nie czyta: sama obecność `scene.fog` włącza mgłę.
+ */
+export function fogUniforms(): Record<string, { value: Color | DataTexture | number }> {
+  return { ...skyUniforms(), fogColor: { value: new Color() }, fogNear: { value: 0 }, fogFar: { value: 0 } };
 }

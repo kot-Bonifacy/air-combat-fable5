@@ -99,7 +99,7 @@ na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mi
 kolizje bez zmian (poziom 0). Na RTX 5070 Ti tafla zajmuje ok. 0,1 ms, a liczenie fal najwyżej 0,3 ms; na słabej grafice nie mierzono. Pogodę ustawiają stałe w `water-spectrum.ts`.
 ⏳ user: akceptacja zrzutów, ocena w locie i fps na laptopie.
 
-**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W2.** Obraz w HDR, atmosfera, rzeźba wyspy,
+**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W3.** Obraz w HDR, atmosfera, rzeźba wyspy,
 chmury wolumetryczne, las, efekty, ruchome stery. Nowy poziom „ultra”, domyślna zostaje „wysoka”. Zmienia się tylko klient; kształt wyspy do kolizji (`terrain.ts`)
 i `SUN_DIR` bez zmian (decyzja usera: wielkość wyspy mniej więcej zachowana).
 
@@ -107,6 +107,10 @@ i `SUN_DIR` bez zmian (decyzja usera: wielkość wyspy mniej więcej zachowana).
 a na barwy ekranu zamienia ją ostatni przebieg z szumem przeciw pasom na niebie (`render-pipeline.ts`); własne odblaski słońca (`sun-flare.ts`). Obraz ma wyglądać jak dotąd.
 **Klatkę rysować tylko przez `pipeline.render`, kompilować przez `pipeline.compileAsync`; efekt przezroczysty musi przeliczyć krycie** (`screenOver`, `linearCover`, `setCoverLikeScreen` w `tone-mapping.ts`).
 „Niska” na Radeonie z procesora do 14,2 ms, „ultra” w 4K do 1,9 ms. ⏳ user: akceptacja zrzutów.
+
+**W2 (niebo i powietrze, 2026-12-27, 1575 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1):** niebo, mgła, słońce i światło rozproszone mają barwy z fizycznego modelu
+powietrza (`atmosphere.ts`): granatowa góra, ciepło przy słońcu, dal, która niebieszczeje. Morze sięga 62 km, więc z wysoka zniknął szeroki pas mgły. **Własny materiał z `fog: true` musi mieć `...fogUniforms()`,
+a nazw ze `SKY_GLSL` nie wolno w nim powtarzać** (chmury przez to zniknęły). Koszt w granicach szumu pomiaru. Samolot z 200–300 m odcina się od tła wyraźniej niż dotąd, z 2 km na tle nieba podobnie. ⏳ user: akceptacja zrzutów.
 
 **Menu v2 (`docs/menu-v2.md`, etapy M1–M8), M1 (podwozie Spitfire'a, 2026-12-25, 1079 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane,
 nic do wdrożenia):** `spitfire-gear-v1.glb` ze skryptu `tools/blender/gear.py`: golenie, osłony i ugięte koła, otwarte wnęki zakrywające namalowane klapy

@@ -14,7 +14,7 @@ import {
 } from 'three';
 import type { Terrain } from '@air-combat/shared';
 import { paintShoreMap, SHORE_DEPTH_M, SHORE_MAP_HALF_M, SHORE_MAP_PX, SHORE_REACH_M } from './shore-map';
-import { fogUniforms, SKY_GLSL, skyUniforms } from './sky-shader';
+import { fogUniforms, SKY_GLSL } from './sky-shader';
 import { WaterSim } from './water-sim';
 import { CASCADES, FULL_GRID } from './water-spectrum';
 
@@ -24,7 +24,7 @@ import { CASCADES, FULL_GRID } from './water-spectrum';
 
 export const OCEAN_COLOR = 0x1b4256;
 /** Światło wracające z głębi. Tone mapping odejmuje najsłabszą składową, więc bez zapasu czerwieni woda byłaby plastikowo niebieska. */
-const BODY_COLOR = 0x2d4a63;
+const BODY_COLOR = 0x354a62;
 const FOAM_COLOR = 0xe9efec;
 const SEABED_COLOR = 0xc9b78c;
 /** Barwa światła przechodzącego przez cienki grzbiet fali. */
@@ -51,7 +51,7 @@ const HARBOUR = { x: 649, z: 2330, calmM: 75, openM: 150 };
 
 /** Siatka tafli wokół kamery: pierścienie coraz rzadsze z odległością. */
 const MESH_NEAR_M = 2;
-const MESH_FAR_M = 29_000;
+const MESH_FAR_M = 62_000;
 const MESH_DETAIL = { low: { rings: 150, sectors: 192 }, full: { rings: 260, sectors: 352 } } as const;
 
 export interface Water {
@@ -134,8 +134,8 @@ const patchedWavesGlsl = (i: 0 | 1): string => /* glsl */ `
   float crest${i} = dot(share${i}, vec2(a${i}.w, b${i}.w));
 `;
 
-/** `sunIrradiance` = natężenie słońca w jednostkach sceny (biała matowa powierzchnia × π). */
-export function createOceanWater(terrain: Terrain, sunIrradiance: number, renderer: WebGLRenderer): Water {
+/** `sunLight` = barwa białej matowej powierzchni zwróconej do słońca. */
+export function createOceanWater(terrain: Terrain, sunLight: Color, renderer: WebGLRenderer): Water {
   const foamMap = new TextureLoader().load('/textures/water/foam-v1.webp');
   foamMap.wrapS = foamMap.wrapT = RepeatWrapping;
 
@@ -153,14 +153,13 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number, render
     fog: true,
     // bez polygonOffset: przy odwróconej głębi odsuwałby taflę i odsłaniał dno, przesuwając linię brzegu
     uniforms: {
-      ...skyUniforms(),
       ...fogUniforms(),
       uFoam: { value: foamMap },
       uShore: { value: shore },
       uCameraPos,
       uTime,
       uMeshStep,
-      uSunIrradiance: { value: sunIrradiance },
+      sunColor: { value: sunLight },
       bodyColor: { value: new Color(BODY_COLOR) },
       seabedColor: { value: new Color(SEABED_COLOR) },
       crestColor: { value: new Color(CREST_COLOR) },
@@ -206,8 +205,8 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number, render
       #include <fog_pars_fragment>
       uniform sampler2D uWaves0, uWaves1, uWaves2;
       uniform float uSlopeVariance[${CASCADES.length}];
-      uniform vec3 bodyColor, seabedColor, crestColor, foamColor, uCameraPos;
-      uniform float uTime, uSunIrradiance;
+      uniform vec3 bodyColor, seabedColor, crestColor, foamColor, sunColor, uCameraPos;
+      uniform float uTime;
       varying vec3 vWorldPos;
       ${PATCH_GLSL}
       ${SHORE_GLSL}
@@ -263,13 +262,12 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number, render
         float fresnel = 0.02 + 0.98 * pow(1.0 - cosV, 5.0 * exp(-2.69 * sigma)) / (1.0 + 22.7 * pow(sigma, 1.5));
         vec3 R = reflect(-V, N);
         float up = min(abs(R.y) + sigma, 1.0); // woda odbija TYLKO niebo (nigdy „pod siebie")
-        float nearSun = max(dot(normalize(vec3(R.x, up, R.z)), sunDir), 0.0);
-        vec3 reflected = skyGradient(up) + sunColor * (0.2 * pow(nearSun, 12.0) + 0.06 * pow(nearSun, 4.0));
+        vec3 reflected = skyAt(normalize(vec3(R.x, up, R.z)));
 
         // światło z głębi: prawie równe; stoki ku słońcu i cienkie grzbiety pod światło trochę jaśniejsze
-        float facing = dot(N, sunDir) - sunDir.y;
+        float facing = dot(N, SKY_SUN) - SKY_SUN.y;
         vec3 body = bodyColor * (1.0 + 1.5 * facing) * mix(1.12, 0.86, gust);
-        float thin = max(vWorldPos.y, 0.0) * pow(max(dot(-V.xz, sunDir.xz), 0.0), 3.0) * (1.0 - V.y);
+        float thin = max(vWorldPos.y, 0.0) * pow(max(dot(-V.xz, SKY_SUN.xz), 0.0), 3.0) * (1.0 - V.y);
         body += crestColor * 0.35 * thin * smoothstep(0.0, 0.25, crest1 + crest0);
 
         // grzywacze: tylko najostrzejsze grzbiety, częściej w podmuchach; piana gaśnie za falą, rozpadając się w koronkę
@@ -306,13 +304,15 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number, render
         vec3 col = mix(body, reflected, fresnel);
 
         // słońce: ile zmarszczek w tym pikselu ma nachylenie odbijające je prosto w oko
-        vec3 H = normalize(V + sunDir);
+        vec3 H = normalize(V + SKY_SUN);
         vec2 miss = -H.xz / H.y - tilt;
         float glints = exp(-0.5 * dot(miss, miss) / variance) / (2.0 * PI * variance);
         float sunFresnel = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-        col += sunColor * uSunIrradiance * ${f(GLINT_GAIN)} * sunFresnel * glints / (4.0 * max(cosV, 0.12) * pow(H.y, 4.0));
+        col += sunColor * PI * ${f(GLINT_GAIN)} * sunFresnel * glints / (4.0 * max(cosV, 0.12) * pow(H.y, 4.0));
 
         col = mix(col, foamColor, foam);
+        // tuż nad wodą całe dalekie morze mieści się w kilku pikselach: przymglone, żeby horyzont nie był kreską
+        if (V.y < 0.03) col = mix(col, skyAt(-V), 0.8 * exp(-V.y * 170.0));
         gl_FragColor = vec4(col, 1.0);
         #include <fog_fragment>
       }

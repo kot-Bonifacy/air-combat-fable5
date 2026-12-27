@@ -119,7 +119,7 @@ import {
   saveGraphicsQuality,
   type GraphicsQuality,
 } from './graphics-quality';
-import { createSkyEnvironment, createWorld } from './world';
+import { CAMERA_FAR_M, createSkyEnvironment, createWorld } from './world';
 import { Gunfire, type Shooter } from './gunfire';
 import { buildEmplacements, type EmplacementView } from './emplacement-mesh';
 import { addGroundObjects } from './ground-objects';
@@ -312,7 +312,7 @@ const ZOOM_FOV_TAU_S = 0.1; // stała czasowa płynnego wchodzenia/wychodzenia z
 let rmbZoomHeld = false; // prawy przycisk wciśnięty = żądanie przybliżenia
 
 const scene = new Scene();
-const camera = new PerspectiveCamera(BASE_FOV, 1, 1, 30000);
+const camera = new PerspectiveCamera(BASE_FOV, 1, 1, CAMERA_FAR_M);
 camera.position.set(0, 1500, -1000);
 camera.lookAt(0, 800, 0);
 const chaseCamera = new ChaseCamera(camera, renderer.domElement);

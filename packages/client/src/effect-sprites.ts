@@ -14,8 +14,8 @@ import {
   OneFactor,
   OneMinusSrcAlphaFactor,
   Vector3,
-  Color,
 } from 'three';
+import { fogUniforms } from './sky-shader';
 import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
 // Wybuchy, dym, ogień i plusk (docs/grafika-v2-blender.md, etap G5): sprite'y z atlasu wyrenderowanego w Blenderze
@@ -212,9 +212,7 @@ function spriteMaterial(atlas: Texture): ShaderMaterial {
     fog: true,
     uniforms: {
       uAtlas: { value: atlas },
-      fogColor: { value: new Color() }, // mgłę wpisuje renderer z `scene.fog`
-      fogNear: { value: 0 },
-      fogFar: { value: 0 },
+      ...fogUniforms(),
     },
     vertexShader: /* glsl */ `
       #include <common>

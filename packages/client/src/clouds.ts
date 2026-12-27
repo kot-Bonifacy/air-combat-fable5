@@ -19,6 +19,7 @@ import {
   Vector3,
 } from 'three';
 import type { Terrain } from '@air-combat/shared';
+import { fogUniforms } from './sky-shader';
 import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
 // Chmury (faza 20; wygląd z etapu G4 grafiki v2): kłęby z atlasu wyrenderowanego w Blenderze
@@ -203,9 +204,7 @@ function cloudMaterial(atlas: Texture, heights: Texture, terrain: Terrain, light
     depthWrite: false,
     fog: true,
     uniforms: {
-      fogColor: { value: new Color() }, // mgłę wpisuje renderer z `scene.fog`
-      fogNear: { value: 0 },
-      fogFar: { value: 0 },
+      ...fogUniforms(),
       uAtlas: { value: atlas },
       uHeights: { value: heights },
       sunColor: { value: light.sun },

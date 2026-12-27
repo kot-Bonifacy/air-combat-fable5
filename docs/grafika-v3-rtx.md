@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W2–W17 ⏳, następny: W2.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1 ✅ i W2 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W3–W17 ⏳, następny: W3.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -61,13 +61,16 @@ Morze (G9) i samoloty z bliska (G2) wyglądają dobrze: tych etapów nie zaczyna
 | niska | Radeon z procesora (`--igpu`) | 1080p | 16,7 ms w `gestwina` (dziś ok. 11) | 3 MB |
 | średnia | RTX 5070 Ti | 1440p | 1,5 ms | 8 MB |
 | wysoka | RTX 5070 Ti | 1440p | 3 ms | 25 MB |
-| **ultra** | RTX 5070 Ti | 1440p / 4K | **5 ms / 10 ms** | 60 MB, dociągane tylko na tym poziomie |
+| **ultra** | RTX 5070 Ti | 1440p / 4K | **5 ms / 10 ms** | 300 MB, dociągane tylko na tym poziomie |
 
 - Limity są przyjęte w planie; W1 je sprawdził i zostają bez zmian („Wynik W1”). „Wysoka” ma zapas, bo starsze karty RTX są kilka razy wolniejsze.
 - Liczą się **najgorsze** ujęcia: `gestwina`, `wchmurze`, `wybuchy8`, `osiemlot` (z `--bots 7`), a nie średnia.
-- **Pamięć karty na „ultra” najwyżej 2 GB.** Tekstura 4096² bez kompresji zajmuje z mipmapami ok. 85 MB, w formacie BC7 ok. 21 MB.
-  Czyli tekstury 4K potrzebują kompresji KTX2. `KTX2Loader` i transkoder są w `three`, ale **kodera nie ma na tym komputerze**
-  (`toktx`, `ktx`, `basisu`); jego instalację trzeba uzgodnić z userem w W4. Bez niego: 4K tylko dla oglądanego samolotu, reszta 2K.
+- **Pamięć karty na „ultra” najwyżej 10 GB** (decyzja usera 2026-12-27: „10–12 GB”; dolna granica, żeby na karcie z 12 GB zostało miejsce dla systemu
+  i przeglądarki). To sufit, nie cel. Karty z 8 GB mogą się na „ultra” nie zmieścić, dla nich jest „wysoka”.
+- Tekstura 4096² bez kompresji zajmuje z mipmapami ok. 85 MB, 8192² ok. 340 MB, więc „ultra” może mieć 4K wszędzie **bez kompresji KTX2**. Kompresja
+  (BC7, ok. 4 razy mniej) jest opcjonalna; kodera nie ma na tym komputerze. **Pobieranie na „ultra” najwyżej 300 MB**
+  (decyzja usera 2026-12-27, było 60): plików WebP to z grubsza 5–10 GB tekstur na karcie. Limity plików w W9 i W12 (8 MB) dotyczą wersji dla
+  wszystkich poziomów; osobne pliki „ultra” liczą się do tych 300 MB.
 
 Podział kosztu „ultra” w 4K (szacunek, do sprawdzenia w etapach): chmury 3 ms, teren i trawa 2 ms, las 1,5 ms, obróbka obrazu 1,5 ms, reszta 2 ms.
 
@@ -114,7 +117,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | ---- | ----- | ------- | --------- | ------ |
 | **Światło** | | | | |
 | W1 | Obraz w HDR, poziom „ultra”, pomiary | — | — | ✅ |
-| W2 | Niebo i powietrze | — | W1 | ⏳ |
+| W2 | Niebo i powietrze | — | W1 | ✅ |
 | W3 | Obróbka obrazu | — | W1, W2 | ⏳ |
 | **Wyspa** | | | | |
 | W4 | Rzeźba i mapy wyspy | ✔ | — | ⏳ |
@@ -192,7 +195,7 @@ Czas klatki [ms], Spitfire i 7 botów; „przed” to commit `12b8737`:
 | `menu` | 13,0 → 14,2 | — | — | — | — |
 
 Sama obróbka obrazu to 0,05 ms na RTX w 1440p, 0,1 ms w 4K i 0,75–0,85 ms na Radeonie; resztę różnicy daje większy bufor. Pamięć karty bez siatek (szacunek
-z formatów, 8 samolotów): „wysoka” 0,85 GB w 1440p, „ultra” 0,94 GB w 1440p i 1,2 GB w 4K, więc do limitu 2 GB zostaje 0,8 GB.
+z formatów, 8 samolotów): „wysoka” 0,85 GB w 1440p, „ultra” 0,94 GB w 1440p i 1,2 GB w 4K, więc do limitu 10 GB (§4) zostaje prawie 9 GB.
 
 Co powstało: `render-pipeline.ts` (jedyna droga klatki na ekran), `sun-flare.ts`, `tone-mapping.ts` (przeliczenia barw), poziom „ultra” (na razie różni się od
 „wysokiej” tylko ostrzejszym cieniem samolotu) i `gfx-shots` z `--quality ultra`, `msObrobka` i `pamiecMB` oraz ujęciami `podslonce` i `celslonce`.
@@ -229,6 +232,43 @@ barwy malowania samolotów rozpoznawalne; koszt ≤ 0,3 ms na „ultra” w 4K i
 **Pułapki:** `SUN_DIR` zostaje. Barwę wody stroi `BODY_COLOR`, bo tone mapping odejmuje najsłabszą składową („Wynik G9”). Stanowisko menu ma cienie wypieczone w barwach dzisiejszego
 światła (`apron.py`): sprawdzić zrzut `menu` i w razie różnicy puścić skrypt od nowa.
 
+#### Wynik W2 (2026-12-27)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Horyzont bez twardej krawędzi | ✅ z 500 m i 3000 m niebo i morze przy linii różnią się najwyżej o 10/255; z 10 m linię rozmywa pas kilku pikseli zamiast kreski |
+| Samolot z 200 i 300 m | ✅ różnica barwy względem tła większa we wszystkich ujęciach: `z300` Spitfire 39 → 53, Bf 109 69 → 86, Zero 58 → 76; `z300las` 20 → 23, 42 → 50, 32 → 38 |
+| Samolot z 2 km | 🟡 na tle morza i wyspy lepiej (53 → 62, 83 → 87 dla Spitfire'a), na tle nieba różnica barwy ta sama z dokładnością do 2 %. **Sama jasność** na niebie ze słońcem za plecami różni się o 17–19 % mniej niż dotąd (`z2000tyl`), bo niebo jest niebieskie, a nie jasnobeżowe |
+| Barwy malowania | ✅ rozpoznawalne, światło na samolotach prawie to samo |
+| Koszt „ultra” w 4K ≤ 0,3 ms | ✅ −0,02 do +0,07 ms w ostatnim pomiarze; w poprzednim, z tymi samymi shaderami, do +0,29 |
+| „Niska” na Radeonie bez wzrostu | ✅ `gestwina` 11,8 → 11,6 ms, `menu` 14,6 → 12,5; samo morze z 3000 m 8,2 → 8,6 |
+| Tryb logarytmiczny, utrata kontekstu, `--brzeg`, pasy na niebie | ✅ działa w obu trybach; po utracie kontekstu niebo i odbicia wracają (sprawdzone na „niskiej” i „wysokiej”); 0 px migotania; bez pasów |
+| Akceptacja zrzutów | ⏳ user |
+
+Czas klatki [ms], Spitfire i 7 botów („przed” to stan po W1, zmierzony w tej samej sesji; dla „średniej” z tabeli W1):
+
+| Ujęcie | Radeon 1080p, niska | RTX 1440p, średnia | RTX 1440p, wysoka | RTX 4K, ultra |
+| ------ | ------------------- | ------------------ | ----------------- | ------------- |
+| `poscig` | 9,3 → 8,5 | 0,65 → 0,66 | 0,66 → 0,69 | 1,21 → 1,19 |
+| `gestwina` | 11,8 → 11,6 | 1,01 → 1,02 | 1,05 → 1,06 | 1,88 → 1,90 |
+| `wchmurze` | 9,1 → 8,8 | 0,70 → 0,74 | 0,72 → 0,76 | 1,30 → 1,35 |
+| `wybuchy8` | 10,1 → 9,4 | 0,71 → 0,74 | 0,71 → 0,74 | 1,28 → 1,27 |
+| `wodadaleko` | 8,2 → 8,6 | — → 0,66 | 0,61 → 0,66 | 1,14 → 1,21 |
+
+Co powstało: `atmosphere.ts` (model powietrza, czysta logika z testami), `skyAt` z tekstury 96 × 64 i nowa mgła w `sky-shader.ts`, a w `gfx-shots` ujęcia `horyzont10`, `horyzont3000`,
+`horyzontslonce`, `dal`, `z2000*` i pomiar `kontrast` (samolot na tle, z nim i bez niego).
+
+Decyzje i pułapki:
+- **Niebo liczy procesor, nie karta** (ok. 60 ms przy starcie): słońce stoi, więc wystarcza raz, wynik da się testować, a zwykła tekstura sama wraca po utracie kontekstu.
+- **Barwa mgły to `skyAt` w kierunku punktu**, więc daleki obiekt znika dokładnie w niebie za sobą. Mgła liczy się w wierzchołkach (`fog_vertex`), w pikselu zostaje samo mieszanie `inFog`.
+- **Niebieszczenie dali robi osobny zasięg mgły dla R, G i B** (`FOG_CHANNELS`). Zasięg rośnie z wysokością, bo w górze powietrze jest czystsze. Test pilnuje, żeby mgła nie chowała wroga wcześniej niż dawna.
+- **Morze sięga teraz 62 km** (było 29), kopuła 55 km, a kamera 66 km (`CAMERA_FAR_M`). To zwęziło pas mgły widziany z wysoka; mgła musi być pełna przed 55 km, czego pilnuje test.
+- **`scene.fog` jest tylko włącznikiem.** Własny materiał z `fog: true` musi mieć `...fogUniforms()`; materiały `three` dostają teksturę nieba przez `ShaderLib` w `installFog`.
+- `SKY_GLSL` jest też we fragmencie mgły, więc jego nazw (`SKY_SUN`, `skyMap`, `skyAt`) nie wolno powtarzać we własnych shaderach. Chmury miały własne `sunDir` i zniknęły bez żadnego wyjątku, tylko z błędem w konsoli.
+- **Z modelu jest barwa światła, a siłę stroi gra** (`tinted`), bo pod nią dobrano tekstury i wypieki. Niebo jest rozjaśnione 3,3 raza (`SKY_GAIN`); ciemniejsze pogarszało kontrast samolotu z 2 km.
+- Samo niebo dawałoby granatowe cienie, więc 60 % światła rozproszonego to słońce odbite od chmur i zboczy (`AMBIENT_SKY_SHARE`). Wyszło prawie to samo co dawne stałe, dlatego
+  **stanowiska menu nie trzeba było wypiekać od nowa**.
+
 ### W3 — Obróbka obrazu
 
 **Cel:** ogień, słońce i smugacze świecą, a scena ma głębię.
@@ -255,7 +295,7 @@ Przeczytać: `island_light.py`, `terrain_textures.py`, `tools/export-island.ts`,
    i maski materiałów: lita skała, piarg, żużel i lawa, wilgoć w żlebach.
 3. `island-light-v2`: światło wypieczone z tej samej rzeźby, żeby cienie zgadzały się z kształtem. Zastępuje dzisiejsze `gullies()`.
 4. Tekstury z bliska dla każdego materiału: kolor, wypukłość, szorstkość i wysokość (bazalt, piarg, żużel, trawa, ziemia, piasek suchy i mokry, śnieg). Źródła CC0, np. Poly Haven.
-5. Kompresja: uzgodnić z userem instalację kodera KTX2 (§4).
+5. Kompresja KTX2 tylko wtedy, gdy zabraknie pamięci na „wysokiej” (§4); instalację kodera uzgodnić z userem.
 6. Testy: skrót terenu i słońca jak w G4 oraz limity z §5 pkt 2 sprawdzane na gotowym pliku.
 
 **Odbiór:** podgląd z Blendera pokazuje górę wulkaniczną o tej samej sylwetce i linii brzegu; user akceptuje podgląd, zanim zacznie się W5; limity potwierdza test.
@@ -443,7 +483,7 @@ node tools/gfx-shots.mjs --out <katalog> --quality high --bots 7 --ms --shots os
 | Gracz rozbija się o niewidzialny grunt albo wlatuje w skałę | Limity z §5 pkt 2 pilnowane testem |
 | Poziom grafiki daje przewagę | D6: porównanie krycia chmur i dymu między poziomami w W7 i W13 |
 | Poświata i mgła chowają wroga | Porównanie `z300`, `z300las`, `z200` w W2, W3, W7 i W8 |
-| Tekstury 4K przepełniają pamięć karty | Limit 2 GB, kompresja KTX2, pobieranie tylko na „ultra” |
+| Tekstury 4K przepełniają pamięć karty | Limit 10 GB na „ultra” (§4), pobieranie tylko na tym poziomie |
 | Rozrost repo i obrazu frontu | Surowe tekstury i symulacje poza repo, w `assets-src/` tylko to, czego skrypt nie pobierze lub nie policzy sam |
 | Zmiana wersji `three` psuje bufor i sortowanie | Nie podbijać `three` w trakcie projektu |
 
