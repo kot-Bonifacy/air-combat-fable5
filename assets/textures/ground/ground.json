@@ -1,0 +1,74 @@
+{
+  "basalt": {
+    "tileM": 11,
+    "color": [
+      74,
+      69,
+      65
+    ],
+    "source": "rock_face_04"
+  },
+  "scree": {
+    "tileM": 9,
+    "color": [
+      112,
+      106,
+      98
+    ],
+    "source": "rocks_ground_01"
+  },
+  "cinder": {
+    "tileM": 8,
+    "color": [
+      98,
+      63,
+      51
+    ],
+    "source": "terrain_red_01"
+  },
+  "grass": {
+    "tileM": 45,
+    "color": [
+      74,
+      80,
+      44
+    ],
+    "source": "rocky_terrain_02"
+  },
+  "earth": {
+    "tileM": 18,
+    "color": [
+      106,
+      85,
+      63
+    ],
+    "source": "aerial_ground_rock"
+  },
+  "sand": {
+    "tileM": 22,
+    "color": [
+      160,
+      143,
+      115
+    ],
+    "source": "aerial_beach_01"
+  },
+  "wetsand": {
+    "tileM": 20,
+    "color": [
+      99,
+      86,
+      70
+    ],
+    "source": "aerial_beach_02"
+  },
+  "snow": {
+    "tileM": 14,
+    "color": [
+      190,
+      193,
+      198
+    ],
+    "source": "snow_02"
+  }
+}

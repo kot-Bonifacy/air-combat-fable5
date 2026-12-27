@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1 ✅, W2 ✅ i W3 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W4–W17 ⏳, następny: W4.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W4 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W5–W17 ⏳, następny: W5 (po akceptacji podglądu z W4).** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -120,7 +120,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | W2 | Niebo i powietrze | — | W1 | ✅ |
 | W3 | Obróbka obrazu | — | W1, W2 | ✅ |
 | **Wyspa** | | | | |
-| W4 | Rzeźba i mapy wyspy | ✔ | — | ⏳ |
+| W4 | Rzeźba i mapy wyspy | ✔ | — | ✅ |
 | W5 | Teren w grze | — | W1, W4 | ⏳ |
 | W6 | Plaża i brzeg | ✔ | W5 | ⏳ |
 | **Chmury** | | | | |
@@ -342,6 +342,50 @@ Przeczytać: `island_light.py`, `terrain_textures.py`, `tools/export-island.ts`,
 **Odbiór:** podgląd z Blendera pokazuje górę wulkaniczną o tej samej sylwetce i linii brzegu; user akceptuje podgląd, zanim zacznie się W5; limity potwierdza test.
 
 **Pułapki:** strefy zerowe obejmują też sąsiednie oczka siatki, inaczej lotnisko i stanowiska zawisną albo utoną. Żłobienia głębsze niż limit zostają tylko w mapie wypukłości.
+
+#### Wynik W4 (2026-12-27)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Wulkaniczna góra o tej samej sylwetce i linii brzegu | ✅ szczyt 1144,5 → 1149,5 m; poniżej 15 m n.p.m. grunt nie zmienia się wcale (test na siatkach 48, 24 i 12 m) |
+| Różnica wysokości −2 do +6 m | ✅ test na gotowym pliku, także względem kolizji (z wyjątkiem opisanym niżej) |
+| Strefy zerowe | ✅ dokładnie 0 pod wszystkimi obiektami, lądowiskiem, stanowiskami AA i menu, razem z sąsiednimi oczkami siatki |
+| Światło zgodne z rzeźbą | ✅ 99,4 % zgodności cieni z niezależnym renderem |
+| Przeglądarka czyta pliki tak jak Blender | ✅ Chrome przez WebGL: szarość i alfa co do bitu, przy barwach średnio 1–4/255 (inne odtwarzanie barw o połowie rozdzielczości); 8192² dekoduje się w 0,4 s |
+| Powtarzalność | ✅ drugi przebieg generatora daje ten sam plik wysokości |
+| Akceptacja podglądu | ⏳ user, **przed W5** |
+
+Pobieranie nowych plików: niska 2,5 MB, średnia 7,6, wysoka 14,6, ultra 45 MB. Od „niskiej” i „średniej” odejdzie 3 MB dzisiejszych tekstur, które zastąpią.
+Kompresja KTX2 nie była potrzebna. Gra jeszcze z tych plików nie korzysta, więc nie ma czego wdrażać ani mierzyć.
+
+| Plik w `assets/textures/` | Zawartość |
+| ---- | --------- |
+| `terrain/island-height-v1.bin` | różnica wysokości co 12 m, 721 × 721 bajtów skompresowanych (`DecompressionStream('deflate')`); przeliczenie i rozmiary w `island-relief.ts` |
+| `terrain/island-normal-2k/4k/8k-v1.avif` | normalna świata: szarość = x, alfa = z, y z pierwiastka |
+| `terrain/island-masks-v1.avif` | R skała, G piarg, B lawa i żużel, alfa wilgoć w żlebach. B razem z R to zakrzepła lawa, samo B to czerwony żużel |
+| `terrain/island-light-v2.avif` | szarość = ile słońca widać, alfa = odsłonięcie nieba |
+| `ground/<materiał>-color-1k/2k/4k-v1.avif` | barwa ośmiu materiałów, wszystkie w tych samych rozmiarach (jedna tablica tekstur) |
+| `ground/<materiał>-detail-2k/4k-v1.avif` | RG normalna (Y w górę obrazu), B szorstkość, alfa wysokość |
+| `ground/ground.json` | bok kafla w metrach i średnia barwa |
+
+Jak powstają (wszystko Blenderem 5.3 w tle, `--background --python-exit-code 1 --python …`):
+- `tools/blender/island_relief.py`, ok. 1 min. Kształt liczy `tools/island-relief.ts` (erozja z podziałem wody, osypywanie, żebra, lawa, drobna rzeźba co 1 m).
+- `tools/blender/ground_textures.py`, ok. 45 s; oryginały 4K z Poly Haven pobiera sam i trzyma poza repo.
+- `tools/blender/island_preview.py -- --out <katalog>`: podgląd z gotowych plików w kadrach z `gfx-shots`, bez drzew. Jego shader to wzór mieszania materiałów dla W5.
+
+Dla W5:
+- **`island-light-v2` nie zawiera cieniowania normalną, inaczej niż v1.** Światło słońca = szarość × max(0, normalna z mapy · `SUN_DIR`). Dzięki temu wypukłości i cień nie liczą się podwójnie.
+- **Dzisiejsze trójkąty odbiegają od kolizji (`heightAt`) nawet o 10,7 m**, bo siatka dzieli oczko po przekątnej, a kolizja liczy je dwuliniowo. Gracz mógł się rozbić ponad 2 m nad rysowanym gruntem
+  na 2,9 % lądu; z nową różnicą wysokości na 0,02 %. W kilkudziesięciu punktach błąd przekracza 8 m i limit −2..+6 go nie domyka (zostaje najwyżej 4 m w dół i 8,7 w górę). Działa to dopiero na siatce 12 lub 24 m.
+- Grunt jest średnio 1,7 m wyższy niż dziś, więc drzewa i wraki muszą iść za `drawnTerrainHeightM` (punkt 4 etapu).
+- Po przejściu na nowe pliki usunąć `island-light-v1.webp`, `island-light.json`, cztery stare tekstury i `terrain_textures.py`. Światła v1 nie da się już policzyć: `island_light.py` zastąpił `island_relief.py`.
+
+Decyzje i pułapki:
+- **AVIF z Blendera trzyma barwę w połowie rozdzielczości, ale szarość i alfę w pełnej.** Dane, w których liczy się każdy piksel (normalne wyspy, światło), idą więc parami szarość + alfa.
+- **Spływ po siatce zostawia proste krawędzie co 45°.** Zaciera je pofalowanie gotowej rzeźby, a nie rozmycie, które zabierało ostrość graniom.
+- **Skany Poly Haven bywają przechylone** (żużel i piarg o ok. 10°): bez wyprostowania cały stok świeciłby pod złym kątem.
+- Maski lekko się rozjeżdżają przy kompresji (błąd do 5/255), co przy mieszaniu materiałów nie ma znaczenia.
+- Po zmianie terenu, `SUN_DIR` albo obiektów na ziemi puścić `island_relief.py` (terenu i słońca pilnuje skrót, obiektów test stref zerowych) i podbić numery w nazwach plików.
 
 ### W5 — Teren w grze
 

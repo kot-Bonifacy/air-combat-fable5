@@ -42,7 +42,8 @@ describe.each(TREE_NAMES)('%s', (name) => {
 it('drzewa i wszystkie modele z teksturami mieszczą się w budżecie pobierania (§4)', () => {
   const sizeOf = (path: string): number =>
     readdirSync(path, { recursive: true, withFileTypes: true })
-      .filter((f) => f.isFile())
+      // mapy i tekstury wyspy z grafiki v3 zależą od poziomu; ich limity są w island-relief.test.ts
+      .filter((f) => f.isFile() && !f.name.endsWith('.avif'))
       .reduce((sum, f) => sum + statSync(resolve(f.parentPath, f.name)).size, 0);
   expect(sizeOf(dir)).toBeLessThan(3_000_000);
   expect(sizeOf(resolve(assets, 'models')) + sizeOf(resolve(assets, 'textures'))).toBeLessThan(

@@ -99,7 +99,7 @@ na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mi
 kolizje bez zmian (poziom 0). Na RTX 5070 Ti tafla zajmuje ok. 0,1 ms, a liczenie fal najwyżej 0,3 ms; na słabej grafice nie mierzono. Pogodę ustawiają stałe w `water-spectrum.ts`.
 ⏳ user: akceptacja zrzutów, ocena w locie i fps na laptopie.
 
-**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W4.** Obraz w HDR, atmosfera, rzeźba wyspy,
+**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W5 (po akceptacji podglądu z W4).** Obraz w HDR, atmosfera, rzeźba wyspy,
 chmury wolumetryczne, las, efekty, ruchome stery. Nowy poziom „ultra”, domyślna zostaje „wysoka”. Zmienia się tylko klient; kształt wyspy do kolizji (`terrain.ts`)
 i `SUN_DIR` bez zmian (decyzja usera: wielkość wyspy mniej więcej zachowana).
 
@@ -116,6 +116,11 @@ a nazw ze `SKY_GLSL` nie wolno w nim powtarzać** (chmury przez to zniknęły). 
 i promienie słońca („wysoka” i „ultra”), krzywa kontrastu z lekko cieplejszymi światłami (wszędzie), rozmycie ruchu przy obrocie kamery (tylko „ultra”, wyłącznik w ustawieniach; samoloty zostają ostre).
 **Nowy materiał przezroczysty musi przejść przez `hideBehind`, a materiał samolotu przez `markPlane`** (`frame-alpha.ts`), inaczej cienie rysują się na dymie, a samolot się rozmywa.
 Cała obróbka do 0,86 ms na „ultra” w 4K, „niska” na Radeonie z procesora do 12,3 ms. ⏳ user: akceptacja zrzutów, ocena rozmycia ruchu w locie.
+
+**W4 (rzeźba i mapy wyspy, 2026-12-27, 1596 testów zielonych, BEZ zmiany protokołu — v12, w grze jeszcze nieużywane, nic do wdrożenia):** pliki, z których W5 zrobi wulkan: żleby, żebra bazaltu, języki lawy, żużel i piargi
+(`tools/blender/island_relief.py` + `tools/island-relief.ts`) oraz osiem tekstur z bliska (`ground_textures.py`, Poly Haven CC0). Kolizje i linia brzegu bez zmian: rysowany grunt odchyla się od trójkątów o −2 do +6 m,
+a pod obiektami, na lądowisku i poniżej 15 m n.p.m. o zero (`scripts/island-relief.test.ts`). **Po zmianie terenu, `SUN_DIR` lub obiektów na ziemi puścić `island_relief.py`.** Podgląd: `island_preview.py`.
+⏳ user: akceptacja podglądu przed W5.
 
 **Menu v2 (`docs/menu-v2.md`, etapy M1–M8), M1 (podwozie Spitfire'a, 2026-12-25, 1079 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane,
 nic do wdrożenia):** `spitfire-gear-v1.glb` ze skryptu `tools/blender/gear.py`: golenie, osłony i ugięte koła, otwarte wnęki zakrywające namalowane klapy

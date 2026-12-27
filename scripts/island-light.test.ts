@@ -15,7 +15,7 @@ describe('światło wyspy', () => {
     };
     expect(
       islandLightKey(terrain),
-      'teren albo słońce się zmieniły — uruchom tools/blender/island_light.py i podbij numer w nazwie tekstury',
+      'teren albo słońce się zmieniły — światło v1 już nie powstaje, zastępuje je island-light-v2 z tools/blender/island_relief.py',
     ).toBe(key);
     expect(statSync(`${assets}${ISLAND_LIGHT_URL}`).size).toBeLessThan(700_000);
   });
