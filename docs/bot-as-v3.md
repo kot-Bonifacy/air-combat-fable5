@@ -1,6 +1,6 @@
 # Bot „as” v3: taktyka dobrana do samolotu i sytuacji
 
-**Status: T1–T4 ✅ (2026-12-27), T5–T7 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
+**Status: T1–T5 ✅ (2026-12-27), T6 i T7 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
 historia asa jest w [`bot-as-v2.md`](bot-as-v2.md). Zmienia się tylko poziom „as”, bez protokołu, **deploy samego backendu** (wyjątek: powtórki z T6, front i backend razem; do tego czasu rejestrator z T1 działa tylko lokalnie).
 
 ---
@@ -20,7 +20,8 @@ As ma dobierać najlepszą taktykę do swojego samolotu, samolotu wroga i układ
 | D5 | Siła | **User:** as może być tak silny, jak się da, przy tej samej fizyce i zasięgu widzenia. Nie ma „zbyt groźnego” asa: ma być wyzwaniem, a kto sobie nie radzi, wybiera łatwiejszy poziom (potwierdzone po T3). „Trudny”, normalny i łatwy bez zmian co do bitu |
 | D6 | Odejście z walki | **User:** wolno, najwyżej ok. 60 s i nie wtedy, gdy wróg przejmuje strefę |
 | D7 | Zero | Założenie: nie osłabiać sztucznie. Najpierw poprawić Spitfire'a i Bf 109 przeciw Zeru |
-| D8 | Czołówki | **User (2026-12-27, zmienia §13 i §14 z `bot-as-v2.md`):** z człowiekiem as idzie na czołówkę zawsze, także Spitfirem przeciw działkom. Z botem strzela do nadlatującego jak najdłużej i schodzi dopiero w ostatniej chwili, nawet z ryzykiem zderzenia |
+| D8 | Czołówki | **Nieaktualne od T5 (user, 2026-12-27):** zasada „as zawsze idzie na czołówkę” wzięła się stąd, że as był za słaby i zbyt łatwo go było pokonać. Od T5 o ogniu i uniku w czołówce decydują próby manewrów. Dawne brzmienie: na człowieka as idzie czołowo zawsze, a z botem schodzi dopiero w ostatniej chwili |
+| D9 | Czas walki | **User (2026-12-27):** długość walki jest drugorzędna, liczy się bilans zwycięstw. Kryterium 3 z §4 tylko informuje |
 
 ## 3. Punkt wyjścia (2026-12-27, commit `343e87e`)
 
@@ -78,17 +79,18 @@ a sonda porównuje z asem zamrożonym, więc jej ostatnia kolumna wychodzi troch
 - cztery poziomy botów, każdy z trzech samolotów, 1 na 1 i 1 na 2, a „as” w wersji **zamrożonej** z 2026-12-27 (`frozen-ace.ts`, wzór: `old-hard-level.ts`),
 - od T3 „uparty”: zamrożony as, który nie schodzi z czołówki (`stubbornAce`), czyli zastępca nieustępliwego gracza,
 - cele sterowane klawiaturą z `gunnery-probe.ts`: wiraż, nożyce, beczka, nurkowanie. Latają jak gracz i nie mają słabości botów,
-- od T4 także 2 na 2 i 3 na 3 oraz „as po T3” (`frozenAceT3`), najsilniejszy przeciwnik i punkt odniesienia.
+- od T4 także 2 na 2 i 3 na 3 oraz „as po T3” (`frozenAceT3`), najsilniejszy przeciwnik,
+- od T5 as po T4 (`po-t4`, `frozenAceT4`), czyli same reguły: punkt odniesienia, nie przeciwnik. Osobno symulowany człowiek (`humanHeadOnProbe`), bo jego wrak strzela dalej, a wrak bota nie.
 
 **Miary:** wygrane minus przegrane oraz **średni czas do zwycięstwa, gdzie każda walka bez wygranej liczy się jako 300 s**. Sama mediana wygranych myli: gdy as zaczyna wygrywać trudniejsze walki, rośnie.
 
 **Zmiana zostaje tylko wtedy, gdy spełnia wszystko:**
 1. Wynik całego zestawu rośnie, a 95-procentowy przedział różnicy (losowanie ziaren, porównanie parami) leży powyżej zera.
-2. To samo potwierdzają ziarna, na których nikt nie stroił (101–180), uruchomione **raz**, na koniec. Jeśli po nich trzeba coś zmienić, następne sprawdzenie idzie na nowych ziarnach (zużyte do T4: 1–380).
-3. Średni czas do zwycięstwa nie rośnie.
+2. To samo potwierdzają ziarna, na których nikt nie stroił (101–180), uruchomione **raz**, na koniec. Jeśli po nich trzeba coś zmienić, następne sprawdzenie idzie na nowych ziarnach (zużyte do T5: 1–660).
+3. Średni czas do zwycięstwa nie rośnie (od T5 tylko informacja, D9).
 4. Żadne pole tabeli nie traci więcej niż 8 punktów na 80 walk (wygrane minus przegrane), chyba że ziarna 101–180 tego nie potwierdzą.
 5. Zero nowych rozbić sprawnych samolotów i zderzeń ponad dzisiejszy poziom; obrona (`ace-pursuit`), atak (`ace-attack`) i pościg nisko (`low-chase`) nadal zielone.
-6. Łatwy, normalny i trudny identyczni co do bitu, koszt decyzji najwyżej o 25 % większy.
+6. Łatwy, normalny i trudny identyczni co do bitu, koszt decyzji najwyżej o 25 % większy (T5 świadomie to przekracza, patrz „Wynik T5”).
 
 **Pułapka strojenia pod boty.** Zysk widoczny tylko przeciw jednemu poziomowi, a nieobecny u pozostałych i na celach z klawiatury, to najpewniej wykorzystanie błędu tego bota. Taką zmianę odrzucamy.
 
@@ -321,7 +323,7 @@ Największe zmiany, wygrane : przegrane na 320 walk (w grupie: mniej strat : wi�
 **Sonda** mierzy teraz także 2 na 2 (te same samoloty) i 3 na 3 (po jednym z typu) oraz nowego przeciwnika „as po T3” (`po-t3`, `frozenAceT3`), który jest też punktem odniesienia dla następnych zmian. Filtry: `grupa=0` albo `grupa=2,3`.
 Test pilnujący celu: `ace-group.test.ts`.
 
-**Do decyzji usera (nic nie zmienione): wcześniejsze odbicie przed człowiekiem.** W symulacji (`humanHeadOnProbe`, 90 przelotów) człowiek, który leci prosto i strzela od 550 m, ginie dziś zawsze razem z asem. Gdyby as odbijał 3 s przed zderzeniem,
+**Do decyzji usera (rozstrzygnięte w T5: as sam wybiera chwilę odbicia): wcześniejsze odbicie przed człowiekiem.** W symulacji (`humanHeadOnProbe`, 90 przelotów) człowiek, który leci prosto i strzela od 550 m, ginie dziś zawsze razem z asem. Gdyby as odbijał 3 s przed zderzeniem,
 człowiek ginąłby sam 44 razy, as sam 5, a obaj 6; gdy człowiek strzela od 900 m: 32, 18 i 19. As strzela wtedy pierwszy i schodzi z linii ognia. To jednak zmienia D8 (as ustępuje wcześniej), a wynik jest kruchy:
 przy 2 s i 3,5 s zysk znika, a z botami wcześniejsze odbicie szkodzi (T2). Prawdziwy gracz nie leci tak prosto, więc najlepiej rozstrzygnąć to w T5 albo na nagraniach z T7.
 
@@ -331,6 +333,63 @@ Dwa podejścia, porównane na tym samym zestawie:
 - **Metoda prób z programu NASA AML:** co 0,5–1 s kilka możliwych manewrów, przewidywanie 2–4 s naprzód, ocena punktowa. Odpowiada na zmienną sytuację, ale kosztuje czas serwera.
 
 Zostaje lepsze. Jeśli żadne nie wygrywa z ustawieniami z T2–T4, nie wchodzi nic (D1).
+
+**Wynik T5 (2026-12-27, 1519 testów zielonych, BEZ protokołu — v12, deploy samego backendu razem z T2–T4):** wygrała metoda prób. Tabela reguł nie dała nic.
+
+**Co się zmieniło** (tylko poziom „as”; pola `trialRangeM` 1500 i `trialPeriodS` 0,2 w `difficulty.json`, kod w `ai/trials.ts` i `ai/salvo.ts`):
+- **Gdy wróg celuje w asa, as co 0,2 s sprawdza w symulacji 10 ruchów na 3 s naprzód** i wybiera ten, po którym najczęściej strąca, zamiast ginąć. Symulacja to prawdziwa fizyka gry, a wróg w niej dalej atakuje.
+  Kandydaci: ruch z reguł z T2–T4, atak na wprost i zejście o 20° w jedną z ośmiu stron na pół sekundy.
+- **Zna pociski w locie.** Każda seria ma punkt i chwilę dolotu, więc as wie, kiedy wróg jest już praktycznie strącony i pora zejść z linii ognia.
+- **W pozostałych sytuacjach latają reguły:** gdy wróg jest z tyłu albo nie celuje w asa.
+- **Człowiek:** wrak gracza strzela aż do ziemi (wrak bota milknie), a as po zestrzeleniu leciał prosto pod ten ogień. Teraz schodzi z drogi, a na człowieka ma w zestawie także mocniejsze uniki.
+
+**Sprawdzenie końcowe, ziarna 461–540** (180 pól, 57 600 walk na wariant):
+
+| Kryterium z §4 | As po T4 | As po T5 |
+|---|---|---|
+| 1 i 2. Cały zestaw | | **+8,8 [+8,3; +9,2]** na 80 walk |
+| Sam przeciw jednemu i dwóm, wygrane / przegrane / bez rozstrzygnięcia | 26 651 / 7458 / 451 | **28 765 / 5402 / 393** |
+| W grupie, mniej strat / więcej / po równo | 16 985 / 2134 / 81 | **18 240 / 941 / 19** |
+| 3. Średni czas do zwycięstwa, sam / w grupie (informacja) | 80,9 s / 52,5 s | 63,6 s / 34,9 s |
+| 4. Pola gorsze o ponad 8 punktów | | 1 ze 180: Spitfire z dwoma normalnymi Zerami, −9,3. Na osobnych ziarnach 541–620 −5,0 [−12,0; +2,0], czyli niepotwierdzone |
+| 5. Rozbicia / zderzenia | 3 / 378 | 8 / **204**; wzrost rozbić w granicach przypadku |
+| 6. Koszt decyzji | 1,8 µs | **59 µs, niespełnione** |
+
+**Koszt przyjęty świadomie:** krok pokoju z siedmioma asami trwa średnio 0,056 zamiast 0,022 ms, a w 99 % kroków najwyżej 1,3 ms przy budżecie 16,7 ms (komputer do gry; na serwerze z połową rdzenia nie mierzono).
+
+Wygrane : przegrane na 320 walk (w grupie: mniej strat : więcej strat), przed → po:
+
+| As : wróg | uparty | as po T3 |
+|---|---|---|
+| Spitfire : 2 × Bf 109 | 111 : 208 → **184 : 136** | 40 : 279 → 93 : 225 |
+| Bf 109 : 2 × Spitfire | 187 : 131 → 237 : 81 | 82 : 235 → **174 : 141** |
+| Zero : 2 × Spitfire | 170 : 150 → 233 : 86 | 64 : 255 → **163 : 156** |
+| 3 na 3, po jednym z typu | 270 : 43 → 304 : 16 | 178 : 132 → **282 : 37** |
+
+- **Nowy as z asem po T4**, wszystkie pary samolotów, po 160 pojedynków: 641 : 277. Przewaga nie bierze się więc ze słabości starszych botów.
+- **Balans między nowymi asami:** Spitfire : Zero 47 : 56, Zero : Bf 109 41 : 64, Bf 109 : Spitfire 96 : 38. Bf 109 jest dziś najmocniejszy.
+- **Symulowany człowiek** (leci prosto na asa, strzela od 550 lub 900 m, potem goni go do minuty, 360 walk): as ginie **17 zamiast 356** razy, a człowiek 114. Reszta była po minucie nierozstrzygnięta. Prawdziwy gracz lata inaczej.
+
+**To zmienia D8.** Cały zysk bierze się z tego, że as sam decyduje, kiedy zejść z czołówki. Wersja, która z niej nigdy nie schodzi, dała −0,7 punktu.
+
+**Pierwsza wersja odpadła na ziarnach 381–460** (+5,6, ale 7 pól gorszych i 34 rozbicia zamiast 7). Próby działały także wtedy, gdy wróg nie atakował, i as uciekał przed kimś, kogo mógł strącić.
+
+**Sprawdzone i odrzucone:**
+
+| Pomysł | Wynik |
+|---|---|
+| Tabela reguł: najlepsze z 10 ustawień osobno dla każdej pary | na ziarnach strojenia +2 i +4, na świeżych +2 (1 na 1) i −1 (1 na 2) |
+| Próby bez pocisków w locie | z botami podobnie, ale z człowiekiem dalej giną obaj |
+| Próby bez ruchu z reguł na liście, albo także z wrogiem z tyłu | gorzej ze słabszymi i przeciw dwóm; w obronie as ginął 28 zamiast 9 razy na 270 |
+| Długie i mocne uniki przeciw botom | gorzej na słabych polach; na człowieka potrzebne |
+| Uwzględnianie w próbie pozostałych wrogów | 0 |
+| As widzi, czy wróg już strzela | w zestawie 0, w czołówkach raz lepiej, raz gorzej |
+| Założenie, że wrak bota też strzela | −18 |
+| Próby co 0,1 s / co 0,3 s / rzadszy krok fizyki | gorzej / gorzej / −5 |
+
+Testy pilnujące: `ace-trials.test.ts`, `head-on.test.ts`, `trials.test.ts`, `salvo.test.ts`. **Po zmianie fizyki lub broni** nic nie trzeba stroić ręcznie, bo próby liczą na niej same, ale zestaw warto puścić od nowa.
+
+**Po stronie usera:** po wdrożeniu zerknąć na obciążenie serwera (`docker stats`) w meczu z siedmioma asami.
 
 ### T6. Nagrywanie na serwerze i powtórki w menu
 Życzenie usera z 2026-12-27. Etap wchodzi po T2–T5, żeby doświadczony gracz walczył z gotowym asem. Deploy front i backend razem.

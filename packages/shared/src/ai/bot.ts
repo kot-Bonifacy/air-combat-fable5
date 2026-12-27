@@ -25,6 +25,7 @@ import { headOnEdge, isHeadOnCourse } from './matchup';
 import { nextBotState, type BotPerception, type BotStateName } from './fsm';
 import { Breakaway, cruiseClimbRad, prefersSpeed, staysInTurn, turnFightEdge } from './style';
 import { assessThreat, createThreat } from './threat';
+import { ATTACK, ManeuverTrials, offsetAim, type TrialChoice } from './trials';
 
 // Bot (faza-06.md): steruje samolotem WYŁĄCZNIE przez interfejs instruktora
 // (kierunek nosa + throttle + spust) — fizycznie nie umie więcej niż gracz
@@ -56,6 +57,8 @@ export interface BotSituation {
   enemies: readonly PlaneState[];
   /** Samoloty kolejnych wrogów z `enemies`; od typu celu zależy styl walki (A4). */
   enemyPlanes?: readonly PlaneConfig[];
+  /** Którzy z `enemies` to ludzie: ich wraki strzelają aż do ziemi (T5). */
+  enemyHumans?: readonly boolean[];
   /** Żywe stany wszystkich INNYCH samolotów, TAKŻE sojuszników (separacja antykolizyjna). */
   traffic: readonly PlaneState[];
   /** Żywe stany sojuszników (tryb drużynowy); as osłania ich ogony. */
@@ -154,6 +157,8 @@ const CHASE_ASPECT_RAD = Math.PI / 2;
 const PASS_BEHIND_FRAC = 0.5;
 /** Zapas odległości na nawrót po odejściu [m]. */
 const BREAKAWAY_MARGIN_M = 150;
+/** Wrak człowieka jest groźny, dopóki ma nos bliżej asa niż to [rad]. */
+const WRECK_AIMS_RAD = 0.5;
 // bufory koordynacji skrzydłowego (2026-07-19): pozycja/nos lidera i punkt trzymania standoff
 const scratchLeaderPos = new Vector3();
 const scratchLeaderFwd = new Vector3();
@@ -260,6 +265,11 @@ export class Bot {
   private coverHoldS = 0;
   /** Zegar cyklu krótkich serii (burstFireRangeM>0) — rośnie w tempie decyzji, faza on/off. */
   private burstTimerS = 0;
+  private readonly trials: ManeuverTrials;
+  /** Spust z poprzedniej decyzji. */
+  private fired = false;
+  /** Ostatni cel, jeśli był człowiekiem: po zestrzeleniu jego wrak jeszcze strzela. */
+  private humanFoe: { state: PlaneState; plane: PlaneConfig } | null = null;
 
   constructor(
     tuning: BotTuning,
@@ -274,6 +284,7 @@ export class Bot {
     this.approach = new Approach(difficulty);
     this.perception.counterattacks = difficulty.regainTurnRad > 0;
     this.instructor = new Instructor(difficulty.steadyAimFrac);
+    this.trials = new ManeuverTrials(difficulty);
   }
 
   /** Po (re)spawnie: zeruje filtry, stan i celownik na bieżący nos. */
@@ -298,6 +309,9 @@ export class Bot {
     this.headOnActive = false;
     this.attackAim.reset();
     this.burstTimerS = 0;
+    this.trials.reset();
+    this.fired = false;
+    this.humanFoe = null;
   }
 
   /**
@@ -534,6 +548,21 @@ export class Bot {
       this.steerPatrol(self, plane, aimDir);
     }
 
+    // próby manewrów mają pierwszeństwo przed regułami, także przed zrywem po trafieniu
+    if (this.difficulty.trialRangeM > 0) {
+      if (hasTarget && target) {
+        const choice = this.tryManeuvers(self, plane, target, env, situation, aimDir, dtS);
+        if (choice) {
+          this.steerTrial(choice, dtS, aimDir);
+          throttle = this.difficulty.throttle;
+          fire = gun !== null && this.shouldFire();
+          this.hitBreakRemainingS = 0;
+        }
+      } else if (this.dodgeWreck(self, plane, gun, env, situation, dtS, aimDir)) {
+        throttle = this.difficulty.throttle;
+      }
+    }
+
     // (1b) zryw obronny po trafieniu (poziomy z hitReactionDelayS>0): nadrzędny nad FSM, bo bot ma
     // zerwać NIEZALEŻNIE od tego, czy wypatrzył napastnika (często jest trafiany w patrolu,
     // gdzie hasTarget=false). Override ziemi niżej i tak go skoryguje, gdy zryw groziłby
@@ -561,8 +590,93 @@ export class Bot {
       fire = false;
     }
 
+    this.fired = fire;
     this.instructor.update(self, plane, aimDir, dtS, outDemands);
     return { state: this.state, throttle, fire, wep: this.updateWep(throttle) };
+  }
+
+  /** Ruch wybrany w próbach albo null, gdy najlepszy jest ten z reguł (`rulesAim`). */
+  private tryManeuvers(
+    self: PlaneState,
+    plane: PlaneConfig,
+    target: PlaneState,
+    env: BotEnvironment,
+    situation: BotSituation | undefined,
+    rulesAim: Vector3,
+    dtS: number,
+  ): TrialChoice {
+    const index = situation?.enemies.indexOf(target) ?? -1;
+    const enemyPlane = situation?.enemyPlanes?.[index];
+    if (!enemyPlane) return null;
+    const enemyHuman = situation?.enemyHumans?.[index] ?? false;
+    this.humanFoe = enemyHuman ? { state: target, plane: enemyPlane } : null;
+    return this.runTrials(self, plane, target, enemyPlane, enemyHuman, env, situation, rulesAim, dtS);
+  }
+
+  /** Zestrzelony człowiek strzela jeszcze z wraku, a jego ostatnie pociski lecą dalej: as schodzi im z drogi, zamiast lecieć
+   *  prosto do strefy. False = nie ma przed czym. */
+  private dodgeWreck(
+    self: PlaneState,
+    plane: PlaneConfig,
+    gun: WeaponGroup | null,
+    env: BotEnvironment,
+    situation: BotSituation | undefined,
+    dtS: number,
+    aim: Vector3,
+  ): boolean {
+    const wreck = this.humanFoe;
+    if (wreck?.state.life !== 'dying') return false;
+    const position = nearestToroidalImage(wreck.state.position, self.position, scratchTargetPos);
+    getForward(wreck.state.orientation, scratchTargetFwd);
+    computeGeometry(
+      self.position, scratchSelfFwd, self.velocity, position, scratchTargetFwd, wreck.state.velocity, this.geom,
+    );
+    if (this.geom.targetOffBoresightRad > WRECK_AIMS_RAD) return false;
+    this.solveGun(self, plane, wreck.state, position, gun, dtS);
+    const choice = this.runTrials(self, plane, wreck.state, wreck.plane, true, env, situation, null, dtS);
+    if (choice) offsetAim(aim.copy(this.lead.aimDir), choice);
+    return choice !== null;
+  }
+
+  private runTrials(
+    self: PlaneState,
+    plane: PlaneConfig,
+    enemy: PlaneState,
+    enemyPlane: PlaneConfig,
+    enemyHuman: boolean,
+    env: BotEnvironment,
+    situation: BotSituation | undefined,
+    rulesAim: Vector3 | null,
+    dtS: number,
+  ): TrialChoice {
+    return this.trials.choose(
+      {
+        self,
+        plane,
+        ammo: situation?.ammo,
+        healthFrac: situation?.healthFrac ?? 1,
+        enemy,
+        enemyPosition: scratchTargetPos,
+        enemyPlane,
+        enemyHuman,
+        geometry: this.geom,
+        lead: this.lead,
+        fired: this.fired,
+        rulesAim,
+        surfaceHeightM: env.surfaceHeightM,
+      },
+      dtS,
+    );
+  }
+
+  private steerTrial(choice: Exclude<TrialChoice, null>, dtS: number, aim: Vector3): void {
+    aim.copy(this.lead.aimDir);
+    if (choice !== ATTACK) {
+      offsetAim(aim, choice);
+      return;
+    }
+    this.attackAim.leadNose(aim, scratchSelfFwd, this.difficulty.noseLeadS, dtS);
+    this.attackAim.pullThrough(aim, scratchSelfFwd, this.geom.rangeM, this.difficulty.pullGain);
   }
 
   /** Ustawia progi walki pod samolot asa i typ celu; zwraca przewagę w walce kołowej (`turnFightEdge`). */

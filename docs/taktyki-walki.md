@@ -102,6 +102,7 @@ Oba raporty przeczytane w potrzebnych fragmentach [A]. To sztuczny pilot do walk
 - **Ocena:** 15 pytań tak/nie z wagami, m.in.: czy wróg jest przede mną, czy jestem za nim, czy go widzę, czy mam go w zasięgu, czy jestem poza jego zasięgiem, czy zbliżam się w dobrym tempie.
 - **Metoda reguł** powstała, bo próby były za wolne na ówczesne komputery: pościg za, przed albo prosto na cel wybiera się z dwóch kątów. Powyżej prędkości najciaśniejszego zakrętu ciągnie się maksymalnie, a poniżej tylko tyle, ile
   samolot utrzyma bez straty prędkości.
+- **U nas działa (T5):** próby manewrów na pełnej fizyce gry wygrały z regułami, ale tylko wtedy, gdy wróg celuje w asa, i dopiero z pociskami w locie. Szczegóły: `bot-as-v3.md`, „Wynik T5”.
 - **Nieskończone manewry:** piloci uczą się całych figur, ale w walce rzadko je kończą, bo sytuacja stale się zmienia. Lepiej wybierać krótkie odcinki toru niż odgrywać gotowe figury.
 - **Ocena programu:** potrzeba dobrze ponad 100 różnych ustawień początkowych, a same walki programów nie wystarczą bez sprawdzenia z wprawnym człowiekiem.
 - **Autorzy zostawili otwarte dwa pytania, które są sednem naszego zadania:** jak zawczasu nie dopuścić do utraty energii i jak najlepiej wykorzystać różnicę osiągów dwóch różnych samolotów.

@@ -25,7 +25,8 @@ import { OLD_HARD_SLOT, withOldHard } from './old-hard-level';
 const START_RANGE_M = 2100;
 const SPEED_MS = 125;
 const SPAWN_PROTECTION_TICKS = 200;
-const LIMIT_TICKS = Math.round(14 / FIXED_DT_S);
+/** Tyle trwa sama czołówka [s]. */
+const PASS_S = 14;
 /** Człowiek w sondzie: celuje z wyprzedzeniem, z błędem do tylu [rad] losowanym co pół sekundy, i strzela w takim stożku [rad]. */
 const HUMAN_AIM_ERROR_RAD = 0.012;
 const HUMAN_AIM_TICKS = 30;
@@ -49,15 +50,16 @@ export function headOnProbe(aceType: PlaneType, enemyType: PlaneType, seeds: rea
 }
 
 /** Jak `headOnProbe`, ale z naprzeciwka leci człowiek, który nie ustępuje i strzela od `humanFireRangeM` (0 = wcale).
- *  `belowM` = o tyle niżej od asa startuje. */
+ *  `belowM` = o tyle niżej od asa startuje, `limitS` = jak długo trwa walka (domyślnie sama czołówka). */
 export function humanHeadOnProbe(
   aceType: PlaneType,
   humanType: PlaneType,
   seeds: readonly number[],
   humanFireRangeM: number,
   belowM = 0,
+  limitS = PASS_S,
 ): HeadOnStats {
-  return withoutHesitation(() => runPasses(aceType, humanType, seeds, humanFireRangeM, belowM));
+  return withoutHesitation(() => runPasses(aceType, humanType, seeds, humanFireRangeM, belowM, limitS));
 }
 
 function withoutHesitation<T>(run: () => T): T {
@@ -102,6 +104,7 @@ function runPasses(
   seeds: readonly number[],
   humanFireRangeM?: number,
   belowM = 0,
+  limitS = PASS_S,
 ): HeadOnStats {
   const stats: HeadOnStats = { passes: 0, aceLost: 0, enemyLost: 0, bothShot: 0, collisions: 0, aceFired: 0 };
   const human = humanFireRangeM !== undefined;
@@ -149,7 +152,7 @@ function runPasses(
     let collided = false;
     const fullLoad = aceRounds();
     const aimError = new Vector3();
-    for (let t = 0; t < LIMIT_TICKS && (ace.life === 'alive' || enemy.life === 'alive'); t++) {
+    for (let t = 0; t * FIXED_DT_S < limitS && (ace.life === 'alive' || enemy.life === 'alive'); t++) {
       const bothFlying = ace.life === 'alive' && enemy.life === 'alive';
       if (human) {
         if (t % HUMAN_AIM_TICKS === 0) {

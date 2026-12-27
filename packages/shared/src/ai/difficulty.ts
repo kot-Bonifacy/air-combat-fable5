@@ -212,6 +212,11 @@ export interface BotDifficulty {
   lowAttackFloorM: number;
   /** 1 = ciężko uszkodzony bot walczy dalej; 0 = przerywa walkę i ucieka, pokazując wrogowi ogon (docs/bot-as-v3.md, T4). */
   fightsDamaged: number;
+  /** Bliżej niż tyle [m] od celu bot przelicza naprzód kilkanaście manewrów i wybiera najlepszy (`trials.ts`); 0 = latają same
+   *  reguły (docs/bot-as-v3.md, T5). */
+  trialRangeM: number;
+  /** Co tyle [s] liczy je od nowa. */
+  trialPeriodS: number;
 }
 
 export type DifficultyLevel = 'latwy' | 'normalny' | 'trudny' | 'as';
@@ -329,6 +334,8 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   zoomRangeM: [0, 3000],
   lowAttackFloorM: [0, 400],
   fightsDamaged: [0, 1],
+  trialRangeM: [0, 3000],
+  trialPeriodS: [0, 5],
 };
 
 function num(obj: Record<string, unknown>, key: string, prefix: string, problems: string[]): number {
@@ -477,6 +484,8 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       zoomRangeM: optNum(l, 'zoomRangeM', prefix, problems, 0),
       lowAttackFloorM: optNum(l, 'lowAttackFloorM', prefix, problems, 0),
       fightsDamaged: optNum(l, 'fightsDamaged', prefix, problems, 0),
+      trialRangeM: optNum(l, 'trialRangeM', prefix, problems, 0),
+      trialPeriodS: optNum(l, 'trialPeriodS', prefix, problems, 0),
     };
   }
 

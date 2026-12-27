@@ -67,6 +67,9 @@ const AFTER_T3 = {
   breakawayRangeM: 1500,
 };
 
+/** Co zmienił T4. */
+const AFTER_T4 = { headOnBreakS: 0.7, wingmanRangeM: 0, fightsDamaged: 1 };
+
 /** Poziom „as” z podmienionymi polami; nazwy i jednostki jak w difficulty.json, nieznane pole to błąd. */
 export function aceWith(patch: Readonly<Record<string, number>>): BotDifficulty {
   return loadAce({ ...BOT_CONFIG_RAW.levels.as, ...patch });
@@ -84,6 +87,11 @@ export function stubbornAce(): BotDifficulty {
 /** As po T3: od T4 to on jest punktem odniesienia i najsilniejszym przeciwnikiem w zestawie. */
 export function frozenAceT3(): BotDifficulty {
   return loadAce({ ...FROZEN_ACE_RAW, ...AFTER_T3 });
+}
+
+/** As po T4, czyli same reguły, bez prób manewrów: punkt odniesienia dla T5. */
+export function frozenAceT4(): BotDifficulty {
+  return loadAce({ ...FROZEN_ACE_RAW, ...AFTER_T3, ...AFTER_T4 });
 }
 
 function loadAce(as: Record<string, number>): BotDifficulty {

@@ -2,7 +2,7 @@ import { fork } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { PLANE_TYPES, type BotDifficulty, type PlaneType } from '@air-combat/shared';
-import { aceWith, frozenAce, frozenAceT3 } from './frozen-ace';
+import { aceWith, frozenAce, frozenAceT3, frozenAceT4 } from './frozen-ace';
 import {
   ENEMY_LEVELS,
   FIGHTS_PER_SEED,
@@ -30,7 +30,7 @@ const USAGE = `Użycie:
 
 Wariant:  as            bieżące ustawienia z difficulty.json
           zamrozony     as z 2026-12-27
-          po-t3         as po etapie T3
+          po-t3, po-t4  as po etapie T3 albo T4 (same reguły)
           pole=liczba,pole=liczba   bieżący as ze zmienionymi polami, np. breakawayRangeM=0
 Filtry:   ziarna=1-20   samolot=spitfire,bf109   wrog=zero   poziom=latwy,uparty
           ile=1,2       grupa=0 (albo 2,3)       klawiatura=0
@@ -270,6 +270,7 @@ function parseVariant(text: string): BotDifficulty {
   if (text === 'as') return aceWith({});
   if (text === 'zamrozony') return frozenAce();
   if (text === 'po-t3') return frozenAceT3();
+  if (text === 'po-t4') return frozenAceT4();
   const patch: Record<string, number> = {};
   for (const part of text.split(',')) {
     const [key, value] = part.split('=');

@@ -135,7 +135,9 @@
       "zoomSpeedEdgeMs": 45,
       "zoomRangeM": 1200,
       "lowAttackFloorM": 60,
-      "fightsDamaged": 1
+      "fightsDamaged": 1,
+      "trialRangeM": 1500,
+      "trialPeriodS": 0.2
     }
   }
 }

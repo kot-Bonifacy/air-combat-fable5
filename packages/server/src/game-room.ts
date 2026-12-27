@@ -440,6 +440,7 @@ export class GameRoom {
   /** Część wytrzymałości kolejnych wrogów z `botTargetScratch`. */
   private readonly botTargetHealthScratch: number[] = [];
   private readonly botTargetPlaneScratch: PlaneConfig[] = [];
+  private readonly botTargetHumanScratch: boolean[] = [];
   private readonly botAllyScratch: PlaneState[] = [];
   /** Ruch dla separacji asa: wszyscy INNI żywi, TAKŻE sojusznicy (osobny bufor, bo
    *  botTargetScratch filtruje frakcję). */
@@ -1537,6 +1538,7 @@ export class GameRoom {
             healthFrac: player.health.hp / player.health.maxHp,
             enemyHealthFracs: this.botTargetHealthScratch,
             enemyPlanes: this.botTargetPlaneScratch,
+            enemyHumans: this.botTargetHumanScratch,
             allies: this.botAllyScratch,
           },
         );
@@ -1578,6 +1580,7 @@ export class GameRoom {
     this.botTargetScratch.length = 0;
     this.botTargetHealthScratch.length = 0;
     this.botTargetPlaneScratch.length = 0;
+    this.botTargetHumanScratch.length = 0;
     this.botAllyScratch.length = 0;
     for (const p of this.players.values()) {
       if (p === self || p.sim.state.life !== 'alive') continue;
@@ -1589,6 +1592,7 @@ export class GameRoom {
       this.botTargetScratch.push(p.sim.state);
       this.botTargetHealthScratch.push(p.health.hp / p.health.maxHp);
       this.botTargetPlaneScratch.push(p.plane);
+      this.botTargetHumanScratch.push(!p.isBot);
     }
     return this.botTargetScratch;
   }
