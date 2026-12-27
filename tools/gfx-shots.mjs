@@ -1,9 +1,9 @@
 // Zrzuty i liczniki grafiki (docs/grafika-v2-blender.md, etap G0): headless Chrome przez CDP, stałe
-// ujęcia, trójkąty i draw calle z renderer.info, opcjonalnie
+// ujęcia, trójkąty i draw calle z renderer.info, pamięć karty, opcjonalnie
 // czas klatki. Bez zależności — Node 22+ ma WebSocket.
 //
 //   node tools/gfx-shots.mjs --out <katalog> [--planes spitfire,bf109,zero] [--bots 1]
-//        [--quality low|medium|high] [--ms] [--brzeg] [--igpu] [--size 1600x900] [--dpr 1]
+//        [--quality low|medium|high|ultra] [--ms] [--brzeg] [--igpu] [--size 1600x900] [--dpr 1]
 //        [--klatki 6]  (tyle kolejnych zrzutów każdego ujęcia: ruch wody, piany)
 //        [--query "depth=log"] [--shots poscig,wyspa] [--no-images] [--linie] [--lod]
 //
@@ -88,6 +88,65 @@ async function startGame() {
   return started;
 }
 
+/**
+ * Dolicza pamięć karty zajętą przez tekstury i bufory obrazu (bez buforów siatek): działa w stronie przed skryptami gry
+ * i podsłuchuje przydziały WebGL. Rozmiary są z formatów, więc to oszacowanie bez zapasu sterownika.
+ */
+function countGpuMemory() {
+  const gl2 = window.WebGL2RenderingContext.prototype;
+  const bytes = new Map(); // tekstura lub bufor → bajty
+  window.__gpuMemoryMB = () => Math.round([...bytes.values()].reduce((a, b) => a + b, 0) / 2 ** 20);
+  const sizes = {
+    1: ['R8'],
+    2: ['RG8', 'R16F', 'DEPTH_COMPONENT16'],
+    4: ['RGBA8', 'SRGB8_ALPHA8', 'RGBA', 'RGB8', 'SRGB8', 'RGB', 'RG16F', 'R32F', 'R11F_G11F_B10F', 'RGB9_E5', 'DEPTH_COMPONENT24', 'DEPTH24_STENCIL8', 'DEPTH_COMPONENT32F'],
+    8: ['RGBA16F', 'RG32F'],
+    16: ['RGBA32F'],
+  };
+  const perPixel = new Map(Object.entries(sizes).flatMap(([n, names]) => names.map((k) => [gl2[k], Number(n)])));
+  const bound = (gl, target) =>
+    gl.getParameter(
+      {
+        [gl.TEXTURE_2D]: gl.TEXTURE_BINDING_2D,
+        [gl.TEXTURE_3D]: gl.TEXTURE_BINDING_3D,
+        [gl.TEXTURE_2D_ARRAY]: gl.TEXTURE_BINDING_2D_ARRAY,
+        [gl.RENDERBUFFER]: gl.RENDERBUFFER_BINDING,
+      }[target] ?? gl.TEXTURE_BINDING_CUBE_MAP,
+    );
+  const watch = (name, size) => {
+    const original = gl2[name];
+    gl2[name] = function (...a) {
+      const [target, amount, add] = size(...a);
+      const object = bound(this, target);
+      if (object) bytes.set(object, amount + (add ? (bytes.get(object) ?? 0) : 0));
+      return original.apply(this, a);
+    };
+  };
+  const pixel = (format) => perPixel.get(format) ?? 4;
+  const chain = (levels, base) => {
+    let sum = 0;
+    for (let i = 0; i < levels; i++) sum += base / 4 ** i;
+    return sum;
+  };
+  watch('texStorage2D', (t, levels, f, w, h) => [t, chain(levels, w * h * pixel(f)) * (t === gl2.TEXTURE_CUBE_MAP ? 6 : 1)]);
+  watch('texStorage3D', (t, levels, f, w, h, d) => [t, chain(levels, w * h * d * pixel(f))]);
+  watch('texImage2D', (t, level, f, ...rest) => {
+    const image = rest.length < 5 ? rest.at(-1) : null; // wersja z obrazem zamiast rozmiaru
+    const [w, h] = image ? [image.width, image.height] : rest;
+    return [t, w * h * pixel(f), level > 0 || (t !== gl2.TEXTURE_2D && t !== gl2.TEXTURE_CUBE_MAP_POSITIVE_X)];
+  });
+  watch('compressedTexImage2D', (t, level, f, w, h, border, data) => [t, data.byteLength, level > 0]);
+  watch('renderbufferStorage', (t, f, w, h) => [t, w * h * pixel(f)]);
+  watch('renderbufferStorageMultisample', (t, samples, f, w, h) => [t, w * h * pixel(f) * Math.max(samples, 1)]);
+  for (const name of ['deleteTexture', 'deleteRenderbuffer']) {
+    const original = gl2[name];
+    gl2[name] = function (object) {
+      bytes.delete(object);
+      return original.call(this, object);
+    };
+  }
+}
+
 /** Minimalny klient CDP: jedno połączenie z kartą, wywołania po id. */
 async function openPage(profileDir) {
   const flags = [
@@ -156,6 +215,7 @@ async function openPage(profileDir) {
     await send('Page.addScriptToEvaluateOnNewDocument', {
       source: `localStorage.setItem('air-combat:quality', '${args.quality}')`,
     });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${countGpuMemory})()` });
   await send('Emulation.setDeviceMetricsOverride', {
     width: WIDTH,
     height: HEIGHT,
@@ -412,6 +472,9 @@ const SHOTS = {
   chmuryslonce: { ...VIEW, world: true, cam: [-3000, 900, -6000], look: [-1000, 1200, -2500] },
   chmurygora: { ...VIEW, world: true, cam: [-5000, 2600, -5000], look: [0, 600, 0] },
   chmuryspod: { ...VIEW, world: true, cam: [5200, 250, -3000], look: [7000, 900, -5000] },
+  // samolot na tle słońca: z bliska zasłania tarczę (odblasków nie ma), z 80 m leci tuż obok niej
+  podslonce: { ...VIEW, noseYawDeg: 0, cam: [-6.3, -5.88, -11.06], look: [0, 0, 0] },
+  celslonce: { ...VIEW, noseYawDeg: 0, cam: [-32, -34, -63], look: [0, 0, 0] },
   // --- G6: obiekty na ziemi. `aa` = [numer stanowiska, kierunek luf, zniszczone]; kadr względem osi luf
   aa0: { ...VIEW, aa: [0, [0.5, 0.45, 0.6]], cam: [7, 3.5, 9], look: [0, -0.8, 0] },
   aa1: { ...VIEW, aa: [1, [-0.7, 0.35, 0.3]], cam: [-9, 4, 8], look: [0, -0.8, 0] },
@@ -658,54 +721,45 @@ async function applyShot(page, shot) {
   await sleep(300);
 }
 
-/** Średnie i skrajne kolory pasów tuż nad i tuż pod linią horyzontu oraz barwa mgły (0–255). */
+/** Średnie kolory pasów tuż nad i tuż pod linią horyzontu (0–255). */
 function measureHorizon(page) {
-  return page.evaluate(async () => {
+  return page.evaluate(() => {
     const { gfx } = window.__acDebug;
-    return new Promise((done) => {
-      const prev = gfx.scene.onAfterRender;
-      gfx.scene.onAfterRender = () => {
-        gfx.scene.onAfterRender = prev;
-        const gl = gfx.renderer.getContext();
-        const w = gl.drawingBufferWidth;
-        const h = gl.drawingBufferHeight;
-        const d = gfx.camera.getWorldDirection(gfx.camera.position.clone());
-        // linia pozioma w nieskończoności: kąt patrzenia w dół → przesunięcie w pikselach
-        const pitch = Math.asin(d.y);
-        const y0 = Math.round(h / 2 - (Math.tan(pitch) / Math.tan(Math.PI / 6)) * (h / 2));
-        const px = new Uint8Array(w * 4);
-        const band = (y) => {
-          gl.readPixels(0, y, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-          const mean = [0, 0, 0];
-          for (let i = 0; i < w; i++) for (let c = 0; c < 3; c++) mean[c] += px[i * 4 + c] / w;
-          return mean.map((v) => Math.round(v));
-        };
-        done({
-          niebo: band(y0 + 3),
-          morze: band(y0 - 30),
-          mgla: gfx.scene.fog.color.getHexString(),
-        });
-      };
-    });
+    gfx.pipeline.render(gfx.scene, gfx.camera); // odczyt ekranu zaraz po klatce, bo przeglądarka go potem czyści
+    const gl = gfx.renderer.getContext();
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    const d = gfx.camera.getWorldDirection(gfx.camera.position.clone());
+    // linia pozioma w nieskończoności: kąt patrzenia w dół → przesunięcie w pikselach
+    const pitch = Math.asin(d.y);
+    const y0 = Math.round(h / 2 - (Math.tan(pitch) / Math.tan(Math.PI / 6)) * (h / 2));
+    const px = new Uint8Array(w * 4);
+    const band = (y) => {
+      gl.readPixels(0, y, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const mean = [0, 0, 0];
+      for (let i = 0; i < w; i++) for (let c = 0; c < 3; c++) mean[c] += px[i * 4 + c] / w;
+      return mean.map((v) => Math.round(v));
+    };
+    return { niebo: band(y0 + 3), morze: band(y0 - 30) };
   });
 }
 
-/** Liczniki całej klatki. Three zeruje je PO narysowaniu mapy cienia, więc zerujemy sami przed renderem. */
+/** Liczniki całej klatki. Three zeruje je w każdym przebiegu i PO mapie cienia, więc zerujemy sami raz przed klatką. */
 const counters = (page) =>
   page.evaluate(() => {
-    const { renderer, scene, camera } = window.__acDebug.gfx;
+    const { renderer, pipeline, scene, camera } = window.__acDebug.gfx;
     renderer.info.autoReset = false;
     renderer.info.reset();
-    renderer.render(scene, camera);
+    pipeline.render(scene, camera);
     renderer.info.autoReset = true;
     const { triangles, calls } = renderer.info.render;
-    return { trojkaty: triangles, drawCalle: calls };
+    return { trojkaty: triangles, drawCalle: calls, pamiecMB: window.__gpuMemoryMB() };
   });
 
 /**
  * Czas klatki [ms]: paczki po 8 renderów, każda domknięta odczytem piksela (GPU musi skończyć). Pojedynczy render
  * z odczytem zaokrąglał się w górę do odświeżania monitora (6,25 ms przy 160 Hz). Bez zdejmowania vsync —
- * zalana kolejka słabej karty zawieszała resztę skryptu. Kolejne wartości: cała scena, bez efektów (dym, wybuchy,
+ * zalana kolejka słabej karty zawieszała resztę skryptu. Kolejne wartości: cała klatka, sama obróbka obrazu, bez efektów (dym, wybuchy,
  * odłamki, para), bez obiektów naziemnych, bez drzew, bez drzew i chmur.
  */
 const measureMs = (page, shot) =>
@@ -717,7 +771,7 @@ const measureMs = (page, shot) =>
     gfx.scene.traverse((o) => {
       if (o.name.startsWith('forest_') && o.visible) trees.push(o);
     });
-    const median = (step = () => gfx.renderer.render(gfx.scene, gfx.camera)) => {
+    const median = (step = () => gfx.pipeline.render(gfx.scene, gfx.camera)) => {
       const t = [];
       for (let i = 0; i < 11; i++) {
         const t0 = performance.now();
@@ -729,6 +783,7 @@ const measureMs = (page, shot) =>
     };
     median(); // rozgrzewka: karta wchodzi na pełne taktowanie
     const all = median();
+    const post = median(() => gfx.pipeline.finish(gfx.camera));
     const waves = median(gfx.recomputeWaves); // wszystkie skale fal naraz; gra liczy w klatce najwyżej dwie z trzech
     const sea = gfx.scene.getObjectByName('ocean');
     sea.visible = false;
@@ -768,7 +823,7 @@ const measureMs = (page, shot) =>
       for (const o of shadows) o.visible = true;
       Object.assign(parts, { samoloty: models.length, msCalosc: a, msBezCienia: noShadow, msBezPodwozia: b[0], msZPodwoziem: gearAgain });
     }
-    return { ...parts, ms: all, msFale: waves, msBezMorza: noSea, msBezEfektow: noEffects, msBezObiektow: noGround, msBezLasu: noForest, msBezLasuIChmur: noClouds };
+    return { ...parts, ms: all, msObrobka: post, msFale: waves, msBezMorza: noSea, msBezEfektow: noEffects, msBezObiektow: noGround, msBezLasu: noForest, msBezLasuIChmur: noClouds };
   }, shot);
 
 /**
@@ -782,7 +837,7 @@ const measureShore = (page) =>
       .getEntriesByType('resource')
       .find((e) => /deps\/three\.js/.test(e.name)).name;
     const { MeshBasicMaterial, Vector3 } = await import(url);
-    const { scene, camera, renderer } = gfx;
+    const { scene, camera, renderer, pipeline } = gfx;
     const flat = (color, like) =>
       new MeshBasicMaterial({
         color,
@@ -817,10 +872,10 @@ const measureShore = (page) =>
         camera.position.set(-distM + step, 300, -distM * 0.5);
         camera.lookAt(new Vector3(0, 0, 0));
         camera.updateMatrixWorld();
-        renderer.render(scene, camera);
+        pipeline.render(scene, camera);
         gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
         const c = new Uint8Array(w * h);
-        for (let i = 0; i < c.length; i++) c[i] = buf[i * 4] > 127 ? 1 : 0;
+        for (let i = 0; i < c.length; i++) c[i] = buf[i * 4] > buf[i * 4 + 2] ? 1 : 0;
         if (a && b)
           for (let i = 0; i < c.length; i++) if (a[i] === c[i] && a[i] !== b[i]) flicker++;
         a = b;
@@ -841,7 +896,7 @@ const measureShore = (page) =>
 const measureLines = (page) =>
   page.evaluate(async () => {
     const { gfx } = window.__acDebug;
-    const { scene, camera, renderer } = gfx;
+    const { scene, camera, renderer, pipeline } = gfx;
     gfx.direct(null);
     const mesh = gfx.localMesh();
     const hidden = scene.children.filter((o) => o !== mesh && o.visible && !o.isLight);
@@ -871,7 +926,7 @@ const measureLines = (page) =>
         camera.fov = 60;
         camera.updateProjectionMatrix();
         camera.updateMatrixWorld();
-        renderer.render(scene, camera);
+        pipeline.render(scene, camera);
         gl.readPixels((w - n) >> 1, (h - n) >> 1, n, n, gl.RGBA, gl.UNSIGNED_BYTE, buf);
         const c = new Float32Array(n * n);
         for (let i = 0; i < c.length; i++)
@@ -900,7 +955,7 @@ const measureLines = (page) =>
     let prev = null;
     let moved = 0;
     for (let step = 0; step < 16; step++) {
-      renderer.render(scene, camera);
+      pipeline.render(scene, camera);
       const px = new Uint8Array(w * h * 4);
       gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
       if (prev) for (let i = 1; i < px.length; i += 4) if (Math.abs(px[i] - prev[i]) >= 10) moved++;
@@ -937,13 +992,13 @@ async function measureTreeLod(page) {
           [0, 0],
         ][level];
         await new Promise((r) => setTimeout(r, 1200)); // las przelicza poziomy co 0,5 s
-        const { scene, camera, renderer } = gfx;
+        const { scene, camera, renderer, pipeline } = gfx;
         const gl = renderer.getContext();
         const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
         const n = 400;
         const grab = () => {
           const b = new Uint8Array(n * n * 4);
-          renderer.render(scene, camera);
+          pipeline.render(scene, camera);
           gl.readPixels((w - n) >> 1, (h - n) >> 1, n, n, gl.RGBA, gl.UNSIGNED_BYTE, b);
           return b;
         };

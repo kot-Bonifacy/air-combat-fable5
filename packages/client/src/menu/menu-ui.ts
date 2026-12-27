@@ -54,6 +54,7 @@ const QUALITY_KEY: Record<GraphicsQuality, MessageKey> = {
   low: 'quality.low',
   medium: 'quality.medium',
   high: 'quality.high',
+  ultra: 'quality.ultra',
 };
 const PLANE_TEXT_KEY: Record<PlaneType, MessageKey> = {
   spitfire: 'planes.spitfire',

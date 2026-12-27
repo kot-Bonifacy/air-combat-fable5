@@ -19,7 +19,6 @@ import {
   type PerspectiveCamera,
   type WebGLRenderer,
 } from 'three';
-import { Lensflare, LensflareElement } from 'three/examples/jsm/objects/Lensflare.js';
 import type { Terrain } from '@air-combat/shared';
 import { createCloudField } from './clouds';
 import { createForest, type ForestLight } from './forest';
@@ -27,25 +26,22 @@ import { FOREST_SHADOW_HALF_M } from './forest-layout';
 import type { QualityPreset } from './graphics-quality';
 import { ISLAND_LIGHT_HALF_M, ISLAND_LIGHT_URL, SUN_DIR } from './island-light';
 import { createPlaneShadow } from './plane-shadow';
-import { fogUniforms, HORIZON_COLOR, SKY_GLSL, skyUniforms } from './sky-shader';
-import { applyNeutralToneMapping } from './tone-mapping';
+import { fogUniforms, HORIZON_COLOR, installFog, SKY_GLSL, skyUniforms } from './sky-shader';
+import { DITHER_GLSL } from './tone-mapping';
 import { createOceanWater, OCEAN_COLOR } from './water';
 
 // Świat fazy 4 → Faza 20 (teren v2): JEDEN mesh wyspy (vertex colors wg wysokości
 // + szum, flat shading), płaszczyzna oceanu, kopuła nieba (gradient + glow słońca)
 // i mgła dystansowa. Mgła celowo maskuje brak LOD (faza-04.md) — to feature.
 // Faza 20 „złota godzina lekka": ciepłe światło kierunkowe + chłodne wypełnienie,
-// słońce z lens flare (three.js examples), cieplejszy horyzont/mgła.
+// cieplejszy horyzont/mgła. Tarczę słońca i odblaski rysuje sun-flare.ts.
 
-/** Mgła = horyzont po tone mappingu, bo three nakłada mgłę już po nim — wtedy zlewają się w jedną linię. */
-const FOG_COLOR = applyNeutralToneMapping(new Color(HORIZON_COLOR));
+/** Mgła = horyzont: wtedy zlewają się w jedną linię. */
+const FOG_COLOR = new Color(HORIZON_COLOR);
 const FOG_NEAR_M = 2_500;
 const FOG_FAR_M = 12_500;
 const SKY_RADIUS_M = 24_000;
 
-// --- Słońce (jedno źródło prawdy: światło kierunkowe + glow nieba + lens flare) ---
-/** Dystans tarczy słońca od kamery [m] — wewnątrz kopuły nieba, przed jej tylną ścianą. */
-const SUN_DISTANCE_M = 20_000;
 /** Ciepłe światło kluczowe (złota godzina). */
 const SUN_LIGHT_COLOR = 0xffe6c4;
 /**
@@ -103,7 +99,7 @@ function createTerrainMesh(terrain: Terrain, material: ShaderMaterial): Mesh {
 // i nachylenia. Bez UV (siatka ich nie ma) — projekcja po 3 osiach świata, więc
 // strome stoki się nie rozmazują. Anti-tiling 3-warstwowy (większy okres kafla +
 // druga oddalona skala + proceduralny makro-szum jasności) usuwa widoczną „kratę"
-// powtórzeń. Oświetlenie ambient+słońce jak dawny Lambert; tone mapping, sRGB i mgła z three. ---
+// powtórzeń. Oświetlenie ambient+słońce jak dawny Lambert. ---
 const TERRAIN_TEX = [
   { url: '/textures/terrain/grass.webp', fallback: 0x5e7a3e },
   { url: '/textures/terrain/rock.webp', fallback: 0x8f8d88 }, // szary piarg (gray_rocks) — neutralny placeholder
@@ -269,15 +265,13 @@ function createTerrainMaterial(light: ForestLight, forestShadow: Texture): Shade
         float bounce = 1.0 + 0.35 * (1.0 - light.r);
         col *= ambientColor * light.a * bounce * (1.0 - 0.45 * shade) + sunColor * light.r * (1.0 - 0.9 * shade);
         gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
         #include <fog_fragment>
       }
     `,
   });
 }
 
-function createSkyDome(): Mesh {
+function createSkyDome(): Mesh<SphereGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
@@ -297,12 +291,16 @@ function createSkyDome(): Mesh {
       #include <common>
       #include <logdepthbuf_pars_fragment>
       ${SKY_GLSL}
+      ${DITHER_GLSL}
       varying vec3 vDir;
       void main() {
         #include <logdepthbuf_fragment>
-        gl_FragColor = vec4(skyAt(normalize(vDir)), 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
+        vec3 c = skyAt(normalize(vDir));
+        #ifdef COMPACT_BUFFER
+          // bufor 11/11/10 bitów ucina końcówkę liczby: losowa część kroku przed ucięciem daje średnio dobrą barwę
+          c += dither() * exp2(floor(log2(c))) * vec3(0.015625, 0.015625, 0.03125);
+        #endif
+        gl_FragColor = vec4(c, 1.0);
       }
     `,
   });
@@ -348,22 +346,6 @@ export function createSkyEnvironment(renderer: WebGLRenderer, below = new Color(
   return texture;
 }
 
-/** Lens flare słońca (three.js examples, MIT) — tarcza + duchy wzdłuż osi ekran↔słońce. */
-function createSunFlare(): Lensflare {
-  const loader = new TextureLoader();
-  const tex0 = loader.load('/textures/lensflare0.png');
-  tex0.colorSpace = SRGBColorSpace;
-  const tex3 = loader.load('/textures/lensflare3.png');
-  tex3.colorSpace = SRGBColorSpace;
-  const flare = new Lensflare();
-  flare.addElement(new LensflareElement(tex0, 480, 0, new Color(0xffe9c6)));
-  flare.addElement(new LensflareElement(tex3, 60, 0.6));
-  flare.addElement(new LensflareElement(tex3, 70, 0.7));
-  flare.addElement(new LensflareElement(tex3, 120, 0.9));
-  flare.addElement(new LensflareElement(tex3, 70, 1.0));
-  return flare;
-}
-
 export interface World {
   /**
    * Wołać co klatkę po ustawieniu kamery i samolotów: niebo podąża za kamerą, las dobiera szczegóły i kafle
@@ -380,6 +362,7 @@ export interface World {
 }
 
 export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPreset, renderer: WebGLRenderer): World {
+  installFog();
   scene.fog = new Fog(FOG_COLOR, FOG_NEAR_M, FOG_FAR_M);
   scene.background = FOG_COLOR;
 
@@ -411,10 +394,12 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
   scene.add(water.mesh);
 
   const sky = createSkyDome();
+  const setCompactBuffer = (on: boolean): void => {
+    sky.material.defines = on ? { COMPACT_BUFFER: '' } : {};
+    sky.material.needsUpdate = true;
+  };
+  setCompactBuffer(!preset.hdr);
   scene.add(sky);
-
-  const sunFlare = createSunFlare();
-  scene.add(sunFlare);
 
   const clouds = createCloudField(scene, terrain, {
     sun: light.sun.clone().multiplyScalar(CLOUD_SUN_GAIN),
@@ -432,9 +417,8 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
       const dtS = Math.min(0.1, (now - lastT) / 1000);
       lastT = now;
       elapsedS += dtS;
-      // niebo i słońce „w nieskończoności" — podążają za kamerą, gracz nie dolatuje do krawędzi
+      // niebo „w nieskończoności" — podąża za kamerą, gracz nie dolatuje do krawędzi
       sky.position.copy(cameraPosition);
-      sunFlare.position.copy(cameraPosition).addScaledVector(SUN_DIR, SUN_DISTANCE_M);
       clouds.update(dtS, camera, effectsAt);
       water.update(elapsedS, cameraPosition);
       forest.update(camera, elapsedS);
@@ -442,6 +426,7 @@ export function createWorld(scene: Scene, terrain: Terrain, preset: QualityPrese
     },
     setQuality: (next) => {
       setTerrainDetail(next.terrainDetail);
+      setCompactBuffer(!next.hdr);
       water.setDetail(next.waterDetail);
       forest.setTreeCount(next.treeCount);
       planeShadow.setMapSize(next.shadowMapPx);

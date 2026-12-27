@@ -16,10 +16,11 @@ import {
   Vector3,
   Color,
 } from 'three';
+import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
 // Wybuchy, dym, ogień i plusk (docs/grafika-v2-blender.md, etap G5): sprite'y z atlasu wyrenderowanego w Blenderze
 // (tools/blender/effects.py), wszystkie w jednym draw callu. Barwa atlasu jest ekranowa i wymnożona przez krycie,
-// więc ogień i dym mieszają się tym samym równaniem i wystarczy jedno sortowanie od tyłu.
+// więc ogień i dym mieszają się tym samym równaniem i wystarczy jedno sortowanie od tyłu. Na światło zamienia ją shader.
 // Math.random jest tu OK: to czysty efekt wizualny, nie symulacja.
 
 const ATLAS_GRID = 8;
@@ -209,7 +210,6 @@ function spriteMaterial(atlas: Texture): ShaderMaterial {
     blendSrc: OneFactor,
     blendDst: OneMinusSrcAlphaFactor,
     fog: true,
-    toneMapped: false,
     uniforms: {
       uAtlas: { value: atlas },
       fogColor: { value: new Color() }, // mgłę wpisuje renderer z `scene.fog`
@@ -266,17 +266,16 @@ function spriteMaterial(atlas: Texture): ShaderMaterial {
       varying vec2 vUvA, vUvB;
       varying float vMix, vOpacity, vGlow;
       varying vec3 vTint;
+      ${SCREEN_COLOR_GLSL}
       void main() {
         #include <logdepthbuf_fragment>
         vec4 t = mix(texture2D(uAtlas, vUvA), texture2D(uAtlas, vUvB), vMix);
         t.a = max(0.0, (t.a * 255.0 - 2.0) / 253.0); // zapas z fxkit.py
         t *= vOpacity;
-        gl_FragColor = vec4(t.rgb * vTint, t.a * (1.0 - vGlow));
-        #ifdef USE_FOG
-          // mgła jak w reszcie sceny, ale na barwie wymnożonej przez krycie
-          float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * gl_FragColor.a, fogFactor);
-        #endif
+        gl_FragColor = screenOver(vec4(t.rgb * vTint, t.a * (1.0 - vGlow)));
+        // mgła jak w reszcie sceny, ale na barwie wymnożonej przez krycie
+        float a = gl_FragColor.a;
+        if (a > 0.002) gl_FragColor.rgb = inFog(gl_FragColor.rgb / a) * a;
       }
     `,
   });

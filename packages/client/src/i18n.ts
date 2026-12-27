@@ -210,6 +210,7 @@ const pl = {
   'quality.low': 'niska',
   'quality.medium': 'średnia',
   'quality.high': 'wysoka',
+  'quality.ultra': 'ultra',
 
   // --- drużyny ---
   'team.a': 'Drużyna A',
@@ -652,6 +653,7 @@ const en: Record<MessageKey, string> = {
   'quality.low': 'low',
   'quality.medium': 'medium',
   'quality.high': 'high',
+  'quality.ultra': 'ultra',
 
   'team.a': 'Team A',
   'team.b': 'Team B',

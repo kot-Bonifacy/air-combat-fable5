@@ -66,7 +66,7 @@ Kod referencyjny (do podglądania, nie kopiowania bez zrozumienia):
 
 - Brak kont, logowania, statystyk, DB
 - Brak kokpitu 1st person; mecz zaczyna się w powietrzu (lądowanie i ponowny start dochodzą w `docs/lotnisko.md`)
-- Brak pogody, wiatru, chmur wolumetrycznych
+- Brak pogody i wiatru (chmury wolumetryczne dochodzą w `docs/grafika-v3-rtx.md`)
 - Brak anti-cheata po stronie klienta (walidacja tylko serwerowa, hobby community)
 - Brak gamepada/HOTAS, brak voice chatu, brak monetyzacji
 - Brak streamingu mapy — stała arena 20×20 km

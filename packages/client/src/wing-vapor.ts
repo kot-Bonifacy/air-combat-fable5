@@ -9,6 +9,7 @@ import {
   type Scene,
   Vector3,
 } from 'three';
+import { setCoverLikeScreen } from './tone-mapping';
 
 // Smugi pary z końcówek skrzydeł przy dużym przeciążeniu (zaległe z fazy 21). Wszystkie wstęgi w jednej siatce,
 // czyli jednym draw callu; wstęga to pas zwrócony do kamery, rozciągnięty między kolejnymi próbkami toru.
@@ -77,6 +78,7 @@ export class WingVapor {
       geometry,
       new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true }),
     );
+    setCoverLikeScreen(this.mesh.material);
     this.mesh.name = 'wing_vapor';
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;

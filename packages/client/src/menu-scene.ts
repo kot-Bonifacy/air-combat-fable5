@@ -15,6 +15,7 @@ import { DEFAULT_PLANE_TYPE, PLANE_TYPES, type PlaneType } from '@air-combat/sha
 import { GROUND_BOUNCE, loadGroundScene, prepareDecal } from './ground-objects';
 import { MenuCamera, type MenuView } from './menu-camera';
 import { createPlaneMesh } from './plane-mesh';
+import type { RenderPipeline } from './render-pipeline';
 import { createSkyEnvironment } from './world';
 
 // Scena menu (docs/menu-v2.md, M5): wybrany samolot stoi na lotnisku na wysuniętym podwoziu. Wszystko, co tu dochodzi,
@@ -41,6 +42,8 @@ export interface MenuScene {
   update(dtS: number): void;
   /** Środek samolotu dla mapy cienia; null, gdy nie ma czego oglądać. */
   readonly planePosition: Vector3 | null;
+  /** Po utracie kontekstu WebGL: mapa otoczenia powstaje na karcie, więc trzeba ją policzyć od nowa. `gameSky` = mapa gry. */
+  restoreEnvironment(gameSky: Texture): void;
   /** Do ustawiania powtarzalnych kadrów w `tools/gfx-shots.mjs`. */
   readonly camera: MenuCamera;
 }
@@ -100,6 +103,7 @@ export function createMenuScene(
   scene: Scene,
   camera: PerspectiveCamera,
   renderer: WebGLRenderer,
+  pipeline: RenderPipeline,
   groundM: (x: number, z: number) => number,
 ): MenuScene {
   const root = new Group();
@@ -145,7 +149,7 @@ export function createMenuScene(
     }
     const ground = await apron;
     // shadery kompilują się poza klatką, więc podmiana nie zacina obrazu
-    await renderer.compileAsync(next.object, camera, scene);
+    await pipeline.compileAsync(next.object, camera, scene);
     if (wanted !== type || shown === type) return;
     root.add(ground);
     if (onStand) {
@@ -218,6 +222,12 @@ export function createMenuScene(
       heldPointer = null;
       scene.remove(root);
       scene.environment = gameEnvironment;
+    },
+    restoreEnvironment(gameSky) {
+      environment = null;
+      if (!active) return;
+      gameEnvironment = gameSky;
+      scene.environment = environment = createSkyEnvironment(renderer, GROUND_BOUNCE);
     },
     get active() {
       return active;

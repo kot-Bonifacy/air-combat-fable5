@@ -113,8 +113,8 @@ const FIRE_PROFILE: SmokeProfile = {
   sizeStartM: 2.4,
   sizeEndM: 3.6,
   opacity: 1,
-  colorStart: screenColor(0xffffff),
-  colorEnd: screenColor(0xffa070),
+  colorStart: screenColor(0xfff2a0), // z zapasem żółci: tone mapping miesza prześwietlony ogień w róż
+  colorEnd: screenColor(0xffc258),
   glow: 0.65,
   carry: 0.9,
   dragPerS: 0,

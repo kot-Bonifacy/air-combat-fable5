@@ -29,6 +29,7 @@ import {
 } from './plane-damage';
 import { GEAR_LEVELS, GearRig, type GearScenes } from './gear-rig';
 import { groundShadowMaterial } from './ground-shadow';
+import { setCoverLikeScreen } from './tone-mapping';
 
 // Samoloty z pipeline'u Blendera (docs/grafika-v2-blender.md, §5): GLB w metrach i w naszym body frame,
 // węzły o znaczących nazwach z sufiksem `_lod0/1/2`, śmigło z początkiem w piaście i lokalną osią +Z = wał.
@@ -129,6 +130,7 @@ export function buildLodPlane(
 
   // zawsze „przezroczyste”, żeby przejście w tarczę nie przełączało wariantu shadera w locie
   for (const m of bladeMats) m.transparent = true;
+  for (const m of [...bladeMats, ...discMats]) setCoverLikeScreen(m);
   for (const d of discs) {
     d.traverse((o) => {
       o.userData[NO_CHAR_KEY] = true;

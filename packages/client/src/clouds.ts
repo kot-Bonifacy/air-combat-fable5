@@ -19,6 +19,7 @@ import {
   Vector3,
 } from 'three';
 import type { Terrain } from '@air-combat/shared';
+import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
 // Chmury (faza 20; wygląd z etapu G4 grafiki v2): kłęby z atlasu wyrenderowanego w Blenderze
 // (tools/blender/clouds.py), 2 warstwy wysokości, powolny dryf wiatru. Taktyczne: schowanie się w chmurze przygasza
@@ -259,6 +260,7 @@ function cloudMaterial(atlas: Texture, heights: Texture, terrain: Terrain, light
       varying vec3 vWorldPos;
       varying vec3 vFront, vBack;
       varying float vOpacity, vOverIsland;
+      ${SCREEN_COLOR_GLSL}
       void main() {
         vec4 front = texture2D(uAtlas, vUv);
         float alpha = max(0.0, (front.a * 255.0 - 2.0) / 253.0) * vOpacity; // zapas z clouds.py
@@ -274,9 +276,8 @@ function cloudMaterial(atlas: Texture, heights: Texture, terrain: Terrain, light
         // niebo świeci ze wszystkich stron, najmocniej z góry
         float sky = dot(front.rgb, vec3(0.16, 0.16, 0.34)) + dot(back, vec3(0.16, 0.16, 0.02));
         gl_FragColor = vec4((sunColor * sun + skyColor * sky) * ${CLOUD_ATLAS.lightMax.toFixed(2)}, alpha);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
         #include <fog_fragment>
+        gl_FragColor.a = linearCover(alpha, screenShade(gl_FragColor.rgb));
       }
     `,
   });

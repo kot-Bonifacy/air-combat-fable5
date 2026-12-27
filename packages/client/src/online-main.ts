@@ -1,5 +1,4 @@
 import {
-  NeutralToneMapping,
   PerspectiveCamera,
   Quaternion,
   Scene,
@@ -88,6 +87,7 @@ import { NetClient, defaultServerUrl } from './net/net-client';
 import { SnapshotInterpolator, createInterpolatedState } from './net/interpolation';
 import { NetDebugOverlay } from './net/net-debug-overlay';
 import { Predictor } from './net/prediction';
+import { createRenderPipeline, type RenderPipeline } from './render-pipeline';
 import { LiveView } from './replay/live-view';
 import { ReplayBar, type ReplayMark } from './replay/replay-bar';
 import { ReplaySession } from './replay/replay-session';
@@ -275,7 +275,9 @@ let renderer: WebGLRenderer;
 try {
   const depthMode = pickDepthMode();
   renderer = new WebGLRenderer({
-    antialias: true,
+    // na ekran trafia tylko gotowy obraz; krawędzie i głębia są w buforze z render-pipeline.ts
+    antialias: false,
+    depth: false,
     logarithmicDepthBuffer: depthMode === 'log',
     reversedDepthBuffer: depthMode === 'reversed',
   });
@@ -284,10 +286,9 @@ try {
   showWebglError();
   throw err instanceof Error ? err : new Error('inicjalizacja WebGL nie powiodła się');
 }
-// Khronos PBR Neutral: ściska prześwietlenia, a barwy malowania samolotów zostawia prawie bez zmian
-renderer.toneMapping = NeutralToneMapping;
 renderer.shadowMap.enabled = true; // o cieniach decyduje preset (`shadowMapPx` = 0 → żadnego przebiegu)
 let graphicsQuality = loadGraphicsQuality();
+const pipeline = createRenderPipeline(renderer, QUALITY_PRESETS[graphicsQuality].hdr);
 app.appendChild(renderer.domElement);
 renderer.domElement.addEventListener('webglcontextlost', (event) => {
   event.preventDefault();
@@ -296,6 +297,8 @@ renderer.domElement.addEventListener('webglcontextlost', (event) => {
 renderer.domElement.addEventListener('webglcontextrestored', () => {
   webglLost = false;
   message.set(null);
+  scene.environment = createSkyEnvironment(renderer);
+  menuScene.restoreEnvironment(scene.environment);
 });
 
 // Przybliżenie pod prawym przyciskiem myszy (tylko tryb sterowania myszą = kamera pościgowa):
@@ -358,7 +361,7 @@ const world = createWorld(scene, terrain, QUALITY_PRESETS[graphicsQuality], rend
 addGroundObjects(scene);
 
 // Tło menu i poczekalni: samolot na lotnisku. Poza menu nie ma go w scenie.
-const menuScene = createMenuScene(scene, camera, renderer, (x, z) => drawnTerrainHeightM(terrain, x, z));
+const menuScene = createMenuScene(scene, camera, renderer, pipeline, (x, z) => drawnTerrainHeightM(terrain, x, z));
 
 // Naziemne stanowiska ogniowe (Część 2): pozycje z seeda terenu, jak serwer; lufy obracają się za ogniem.
 // Stan zniszczenia + dym + pozycyjny dźwięk serii MG trzymane równolegle do stanowisk; tracery ognia
@@ -889,6 +892,7 @@ if (import.meta.env.DEV) {
       scene: Scene;
       camera: PerspectiveCamera;
       renderer: WebGLRenderer;
+      pipeline: RenderPipeline;
       localMesh: () => PlaneModel['object'] | null;
       groundHeightM: (x: number, z: number) => number;
       wreckPose: (at: Vector3, turn: Quaternion) => ReturnType<typeof wreckPose>;
@@ -1035,6 +1039,7 @@ if (import.meta.env.DEV) {
       scene,
       camera,
       renderer,
+      pipeline,
       localMesh: () => meshes.get(net?.localPlayerId ?? -1)?.object ?? null,
       groundHeightM: (x, z) => surfaceHeightM(terrain, x, z),
       wreckPose: (at, turn) => wreckPose(terrain, at, turn),
@@ -1772,6 +1777,7 @@ const fullscreen = new Fullscreen(loadFullscreen(), onFullscreenChange);
 function setGraphicsQuality(quality: GraphicsQuality): void {
   graphicsQuality = quality;
   world.setQuality(QUALITY_PRESETS[quality]);
+  pipeline.setHdr(QUALITY_PRESETS[quality].hdr);
   explosions.density = QUALITY_PRESETS[quality].effectDensity;
   resize();
 }
@@ -3679,7 +3685,7 @@ renderer.setAnimationLoop(() => {
       extrapolatingCount,
     });
   }
-  renderer.render(scene, camera);
+  pipeline.render(scene, camera);
 });
 
 const applyPageLang = (): void => {

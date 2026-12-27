@@ -175,8 +175,6 @@ function treeMaterial(map: Texture, light: ForestLight): ShaderMaterial {
         if (a <= 0.0) discard;
         #include <logdepthbuf_fragment>
         gl_FragColor = vec4(lit(t.rgb * vTint, normalize(vN), normalize(vToCamera)), a);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
         #include <fog_fragment>
       }
     `,
@@ -262,8 +260,6 @@ function impostorMaterial(
         vec3 v = texture2D(uNormals, vUv).rgb * 2.0 - 1.0;
         vec3 n = normalize(vec3(v.x * vTurn.x + v.z * vTurn.y, v.y, v.z * vTurn.x - v.x * vTurn.y));
         gl_FragColor = vec4(lit(t.rgb * vTint, n, vToCamera), a);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
         #include <fog_fragment>
       }
     `,

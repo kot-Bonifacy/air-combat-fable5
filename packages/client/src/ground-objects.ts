@@ -1,6 +1,7 @@
 import { Color, type Group, type Material, Mesh, MeshStandardMaterial, type Object3D, type Scene } from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { coverLikeScreen } from './tone-mapping';
 import { GROUND_AMBIENT } from './world';
 
 // Obiekty na wyspie (docs/grafika-v2-blender.md, etap G6): lotnisko polowe, port, latarnia i skały. Same ozdoby, bez
@@ -24,13 +25,15 @@ function lightLikeGround(material: Material, pull = 0): void {
       `float skyward = 0.5 + 0.5 * dot(geometryNormal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
       irradiance += PI * mix(${glslColor(GROUND_BOUNCE)}, ${glslColor(GROUND_AMBIENT)}, skyward);`,
     );
-    if (pull > 0)
+    if (pull > 0) {
+      coverLikeScreen(shader);
       shader.vertexShader = shader.vertexShader.replace(
         '#include <project_vertex>',
         `#include <project_vertex>
         mvPosition.xyz *= ${(1 - pull).toFixed(4)};
         gl_Position = projectionMatrix * mvPosition;`,
       );
+    }
   };
   material.customProgramCacheKey = () => `ground-${String(pull)}`;
 }

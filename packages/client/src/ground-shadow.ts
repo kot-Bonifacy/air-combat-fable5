@@ -23,8 +23,8 @@ const FADE_FROM_M = 15;
 const FADE_TO_M = 60;
 /** Połowa rozstawu punktów, z których bierzemy nachylenie gruntu [m]. */
 const REACH_M = 5;
-/** Barwa, przez którą mnoży się ekran w pełnym cieniu: zostaje światło nieba, trochę chłodniejsze. */
-const SHADE = [0.52, 0.55, 0.6] as const;
+/** Ile światła zostaje w pełnym cieniu: samo niebo, więc trochę chłodniejsze. */
+const SHADE = [0.29, 0.32, 0.38] as const;
 /** O tyle wyżej [m] i o taki ułamek odległości bliżej kamery leży cień, żeby wygrał z gruntem. */
 const LIFT_M = 0.04;
 const PULL = 0.003;
@@ -66,7 +66,6 @@ export function groundShadowMaterial(): ShaderMaterial {
     blending: CustomBlending,
     blendSrc: DstColorFactor,
     blendDst: ZeroFactor,
-    toneMapped: false,
     uniforms: {
       ...frame,
       uGround: { value: new Vector4(0, 1, 0, 0) },

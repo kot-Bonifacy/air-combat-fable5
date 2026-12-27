@@ -1,0 +1,461 @@
+# Grafika v3: jakość dla kart RTX z serii 5000
+
+**Status: plan zaakceptowany 2026-12-27. W1 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W2–W17 ⏳, następny: W2.** Jeden etap = jedna sesja od `/clear`.
+Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
+
+Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
+i wyniki etapów, od których zależy. Historia poprzednich prac jest w [`grafika-v2-blender.md`](grafika-v2-blender.md); czytać z niej tylko
+fragmenty wskazane w etapie.
+
+---
+
+## 1. Cel
+
+Na nowoczesnej karcie dedykowanej gra ma wyglądać jak współczesna gra lotnicza: wyspa z prawdziwą rzeźbą, chmury, przez które się przelatuje,
+światło, które świeci, i las, który wytrzymuje przelot tuż nad koronami. Karta liczy dziś klatkę w 0,3–0,5 ms z dostępnych 16,7 ms, więc
+prawie cała jej moc jest niewykorzystana.
+
+## 2. Decyzje
+
+| #  | Temat | Decyzja |
+| -- | ----- | ------- |
+| D1 | Zakres | **User (2026-12-27):** wszystkie siedem propozycji: wyspa, chmury, światło i obraz końcowy, niebo, las, wybuchy, samoloty |
+| D2 | Wyspa | **User:** wielkość wulkanicznej wyspy ma być mniej więcej zachowana. **Przyjęte w planie:** linia brzegu, wysokość góry i kształt do kolizji zostają dokładnie te same, a wulkaniczny charakter dają rzeźba i materiały (§5) |
+| D3 | Poziom „ultra” | **User:** nowy poziom ponad „wysoką”, dla RTX 5000. Domyślna zostaje „wysoka” |
+| D4 | Słabszy sprzęt | Zintegrowana karta ma działać na „niskiej” (decyzja usera z 2026-12-27). „Wysokiej” nie obniżamy z jej powodu |
+| D5 | Technika | Zostajemy przy WebGL2 i `three` 0.184. Przeglądarka nie daje dostępu do sprzętowego ray tracingu ani DLSS, a przejście na WebGPU oznaczałoby przepisanie wszystkich własnych shaderów |
+| D6 | Uczciwość | Poziom grafiki nie może dawać przewagi: chmury i dym zasłaniają samolot tak samo na każdym, a mgła nie chowa go wcześniej niż dziś |
+| D7 | Z poprzednich projektów | Oznaczenia Bf 109 bez zmian, Zero w malowaniu z 1940 r., śnieg na szczycie zostaje, zrzuty do akceptacji poza repo |
+
+## 3. Punkt wyjścia (zmierzony 2026-12-27, commit `12b8737`)
+
+RTX 5070 Ti, 1920×1080, jakość wysoka, Spitfire i jeden bot. `msFale` (liczenie fal, ok. 0,26 ms) jest mierzone osobno.
+
+| Ujęcie | Klatka | Trójkąty | Draw calle | Co widać |
+| ------ | ------ | -------- | ---------- | -------- |
+| `poscig` | 0,39 ms | 342 tys. | 43 | góra gładka jak z plasteliny, plaża to jednolita beżowa plama |
+| `gorablisko` | 0,35 ms | 263 tys. | 24 | rozmyte granice trawa–skała–śnieg, brak wypukłości |
+| `lasblisko` | 0,44 ms | 511 tys. | 44 | korony jak malowane płaty, pnie jak kije |
+| `las` | 0,46 ms | 590 tys. | 44 | goła trawa między zagajnikami |
+| `wchmurze` | 0,41 ms | 284 tys. | 43 | rozmyte plamy, jasna obwódka każdego kłębu pod słońce |
+| `chmury` | 0,26 ms | 210 tys. | 10 | pasy na niebie, twarda krawędź beżowej mgły nad horyzontem |
+| `chmurygora` | 0,38 ms | 284 tys. | 36 | szeroki, płaski pas mgły przy patrzeniu z wysoka |
+| `wybuch06` | 0,44 ms | 715 tys. | 35 | ogień różowawy i półprzezroczysty |
+| `zestrzelenie` | 0,39 ms | 304 tys. | 34 | odłamki to czarne ostrosłupy |
+
+Morze (G9) i samoloty z bliska (G2) wyglądają dobrze: tych etapów nie zaczynamy od nowa.
+
+**Skąd się to bierze w kodzie:**
+
+- `online-main.ts` rysuje scenę wprost na ekran w 8 bitach. Nie ma bufora HDR ani żadnej obróbki obrazu.
+- Teren ma siatkę 251 × 251 z oczkami 48 m i cztery tekstury samego koloru. Żłobienia z G4 istnieją tylko w wypieczonym świetle.
+- Chmury to 130 płaskich kłębów z atlasu; nie rzucają cienia.
+- Mgła jest liniowa (2,5–12,5 km) i ma jedną barwę we wszystkich kierunkach.
+- Drzewo z bliska ma średnio ok. 680 trójkątów, a wszystkie gatunki dzielą jeden atlas (371 KB).
+- Samoloty mają atlas 2K z mapą wypukłości, ale lotki, stery i klapy są częścią kadłuba i skrzydeł.
+
+## 4. Budżety
+
+| Poziom | Sprzęt odniesienia | Rozdzielczość | Klatka najwyżej | Pobieranie ponad dzisiejsze |
+| ------ | ------------------ | ------------- | --------------- | --------------------------- |
+| niska | Radeon z procesora (`--igpu`) | 1080p | 16,7 ms w `gestwina` (dziś ok. 11) | 3 MB |
+| średnia | RTX 5070 Ti | 1440p | 1,5 ms | 8 MB |
+| wysoka | RTX 5070 Ti | 1440p | 3 ms | 25 MB |
+| **ultra** | RTX 5070 Ti | 1440p / 4K | **5 ms / 10 ms** | 60 MB, dociągane tylko na tym poziomie |
+
+- Limity są przyjęte w planie; W1 je sprawdził i zostają bez zmian („Wynik W1”). „Wysoka” ma zapas, bo starsze karty RTX są kilka razy wolniejsze.
+- Liczą się **najgorsze** ujęcia: `gestwina`, `wchmurze`, `wybuchy8`, `osiemlot` (z `--bots 7`), a nie średnia.
+- **Pamięć karty na „ultra” najwyżej 2 GB.** Tekstura 4096² bez kompresji zajmuje z mipmapami ok. 85 MB, w formacie BC7 ok. 21 MB.
+  Czyli tekstury 4K potrzebują kompresji KTX2. `KTX2Loader` i transkoder są w `three`, ale **kodera nie ma na tym komputerze**
+  (`toktx`, `ktx`, `basisu`); jego instalację trzeba uzgodnić z userem w W4. Bez niego: 4K tylko dla oglądanego samolotu, reszta 2K.
+
+Podział kosztu „ultra” w 4K (szacunek, do sprawdzenia w etapach): chmury 3 ms, teren i trawa 2 ms, las 1,5 ms, obróbka obrazu 1,5 ms, reszta 2 ms.
+
+### 4.1 Co jest na którym poziomie
+
+| | niska | średnia | wysoka | ultra |
+| -- | -- | -- | -- | -- |
+| Bufor obrazu | 32 bity na piksel | HDR 16 bit | HDR 16 bit | HDR 16 bit |
+| Niebo i nowa mgła | tak | tak | tak | tak |
+| Poświata, korekcja barw | tylko barwy | tak | tak | tak |
+| Cienie w zakamarkach, promienie słońca | — | — | tak | pełna jakość |
+| Rozmycie ruchu | — | — | — | tak, z wyłącznikiem |
+| Siatka terenu | 48 m | 48 m | 24 m | 12 m |
+| Wypukłości terenu | mapa wyspy | mapa wyspy | mapa i tekstury z bliska | jak wysoka, 4K |
+| Chmury | obrazki (jak dziś) | obrazki | wolumetryczne, oszczędne | wolumetryczne, pełne |
+| Cienie chmur | tak | tak | tak | tak |
+| Drzewa | 5 tys. | 12 tys. | 25 tys. | 50 tys. |
+| Trawa, krzewy, głazy | — | głazy | tak | gęsto i dalej |
+| Ruchome stery | tak | tak | tak | tak |
+| Tekstury samolotów | 2K | 2K | 2K | 4K |
+
+## 5. Zasady wspólne
+
+1. **Kształt do kolizji jest nietykalny.** Nie zmieniać `packages/shared/src/world/terrain.ts`. Dzięki temu boty, lotnisko, powtórki
+   (`REPLAY_VERSION`) i pomiary zostają ważne.
+2. **Rysowany teren może odbiegać od obecnych trójkątów o −2 do +6 m**, a w strefach zerowych o 0: lotnisko, port, latarnia, stanowiska AA,
+   stanowisko menu i wszystko poniżej 15 m n.p.m. (wyjątek: wydmy do 0,3 m poza lotniskiem). Limit w dół jest ciasny, bo inaczej gracz rozbiłby się
+   o niewidzialny grunt.
+3. **`drawnTerrainHeightM` (`wreck-pose.ts`) to jedyne źródło wysokości rysowanego gruntu.** Korzystają z niej wraki, cienie, kurz, stanowiska i menu.
+4. **`SUN_DIR` się nie zmienia.** Zależą od niego wypieki wyspy, stanowiska menu i obiektów na ziemi.
+5. **Chmury:** `placeClouds`, `driftClouds` i `cloudCover` bez zmian (pilnuje `clouds.test.ts`).
+6. **Pipeline z §5 `grafika-v2-blender.md` obowiązuje**: każdy plik odtwarzalny jednym poleceniem ze skryptu w `tools/blender/`, źródła w `assets-src/`,
+   nowy numer w nazwie przy każdej zmianie pliku, wpis w `assets/LICENSES.md` w tym samym commicie, a assety CC-BY także w `menu/credits.ts`.
+7. **Drogie rzeczy włącza preset** (`graphics-quality.ts`). Assety „ultra” pobierają się dopiero po wybraniu tego poziomu, a zmiana poziomu działa bez przeładowania strony.
+8. **Oba tryby głębi:** odwrócony i logarytmiczny (`--query "depth=log"`). Efekt czytający głębię musi działać w obu albo wyłączyć się w logarytmicznym.
+9. **Wróg ma być widoczny.** Każdy etap światła, chmur i mgły porównuje `z300`, `z300las` i `z200` z poprzednim stanem.
+
+**Koniec każdego etapu:** zrzuty przed i po, pomiar §4 dla wszystkich poziomów, `typecheck`, testy, `lint` i `build` zielone, wynik wpisany pod etapem,
+status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
+
+## 6. Etapy
+
+| Etap | Temat | Blender | Zależy od | Status |
+| ---- | ----- | ------- | --------- | ------ |
+| **Światło** | | | | |
+| W1 | Obraz w HDR, poziom „ultra”, pomiary | — | — | ✅ |
+| W2 | Niebo i powietrze | — | W1 | ⏳ |
+| W3 | Obróbka obrazu | — | W1, W2 | ⏳ |
+| **Wyspa** | | | | |
+| W4 | Rzeźba i mapy wyspy | ✔ | — | ⏳ |
+| W5 | Teren w grze | — | W1, W4 | ⏳ |
+| W6 | Plaża i brzeg | ✔ | W5 | ⏳ |
+| **Chmury** | | | | |
+| W7 | Chmury wolumetryczne | ✔ | W1, W2 | ⏳ |
+| W8 | Cienie chmur i dopracowanie | — | W5, W7 | ⏳ |
+| **Las** | | | | |
+| W9 | Nowe drzewa, krzewy i głazy | ✔ | — | ⏳ |
+| W10 | Las w grze | — | W5, W9 | ⏳ |
+| W11 | Trawa i podszyt | ✔ | W5, W10 | ⏳ |
+| **Efekty** | | | | |
+| W12 | Ogień, dym i odłamki | ✔ | W1 | ⏳ |
+| W13 | Efekty w grze | — | W3, W12 | ⏳ |
+| **Samoloty** | | | | |
+| W14 | Ruchome stery i Spitfire | ✔ | — | ⏳ |
+| W15 | Bf 109 | ✔ | W14 | ⏳ |
+| W16 | Zero | ✔ | W14 | ⏳ |
+| W17 | Odbicia, strojenie i domknięcie | — | wszystkie | ⏳ |
+
+Kolejność polecana: **W1 → W17 po kolei.** Po W1 grupy Światło, Las i Samoloty można zamieniać miejscami w granicach kolumny „Zależy od”.
+Grę da się wdrożyć po każdym etapie oprócz W4, W9 i W12 (same pliki, jeszcze nieużywane).
+
+---
+
+### W1 — Obraz w HDR, poziom „ultra”, pomiary
+
+**Cel:** scena rysuje się do bufora HDR, a na ekran trafia dopiero wynik. Obraz ma wyglądać prawie jak dziś; to fundament dla reszty.
+
+Przeczytać: `online-main.ts` (tworzenie renderera i koniec pętli), `tone-mapping.ts`, `effect-sprites.ts`, `graphics-quality.ts`, `depth-sort.ts`,
+„Wynik G0” w `grafika-v2-blender.md`.
+
+1. Nowy `render-pipeline.ts` z jedną funkcją rysującą klatkę, używaną przez grę, menu, powtórki i `gfx-shots`. Najpierw sprawdzić wbudowany `WebGLOutput`
+   z `three`; własny bufor, jeśli tamten nie daje głębi 32-bitowej i jej odczytu.
+2. Bufor: 16 bitów na kanał z MSAA 4×, a na „niskiej” `R11F_G11F_B10F` (tyle samo pamięci co dziś).
+3. Tone mapping, sRGB i drobny szum przeciw pasom na niebie w ostatnim przebiegu.
+4. Barwy „ekranowe” przeliczyć na liniowe: dym i wybuchy, `gun-flash.ts`, `bullet-tracers.ts`, `ground-shadow.ts`, barwa mgły (dziś liczona po tone mappingu).
+5. Własna flara słońca zamiast `Lensflare`, zasłaniana według głębi.
+6. Poziom „ultra”: `GRAPHICS_QUALITIES`, preset, napisy PL i EN w `i18n.ts`, `menu-ui.ts`.
+7. `gfx-shots`: `--quality ultra`, pomiar przez nową funkcję klatki, osobny czas obróbki obrazu, zużycie pamięci tekstur.
+
+**Odbiór:** zrzuty różnią się od dzisiejszych tylko brakiem pasów na niebie i drobnymi zmianami dymu; `gestwina` na „niskiej” ≤ 16,7 ms na Radeonie;
+zmiana rozmiaru okna, poziomu i utrata kontekstu działają; brzeg wyspy nie migocze (`--brzeg`).
+
+**Pułapki:**
+- **Głębia w buforze ma domyślnie 24 bity**, a odwrócona głębia potrzebuje 32-bitowej zmiennoprzecinkowej (`DepthTexture` z `FloatType`).
+- `Lensflare` kopiuje fragment ekranu do zwykłej tekstury 8-bitowej, więc nie nadaje się do bufora HDR z MSAA.
+- `three` wyłącza tone mapping i sRGB przy rysowaniu do bufora. `compileAsync` w `menu-scene.ts` wywołany bez ustawionego bufora skompiluje złą wersję
+  shaderów i pierwsza klatka się przytnie.
+- Przezroczystość miesza się teraz w świetle liniowym: dym, chmury i szyby mogą zjaśnieć i wymagają strojenia na zrzutach.
+- `measureHorizon` i liczniki w `gfx-shots` czytają wprost z ekranu; po zmianie muszą czytać wynik końcowy i sumować wszystkie przebiegi.
+
+#### Wynik W1 (2026-12-27)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Obraz jak dotąd | ✅ średnia barwa ujęć bez efektów różni się najwyżej o 1/255, w dalekim morzu, przy chmurach i w zbliżeniu z menu o 1–3; linia horyzontu identyczna |
+| Bez pasów na niebie | ✅ największy skok barwy między rzędami pikseli 0,17/255 („wysoka”) i 0,21/255 („niska”); w 8 bitach skok to cały 1/255 |
+| `gestwina` na „niskiej”, Radeon z procesora | ✅ 12,1 ms (było 10,7; limit 16,7) |
+| Zmiana poziomu, rozmiaru okna i utrata kontekstu | ✅ w przeglądarce, na „wysokiej” i „niskiej” |
+| Brzeg nie migocze (`--brzeg`) | ✅ 0 px na klatkę w obu trybach głębi (było 1–6) |
+| Widoczność wroga (`z300`, `z300las`, `z200`) | ✅ bez zmian |
+| Drobne linie na samolocie (`--linie`, 16–300 m) | ✅ 5,5 / 33 / 61 / 109 ‰ (było 6,3 / 37 / 69 / 104) |
+| Akceptacja zrzutów | ⏳ user |
+
+Czas klatki [ms], Spitfire i 7 botów; „przed” to commit `12b8737`:
+
+| Ujęcie | Radeon 1080p, niska: przed → po | RTX 1440p, średnia: przed → po | RTX 1440p, wysoka: przed → po | RTX 1440p, ultra | RTX 4K, ultra |
+| ------ | ------------------------------- | ------------------------------ | ----------------------------- | ---------------- | ------------- |
+| `poscig` | 7,1 → 8,5 | 0,49 → 0,65 | 0,51 → 0,65 | 0,69 | 1,16 |
+| `gestwina` | 10,7 → 12,1 | 0,74 → 1,01 | 0,77 → 1,03 | 1,05 | 1,88 |
+| `wchmurze` | 8,0 → 8,6 | 0,54 → 0,70 | 0,55 → 0,71 | 0,74 | 1,28 |
+| `wybuchy8` | 7,3 → 9,6 | 0,51 → 0,71 | 0,51 → 0,70 | 0,74 | 1,25 |
+| `menu` | 13,0 → 14,2 | — | — | — | — |
+
+Sama obróbka obrazu to 0,05 ms na RTX w 1440p, 0,1 ms w 4K i 0,75–0,85 ms na Radeonie; resztę różnicy daje większy bufor. Pamięć karty bez siatek (szacunek
+z formatów, 8 samolotów): „wysoka” 0,85 GB w 1440p, „ultra” 0,94 GB w 1440p i 1,2 GB w 4K, więc do limitu 2 GB zostaje 0,8 GB.
+
+Co powstało: `render-pipeline.ts` (jedyna droga klatki na ekran), `sun-flare.ts`, `tone-mapping.ts` (przeliczenia barw), poziom „ultra” (na razie różni się od
+„wysokiej” tylko ostrzejszym cieniem samolotu) i `gfx-shots` z `--quality ultra`, `msObrobka` i `pamiecMB` oraz ujęciami `podslonce` i `celslonce`.
+
+Decyzje i pułapki:
+- **Wbudowany `WebGLOutput` odpadł:** ma 24-bitową głębię i nie wygładza krawędzi. Własny bufor ma głębię `FloatType`, a `depthTexture` po klatce da się czytać (W3, W7, W13).
+- **Klatkę rysować tylko przez `pipeline.render`, a shadery kompilować przez `pipeline.compileAsync`.** Własne shadery oddają światło liniowe i nie dołączają już
+  `tonemapping_fragment` ani `colorspace_fragment`.
+- **Krycie trzeba przeliczać, nie tylko barwę.** Ta sama alfa w świetle liniowym daje rzadszy ciemny dym i słabsze cienie. Własne shadery używają `screenOver` albo
+  `linearCover`, a materiały `three` `setCoverLikeScreen` (śmigło, para, nakładki na grunt). `Material.clone()` gubi tę zmianę, więc wołać na kopii.
+- **Mgła miesza barwy ekranowe, nie światło** (`installFog` podmienia fragmenty `fog_*` dla wszystkich materiałów). Zwykła mgła w świetle liniowym chowałaby ciemny samolot
+  wcześniej niż dziś (D6), a dalekie morze robiło się czerwonawe. W2 podmienia jedną funkcję `inFog`.
+- **Prześwietlony ogień różowieje** w tone mappingu Neutral, dlatego pożar silnika ma żółtsze barwy w `smoke.ts`. Właściwe barwy ognia robi W13.
+- **Bufor „niskiej” ma tylko 5 bitów mantysy w niebieskim i ucina końcówki**, więc kopuła nieba dodaje szum przed zapisem (`COMPACT_BUFFER`). Nowe niebo z W2 musi to zachować.
+- **Po utracie kontekstu mapa otoczenia przepada**, bo powstaje na karcie. Gra liczy ją od nowa; to samo dotyczy każdej przyszłej tekstury liczonej raz (atmosfera w W2).
+- Odblaski słońca mają rozmiar względem wysokości ekranu. Wcześniej był w pikselach, więc w 1440p i 4K tarcza będzie większa niż dotąd, taka jak w 1080p.
+- Czas `msBezEfektow` i pozostałych składników zawiera teraz także obróbkę obrazu.
+
+### W2 — Niebo i powietrze
+
+**Cel:** głębszy błękit, ciepło przy słońcu i dal, która niebieszczeje, zamiast beżowego pasa.
+
+Przeczytać: `sky-shader.ts`, `world.ts` (niebo i mapa otoczenia), `water.ts` (odbicie nieba), „Wynik G9”.
+
+1. Fizyczny model atmosfery (rozpraszanie Rayleigha i Mie) liczony raz do małych tekstur. `skyAt()` zostaje jedyną funkcją nieba: używają jej kopuła, woda i mapa otoczenia.
+2. Mgła zależna od odległości, wysokości i kierunku do słońca, jedna funkcja dla wszystkich materiałów: teren, woda, las, chmury, efekty oraz materiały `three`
+   (podmiana fragmentów `fog_*`).
+3. Barwy słońca i nieba dla terenu, lasu i chmur z tego samego modelu, zamiast osobnych stałych.
+4. Mapa otoczenia dla gry i dla menu od nowa.
+
+**Odbiór:** horyzont bez twardej krawędzi z 10 m, 500 m i 3000 m (`horyzont`, `wodadaleko`, `chmurygora`); samolot z 300 m i 2 km ma kontrast nie gorszy niż dziś;
+barwy malowania samolotów rozpoznawalne; koszt ≤ 0,3 ms na „ultra” w 4K i bez wzrostu ponad szum pomiaru na „niskiej”.
+
+**Pułapki:** `SUN_DIR` zostaje. Barwę wody stroi `BODY_COLOR`, bo tone mapping odejmuje najsłabszą składową („Wynik G9”). Stanowisko menu ma cienie wypieczone w barwach dzisiejszego
+światła (`apron.py`): sprawdzić zrzut `menu` i w razie różnicy puścić skrypt od nowa.
+
+### W3 — Obróbka obrazu
+
+**Cel:** ogień, słońce i smugacze świecą, a scena ma głębię.
+
+1. Poświata (bloom) tylko z tego, co jaśniejsze od białej kartki w słońcu: tarcza słońca, ogień, smugacze, blask na wodzie.
+2. Cienie w zakamarkach (ambient occlusion) w połowie rozdzielczości, z zasięgiem dobranym do samolotów, hangarów i drzew.
+3. Promienie słońca zza góry, a po W8 także zza chmur.
+4. Korekcja barw: krzywa kontrastu i lekkie ocieplenie świateł. Stała ekspozycja, bez automatycznej, która ściemniałaby obraz w pościgu pod słońce.
+5. Rozmycie ruchu z obrotu kamery, tylko na „ultra”, słabe, z wyłącznikiem w ustawieniach.
+
+**Odbiór:** user akceptuje zrzuty; cel na tle słońca czytelny jak dziś; koszt ≤ 1,5 ms na „ultra” w 4K.
+
+**Pułapki:** rozmycie nie może obejmować samolotów, celownika ani działać przy lunecie (PPM). Szarzenie i czerwienienie obrazu przy przeciążeniu (`greyout-overlay.ts`) sprawdzić po zmianie.
+Dym i szyby nie zapisują głębi, więc cienie w zakamarkach nie mogą się na nich rysować.
+
+### W4 — Rzeźba i mapy wyspy (Blender)
+
+**Cel:** komplet danych, z których W5 zrobi wulkaniczną górę: żleby, granie, piargi, stare potoki lawy. Wielkość wyspy bez zmian (D2).
+
+Przeczytać: `island_light.py`, `terrain_textures.py`, `tools/export-island.ts`, `scripts/island-light.test.ts`, „Wynik G4”.
+
+1. Nowy skrypt `island_relief.py`: gładka powierzchnia przez węzły gry, erozja wodna i osypywanie, bazaltowe żebra i języki lawy, czerwonawy żużel pod szczytem.
+2. Pliki na obszar ±4 320 m: różnica wysokości względem rysowanych trójkątów 48 m (przycięta do §5 pkt 2), mapa wypukłości (4096², czyli 2,1 m na piksel; 8192² dla „ultra”)
+   i maski materiałów: lita skała, piarg, żużel i lawa, wilgoć w żlebach.
+3. `island-light-v2`: światło wypieczone z tej samej rzeźby, żeby cienie zgadzały się z kształtem. Zastępuje dzisiejsze `gullies()`.
+4. Tekstury z bliska dla każdego materiału: kolor, wypukłość, szorstkość i wysokość (bazalt, piarg, żużel, trawa, ziemia, piasek suchy i mokry, śnieg). Źródła CC0, np. Poly Haven.
+5. Kompresja: uzgodnić z userem instalację kodera KTX2 (§4).
+6. Testy: skrót terenu i słońca jak w G4 oraz limity z §5 pkt 2 sprawdzane na gotowym pliku.
+
+**Odbiór:** podgląd z Blendera pokazuje górę wulkaniczną o tej samej sylwetce i linii brzegu; user akceptuje podgląd, zanim zacznie się W5; limity potwierdza test.
+
+**Pułapki:** strefy zerowe obejmują też sąsiednie oczka siatki, inaczej lotnisko i stanowiska zawisną albo utoną. Żłobienia głębsze niż limit zostają tylko w mapie wypukłości.
+
+### W5 — Teren w grze
+
+**Cel:** wyspa wygląda dobrze od 3000 m do przelotu na 20 m.
+
+Przeczytać: `world.ts` (siatka i shader terenu), `wreck-pose.ts`, `forest-layout.ts`, `emplacement-mesh.ts`, „Wynik G1” i „Wynik G6”.
+
+1. Siatka terenu w kaflach z pomijaniem niewidocznych: 48, 24 albo 12 m według poziomu. Podstawą jest ten sam podział na trójkąty co dziś, do którego dochodzi różnica z W4.
+2. Shader: mapa wypukłości wyspy, tekstury z bliska z wypukłością i szorstkością, granice materiałów mieszane według wysokości tekstury, maski z W4 zamiast samych progów wysokości.
+3. Ukrycie powtórzeń wzoru przez losowe przesunięcia kafli zamiast drugiej skali tekstury.
+4. `drawnTerrainHeightM` liczy z tej samej siatki co rysunek. Drzewa, które dziś stoją według `heightAt`, przechodzą na nią. Po zmianie poziomu w meczu wszystko staje na nowo.
+5. Połysk mokrej skały i śniegu pod słońce.
+
+**Odbiór:** `gorablisko`, `dolina`, `wyspa`, `poscig` zaakceptowane; brak szpar między kaflami i migotania; koła, wraki, stanowiska i drzewa stoją na gruncie na każdym poziomie;
+≤ 2 ms na „ultra” w 4K; „niska” nie wolniejsza niż po W1 ponad szum pomiaru.
+
+**Pułapki:** pliki lotniska i portu (`ground.py`, `apron.py`) mają krawędzie dopasowane do trójkątów 48 m, więc w strefach zerowych drobniejsza siatka musi leżeć dokładnie na nich.
+Linia brzegu (`shore-map.ts`) liczy się z obecnych trójkątów i ma taka zostać.
+
+### W6 — Plaża i brzeg
+
+**Cel:** z beżowej plamy robi się plaża.
+
+1. Wydmy i zmarszczki piasku od wiatru, pas mokrego, ciemniejszego i błyszczącego piasku przy wodzie, linia wyrzuconych wodorostów, przejście piasek–trawa w kępach.
+2. Bazaltowe skałki i głazy na brzegu poza plażą (rozszerzenie skał z G6).
+3. Piana, która zostawia mokry ślad, zsynchronizowana z istniejącą pianą przy brzegu.
+4. Lotnisko: ślady kół i ubity piasek wtopione w plażę zamiast ostrego prostokąta pasa.
+
+**Odbiór:** `plaza`, `plazagora`, `lotnisko`, `postojkamera`, `wodabrzeg`, `brzegklif` zaakceptowane; pas nadal czytelny w podejściu do lądowania; ≤ 0,3 ms na „ultra” w 4K.
+
+### W7 — Chmury wolumetryczne
+
+**Cel:** chmura ma objętość: strzępi się na brzegach, przepuszcza słońce i da się przez nią przelecieć.
+
+Przeczytać: `clouds.ts`, `clouds.py`, `clouds.test.ts`, miejsce użycia `cloudCoverAt` w `online-main.ts`.
+
+1. Blender (`cloud_volumes.py`): 4–6 kształtów cumulusa jako gęstość 3D i kafelkowy szum do rozbicia brzegów, w atlasach przekrojów.
+2. Shader: marsz promienia przez 130 dzisiejszych kłębów, z cieniowaniem w stronę słońca, jasnym brzegiem pod słońce i światłem nieba od góry. Pomijanie pustej przestrzeni.
+3. Połowa rozdzielczości na „wysokiej” i „ultra”, z uśrednianiem kolejnych klatek i składaniem według głębi, bez aureoli wokół samolotów.
+4. Kolejność z przezroczystymi: chmury składają się po obiektach nieprzezroczystych, a dym, smugacze i szyby przygaszają się tym, co jest przed nimi.
+5. „Niska” i „średnia” zostają przy obrazkach, w barwach z W2.
+
+**Odbiór:** krycie w środku kłębu i na jego brzegu takie samo jak w wersji z obrazkami (test na promieniach przez chmury z `placeClouds`); wróg chowający się w chmurze znika na każdym poziomie
+w podobnym miejscu; `wchmurze` ≤ 3 ms na „ultra” w 4K; brak smużenia przy beczce i szybkim obrocie kamery.
+
+**Pułapki:** uśrednianie klatek myli się przy zmianie obserwowanego samolotu i skoku w powtórce, więc wtedy trzeba je zerować. Ten etap może nie zmieścić się w jednej sesji:
+w takim razie zamknąć go po punkcie 2 w pełnej rozdzielczości, a punkty 3 i 4 przenieść do osobnej sesji (W7b).
+
+### W8 — Cienie chmur i dopracowanie
+
+1. Mapa cienia chmur liczona z kłębów, odczytywana przez teren, wodę, las, samoloty i obiekty na ziemi. Tania, więc na wszystkich poziomach.
+2. Promienie słońca z W3 uwzględniają chmury. Chmury odbijają się w wodzie i w mapie otoczenia samolotu.
+3. Wnętrze chmury: jasna mgła wokół kamery i krople na szybie albo lekkie drżenie obrazu, do wyboru na zrzutach.
+4. Wysoka, cienka warstwa pierzastych chmur jako tło, bez wpływu na grę.
+
+**Odbiór:** cienie dryfują razem z chmurami i leżą po właściwej stronie; w cieniu chmury cel nadal da się rozpoznać z 300 m; ≤ 0,3 ms na „ultra”; „niska” mieści się w §4.
+
+### W9 — Nowe drzewa, krzewy i głazy (Blender)
+
+**Cel:** drzewa, które wytrzymują kadr z 20 m.
+
+Przeczytać: `trees.py`, `forest-layout.ts` (nazwy i progi), „Wynik G1”.
+
+1. Siedem obecnych sylwetek od nowa: pień z korą i wypukłością, prawdziwe rozgałęzienia, karty gałązek z teksturą 2K, mapa grubości liścia i normalne ułożone jak kula korony.
+2. Poziomy: bliski do 6 tys. trójkątów (do 60 m, tylko „wysoka” i „ultra”), średni, daleki i obrazki jak dziś, ale z głębią, żeby przejście nie skakało.
+3. Trzy krzewy i cztery bazaltowe głazy, także z poziomami szczegółów.
+4. Dane do wiatru w barwach wierzchołków: sztywność pnia, gałęzi i liści.
+
+**Odbiór:** podgląd z Blendera i na próbnej stronie ze światłem z gry zaakceptowany; pliki ≤ 8 MB; test liczby trójkątów i nazw węzłów jak dla `trees-v1`.
+
+### W10 — Las w grze
+
+1. Liście przepuszczają słońce, korony mają cień własny, pnie są ciemniejsze przy ziemi.
+2. Kołysanie na wietrze, zgodne z kierunkiem dryfu chmur (`CLOUD_WIND`).
+3. Płynne przejścia między poziomami szczegółów zamiast podmiany w jednej klatce.
+4. Gęstość według §4.1, krzewy na skrajach zagajników, głazy na stokach. Lista drzew niższego poziomu nadal jest początkiem listy wyższego.
+5. Cienie drzew na gruncie w większej rozdzielczości i ukośne, zgodne ze słońcem.
+
+**Odbiór:** `lasblisko`, `las`, `las800`, `gestwina` zaakceptowane; `--lod` nie gorszy niż w G1; najgęstsze miejsce wyznaczone na nowo i w budżecie §4; posadzenie lasu ≤ 100 ms.
+
+**Pułapki:** nie sadzić na lotnisku, w porcie i przy stanowiskach AA. Drzewa nie mają kolizji, więc nie zagęszczać ich na trasie podejścia do lądowania.
+
+### W11 — Trawa i podszyt
+
+1. Kępy trawy, paproci i kwiatów wokół kamery (do ok. 150 m na „wysokiej”, 300 m na „ultra”), dobierane na karcie z masek terenu, z barwą gruntu pod spodem.
+2. Wiatr z W10, łagodne znikanie z odległością.
+3. Drobne kamienie na piargach i kępy na wydmach.
+
+**Odbiór:** przelot na 15 m przy 400 km/h bez wyskakiwania kęp; ≤ 1 ms na „ultra” w 4K; „niska” i „średnia” bez kosztu.
+
+### W12 — Ogień, dym i odłamki (Blender)
+
+Przeczytać: `effects.py`, `fxkit.py`, `gunfire.py`, `damage.py`, „Wynik G5”.
+
+1. Nowe symulacje w większej rozdzielczości: wybuch benzynowy z czarnym dymem, uderzenie w ziemię, w wodę i rozpad w powietrzu.
+2. Atlasy z osobnymi danymi: gęstość, światło z sześciu stron (jak chmury z G4) i temperatura, a barwę ognia liczy gra. Do tego kierunek ruchu między klatkami, żeby animacja nie skakała.
+3. Odłamki: 8–10 kawałków poszycia, żeber i osłon w barwie danego samolotu, z postrzępionymi brzegami.
+4. Wypalona plama i krater na ziemi po rozbiciu.
+
+**Odbiór:** podgląd animacji zaakceptowany; pliki ≤ 8 MB; krycie zaczyna się od 2/255 jak w G5.
+
+### W13 — Efekty w grze
+
+1. Ogień świeci w HDR i razem z poświatą z W3 rozjaśnia dym, samolot, grunt i wodę wokół.
+2. Dym oświetlony słońcem i cieniowany, warkocz za samolotem jako ciągła wstęga zamiast osobnych kłębów.
+3. Miękkie przejście dymu na gruncie i samolocie według głębi.
+4. Drgające powietrze za wydechem i nad ogniem („wysoka” i „ultra”).
+5. Nowe odłamki, plamy po wybuchach i większe pióropusze wody.
+
+**Odbiór:** `wybuch02`–`wybuch35`, `zestrzelenie`, `dym`, `plusk05`, `plusk13`, `wybuchy8` zaakceptowane; dym zasłania cel tak samo na każdym poziomie;
+`wybuchy8` w budżecie §4, na „niskiej” ≤ 16,7 ms na Radeonie.
+
+**Pułapki:** błysk własnych luf nie może oślepiać: poświata z W3 zasłoniłaby cel w pościgu. Sprawdzić `ogien` i `ogienofiara`.
+
+### W14 — Ruchome stery i Spitfire
+
+**Cel:** jeden samolot od początku do końca, łącznie z kodem, żeby W15 i W16 były już tylko pracą w Blenderze.
+
+Przeczytać: `spitfire.py`, `planekit.py`, `plane-lod.ts`, `gear-rig.ts`, `damage.py`, `scripts/plane-models.test.ts`, „Wynik G2c”.
+
+1. Lotki, stery wysokości i kierunku oraz klapy jako osobne węzły na osiach zawiasów (`aileron_L_lod0` itd.) na dwóch bliższych poziomach. Lotka należy do końcówki skrzydła i odpada razem z nią.
+2. Szczeliny i krawędzie zamknięte od środka, żeby po wychyleniu nie było widać pustego skrzydła.
+3. Atlas 4K dla „ultra” obok 2K dla reszty, w tym samym układzie UV. Drobniejsze nity, zacieki i przetarcia.
+4. `control-surfaces.ts`: własny samolot bierze wychylenia ze sterowania, obcy z ruchu odtworzonego ze snapshotów, tak jak `LoadFactorEstimate` dla smug pary. Wychylenia są wygładzone.
+   Klapy pokazujemy tylko u własnego samolotu, bo snapshot ich nie niesie.
+5. Menu: stery w spoczynku. Wrak: wychylenie zastyga. Powtórka: jak obcy samolot.
+
+**Odbiór:** położenie luf, stref i bryły bez zmian (test); lotki poruszają się we właściwą stronę przy A i D, stery przy W, S, Q, E; uszkodzenia, podwozie i wrak działają; user akceptuje zrzuty.
+
+**Pułapki:** nowy numer pliku modelu oznacza ponowne puszczenie `damage.py` i `gear_parts.py`. Limity z `plane-models.test.ts` (3 MB, 6 draw calli) trzeba podnieść świadomie, osobno dla 2K i 4K.
+Tekstury źródłowe Spitfire'a mają najwyżej 2K, więc zysk z 4K dają linie i nity rysowane przez skrypt.
+
+### W15 — Bf 109
+
+Jak W14, bez punktów 4 i 5. Dodatkowo sloty na krawędzi natarcia, które wysuwają się przy dużym kącie natarcia. Zdjęcia do porównania: egzemplarz E-3.
+Przeczytać: `bf109.py`, wynik W14, „Wynik G2a”.
+
+**Odbiór:** jak W14; oznaczenia bez zmian (D7).
+
+### W16 — Zero
+
+Jak W15, bez slotów. Lotki Zera sięgają prawie do końcówki, a podział linii jest już w `zero.py` (`HINGE_C`, `AILERON_X`, `FLAP_X`).
+Przeczytać: `zero.py`, wynik W14, „Wynik G2b”.
+
+**Odbiór:** jak W14; malowanie z 1940 r. bez zmian (D7).
+
+### W17 — Odbicia, strojenie i domknięcie
+
+1. Szyby i lakier odbijają prawdziwą wyspę, morze i chmury: mapa otoczenia odświeżana po kawałku wokół oglądanego samolotu („wysoka” i „ultra”). Rysy i odblask na owiewce.
+2. Scena menu w nowym świetle: sprawdzić wszystkie ujęcia `menu*`, w razie potrzeby ponowny wypiek `apron.py`.
+3. Pełny pomiar §4: cztery poziomy, najgorsze ujęcia, 10 samolotów (5 na 5), Radeon na „niskiej”. Dostrojenie presetów.
+4. Czas wczytywania i pamięć karty na „ultra”, długi mecz bez narastania pamięci.
+5. Zrzuty „przed i po” całego projektu z tych samych ujęć co §3. Uzupełnienie dokumentacji.
+
+**Odbiór:** budżety z §4 spełnione i wpisane; user akceptuje całość w locie.
+
+---
+
+## 7. Pomiary i zrzuty
+
+```bash
+# stałe ujęcia i czas klatki; <katalog> poza repo
+node tools/gfx-shots.mjs --out <katalog> --planes spitfire --quality high --size 2560x1440 --ms --shots poscig,wyspa,gorablisko
+# zintegrowana karta, tylko „niska”
+node tools/gfx-shots.mjs --out <katalog> --quality low --size 1920x1080 --igpu --ms --shots gestwina,wybuchy8,wchmurze
+# najgorszy przypadek z ośmioma samolotami
+node tools/gfx-shots.mjs --out <katalog> --quality high --bots 7 --ms --shots osiemlot,gestwina
+```
+
+- 21 ujęć ze zrzutami i pomiarem trwało na RTX 5070 Ti 22 s. Komplet „przed” zrobić na początku etapu, zanim zmieni się kod.
+- Pomiarów czasu nie puszczać równolegle z niczym innym, bo wynik przestaje być wiarygodny. `typecheck`, testy i `lint` można uruchomić razem.
+- Nowe ujęcia dopisywać do `SHOTS` w `gfx-shots.mjs`, żeby następne etapy mierzyły to samo.
+
+## 8. Ryzyka
+
+| Ryzyko | Zabezpieczenie |
+| ------ | -------------- |
+| Etap nie mieści się w jednym oknie kontekstu | Zamknąć działającą część, resztę dopisać jako etap z literą (np. W7b). Najbardziej narażone: W1, W5, W7, W14 |
+| Gra wolniejsza na „niskiej” przez bufor HDR | Pomiar w W1 na Radeonie, zanim cokolwiek na nim stanie. Gdy limit pęknie, „niska” rysuje wprost na ekran jak dziś |
+| Gracz rozbija się o niewidzialny grunt albo wlatuje w skałę | Limity z §5 pkt 2 pilnowane testem |
+| Poziom grafiki daje przewagę | D6: porównanie krycia chmur i dymu między poziomami w W7 i W13 |
+| Poświata i mgła chowają wroga | Porównanie `z300`, `z300las`, `z200` w W2, W3, W7 i W8 |
+| Tekstury 4K przepełniają pamięć karty | Limit 2 GB, kompresja KTX2, pobieranie tylko na „ultra” |
+| Rozrost repo i obrazu frontu | Surowe tekstury i symulacje poza repo, w `assets-src/` tylko to, czego skrypt nie pobierze lub nie policzy sam |
+| Zmiana wersji `three` psuje bufor i sortowanie | Nie podbijać `three` w trakcie projektu |
+
+## 9. Poza zakresem
+
+Pora dnia i pogoda, zmiana kształtu i wielkości wyspy, kolizje z drzewami i obiektami, kokpit z pierwszej osoby, nowe samoloty, nowe zniszczenia terenu
+wpływające na lot, WebGPU, nowe fale i woda od zera.
+
+## 10. Definicja ukończenia
+
+- [ ] W1–W17 zamknięte, zrzuty każdego etapu zaakceptowane przez usera
+- [ ] Budżety z §4 zmierzone na RTX 5070 Ti i Radeonie z procesora
+- [ ] Bez zmian w `packages/server`, protokole, `REPLAY_VERSION` i wynikach botów
+- [ ] `assets/LICENSES.md` i ekran „Autorzy” aktualne
+- [ ] Ocena usera w locie: walka nad wyspą, przelot przez chmurę, lądowanie, oglądanie powtórki

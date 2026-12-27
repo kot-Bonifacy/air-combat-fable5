@@ -1,4 +1,4 @@
-import { Color, type Vector3 } from 'three';
+import { Color, ShaderChunk, type Vector3 } from 'three';
 import { SUN_DIR } from './island-light';
 
 // Niebo i mgła wspólne dla własnych shaderów świata (world.ts, water.ts).
@@ -32,6 +32,40 @@ export function skyUniforms(): Record<string, { value: Color | Vector3 }> {
     sunColor: { value: SUN_GLOW_COLOR },
     sunDir: { value: SUN_DIR },
   };
+}
+
+/**
+ * Mgła wszystkich materiałów, własnych i z three. Miesza mniej więcej barwy ekranu (pierwiastki światła po odjęciu progu tone
+ * mappingu): zwykła średnia w świetle liniowym chowałaby ciemny samolot wyraźnie wcześniej, a dalekie morze czerwieniała.
+ * Wołać przed skompilowaniem pierwszego materiału.
+ */
+export function installFog(): void {
+  ShaderChunk.fog_pars_fragment = /* glsl */ `
+    #ifdef USE_FOG
+      uniform vec3 fogColor;
+      uniform float fogNear, fogFar;
+      varying float vFogDepth;
+      // to, co tone mapping odejmie od najsłabszej składowej (tone-mapping.ts), i odwrotność
+      float fogToe(vec3 c) {
+        float low = min(c.r, min(c.g, c.b));
+        return low < 0.08 ? low - 6.25 * low * low : 0.04;
+      }
+      vec3 inFog(vec3 light) {
+        float fog = smoothstep(fogNear, fogFar, vFogDepth);
+        // blask słońca na wodzie gaśnie w mgle jak zwykła biel, choć jest wielokrotnie jaśniejszy
+        light = clamp(light, 0.0, 1.0 + 0.1 / (fog * fog + 1e-4));
+        vec3 c = mix(sqrt(light - fogToe(light)), sqrt(fogColor - fogToe(fogColor)), fog);
+        c *= c;
+        float low = min(c.r, min(c.g, c.b));
+        return c + (low < 0.04 ? 0.4 * sqrt(low) - low : 0.04);
+      }
+    #endif
+  `;
+  ShaderChunk.fog_fragment = /* glsl */ `
+    #ifdef USE_FOG
+      gl_FragColor.rgb = inFog(gl_FragColor.rgb);
+    #endif
+  `;
 }
 
 /** Uniformy mgły three — wartości wpisuje renderer z `scene.fog` (materiał z `fog: true`). */
