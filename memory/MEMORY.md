@@ -1,6 +1,7 @@
 # MEMORY.md — indeks pamięci projektu
 
 - [Obserwator i 5 na 5 — decyzje](project_obserwator_5v5_decisions.md) — obserwator poza `players`, pierścień startowy do 8 samolotów bez zmian, numer protokołu blokuje powtórki, osobne profile Chrome do prób
+- [Bot „as” v3, T7 — decyzje](project_bot_as_t7_decisions.md) — zestaw nie widzi asa czekającego w strefie, sonda `zone-watch-probe.ts`, kruche liczenie rozbić sprawnych, brak nagrań gracza
 - [Bot „as” v3, T6 — decyzje](project_bot_as_t6_decisions.md) — powtórki: osobna faza `replay`, klucz przeglądarki zamiast tokenu, scena od nowa po skoku, pułapka Esc i strzałek
 - [Bot „as” v3, T4 — decyzje](project_bot_as_t4_decisions.md) — każdy as w grupie atakuje, walka mimo uszkodzeń; `NO_KILLER` = 0 myli się z id pierwszego bota; porównywać z `po-t3`
 - [Bot „as” v3 T3 — decyzje](project_bot_as_t3_decisions.md) — przy odsiewie wszystkie poziomy, inne ziarna do wyboru i do strojenia, spawn powtarza te same walki, zmiany czołówki sprawdzać też człowiekiem lecącym niżej

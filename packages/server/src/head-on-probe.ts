@@ -77,7 +77,7 @@ const scratchSeen = new Vector3();
 const scratchFwd = new Vector3();
 
 /** Mysz i spust człowieka: nos na punkt wyprzedzenia dla najcięższej broni (jej pocisk leci najwolniej). */
-function steerHuman(
+export function steerHuman(
   self: PlaneState,
   ace: PlaneState,
   muzzleSpeedMs: number,

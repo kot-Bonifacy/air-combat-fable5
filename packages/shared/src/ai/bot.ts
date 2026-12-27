@@ -157,6 +157,8 @@ const CHASE_ASPECT_RAD = Math.PI / 2;
 const PASS_BEHIND_FRAC = 0.5;
 /** Zapas odległości na nawrót po odejściu [m]. */
 const BREAKAWAY_MARGIN_M = 150;
+/** Bliżej środka strefy niż tyle [m] as czekający na wroga zatacza szerokie koło; strefa ma 3 km promienia. */
+const WIDE_PATROL_M = 2000;
 /** Wrak człowieka jest groźny, dopóki ma nos bliżej asa niż to [rad]. */
 const WRECK_AIMS_RAD = 0.5;
 // bufory koordynacji skrzydłowego (2026-07-19): pozycja/nos lidera i punkt trzymania standoff
@@ -740,6 +742,7 @@ export class Bot {
       aim.y += this.difficulty.patrolAboveM;
       if (aim.lengthSq() < 1e-6) aim.copy(scratchSelfFwd);
       aim.normalize();
+      if (this.difficulty.patrolTurnRad > 0 && Math.hypot(scratchLos.x, scratchLos.z) < WIDE_PATROL_M) this.limitTurn(self, aim);
       if (this.difficulty.patrolSpeedFrac > 0) this.limitClimb(self, plane, aim);
       return;
     }
@@ -747,6 +750,18 @@ export class Bot {
     aim.set(scratchSelfFwd.x, 0, scratchSelfFwd.z);
     if (aim.lengthSq() < 1e-6) aim.set(0, 0, 1);
     aim.normalize();
+  }
+
+  /** Kręcąc się tuż nad środkiem strefy, as wytracał prędkość do 170–280 km/h i wróg zastawał go bez energii. */
+  private limitTurn(self: PlaneState, aim: Vector3): void {
+    const level = Math.hypot(aim.x, aim.z);
+    const heading = Math.atan2(self.velocity.x, self.velocity.z);
+    const wanted = Math.atan2(aim.x, aim.z) - heading;
+    const off = Math.atan2(Math.sin(wanted), Math.cos(wanted));
+    const max = this.difficulty.patrolTurnRad;
+    if (level < 1e-6 || Math.abs(off) <= max) return;
+    const course = heading + Math.sign(off) * max;
+    aim.set(level * Math.sin(course), aim.y, level * Math.cos(course));
   }
 
   /** Punkt nad strefą leży wysoko: wspinając się prosto do niego, as tracił prędkość i zaczynał walkę przy 250 km/h. */

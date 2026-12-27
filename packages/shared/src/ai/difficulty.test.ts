@@ -115,7 +115,7 @@ describe('loadBotConfig', () => {
 
   it('tylko as zbiera przewagę przed walką i stosuje boom and zoom (§12)', () => {
     const { latwy, normalny, trudny, as } = BOT_CONFIG.levels;
-    for (const key of ['patrolAboveM', 'approachMaxS', 'zoomSpeedEdgeMs', 'zoomRangeM', 'headOnMissM', 'lowAttackFloorM'] as const) {
+    for (const key of ['patrolAboveM', 'patrolTurnRad', 'approachMaxS', 'zoomSpeedEdgeMs', 'zoomRangeM', 'headOnMissM', 'lowAttackFloorM'] as const) {
       for (const level of [latwy, normalny, trudny]) expect(level[key], key).toBe(0);
       expect(as[key], key).toBeGreaterThan(0);
     }

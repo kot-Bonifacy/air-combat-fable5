@@ -137,7 +137,8 @@
       "lowAttackFloorM": 60,
       "fightsDamaged": 1,
       "trialRangeM": 1500,
-      "trialPeriodS": 0.2
+      "trialPeriodS": 0.2,
+      "patrolTurnDeg": 15
     }
   }
 }

@@ -2,7 +2,7 @@ import { fork } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { PLANE_TYPES, type BotDifficulty, type PlaneType } from '@air-combat/shared';
-import { aceWith, frozenAce, frozenAceT3, frozenAceT4 } from './frozen-ace';
+import { aceWith, frozenAce, frozenAceT3, frozenAceT4, frozenAceT5, withLevels } from './frozen-ace';
 import {
   ENEMY_LEVELS,
   FIGHTS_PER_SEED,
@@ -21,20 +21,23 @@ import {
   type FightResult,
   type TacticsField,
 } from './tactics-probe';
+import { ZONE_ENEMIES, zoneWatchProbe } from './zone-watch-probe';
 
 // `npm run taktyka`: tabele skuteczności asa i porównanie wariantów (docs/bot-as-v3.md, „Jak używać sondy”).
 
 const USAGE = `Użycie:
   npm run taktyka tabela [wariant] [filtry]
   npm run taktyka porownaj <baza> <wariant> [kolejne warianty] [filtry]
+  npm run taktyka strefa [warianty] [ziarna=1-6]    as pilnuje strefy, wróg nadlatuje rozpędzony
 
 Wariant:  as            bieżące ustawienia z difficulty.json
           zamrozony     as z 2026-12-27
           po-t3, po-t4  as po etapie T3 albo T4 (same reguły)
+          po-t5         as po T5 (z próbami manewrów)
           pole=liczba,pole=liczba   bieżący as ze zmienionymi polami, np. breakawayRangeM=0
 Filtry:   ziarna=1-20   samolot=spitfire,bf109   wrog=zero   poziom=latwy,uparty
           ile=1,2       grupa=0 (albo 2,3)       klawiatura=0
-          procesy=6`;
+          procesy=6         tabele=1 (przy porownaj: tabele wszystkich wariantów)`;
 
 const PLANE_NAMES: Record<PlaneType, string> = { spitfire: 'Spitfire', bf109: 'Bf 109', zero: 'Zero' };
 const LEVEL_NAMES: Record<EnemyLevel, string> = { latwy: 'łatwy', normalny: 'normalny', trudny: 'trudny', as: 'as', uparty: 'uparty', 'po-t3': 'as po T3' };
@@ -271,6 +274,7 @@ function parseVariant(text: string): BotDifficulty {
   if (text === 'zamrozony') return frozenAce();
   if (text === 'po-t3') return frozenAceT3();
   if (text === 'po-t4') return frozenAceT4();
+  if (text === 'po-t5') return frozenAceT5();
   const patch: Record<string, number> = {};
   for (const part of text.split(',')) {
     const [key, value] = part.split('=');
@@ -278,6 +282,24 @@ function parseVariant(text: string): BotDifficulty {
     patch[key] = Number(value);
   }
   return aceWith(patch);
+}
+
+/** Jeden proces: 6 ziaren to kilkanaście sekund na wariant. */
+function printZoneWatch(variantNames: readonly string[], seeds: readonly number[]): void {
+  console.log('| Wariant | Wróg | As | Wygrane / przegrane / obaj | Prędkość w strefie, średnia i najmniejsza [km/h] |\n|---|---|---|---|---|');
+  for (const name of variantNames) {
+    withLevels({ as: parseVariant(name) }, () => {
+      for (const enemy of ZONE_ENEMIES) {
+        for (const ace of PLANE_TYPES) {
+          const stats = PLANE_TYPES.map((type) => zoneWatchProbe(ace, type, enemy, seeds));
+          const sum = (of: (s: (typeof stats)[number]) => number): number => stats.reduce((total, s) => total + of(s), 0);
+          const score = [sum((s) => s.won), sum((s) => s.lost), sum((s) => s.bothLost)].join(' / ');
+          const slowest = Math.min(...stats.map((s) => s.slowestKmh));
+          console.log(`| ${name} | ${enemy} | ${PLANE_NAMES[ace]} | ${score} | ${(sum((s) => s.watchKmh) / stats.length).toFixed(0)}, ${slowest.toFixed(0)} |`);
+        }
+      }
+    });
+  }
 }
 
 function parseSeeds(text: string): number[] {
@@ -290,7 +312,7 @@ function parseSeeds(text: string): number[] {
   });
 }
 
-const FILTERS = ['ziarna', 'samolot', 'wrog', 'poziom', 'ile', 'grupa', 'klawiatura', 'procesy'];
+const FILTERS = ['ziarna', 'samolot', 'wrog', 'poziom', 'ile', 'grupa', 'klawiatura', 'procesy', 'tabele'];
 
 async function main(args: readonly string[]): Promise<void> {
   const [command, ...rest] = args;
@@ -300,6 +322,10 @@ async function main(args: readonly string[]): Promise<void> {
     const [key = '', value = ''] = arg.split('=');
     if (FILTERS.includes(key)) filters.set(key, value);
     else variantNames.push(arg);
+  }
+  if (command === 'strefa') {
+    printZoneWatch(variantNames.length > 0 ? variantNames : ['as'], parseSeeds(filters.get('ziarna') ?? '1-6'));
+    return;
   }
   if (command === 'tabela' && variantNames.length === 0) variantNames.push('as');
   if (command === 'tabela' ? variantNames.length !== 1 : command !== 'porownaj' || variantNames.length < 2) {
@@ -324,6 +350,12 @@ async function main(args: readonly string[]): Promise<void> {
   const base = results[0];
   if (!base) return;
   if (command === 'tabela') printTable(setup, base);
+  else if (filters.get('tabele') === '1') {
+    results.forEach((r, v) => {
+      console.log(`\n## Tabele: ${variantNames[v] ?? ''}`);
+      printTable(setup, r);
+    });
+  }
   console.log('');
   results.forEach((r, v) => printTotals(variantNames[v] ?? '', setup, r));
   if (command === 'porownaj') {

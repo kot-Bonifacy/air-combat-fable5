@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   PHYSICS_HZ,
+  PLANE_TYPES,
   createTerrain,
   decodeSnapshot,
   planeLabelOf,
@@ -13,9 +14,11 @@ import {
   type StandingRow,
   type Terrain,
 } from '@air-combat/shared';
+import { reviewAce, totalReview, type AceLoss, type AceReview } from './ace-review';
 import { RECORDING_EXTENSION } from './fight-recording';
 
 // `npm run nagrania`: krótki opis każdej nagranej walki (docs/nagrywanie-walk.md).
+// `npm run nagrania as`: walki asa z ludźmi, czyli bilans, celność i straty asa (docs/bot-as-v3.md, T7).
 
 const DEFAULT_DIR = 'nagrania';
 
@@ -106,7 +109,46 @@ function describe({ header, snapshots, events, controls }: Recording): string[] 
   return [...lines, ...deaths];
 }
 
-const target = process.argv[2] ?? DEFAULT_DIR;
+function percent(part: number, whole: number): string {
+  return whole > 0 ? `${((100 * part) / whole).toFixed(1)} %` : 'brak';
+}
+
+function describeLoss(loss: AceLoss): string {
+  const { first, by } = loss;
+  const who = by ? ` ${loss.cause === 'air' ? 'przez' : 'po trafieniach od'}: ${by.nick} (${planeLabelOf(by.plane)})` : '';
+  const line = `  ${clock(loss.atS)} as w ${planeLabelOf(loss.ace)} ${CAUSES[loss.cause]}${who}${loss.byWreck ? ', strzelał już wrak' : ''}`;
+  if (!first) return line;
+  const above = Math.round(first.shooterAboveM);
+  return [
+    line,
+    `    pierwsze trafienie ${clock(first.atS)} ${first.side}, ${first.rangeM.toFixed(0)} m; as ${first.victimKmh.toFixed(0)} km/h, człowiek ${first.shooterKmh.toFixed(0)} km/h ` +
+      `i ${String(Math.abs(above))} m ${above >= 0 ? 'wyżej' : 'niżej'}; trafień ${String(loss.hits)}, as ${loss.aceFiring ? 'też strzelał' : 'nie strzelał'}`,
+    `    przez ostatnie 5 s przed nim na ogonie: człowiek ${loss.humanTailS.toFixed(1)} s, as ${loss.aceTailS.toFixed(1)} s`,
+  ].join('\n');
+}
+
+function printTotals(r: AceReview): void {
+  console.log(`Walki asa z ludźmi: ${String(r.fights)}`);
+  if (r.fights === 0) return;
+  const count = <T>(list: readonly T[], is: (item: T) => boolean): string => String(list.filter(is).length);
+  console.log('\n| As : człowiek | człowiek strącony | as strącony |\n|---|---|---|');
+  for (const ace of PLANE_TYPES) {
+    for (const human of PLANE_TYPES) {
+      const won = count(r.wins, (w) => w.ace === ace && w.human === human);
+      const lost = count(r.losses, (l) => l.cause === 'air' && l.ace === ace && l.by?.plane === human);
+      if (won !== '0' || lost !== '0') console.log(`| ${planeLabelOf(ace)} : ${planeLabelOf(human)} | ${won} | ${lost} |`);
+    }
+  }
+  console.log(`| inne przyczyny | ${count(r.wins, (w) => w.cause !== 'air')} | ${count(r.losses, (l) => l.cause !== 'air')} |`);
+  console.log(`\nCelność: as ${percent(r.aceHits, r.aceShots)}, człowiek ${percent(r.humanHits, r.humanShots)}`);
+  console.log(`Bliżej niż 800 m: ${clock(r.contactS)}, z tego as na ogonie ${percent(r.aceTailS, r.contactS)}, człowiek na ogonie ${percent(r.humanTailS, r.contactS)}`);
+  const sides = (['z przodu', 'z boku', 'z tyłu'] as const).map((side) => `${side} ${count(r.losses, (l) => l.cause === 'air' && l.first?.side === side)}`);
+  console.log(`Strącony as dostał pierwsze trafienie: ${sides.join(', ')}`);
+}
+
+const aceOnly = process.argv[2] === 'as';
+const reviews: AceReview[] = [];
+const target = process.argv[aceOnly ? 3 : 2] ?? DEFAULT_DIR;
 try {
   const files = statSync(target).isDirectory()
     ? readdirSync(target)
@@ -118,12 +160,20 @@ try {
   for (const file of files) {
     console.log(file);
     try {
-      console.log(describe(readRecording(readFileSync(file))).join('\n'));
+      const recording = readRecording(readFileSync(file));
+      if (aceOnly) {
+        const review = reviewAce(recording);
+        reviews.push(review);
+        console.log(review.fights === 0 ? '  bez walki asa z człowiekiem' : review.losses.map(describeLoss).join('\n') || '  as nie stracił samolotu');
+      } else {
+        console.log(describe(recording).join('\n'));
+      }
     } catch (err) {
       console.log(`  nie da się odczytać: ${err instanceof Error ? err.message : String(err)}`);
     }
     console.log('');
   }
+  if (aceOnly && reviews.length > 0) printTotals(totalReview(reviews));
 } catch {
   console.error(`Nie ma katalogu ani pliku ${target}. Jak nagrywać: docs/nagrywanie-walk.md`);
   process.exitCode = 1;

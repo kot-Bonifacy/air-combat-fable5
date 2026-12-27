@@ -26,6 +26,9 @@ Znaczniki na osi czasu to straty: zielone po stronie wroga, czerwone po własnej
 ## Dla programisty
 
 - **Lokalnie** `npm run dev` nagrywa do `nagrania/` (poza repozytorium; `packages/server/dev.env`). `npm run nagrania` wypisuje z plików wynik, czas, strzały, trafienia i przyczyny strat.
+- **Walki asa z ludźmi:** `npm run nagrania as [katalog]` podaje bilans asa z ludźmi na każdej parze samolotów, celność i czas na ogonie, a przy każdej stracie asa: chwilę, kierunek i odległość pierwszego trafienia, prędkości
+  i to, czy as strzelał. Podaną chwilę można obejrzeć w powtórce. Nagrania nie zawierają zamiarów bota.
+- **Pobranie nagrań z serwera** (na VPS): `docker cp dogfight-backend:/data/replays ./nagrania`, a potem katalog skopiować do repozytorium jako `nagrania/` (jest poza gitem). Trzeba tej samej wersji protokołu co na serwerze.
 - **Na serwerze** katalog podaje `RECORD_FIGHTS_DIR`, a limit `RECORD_FIGHTS_MAX_MB` (domyślnie 300, potem znikają najstarsze). Bez katalogu serwer nie nagrywa. Pliki leżą w wolumenie `replays`: przeżywa on
   `docker compose up -d --build` i `down`, a kasuje go `down -v`.
 - **Walka to dwa pliki:** `.walka` (te same ramki, które dostają gracze, format w `shared/src/net/recording.ts`) i `.json` z opisem do listy oraz skrótami kluczy graczy. Plik bez opisu (zabity serwer) nie trafia na listę, ale liczy się do limitu.

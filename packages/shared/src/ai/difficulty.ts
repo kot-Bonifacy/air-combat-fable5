@@ -200,6 +200,8 @@ export interface BotDifficulty {
   coverRangeM: number;
   /** W drodze do strefy bot leci o tyle wyżej niż pozostałe [m], żeby zacząć walkę z przewagą wysokości. */
   patrolAboveM: number;
+  /** W strefie as zakręca najwyżej z takim odchyleniem nosa [rad], żeby nie wytracać prędkości nad jej środkiem (T7). 0 = bez limitu. */
+  patrolTurnRad: number;
   /** Najdłuższe podejście [s]: zanim bot wleci w `awarenessRangeM`, przewiduje tor wroga i ustawia się za jego ogonem
    *  (`approach.ts`); 0 = od razu leci prosto na wroga. */
   approachMaxS: number;
@@ -329,6 +331,7 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   styleSpeedGain: [0, 1],
   coverRangeM: [0, 3000],
   patrolAboveM: [0, 2000],
+  patrolTurnDeg: [0, 180],
   approachMaxS: [0, 120],
   zoomSpeedEdgeMs: [0, 100],
   zoomRangeM: [0, 3000],
@@ -479,6 +482,7 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       styleSpeedGain: optNum(l, 'styleSpeedGain', prefix, problems, 0),
       coverRangeM: optNum(l, 'coverRangeM', prefix, problems, 0),
       patrolAboveM: optNum(l, 'patrolAboveM', prefix, problems, 0),
+      patrolTurnRad: optNum(l, 'patrolTurnDeg', prefix, problems, 0) * DEG_TO_RAD,
       approachMaxS: optNum(l, 'approachMaxS', prefix, problems, 0),
       zoomSpeedEdgeMs: optNum(l, 'zoomSpeedEdgeMs', prefix, problems, 0),
       zoomRangeM: optNum(l, 'zoomRangeM', prefix, problems, 0),

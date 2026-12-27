@@ -1,6 +1,6 @@
 # Bot „as” v3: taktyka dobrana do samolotu i sytuacji
 
-**Status: T1–T6 ✅ (2026-12-27), T7 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
+**Status: T1–T6 ✅ (2026-12-27), T7 🟡: zostały walki doświadczonego gracza i ich analiza.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
 historia asa jest w [`bot-as-v2.md`](bot-as-v2.md). Zmienia się tylko poziom „as”, bez protokołu, **deploy samego backendu** (wyjątek: powtórki z T6, front i backend razem).
 
 ---
@@ -127,6 +127,8 @@ a sonda porównuje z asem zamrożonym, więc jej ostatnia kolumna wychodzi troch
 | `... wrog=zero samolot=spitfire,bf109 klawiatura=0` | tylko wybrane pola, do szybkiego odsiewu |
 | `... poziom=uparty` | tylko nieustępliwy przeciwnik (od T3) |
 | `... poziom=po-t3 grupa=2,3 ile=0 klawiatura=0` | tylko walki w grupie z asem po T3 (od T4); `grupa=0` je pomija |
+| `npm run taktyka strefa po-t5 as` | as pilnuje strefy, wróg nadlatuje rozpędzony (od T7) |
+| `... tabele=1` | przy `porownaj`: pełne tabele każdego wariantu (od T7) |
 | `... ziarna=101-180` | sprawdzenie końcowe, tylko raz; ok. 6–10 minut na dwa warianty |
 
 Odpowiedzi przy kryteriach: `TAK`, `NIE` i `?`, czyli gorzej, ale w granicach przypadku; rozstrzygają wtedy ziarna 101–180. Kryterium 2 to właśnie ten drugi przebieg. Koszt decyzji porównywać na całym zestawie,
@@ -429,6 +431,94 @@ Opis dla gracza i programisty: [`nagrywanie-walk.md`](nagrywanie-walk.md). Bez z
 - Całość na ziarnach 101–180, raport przed/po w układzie §3, testy pilnujące wyniku. To zrobić **przed** wdrożeniem T6.
 - **Walki doświadczonego gracza z asem na serwerze**, po kilka na każdym samolocie. User ogląda je w menu (na razie tylko w przeglądarce, w której grano, zob. „Wynik T6”), a z plików liczymy wyniki, celność i sytuacje, w których as popełnia błędy.
 - Poprawki po nagraniach nadal podlegają D1: zostają tylko te, które nie psują wyniku zestawu z §4.
+
+#### Wynik T7 (2026-12-27): całość sprawdzona, brakuje gry z doświadczonym graczem
+
+Nagrań doświadczonego gracza jeszcze nie ma. Zrobione jest wszystko, co się dało bez nich: raport całej v3, narzędzie do analizy nagrań i jedna poprawka, którą to narzędzie od razu wykryło.
+Bez zmiany protokołu (v12); poprawka to sam backend.
+
+**1. Cała v3, ziarna 101–180** (180 pól, 57 600 walk na wariant, as z §3 → dzisiejszy):
+
+| Kryterium z §4 | As z 2026-12-27 rano | As po T5 | As po T7 |
+|---|---|---|---|
+| 1. Cały zestaw, względem asa z §3 | | +54,7 [+53,9; +55,6] | **+54,9 [+54,1; +55,7]** na 80 walk |
+| Sam przeciw jednemu i dwóm, wygrane / przegrane / bez rozstrzygnięcia | 14 433 / 16 471 / 3656 | 28 822 / 5336 / 402 | **28 842 / 5304 / 414** |
+| W grupie, mniej strat / więcej / po równo | 10 424 / 8113 / 663 | 18 199 / 966 / 35 | **18 254 / 909 / 37** |
+| 3. Średni czas do zwycięstwa, sam / w grupie | 201,4 s / 187,3 s | 63,2 s / 34,7 s | 63,0 s / 34,1 s |
+| 4. Pola gorsze o ponad 8 punktów | | 0 ze 180 | 0 ze 180 |
+| 5. Rozbicia / zderzenia | 38 / 258 | 15 / 213 | 11 / 197 |
+| 6. Koszt decyzji | 2,1 µs | 60,8 µs | 59,8 µs (przyjęty w T5) |
+
+Wygrane : przegrane na 320 walk, as z §3 → as po T7. Kolumna „as” to przeciwnik zamrożony w wersji z §3:
+
+| As : wróg | łatwy | normalny | trudny | as | uparty | as po T3 |
+|---|---|---|---|---|---|---|
+| Spitfire : Spitfire | 305 : 10 → 320 : 0 | 291 : 19 → 317 : 3 | 173 : 47 → 305 : 14 | 121 : 121 → 308 : 12 | 36 : 267 → 289 : 30 | 7 : 310 → 242 : 76 |
+| Spitfire : Bf 109 | 308 : 11 → 318 : 2 | 301 : 18 → 307 : 13 | 253 : 59 → 290 : 27 | 67 : 253 → 243 : 75 | 66 : 253 → 231 : 85 | 13 : 307 → 163 : 156 |
+| Spitfire : Zero | 112 : 30 → 316 : 3 | 85 : 73 → 306 : 13 | 87 : 206 → 304 : 14 | 19 : 185 → 310 : 9 | 14 : 306 → 259 : 60 | 5 : 315 → 191 : 126 |
+| Bf 109 : Spitfire | 316 : 2 → 320 : 0 | 313 : 1 → 319 : 1 | 239 : 66 → 298 : 21 | 253 : 67 → 307 : 13 | 191 : 127 → 300 : 20 | 134 : 184 → 275 : 44 |
+| Bf 109 : Bf 109 | 310 : 7 → 319 : 1 | 311 : 9 → 316 : 4 | 158 : 53 → 286 : 16 | 110 : 110 → 297 : 10 | 44 : 232 → 274 : 35 | 16 : 294 → 226 : 81 |
+| Bf 109 : Zero | 84 : 41 → 319 : 1 | 67 : 41 → 315 : 4 | 104 : 164 → 305 : 14 | 40 : 275 → 309 : 11 | 35 : 285 → 298 : 22 | 10 : 310 → 268 : 52 |
+| Zero : Spitfire | 316 : 1 → 317 : 1 | 309 : 7 → 314 : 5 | 298 : 21 → 317 : 3 | 185 : 19 → 314 : 5 | 53 : 263 → 299 : 21 | 11 : 309 → 275 : 43 |
+| Zero : Bf 109 | 314 : 3 → 313 : 6 | 311 : 7 → 316 : 4 | 282 : 38 → 309 : 11 | 275 : 40 → 308 : 12 | 39 : 281 → 270 : 50 | 7 : 313 → 236 : 84 |
+| Zero : Zero | 315 : 5 → 320 : 0 | 311 : 7 → 317 : 3 | 234 : 76 → 305 : 15 | 153 : 153 → 305 : 15 | 48 : 266 → 263 : 54 | 15 : 305 → 215 : 100 |
+
+| As : dwóch wrogów | łatwy | normalny | trudny | as | uparty | as po T3 |
+|---|---|---|---|---|---|---|
+| Spitfire : Spitfire | 304 : 5 → 315 : 5 | 248 : 12 → 307 : 11 | 52 : 185 → 214 : 53 | 27 : 261 → 263 : 34 | 7 : 303 → 222 : 82 | 1 : 317 → 148 : 163 |
+| Spitfire : Bf 109 | 305 : 12 → 305 : 14 | 302 : 17 → 290 : 29 | 176 : 122 → 260 : 57 | 29 : 288 → 186 : 132 | 25 : 292 → 173 : 145 | 3 : 314 → 85 : 233 |
+| Spitfire : Zero | 38 : 52 → 302 : 17 | 109 : 91 → 278 : 34 | 19 : 274 → 247 : 69 | 0 : 238 → 277 : 43 | 1 : 319 → 152 : 168 | 0 : 320 → 78 : 242 |
+| Bf 109 : Spitfire | 301 : 6 → 315 : 3 | 257 : 16 → 287 : 8 | 109 : 168 → 210 : 92 | 151 : 167 → 268 : 52 | 93 : 225 → 248 : 69 | 38 : 281 → 181 : 139 |
+| Bf 109 : Bf 109 | 245 : 17 → 312 : 8 | 214 : 39 → 309 : 11 | 39 : 165 → 235 : 30 | 21 : 216 → 275 : 23 | 9 : 282 → 216 : 91 | 1 : 311 → 137 : 177 |
+| Bf 109 : Zero | 41 : 47 → 313 : 7 | 45 : 50 → 295 : 22 | 28 : 265 → 264 : 53 | 7 : 304 → 295 : 25 | 7 : 312 → 217 : 103 | 0 : 319 → 123 : 196 |
+| Zero : Spitfire | 294 : 8 → 317 : 1 | 282 : 12 → 314 : 5 | 268 : 36 → 300 : 18 | 143 : 45 → 307 : 12 | 23 : 293 → 230 : 89 | 2 : 317 → 176 : 143 |
+| Zero : Bf 109 | 285 : 13 → 313 : 6 | 288 : 21 → 299 : 18 | 224 : 76 → 281 : 32 | 221 : 80 → 295 : 22 | 21 : 297 → 195 : 122 | 2 : 317 → 116 : 201 |
+| Zero : Zero | 298 : 15 → 316 : 4 | 221 : 33 → 305 : 14 | 97 : 208 → 267 : 48 | 33 : 283 → 287 : 29 | 4 : 314 → 162 : 157 | 1 : 319 → 77 : 243 |
+
+| W grupie: mniej strat / więcej / po równo | łatwy | normalny | trudny | as | uparty | as po T3 |
+|---|---|---|---|---|---|---|
+| 2 × Spitfire : 2 × Spitfire | 318 : 1 → 316 : 4 | 315 : 1 → 320 : 0 | 223 : 59 → 315 : 5 | 154 : 154 → 315 : 5 | 34 : 274 → 309 : 11 | 7 : 311 → 283 : 36 |
+| 2 × Spitfire : 2 × Bf 109 | 318 : 2 → 320 : 0 | 316 : 4 → 319 : 1 | 265 : 45 → 312 : 8 | 83 : 234 → 281 : 39 | 82 : 235 → 273 : 46 | 6 : 314 → 244 : 73 |
+| 2 × Spitfire : 2 × Zero | 281 : 14 → 320 : 0 | 244 : 30 → 316 : 3 | 47 : 247 → 310 : 10 | 13 : 275 → 310 : 9 | 4 : 314 → 251 : 67 | 3 : 317 → 226 : 94 |
+| 2 × Bf 109 : 2 × Spitfire | 319 : 0 → 320 : 0 | 320 : 0 → 320 : 0 | 250 : 48 → 309 : 9 | 234 : 83 → 314 : 6 | 163 : 154 → 312 : 8 | 121 : 197 → 301 : 18 |
+| 2 × Bf 109 : 2 × Bf 109 | 314 : 2 → 320 : 0 | 312 : 5 → 320 : 0 | 192 : 75 → 317 : 2 | 130 : 130 → 318 : 2 | 48 : 245 → 305 : 13 | 5 : 310 → 272 : 42 |
+| 2 × Bf 109 : 2 × Zero | 264 : 16 → 320 : 0 | 211 : 37 → 319 : 0 | 86 : 210 → 318 : 1 | 18 : 298 → 318 : 2 | 12 : 307 → 301 : 19 | 2 : 318 → 278 : 42 |
+| 2 × Zero : 2 × Spitfire | 320 : 0 → 320 : 0 | 318 : 1 → 319 : 1 | 305 : 10 → 319 : 1 | 275 : 13 → 319 : 1 | 67 : 245 → 308 : 12 | 20 : 300 → 288 : 32 |
+| 2 × Zero : 2 × Bf 109 | 320 : 0 → 320 : 0 | 319 : 1 → 320 : 0 | 302 : 13 → 315 : 5 | 298 : 18 → 318 : 2 | 48 : 270 → 278 : 41 | 10 : 309 → 264 : 55 |
+| 2 × Zero : 2 × Zero | 319 : 1 → 320 : 0 | 310 : 7 → 320 : 0 | 225 : 83 → 312 : 7 | 157 : 157 → 314 : 4 | 34 : 284 → 279 : 40 | 12 : 308 → 248 : 71 |
+| 3 na 3, po jednym z typu | 320 : 0 → 320 : 0 | 316 : 2 → 320 : 0 | 232 : 70 → 318 : 2 | 152 : 152 → 319 : 1 | 24 : 292 → 297 : 20 | 7 : 311 → 277 : 39 |
+
+Najsłabsze miejsca: sam przeciw dwóm asom po T3 (Zero : 2 × Zero 77 : 243) i nurkujący Spitfire, którego Zero nie dogoni (połowa prób).
+
+**Dzisiejszy as z dzisiejszym asem**, po 160 pojedynków: Spitfire : Zero 43 : 57, Zero : Bf 109 32 : 66, Bf 109 : Spitfire 91 : 38. Bf 109 jest nadal najmocniejszy (D7: dozwolone).
+
+**2. Analiza nagrań:** `npm run nagrania as` ([`nagrywanie-walk.md`](nagrywanie-walk.md)) podaje bilans asa z ludźmi, celność, czas na ogonie i okoliczności każdej straty asa, z chwilą do obejrzenia w powtórce.
+Kod w `server/ace-review.ts`.
+
+**3. Poprawka: as czekający w strefie trzyma prędkość** (`patrolTurnDeg` 15). Próba na walkach z symulowanym graczem pokazała, że as ginie, gdy czeka sam w strefie. Leciał wtedy zawsze na jej środek, więc kręcił się nad nim w ciasnym kole,
+zwalniał miejscami do ok. 210 km/h i rozpędzony wróg zastawał go bez energii. Tak zaczyna się walka, gdy gracz się nie spieszy. Zestaw z §4 tego nie pokazywał, bo tam boty spotykają się od razu. Teraz bliżej niż 2 km od środka as zakręca łagodnie
+i nie wychodzi ze strefy częściej niż dotąd.
+
+Rozpędzony wróg nadlatuje z 4 km do asa, który od 75 s jest w strefie; ziarna 201–220, po 180 walk, wygrane : przegrane (obaj):
+
+| Wróg | As po T5 | As po T7 |
+|---|---|---|
+| symulowany człowiek | 115 : 49 (9) | **131 : 37** (0) |
+| trudny | 138 : 12 | **175 : 3** |
+| as po T3 | 105 : 75 | **157 : 23** |
+
+- Z człowiekiem poprawiły się wyniki Bf 109 (24 : 24 → 47 : 11); Spitfire (41 : 19 → 37 : 17) i Zero (50 : 6 → 47 : 9) w granicach przypadku.
+- W zwykłym zestawie różnicy nie widać (+54,7 i +54,9). Zmiana spełnia więc D1 dzięki nowej sytuacji, a nie dzięki zestawowi z §4.
+- Kąty 5°, 10° i 20° dawały podobny zysk na ziarnach 1–6, więc wartość nie jest dostrojona do przypadku.
+- **Pomiar:** `npm run taktyka strefa po-t5 as`, ok. 20 s na wariant. Do porównywania następnych zmian służy `po-t5` (`frozenAceT5`).
+
+Testy pilnujące: `zone-watch.test.ts`, `ace-vs-two.test.ts` (sam przeciw dwóm nie był dotąd pilnowany), `ace-review.test.ts`. W `ace-melee.test.ts` samolot z silnikiem o 30 % mocy nie liczy się już jako sprawny: jeden taki
+rozbił się o szczyt góry w obronie, raz na 120 walk. Zużyte ziarna: 1–660.
+
+**Zostaje do zamknięcia T7:**
+1. Wdrożyć front i backend razem (T2–T7, powtórki, obserwator).
+2. Doświadczony gracz rozgrywa po kilka walk z asem na każdym samolocie.
+3. Pobrać nagrania i puścić `npm run nagrania as`; poprawki tylko za tym, co pokażą, i zgodnie z D1.
 
 ## 6. Ryzyka
 

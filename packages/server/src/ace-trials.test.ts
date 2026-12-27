@@ -22,6 +22,6 @@ it.each(['uparty', 'po-t3'] as const)('próby manewrów wygrywają więcej niż 
   expect(trials.lost).toBeLessThan(0.8 * rules.lost);
 }, 120_000);
 
-it('as po T4 to bieżący as bez prób', () => {
-  expect(frozenAceT4()).toEqual(aceWith({ trialRangeM: 0, trialPeriodS: 0 }));
+it('as po T4 to bieżący as bez prób i bez łagodnego zakrętu w strefie', () => {
+  expect(frozenAceT4()).toEqual(aceWith({ trialRangeM: 0, trialPeriodS: 0, patrolTurnDeg: 0 }));
 });

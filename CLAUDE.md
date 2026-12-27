@@ -222,7 +222,7 @@ Serwer wysyła HIT także dla trafienia dobijającego, tuż przed KILL. Dźwięk
 przy 400 km/h zabiera ok. 2 km/h na sekundę zamiast niecałego 1. Ruchy myszą i lotki kosztują prawie tyle co przedtem; to, że małe ruchy prawie nie hamują, jest zgodne z fizyką (opór rośnie z kwadratem przeciążenia).
 Balans botów bez zmian na 240 walkach na parę; testy balansu „trudnych” liczą teraz 80 walk, bo progi A4 spełniały tylko szczęśliwe ziarna. ⏳ user: czy hamowanie sterem kierunku czuć w grze.
 
-**Bot „as” v3 (`docs/bot-as-v3.md`, etapy T1–T7), plan i baza wiedzy `docs/taktyki-walki.md` 2026-12-27; T1–T6 ✅, następny etap: T7.** Zmiana wchodzi do gry tylko wtedy, gdy testy pokażą realny wzrost
+**Bot „as” v3 (`docs/bot-as-v3.md`, etapy T1–T7), plan i baza wiedzy `docs/taktyki-walki.md` 2026-12-27; T1–T6 ✅, T7 🟡 (czeka na walki doświadczonego gracza).** Zmiana wchodzi do gry tylko wtedy, gdy testy pokażą realny wzrost
 skuteczności asa na wszystkich poziomach botów, także 1 na 2, z pomiarem czasu zwycięstwa (decyzja usera). Ustalenie: Spitfire i Bf 109 asa nie umieją zestrzelić nawet łatwego Zero (23 i 20 wygranych na 80), głównie przez
 odchodzenie na 1850 m z A4; bez niego 80 i 77.
 
@@ -255,6 +255,10 @@ porównywać z `po-t4`. ⏳ user: obciążenie serwera w meczu z 7 asami (`docke
 lista własnych walk z kasowaniem i odtwarzacz z osią czasu, tempem, wyborem samolotu i swobodną kamerą (`client/src/replay/`, `menu/replays-screen.ts`). Decyzja usera: gracz widzi tylko swoje walki (klucz w przeglądarce).
 **Po zmianie terenu, lotniska, luf, stref, podwozia albo stanowisk podbić `REPLAY_VERSION`** (każe `scripts/replay-version.test.ts`): starsze nagrania zablokują się na liście. `npm run dev` nagrywa do `nagrania/`. Opis: `docs/nagrywanie-walk.md`.
 ⏳ user: akceptacja zrzutów; po wdrożeniu sprawdzić, czy lista przetrwa kolejne. Powtórki innego gracza user zdobędzie, oglądając jego walkę jako obserwator.
+
+**T7 (sprawdzenie całości, 2026-12-27, 1572 testy zielone, BEZ protokołu — v12, deploy samego backendu razem z T2–T6; etap otwarty):** as po całej v3 na ziarnach 101–180 wygrywa sam 28 842 zamiast 14 433 z 34 560 walk, w grupie traci więcej od wroga
+w 909 zamiast 8113 z 19 200, żadne pole nie jest gorsze. Nowe: `npm run nagrania as` opisuje straty asa w walkach z ludźmi (`server/ace-review.ts`), a as czekający w strefie zatacza szerokie koło i trzyma prędkość (`patrolTurnDeg`): przeciw rozpędzonemu
+wrogowi wygrywa 463 : 63 zamiast 358 : 136 (`npm run taktyka strefa`). Następne zmiany porównywać z `po-t5`. ⏳ user: wdrożenie, walki doświadczonego gracza z asem na każdym samolocie, potem analiza nagrań (`docs/nagrywanie-walk.md`).
 
 **Obserwator i 5 na 5 (`docs/obserwator-i-5v5.md`, 2026-12-27, 1564 testów zielonych, BEZ zmiany protokołu — v12, deploy front+back RAZEM):** w pokoju mieści się 10 samolotów i do 8 obserwatorów. Rolę obserwatora wybiera się w „Walce z botami”,
 w „Grze wieloosobowej” i w poczekalni; działa też w pełnym pokoju i w trakcie walki, a powtórka trafia na listę obserwatora. Serwer trzyma obserwatorów poza `players` (symulacja ich nie widzi), klient ogląda w fazie `playing` z `live`

@@ -70,6 +70,9 @@ const AFTER_T3 = {
 /** Co zmienił T4. */
 const AFTER_T4 = { headOnBreakS: 0.7, wingmanRangeM: 0, fightsDamaged: 1 };
 
+/** Co zmienił T5. */
+const AFTER_T5 = { trialRangeM: 1500, trialPeriodS: 0.2 };
+
 /** Poziom „as” z podmienionymi polami; nazwy i jednostki jak w difficulty.json, nieznane pole to błąd. */
 export function aceWith(patch: Readonly<Record<string, number>>): BotDifficulty {
   return loadAce({ ...BOT_CONFIG_RAW.levels.as, ...patch });
@@ -92,6 +95,11 @@ export function frozenAceT3(): BotDifficulty {
 /** As po T4, czyli same reguły, bez prób manewrów: punkt odniesienia dla T5. */
 export function frozenAceT4(): BotDifficulty {
   return loadAce({ ...FROZEN_ACE_RAW, ...AFTER_T3, ...AFTER_T4 });
+}
+
+/** As po T5: próby manewrów, ale w strefie krąży jeszcze ciasno i wolno. Punkt odniesienia dla T7. */
+export function frozenAceT5(): BotDifficulty {
+  return loadAce({ ...FROZEN_ACE_RAW, ...AFTER_T3, ...AFTER_T4, ...AFTER_T5 });
 }
 
 function loadAce(as: Record<string, number>): BotDifficulty {

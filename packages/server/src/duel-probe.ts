@@ -26,6 +26,8 @@ const MAX_TICKS = Math.round(200 / FIXED_DT_S);
 const MERGE_RANGE_M = 500;
 const ENGINE_ZONE = ZONE_ROLES.indexOf('engine');
 const DEAD_ZONE_LEVEL = 3;
+/** Od tego poziomu silnik daje najwyżej 30 % mocy, więc samolot nie jest już sprawny. */
+const CRIPPLED_ZONE_LEVEL = 2;
 
 /** Pokazywanie ogona (docs/bot-as-v2.md, O4): wróg do 1000 m i ponad 120° od nosa, IAS poniżej 250 km/h, tor prawie
  *  prosty. Zakręt obronny się nie liczy, choć napastnik też jest wtedy z tyłu. */
@@ -99,7 +101,7 @@ export const DUEL_BALANCE = {
 export interface AceMeleeStats {
   planes: number;
   lost: number;
-  /** Rozbicia o ziemię samolotów, którym działał silnik. */
+  /** Rozbicia o ziemię samolotów ze sprawnym albo lekko uszkodzonym silnikiem. */
   healthyCrashes: number;
 }
 
@@ -119,7 +121,7 @@ export function aceMelee(teams: boolean, seeds: readonly number[], level: Diffic
         if (p.state.life === 'alive') continue;
         alive.delete(p);
         stats.lost++;
-        if (p.state.life === 'dead' && p.damage.levels[ENGINE_ZONE] !== DEAD_ZONE_LEVEL) stats.healthyCrashes++;
+        if (p.state.life === 'dead' && (p.damage.levels[ENGINE_ZONE] ?? 0) < CRIPPLED_ZONE_LEVEL) stats.healthyCrashes++;
       }
     }
   }
