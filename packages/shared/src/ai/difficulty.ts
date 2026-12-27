@@ -474,5 +474,8 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
   return { tuning, levels };
 }
 
+/** Ustawienia w jednostkach z pliku: sondy budują z nich warianty poziomów. */
+export const BOT_CONFIG_RAW = difficultyRaw;
+
 /** Konfiguracja botów — walidowana przy imporcie modułu (fail fast). */
 export const BOT_CONFIG: BotConfig = loadBotConfig(difficultyRaw, 'difficulty.json');

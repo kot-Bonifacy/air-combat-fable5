@@ -159,6 +159,8 @@ const INPUT_QUEUE_MAX = 64;
 
 /** Sentinel „brak strzelca" w evencie KILL (śmierć od ziemi/kolizji). */
 const NO_KILLER = 0;
+/** Snapshot rejestratora nie oznacza żadnego samolotu jako własnego. */
+const NO_LOCAL_PLANE = -1;
 
 /** Limit historii czatu pokoju (poczekalnia) — tyle ostatnich wiadomości dostaje nowy gracz. */
 const CHAT_HISTORY_MAX = 30;
@@ -357,6 +359,8 @@ export class GameRoom {
    *  poczekalni (applyRoomSettings). Stosowany przy przebudowie rosteru botów (setBots). */
   difficulty: DifficultyLevel = 'normalny';
   hostId: number | null = null;
+  /** Rejestrator walki (fight-recording.ts): dostaje to samo co gracze; null = wyłączony. */
+  recorder: RoomMember | null = null;
   private readonly players = new Map<number, ServerPlayer>();
   /** Ostatnie wiadomości czatu pokoju (poczekalnia) — wysyłane nowemu graczowi po wejściu, by
    *  widział kontekst rozmowy. Bufor pierścieniowy o pojemności CHAT_HISTORY_MAX. */
@@ -2539,6 +2543,7 @@ export class GameRoom {
   /** Rozsyła wiadomość lobby (JSON) do wszystkich podłączonych członków. */
   broadcastControl(msg: ControlMessage): void {
     for (const player of this.players.values()) player.member?.sendControl(msg);
+    this.recorder?.sendControl(msg);
   }
 
   broadcastRoomUpdate(): void {
@@ -2567,6 +2572,10 @@ export class GameRoom {
       const len = encodeSnapshot(view, this.tick, player.lastProcessedSeq, player.id, entities);
       player.member.sendSnapshotBytes(scratch.slice(0, len));
     }
+    if (this.recorder) {
+      const len = encodeSnapshot(view, this.tick, 0, NO_LOCAL_PLANE, entities);
+      this.recorder.sendSnapshotBytes(scratch.slice(0, len));
+    }
     this.flushEvents();
   }
 
@@ -2584,6 +2593,7 @@ export class GameRoom {
     for (const player of this.players.values()) {
       if (player.member) player.member.sendSnapshotBytes(this.eventScratch.slice(0, len));
     }
+    this.recorder?.sendSnapshotBytes(this.eventScratch.slice(0, len));
     events.length = 0;
   }
 

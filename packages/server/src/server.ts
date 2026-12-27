@@ -8,11 +8,13 @@ import {
   PHYSICS_HZ,
   SNAPSHOT_HZ,
   STANDINGS_BROADCAST_HZ,
+  TERRAIN_SEED,
   snapshotByteLength,
   type ServerShutdownMessage,
 } from '@air-combat/shared';
 import { Connection, type Logger } from './connection';
 import type { DbLogger } from './db-logger';
+import { FightRecorder } from './fight-recording';
 import { Lobby } from './lobby';
 
 // Złożenie serwera: serwer HTTP (healthcheck /health) z zamontowanym WebSocketServer +
@@ -29,6 +31,8 @@ export interface GameServerOptions {
   seed?: number;
   /** Logger sesji graczy do MySQL (opcjonalny; brak → połączenia bez logowania). */
   dbLogger?: DbLogger;
+  /** Katalog nagrań walk (docs/nagrywanie-walk.md); brak = bez nagrywania. */
+  recordDir?: string;
 }
 
 export interface GameServer {
@@ -56,10 +60,16 @@ const consoleLogger: Logger = {
 
 export function createGameServer(port: number, options: GameServerOptions = {}): GameServer {
   const log = options.log ?? consoleLogger;
+  const { recordDir } = options;
   const lobby = new Lobby(
     options.seed,
     (msg) => log.error({ ctx: 'room' }, msg),
     (msg) => log.info({ ctx: 'room' }, msg),
+    recordDir
+      ? (room) => {
+          room.recorder = new FightRecorder(recordDir, room.code, options.seed ?? TERRAIN_SEED, (msg) => log.info({ ctx: 'nagranie' }, msg));
+        }
+      : undefined,
   );
 
   // HTTP tylko dla healthchecku; cała gra leci po WebSocket zamontowanym na tym serwerze.

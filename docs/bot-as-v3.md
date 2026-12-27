@@ -1,6 +1,6 @@
 # Bot „as” v3: taktyka dobrana do samolotu i sytuacji
 
-**Status: plan i baza wiedzy gotowe (2026-12-27), T1–T6 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
+**Status: T1 ✅ (2026-12-27), T2–T6 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
 historia asa jest w [`bot-as-v2.md`](bot-as-v2.md). Zmienia się tylko poziom „as”, bez protokołu, **deploy samego backendu** (wyjątek: rejestrator z T1 działa tylko lokalnie).
 
 ---
@@ -68,7 +68,8 @@ As sam przeciw dwóm takim samym wrogom (wygrana = strącił obu):
 4. **Wygrane w 2–4 s to pierwsze spotkanie.** Między silnymi botami dużą część walk rozstrzyga czołówka i pierwszy przelot, a nie walka manewrowa.
 
 **Jak mierzono:** pełny `GameRoom`, tryb drużynowy, ziarna 1–20, obie strony, połowa walk ze spawnu i połowa z losowego ustawienia jak w `level-probe.ts`, limit 300 s. Śmierć asa kończy próbę jako przegraną,
-a strata obu stron w tym samym ticku liczy się jako brak rozstrzygnięcia. Skrypt był poza repo; T1 zastępuje go sondą.
+a strata obu stron w tym samym ticku liczy się jako brak rozstrzygnięcia. Skrypt był poza repo; od T1 to samo liczy `npm run taktyka tabela`. W tabeli „bez odchodzenia” zmiana dotyczyła także wrogiego asa,
+a sonda porównuje z asem zamrożonym, więc jej ostatnia kolumna wychodzi trochę inaczej.
 
 ## 4. Jak oceniamy zmianę
 
@@ -100,7 +101,30 @@ a strata obu stron w tym samym ticku liczy się jako brak rozstrzygnięcia. Skry
 - Krótki opis dla usera, jak uruchomić i nagrać 10 walk.
 
 **Kryteria:** sonda odtwarza tabele z §3; as przeciw samemu sobie daje różnicę nieodróżnialną od zera; rejestrator wyłączony nic nie zmienia.
-**User po T1:** 10 walk z asem, po trzy na każdym samolocie i jedna dowolna.
+**User po T1:** 10 walk z asem, po trzy na każdym samolocie i jedna dowolna; instrukcja: [`nagrywanie-walk.md`](nagrywanie-walk.md).
+
+**Wynik T1 (2026-12-27, gra bez zmian, BEZ protokołu, nic do wdrożenia):**
+- Sonda (`server/tactics-probe.ts`, `tactics-cli.ts`) odtwarza wszystkie 72 pola z §3 co do walki i mediany czasu, a także tabelę „bez odchodzenia” poza kolumną „as” (powód w §3).
+- As przeciw sobie samemu: różnica dokładnie 0. As z nieistotnie zmienionym celowaniem (0,301° i 0,302° zamiast 0,3°, trudni przeciwnicy): −0,3 [−2,2; +1,5] i −1,1 [−2,9; +0,9] na 80 walk,
+  czyli nie do odróżnienia od zera. Zmiana, która daje mniej niż ok. 2 punkty na takim zestawie, jest niewidoczna.
+- Cały zestaw: 3396 wygranych, 1518 przegranych, 846 bez rozstrzygnięcia, średnio 163,6 s; rozbicia 2, zderzenia 24. Od tego startuje T2.
+- Cele z klawiatury są prawie w całości trafiane (900 z 960), rezerwa zostaje tylko w nurkowaniu (Zero 44 na 80, Bf 109 62 na 80). Pilnują więc przed pogorszeniem, a zysku raczej nie pokażą.
+- `frozen-levels.test.ts` pilnuje co do bitu trzech słabszych poziomów i zamrożonego asa. Zamrożone są ustawienia, a nie kod, więc **każde nowe zachowanie asa musi mieć pole w `difficulty.json`, w którym 0 znaczy „wyłączone”**.
+- Rejestrator (`server/fight-recording.ts`) zapisuje te same ramki, które dostaje gracz: snapshoty 30 Hz, strzały, trafienia i tabele. Nagranie nie zmienia lotu ani wysyłanych danych (test).
+  Nie ma w nim klawiszy i myszy gracza ani ukrytego stanu (rezerwa G, prędkości kątowe).
+
+**Jak używać sondy** (przez `npm run`, ok. 70 s na wariant całego zestawu):
+
+| Polecenie | Co robi |
+|---|---|
+| `npm run taktyka tabela` | tabele z §3 dla bieżącego asa |
+| `npm run taktyka porownaj zamrozony as` | bieżący as względem wersji z 2026-12-27, z kryteriami z §4 |
+| `npm run taktyka porownaj as breakawayRangeM=0 zoomRangeM=900,breakawayRangeM=0` | kilka wariantów naraz, nazwy i jednostki jak w `difficulty.json` |
+| `... wrog=zero samolot=spitfire,bf109 klawiatura=0` | tylko wybrane pola, do szybkiego odsiewu |
+| `... ziarna=101-180` | sprawdzenie końcowe, tylko raz; ok. 10 minut na dwa warianty |
+
+Odpowiedzi przy kryteriach: `TAK`, `NIE` i `?`, czyli gorzej, ale w granicach przypadku; rozstrzygają wtedy ziarna 101–180. Kryterium 2 to właśnie ten drugi przebieg. Koszt decyzji porównywać na całym zestawie,
+bo w krótkich próbach waha się o 20 %. Testy z kryterium 5 (`ace-pursuit`, `ace-attack`, `low-chase`) uruchamia `npm test`.
 
 ### T2. Spitfire i Bf 109 przeciw Zeru
 Pomysły w kolejności sprawdzania:

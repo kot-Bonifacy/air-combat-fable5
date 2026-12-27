@@ -11,7 +11,10 @@ const log = pino({ level: process.env.LOG_LEVEL ?? 'info' });
 // Logowanie sesji graczy do MySQL (kto/kiedy gra → phpMyAdmin). Wyłączone, gdy brak DB_LOG_*.
 const dbLogger = createDbLogger(log);
 
-const server = createGameServer(PORT, { log, dbLogger });
+// Nagrywanie walk (docs/nagrywanie-walk.md) działa tylko lokalnie: na produkcji zmienna jest ignorowana.
+const recordDir = process.env.NODE_ENV === 'production' ? undefined : process.env.RECORD_FIGHTS_DIR || undefined;
+
+const server = createGameServer(PORT, { log, dbLogger, recordDir });
 
 void server.ready.then((port) => {
   log.info({ port }, 'serwer gry nasłuchuje (protokół binarny fazy 8)');

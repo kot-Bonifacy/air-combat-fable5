@@ -47,7 +47,7 @@ export interface LevelMatch {
 export const THREE_EACH: LevelMatch['planes'] = [PLANE_TYPES, PLANE_TYPES];
 
 /** Rozrzuca samoloty do 4 km od środka mapy, na 1500–2500 m, z kursem w losową stronę. Losowanie nie zależy od strony. */
-function scatter(states: readonly PlaneState[], seed: number): void {
+export function scatter(states: readonly PlaneState[], seed: number): void {
   const rng = createRng(seed * 7919);
   for (const s of states) {
     const bearingRad = rng() * 2 * Math.PI;

@@ -42,6 +42,8 @@ export class Lobby {
     private readonly onRoomError?: (msg: string) => void,
     /** Kanał logów informacyjnych pokoi (start/koniec meczu) — konsola serwera (faza 13). */
     private readonly onRoomInfo?: (msg: string) => void,
+    /** Wołane dla każdego nowego pokoju; lokalnie podpina rejestrator walki. */
+    private readonly onRoomCreated?: (room: GameRoom) => void,
   ) {}
 
   /** Świeży token sesji dla nowego połączenia (klient zapisze go w localStorage). */
@@ -94,6 +96,7 @@ export class Lobby {
     mode: MatchMode = 'ffa',
   ): { room: GameRoom; playerId: number } {
     const room = new GameRoom(this.uniqueCode(), this.seed, this.onRoomError, this.onRoomInfo);
+    this.onRoomCreated?.(room);
     // tryb meczu MUSI być ustawiony PRZED addPlayer: enterWorld przydziela frakcję wg trybu (faza 18)
     room.mode = clampMatchMode(mode);
     room.difficulty = difficulty; // poziom botów pokoju (zmienialny później przez hosta w poczekalni)
