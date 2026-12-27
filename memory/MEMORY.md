@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Bot „as” v3 T2 — decyzje](project_bot_as_t2_decisions.md) — czołówka zamiast taktyki energetycznej, „uparty” przeciwnik wykrywa wykorzystywanie słabości botów, zysk poniżej 20 punktów na 800 walk to szum
 - [Bot „as” v3 T1 — decyzje](project_bot_as_t1_decisions.md) — zamrożony as to kopia ustawień (nowe zachowania z 0 = wyłączone), szum mierzyć asem z zaburzonym celowaniem, losować całe ziarna, rejestrator udaje gracza
 - [Lotnisko N4 — decyzje](project_lotnisko_n4_decisions.md) — przyczynę rozbicia liczy klient, progi podpowiedzi z przelotu prostego pilota, „za szybko” = zabraknie pasa, pułapka próby w przeglądarce
 - [Lotnisko N3 — decyzje](project_lotnisko_n3_decisions.md) — części podwozia wycinane z pliku menu, ruch obcych odtwarzany z bitu, cień na gruncie z głębią liczoną w pikselu, przepis na próbę dwóch kart

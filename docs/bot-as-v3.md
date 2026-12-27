@@ -1,6 +1,6 @@
 # Bot „as” v3: taktyka dobrana do samolotu i sytuacji
 
-**Status: T1 ✅ (2026-12-27), T2–T7 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
+**Status: T1 i T2 ✅ (2026-12-27), T3–T7 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
 historia asa jest w [`bot-as-v2.md`](bot-as-v2.md). Zmienia się tylko poziom „as”, bez protokołu, **deploy samego backendu** (wyjątek: powtórki z T6, front i backend razem; do tego czasu rejestrator z T1 działa tylko lokalnie).
 
 ---
@@ -20,6 +20,7 @@ As ma dobierać najlepszą taktykę do swojego samolotu, samolotu wroga i układ
 | D5 | Siła | **User:** as może być tak silny, jak się da, przy tej samej fizyce i zasięgu widzenia. „Trudny”, normalny i łatwy bez zmian co do bitu |
 | D6 | Odejście z walki | **User:** wolno, najwyżej ok. 60 s i nie wtedy, gdy wróg przejmuje strefę |
 | D7 | Zero | Założenie: nie osłabiać sztucznie. Najpierw poprawić Spitfire'a i Bf 109 przeciw Zeru |
+| D8 | Czołówki | **User (2026-12-27, zmienia §13 i §14 z `bot-as-v2.md`):** z człowiekiem as idzie na czołówkę zawsze, także Spitfirem przeciw działkom. Z botem strzela do nadlatującego jak najdłużej i schodzi dopiero w ostatniej chwili, nawet z ryzykiem zderzenia |
 
 ## 3. Punkt wyjścia (2026-12-27, commit `343e87e`)
 
@@ -136,8 +137,66 @@ Pomysły w kolejności sprawdzania:
 
 **Kryterium:** as wygrywa z łatwym i normalnym Zerem co najmniej 60 z 80 walk na obu samolotach, a z trudnym co najmniej tyle, ile przegrywa. Jeśli trudnego się nie da, opisać dlaczego.
 
+**Wynik T2 (2026-12-27, 1509 testów zielonych, BEZ protokołu — v12, deploy samego backendu):** kryterium spełnione. Żaden z pięciu pomysłów z listy sam nie wystarczył; rozstrzygnęła czołówka.
+
+**Co się zmieniło** (tylko poziom „as”, ustawienia w `difficulty.json`):
+- **As nie schodzi z czołówki, tylko strzela od 900 m i odbija 1 s przed zderzeniem** (`headOnAttackEdge` 2,6 → 0,1, `headOnBreakS` 1,5 → 1). Dotyczy wszystkich samolotów, botów i ludzi (D8). Wyjątki:
+  brak nabojów, ciężkie uszkodzenia albo bardzo mała wytrzymałość.
+- **Odbija mocniej** (nowe pole `headOnBreakMissM` 300 m): słaby bot nie ustępuje i po płytkim odbiciu dochodziło do zderzeń.
+- **Odchodzi na 1500 m zamiast 1850** (`breakawayRangeM`) i wraca na następną czołówkę. Samo odchodzenie szkodziło, a w parze z czołówką pomaga, więc pomysł z A4 zostaje.
+- Usunięta osobna reguła dla ludzi (`headOnHumanFirepower`), bo nie ma już komu ustępować.
+
+**Sprawdzenie końcowe, ziarna 101–180** (raz, 23 040 walk z botami na wariant):
+
+| Kryterium z §4 | Zamrożony as | Nowy as |
+|---|---|---|
+| 1 i 2. Wygrane / przegrane / bez rozstrzygnięcia | 13 451 / 6092 / 3497 | **19 355 / 2979 / 706**, czyli +26,8 [+26,0; +27,7] na 80 walk |
+| 3. Średni czas do zwycięstwa | 163,5 s | **69,0 s** |
+| 4. Pola gorsze o ponad 8 punktów | | 0 z 84 (najgorsze: Spitfire z trudnym Bf 109, −8,0) |
+| 5. Rozbicia / zderzenia | 16 / 101 | 3 / **121**, wzrost zderzeń w granicach przypadku i zaakceptowany w D8 |
+| 6. Koszt decyzji | 2,0 µs | 1,7 µs |
+
+As : Zero na ziarnach 101–180, w przeliczeniu na 80 walk, wygrane : przegrane (przed → po):
+
+| | łatwy | normalny | trudny | as zamrożony |
+|---|---|---|---|---|
+| Spitfire | 28 : 8 → **78 : 2** | 21 : 18 → **72 : 7** | 22 : 52 → **56 : 21** | 5 : 46 → **70 : 10** |
+| Bf 109 | 21 : 10 → **80 : 1** | 17 : 10 → **79 : 0** | 26 : 41 → **70 : 9** | 10 : 69 → **72 : 8** |
+
+**Czy to nie jest wykorzystanie słabości botów?** Częściowo tak: „trudny” i zamrożony as schodzą z czołówki i wtedy nie strzelają. Dlatego osobno sprawdzony został as zamrożony z jedną zmianą: nie ustępuje i strzela
+(ziarna 1–40, 1 na 1, po 160 walk). Tu czołówka też się opłaca, w każdej z dziewięciu par, więc zmiana zostaje:
+
+| As : uparty as, wygrane : przegrane | Spitfire | Bf 109 | Zero |
+|---|---|---|---|
+| Spitfire | 21 : 131 → **92 : 65** | 35 : 125 → **68 : 89** | 5 : 154 → **43 : 116** |
+| Bf 109 | 95 : 64 → **109 : 50** | 27 : 112 → **78 : 69** | 20 : 137 → **97 : 63** |
+| Zero | 24 : 135 → **110 : 46** | 24 : 136 → **72 : 88** | 24 : 134 → **82 : 76** |
+
+Dawny as był więc bezradny wobec każdego, kto po prostu leciał na wprost i strzelał. Spitfire z upartym Zerem nadal przegrywa: nie ma działek, a w kole jest gorszy.
+
+**Człowiek w symulacji** (`humanHeadOnProbe`, 20 przelotów na parę): gdy nie strzela, ginie zawsze i sam. Gdy leci prosto i celnie strzela od 550 m, giną prawie zawsze obaj. Zderzeń nie było.
+
+**Sprawdzone i odrzucone:**
+
+| Pomysł | Wynik |
+|---|---|
+| Samo wyłączenie odchodzenia (1) | łatwe i normalne Zero lepiej, ale Bf 109 z normalnym 43–52 wygranych na 80, a z trudnym oba samoloty dalej na minusie |
+| Trzymanie większej prędkości w zakręcie (2) | bez różnicy |
+| Zmiany strony zakrętu przy dużej prędkości, nurkowanie z rewersami (3 i 4) | na ziarnach 1–20 mały zysk, na 21–55 żadnego (766 → 767) |
+| Wyjście z koła wznoszeniem na WEP (5) | bardzo źle: łatwe Zero 77 → 15 wygranych. As zwalnia, leci prosto i oddaje inicjatywę |
+| Klapy w zakręcie | bez różnicy, więcej zderzeń |
+| Odbicie 0,8 / 1,2 / 1,5 s przed zderzeniem | tak samo / gorzej / gorzej. 1,5 s zmniejsza zderzenia w 1 na 2 z 27 do 18, ale kosztuje 70 wygranych na 2880 |
+
+**W grupie (3 na 3, as : trudny, 56 walk):** straty 94 : 283 → 55 : 314.
+
+**Dla T3–T5:** pierwsze spotkanie jest w dużej części załatwione, a większość wygranych pada teraz w pierwszych sekundach. Walka po minięciu nadal jest słabą stroną Spitfire'a. Uparty przeciwnik powinien wejść do stałego
+zestawu z §4, bo bez niego sonda nie widzi najbardziej „ludzkiego” zachowania. Test pilnujący celu: `ace-vs-zero.test.ts`. Tabele z §3 dla nowego asa: `npm run taktyka tabela`.
+
+**Po stronie usera:** czy czołówki z asem są emocjonujące, a nie frustrujące (gracz, który nie zejdzie z drogi, zwykle ginie razem z nim).
+
 ### T3. Pozostałe pary i pierwsze spotkanie
-- Spitfire przeciw asowi w Bf 109 (17 : 62): jak przeżyć czołówkę z działkami.
+- Spitfire przeciw asowi w Bf 109 (17 : 62, po T2 35 : 43): jak przeżyć czołówkę z działkami.
+- Uparty przeciwnik z „Wyniku T2” w zestawie pomiarowym.
 - Pierwszy przelot: wejście bokiem, wcześniejszy zakręt w minięciu, jeden krąg albo dwa zależnie od promienia i prędkości kątowej.
 - Bf 109 przeciw Bf 109 (20 z 80 bez rozstrzygnięcia z trudnym): skrócić walkę.
 

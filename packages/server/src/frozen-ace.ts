@@ -17,7 +17,6 @@ const FROZEN_ACE_RAW = {
   headOnAvoidRangeM: 1200,
   headOnMissM: 100,
   headOnAttackEdge: 2.6,
-  headOnHumanFirepower: 0.9,
   headOnFireRangeM: 900,
   headOnBreakS: 1.5,
   awarenessRangeM: 800,

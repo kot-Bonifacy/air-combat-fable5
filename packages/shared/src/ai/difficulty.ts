@@ -90,15 +90,16 @@ export interface BotDifficulty {
   /** Odchylenie w uniku czołówki [m]: o tyle obok wroga celuje nos; mniejsze = as po minięciu szybciej wraca nosem na
    *  wroga; 0 = domyślne 280 m. */
   headOnMissM: number;
-  /** Bot nie schodzi z czołówki, gdy jego przewaga (`headOnEdge`: siła ognia i wytrzymałość obu samolotów) jest co najmniej
-   *  taka; 0 = zawsze unika. */
+  /** W czołówce bot strzela do ostatniej chwili, gdy jego przewaga (`headOnEdge`: siła ognia i wytrzymałość obu samolotów)
+   *  jest co najmniej taka; 0 = zawsze schodzi od `headOnAvoidRangeM` i nie strzela. As ma próg tak niski, że robi tak w
+   *  każdym samolocie (docs/bot-as-v3.md, T2). */
   headOnAttackEdge: number;
-  /** Przeciw człowiekowi wystarcza taka siła ognia względem niego (`firepowerRatio`): wymiana samolot za samolot to dla asa
-   *  dobry wynik (decyzja usera). Nieco poniżej 1, bo Zero i Bf 109 różnią się o 3 %; 0 = człowiek traktowany jak bot. */
-  headOnHumanFirepower: number;
   /** W takiej czołówce strzela już z tej odległości [m], a odbija na tyle [s] przed zderzeniem. */
   headOnFireRangeM: number;
   headOnBreakS: number;
+  /** Odchylenie przy takim odbiciu [m], zamiast `headOnMissM`: słabszy bot nie ustępuje i po płytkim odbiciu dochodziło do
+   *  zderzeń; 0 = `headOnMissM`. */
+  headOnBreakMissM: number;
   /** Zasięg, w którym bot widzi zagrożenie od KAŻDEGO wroga i z każdej strony, także z boku, góry i dołu [m]
    *  (docs/bot-as-v2.md, D1); 0 = zagrożenie tylko od bieżącego celu i tylko z tyłu. */
   awarenessRangeM: number;
@@ -279,9 +280,9 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   headOnAvoidRangeM: [0, 2000],
   headOnMissM: [0, 500],
   headOnAttackEdge: [0, 20],
-  headOnHumanFirepower: [0, 20],
   headOnFireRangeM: [0, 1500],
   headOnBreakS: [0, 5],
+  headOnBreakMissM: [0, 1000],
   awarenessRangeM: [0, 3000],
   breakTurnDeg: [0, 110],
   jinkRangeM: [0, 1500],
@@ -424,9 +425,9 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       headOnAvoidRangeM: optNum(l, 'headOnAvoidRangeM', prefix, problems, 0),
       headOnMissM: optNum(l, 'headOnMissM', prefix, problems, 0),
       headOnAttackEdge: optNum(l, 'headOnAttackEdge', prefix, problems, 0),
-      headOnHumanFirepower: optNum(l, 'headOnHumanFirepower', prefix, problems, 0),
       headOnFireRangeM: optNum(l, 'headOnFireRangeM', prefix, problems, 0),
       headOnBreakS: optNum(l, 'headOnBreakS', prefix, problems, 0),
+      headOnBreakMissM: optNum(l, 'headOnBreakMissM', prefix, problems, 0),
       awarenessRangeM: optNum(l, 'awarenessRangeM', prefix, problems, 0),
       breakTurnRad: optNum(l, 'breakTurnDeg', prefix, problems, 0) * DEG_TO_RAD,
       jinkRangeM: optNum(l, 'jinkRangeM', prefix, problems, 0),

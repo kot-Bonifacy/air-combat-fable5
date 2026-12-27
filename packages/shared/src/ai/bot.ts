@@ -21,7 +21,7 @@ import { AttackAim, attackDiveLimitRad, avoidCrossing, chaseThrottle, mainGun, t
 import { BreakTurn, headOnAim, regainSpeedAim, turnSpeedMs } from './defense';
 import { effectiveTuning, type BotDifficulty, type BotTuning } from './difficulty';
 import { lowAttackMinAimY, type SurfaceAt } from './low-attack';
-import { firepowerRatio, headOnEdge, isHeadOnCourse } from './matchup';
+import { headOnEdge, isHeadOnCourse } from './matchup';
 import { nextBotState, type BotPerception, type BotStateName } from './fsm';
 import { Breakaway, cruiseClimbRad, prefersSpeed, staysInTurn, turnFightEdge } from './style';
 import { assessThreat, createThreat } from './threat';
@@ -56,8 +56,6 @@ export interface BotSituation {
   enemies: readonly PlaneState[];
   /** Samoloty kolejnych wrogów z `enemies`; od typu celu zależy styl walki (A4). */
   enemyPlanes?: readonly PlaneConfig[];
-  /** Czy kolejnymi wrogami z `enemies` steruje człowiek: na niego as idzie czołowo także bez przewagi (§14). */
-  enemyHumans?: readonly boolean[];
   /** Żywe stany wszystkich INNYCH samolotów, TAKŻE sojuszników (separacja antykolizyjna). */
   traffic: readonly PlaneState[];
   /** Żywe stany sojuszników (tryb drużynowy); as osłania ich ogony. */
@@ -253,7 +251,7 @@ export class Bot {
   /** Trwający unik czołówki: w górę czy w dół, wybrane raz na zbliżenie (bez dygotania). */
   private headOnActive = false;
   private headOnUp = true;
-  /** As ma przewagę w czołówce i leci na wroga, zamiast się uchylać (§13). */
+  /** As leci na wroga i strzela do ostatniej chwili, zamiast uchylać się z daleka. */
   private headOnAttack = false;
   private readonly breakaway: Breakaway;
   private readonly approach: Approach;
@@ -584,16 +582,11 @@ export class Bot {
     return edge;
   }
 
-  /** Czołówka, z której as nie schodzi: strzela z daleka i odbija dopiero przed zderzeniem. Z botem tylko wtedy, gdy ginie
-   *  wyraźnie wolniej niż on, a z człowiekiem zawsze, gdy ten nie ma przewagi siły ognia. */
+  /** Czołówka, z której as nie schodzi od razu: strzela z daleka i odbija dopiero przed zderzeniem. */
   private takesHeadOn(plane: PlaneConfig, target: PlaneState, situation?: BotSituation): boolean {
-    const { headOnAttackEdge: minEdge, headOnHumanFirepower: minFirepower } = this.difficulty;
+    const minEdge = this.difficulty.headOnAttackEdge;
     if (minEdge <= 0 || !situation || !isHeadOnCourse(this.geom)) return false;
-    const index = situation.enemies.indexOf(target);
-    const enemyPlane = situation.enemyPlanes?.[index];
-    if (minFirepower > 0 && situation.enemyHumans?.[index]) {
-      return firepowerRatio(plane, enemyPlane, situation.ammo) >= minFirepower;
-    }
+    const enemyPlane = situation.enemyPlanes?.[situation.enemies.indexOf(target)];
     return headOnEdge(plane, enemyPlane, situation.ammo, situation.healthFrac) >= minEdge;
   }
 
@@ -663,7 +656,7 @@ export class Bot {
     const hoRange = this.difficulty.headOnAvoidRangeM;
     if (hoRange <= 0) return;
     const g = this.geom;
-    // z przewagą as odbija dopiero w ostatniej chwili, żeby się nie zderzyć
+    // strzelający as odbija dopiero w ostatniej chwili, żeby się nie zderzyć
     const enterRangeM = this.headOnAttack ? g.closureMs * this.difficulty.headOnBreakS : hoRange;
     const headOnNow =
       g.rangeM < enterRangeM &&
@@ -685,7 +678,8 @@ export class Bot {
       }
     }
     if (!this.headOnActive) return;
-    const missM = this.difficulty.headOnMissM;
+    const { headOnMissM, headOnBreakMissM } = this.difficulty;
+    const missM = this.headOnAttack && headOnBreakMissM > 0 ? headOnBreakMissM : headOnMissM;
     headOnAim(self.position, scratchTargetPos, this.headOnUp, aim, missM > 0 ? missM : undefined);
   }
 

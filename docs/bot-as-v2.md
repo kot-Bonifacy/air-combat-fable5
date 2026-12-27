@@ -518,6 +518,8 @@ tylko backend. Nie sprawdzono w przeglądarce ani z człowiekiem.
 
 ## 13. As: ocena przewagi samolotu i czołówki (2026-12-26)
 
+**Nieaktualne od 2026-12-27:** as strzela w czołówce w każdej parze samolotów i schodzi 1 s przed zderzeniem (`bot-as-v3.md`, „Wynik T2”).
+
 **Życzenie usera.** As ma oceniać mocne i słabe strony swojego samolotu względem samolotu wroga, a mając większą siłę ognia, nie schodzić z czołówki.
 
 **Co zrobiono** (`ai/matchup.ts`, tylko poziom „as”):
@@ -551,6 +553,8 @@ Bliskie minięcie z graczem jest akceptowane: gdy wróg przeżyje i leci prosto,
 Nie sprawdzono w przeglądarce ani z człowiekiem.
 
 ## 14. As: czołówka z człowiekiem (2026-12-26)
+
+**Nieaktualne od 2026-12-27:** as nie ustępuje już żadnemu człowiekowi, osobna reguła usunięta (`bot-as-v3.md`, „Wynik T2”).
 
 **Zgłoszenie usera.** Zero asa lecące czołowo na gracza w Zerze nie strzelało: przy równej sile as schodził z drogi od 1200 m, a strzelać wolno mu było od 550 m.
 
