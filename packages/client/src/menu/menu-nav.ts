@@ -6,6 +6,7 @@ export type MenuScreen =
   | 'solo'
   | 'multiplayer'
   | 'room'
+  | 'replays'
   | 'planes'
   | 'settings'
   | 'controls'

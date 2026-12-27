@@ -1,4 +1,4 @@
-import type { MatchEndedMessage } from '@air-combat/shared';
+import type { MatchEndedMessage, ReplaySummary, StandingRow } from '@air-combat/shared';
 import type { MessageKey, MsgParams } from '../i18n';
 
 // Wynik meczu słowami, z punktu widzenia gracza; bez DOM.
@@ -12,7 +12,9 @@ export interface Outcome {
 
 /** W trybie drużynowym zwycięstwo liczy się drużynie (`winningFaction`), a w „każdy na każdego” pilotowi. */
 export function matchOutcome(
-  msg: Pick<MatchEndedMessage, 'mode' | 'winnerId' | 'winningFaction' | 'reason' | 'rows'>,
+  msg: Pick<MatchEndedMessage, 'mode' | 'winnerId' | 'winningFaction' | 'reason'> & {
+    rows: readonly Pick<StandingRow, 'id' | 'nick'>[];
+  },
   localId: number | null,
   localFaction: number,
 ): Outcome {
@@ -28,4 +30,23 @@ export function matchOutcome(
   const reason: MessageKey = byZone ? 'results.reason.zone' : 'results.reason.lastStanding';
   if (winner.id === localId) return { won: true, title: 'results.win', reason };
   return { won: false, title: 'results.playerWin', params: { nick: winner.nick }, reason };
+}
+
+export interface ReplayOutcome extends Outcome {
+  /** Jedno słowo do wiersza listy. */
+  short: MessageKey;
+}
+
+/** Wynik powtórki. Kto po stracie samolotu wyszedł, nie czekając na koniec, przegrał. */
+export function replayOutcome(replay: ReplaySummary): ReplayOutcome {
+  const me = replay.pilots.find((p) => p.id === replay.youId);
+  const { reason } = replay;
+  if (reason === null) {
+    const lost = (me?.deaths ?? 0) > 0;
+    const title = lost ? 'replays.lost' : 'replays.left';
+    return { won: false, title, short: title, reason: lost ? 'replays.reason.leftLost' : 'replays.reason.left' };
+  }
+  const outcome = matchOutcome({ ...replay, reason, rows: replay.pilots }, replay.youId, me?.faction ?? 0);
+  const draw = outcome.title === 'results.draw';
+  return { ...outcome, short: outcome.won || draw ? outcome.title : 'replays.lost' };
 }

@@ -21,6 +21,8 @@ export class OrbitCamera {
    * online-main ustawia tę flagę przy zmianie trybu kamery (klawisz C / reset / start meczu).
    */
   enabled = false;
+  /** Przeciąganie z uwięzionym kursorem. W powtórce wyłączone: tam kursor ma być zaraz znowu dostępny dla przycisków. */
+  lockPointer = true;
 
   constructor(
     private readonly camera: PerspectiveCamera,
@@ -31,7 +33,7 @@ export class OrbitCamera {
       this.dragging = true;
       // Pointer lock na czas przeciągania: bez niego kursor dojeżdża do krawędzi
       // ekranu i movementX gaśnie — kamery nie dało się kręcić w kółko w jedną stronę.
-      if (document.pointerLockElement !== dom) {
+      if (this.lockPointer && document.pointerLockElement !== dom) {
         // lock może zostać odrzucony (np. za szybko po Esc) — wtedy drag działa do krawędzi ekranu
         try {
           void dom.requestPointerLock();
@@ -75,6 +77,15 @@ export class OrbitCamera {
       },
       { passive: false },
     );
+  }
+
+  /** Zaczyna od miejsca, w którym kamera właśnie jest. */
+  startFrom(targetPos: Vector3): void {
+    this.offset.copy(this.camera.position).sub(targetPos);
+    const distanceM = Math.max(1, this.offset.length());
+    this.yawRad = Math.atan2(this.offset.x, this.offset.z);
+    this.pitchRad = Math.asin(this.offset.y / distanceM);
+    this.distanceM = Math.min(MAX_DISTANCE_M, Math.max(MIN_DISTANCE_M, distanceM));
   }
 
   update(targetPos: Vector3): void {

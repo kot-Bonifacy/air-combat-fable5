@@ -1,4 +1,4 @@
-import { DEFAULT_PLANE_TYPE, PLANE_TYPES, sanitizeNick, type PlaneType } from '@air-combat/shared';
+import { DEFAULT_PLANE_TYPE, PLANE_TYPES, isPilotKey, sanitizeNick, type PlaneType } from '@air-combat/shared';
 import { sanitizeSolo, type SoloSetup } from './menu/solo-setup';
 
 // Ustawienia gracza zapisane w przeglądarce (bez protokołu). Język, jakość grafiki i głośność mają swoje moduły:
@@ -13,6 +13,7 @@ const KEYS = {
   plane: 'air-combat:plane',
   fullscreen: 'air-combat:fullscreen',
   solo: 'air-combat:solo',
+  pilotKey: 'air-combat:pilot-key',
 } as const;
 
 function read(key: string): string | null {
@@ -37,6 +38,22 @@ export function loadNick(): string {
 
 export function saveNick(raw: string): void {
   write(KEYS.nick, sanitizeNick(raw));
+}
+
+let pilotKey: string | null = null;
+
+/**
+ * Stały losowy klucz tej przeglądarki: po nim serwer poznaje, czyje są powtórki. Kto go wyczyści razem z danymi strony, traci do
+ * nich dostęp. Bez `crypto.randomUUID`, bo ono działa tylko przez https i na localhost.
+ */
+export function loadPilotKey(): string {
+  if (pilotKey) return pilotKey;
+  const saved = read(KEYS.pilotKey);
+  if (isPilotKey(saved)) return (pilotKey = saved);
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  pilotKey = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  write(KEYS.pilotKey, pilotKey);
+  return pilotKey;
 }
 
 /** Strzałki przy krawędzi ekranu do samolotów poza kadrem; pomoc dla początkujących, domyślnie wyłączone. */

@@ -1,5 +1,6 @@
 import { t } from './i18n';
 import { suspendPanels } from './menu/panel';
+import { megabytes } from './menu/replay-list';
 
 // Ekran wczytywania z index.html. Przy pierwszym wczytaniu strony grafika tytułowa zostaje, aż na lotnisku stanie samolot;
 // później, na początku każdego meczu, sam postęp na ciemnym tle.
@@ -44,6 +45,13 @@ export class LoadingScreen {
     this.setStatus(total === 0 ? t('loading.world') : t('loading.models', { ready, total }));
     this.bar.classList.toggle('is-known', total > 0);
     this.bar.style.setProperty('--done', String(total === 0 ? 0 : ready / total));
+  }
+
+  /** Postęp pobierania powtórki. */
+  setDownload(got: number, total: number): void {
+    this.setStatus(t('replay.downloading', { done: megabytes(got), total: megabytes(total) }));
+    this.bar.classList.add('is-known');
+    this.bar.style.setProperty('--done', String(got / total));
   }
 
   hide(): void {

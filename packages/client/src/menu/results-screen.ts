@@ -11,6 +11,8 @@ import { standingsTable, type StandingExtras } from './score-table';
 export interface ResultsActions {
   /** Poczekalnia tego pokoju, a po walce z botami jej ustawienia. */
   onReturn(): void;
+  /** Po walce z botami: lista powtórek z tą walką na początku. */
+  onReplay(): void;
   /** Wyjście z pokoju, a po walce z botami menu główne. */
   onLeave(): void;
 }
@@ -47,6 +49,8 @@ export class ResultsScreen extends Panel {
     const list = el('nav', 'menu-list');
     list.append(
       this.action('return', t(solo ? 'results.backToSolo' : 'results.backToLobby'), () => this.actions.onReturn()),
+      // w pokoju ze znajomymi oznaczałoby to wyjście z niego
+      ...(solo ? [this.action('replay', t('replays.watchAfterMatch'), () => this.actions.onReplay())] : []),
       this.action('leave', t(solo ? 'results.mainMenu' : 'room.leave'), () => this.actions.onLeave()),
     );
     this.body.replaceChildren(

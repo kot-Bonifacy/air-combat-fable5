@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Bot „as” v3, T6 — decyzje](project_bot_as_t6_decisions.md) — powtórki: osobna faza `replay`, klucz przeglądarki zamiast tokenu, scena od nowa po skoku, pułapka Esc i strzałek
 - [Bot „as” v3, T4 — decyzje](project_bot_as_t4_decisions.md) — każdy as w grupie atakuje, walka mimo uszkodzeń; `NO_KILLER` = 0 myli się z id pierwszego bota; porównywać z `po-t3`
 - [Bot „as” v3 T3 — decyzje](project_bot_as_t3_decisions.md) — przy odsiewie wszystkie poziomy, inne ziarna do wyboru i do strojenia, spawn powtarza te same walki, zmiany czołówki sprawdzać też człowiekiem lecącym niżej
 - [Bot „as” v3 T2 — decyzje](project_bot_as_t2_decisions.md) — czołówka zamiast taktyki energetycznej, „uparty” przeciwnik wykrywa wykorzystywanie słabości botów, zysk poniżej 20 punktów na 800 walk to szum

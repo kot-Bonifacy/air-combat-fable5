@@ -25,8 +25,8 @@ const CLOCK_CATCHUP = 0.08;
 /** Encję bez nowego sample'a dłużej niż to (po czasie renderu) usuwamy z bufora [ms]. */
 const STALE_MS = 1500;
 
-interface Sample {
-  timeMs: number;
+/** Stan samolotu w jednej chwili; spełnia go też `EntitySnapshot`. */
+export interface Pose {
   position: Vector3;
   orientation: Quaternion;
   velocity: Vector3;
@@ -37,16 +37,12 @@ interface Sample {
   onGround: boolean;
 }
 
+interface Sample extends Pose {
+  timeMs: number;
+}
+
 /** Wynik próbkowania jednej encji w czasie renderu (bufor przekazywany przez caller). */
-export interface InterpolatedState {
-  position: Vector3;
-  orientation: Quaternion;
-  velocity: Vector3;
-  life: LifePhase;
-  stalled: boolean;
-  throttle: number;
-  gearDown: boolean;
-  onGround: boolean;
+export interface InterpolatedState extends Pose {
   /** true = poza buforem, pozycja ekstrapolowana (sygnał dla overlay/debug). */
   extrapolated: boolean;
 }
@@ -192,16 +188,7 @@ export class SnapshotInterpolator {
       if (t >= a.timeMs && t <= b.timeMs) {
         const span = b.timeMs - a.timeMs;
         const alpha = span > 0 ? (t - a.timeMs) / span : 0;
-        const bImg = nearestToroidalImage(b.position, a.position, scratchImg);
-        out.position.copy(a.position).lerp(bImg, alpha);
-        out.orientation.slerpQuaternions(a.orientation, b.orientation, alpha);
-        out.velocity.copy(a.velocity).lerp(b.velocity, alpha);
-        // pola dyskretne: stan z wcześniejszego sample'a (bez interpolacji)
-        out.life = a.life;
-        out.stalled = a.stalled;
-        out.throttle = a.throttle;
-        out.gearDown = a.gearDown;
-        out.onGround = a.onGround;
+        blendPoses(a, b, alpha, out);
         out.extrapolated = false;
         return true;
       }
@@ -212,7 +199,15 @@ export class SnapshotInterpolator {
   }
 }
 
-function copySample(s: Sample, out: InterpolatedState): void {
+/** Stan między dwoma snapshotami; pola dyskretne (życie, podwozie) z wcześniejszego. */
+export function blendPoses(a: Pose, b: Pose, alpha: number, out: Pose): void {
+  copySample(a, out);
+  out.position.lerp(nearestToroidalImage(b.position, a.position, scratchImg), alpha);
+  out.orientation.slerpQuaternions(a.orientation, b.orientation, alpha);
+  out.velocity.lerp(b.velocity, alpha);
+}
+
+function copySample(s: Pose, out: Pose): void {
   out.position.copy(s.position);
   out.orientation.copy(s.orientation);
   out.velocity.copy(s.velocity);

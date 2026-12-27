@@ -156,6 +156,10 @@ export class LoadFactorEstimate {
   private has = false;
   private value = 1;
 
+  get loadG(): number {
+    return this.value;
+  }
+
   update(velocity: Vector3, up: Vector3, dtS: number): number {
     if (this.has && dtS > 0) {
       dir.subVectors(velocity, this.last).divideScalar(dtS);

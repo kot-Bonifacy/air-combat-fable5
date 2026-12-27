@@ -92,6 +92,9 @@
 .menu[data-screen='results'] {
   --shade: 130rem;
 }
+.menu[data-screen='replays'] {
+  --shade: 170rem;
+}
 .menu[data-screen='message'] {
   background: rgb(18 20 15 / 0.94);
 }
@@ -326,6 +329,201 @@
 }
 .menu-join:hover {
   opacity: 0.6;
+}
+
+/* --- powtórki: lista z lewej, szczegóły zaznaczonej z prawej --- */
+.menu[data-screen='replays'] .menu-body {
+  top: 3rem;
+  bottom: 4.6rem;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / 46rem 34rem;
+  column-gap: 4rem;
+  width: auto;
+}
+.menu[data-screen='replays'] .menu-room-head {
+  grid-column: 1 / -1;
+}
+.menu-replays {
+  position: relative;
+  padding-right: 0.6rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) transparent;
+  pointer-events: auto;
+}
+.menu-replay-day,
+.menu-replay-cells {
+  display: grid;
+  grid-template-columns: 4.6rem 9rem 6.8rem 1fr 4.6rem 4.4rem;
+  align-items: center;
+}
+.menu-replay-day {
+  /* miejsce na znacznik z lewej i kosz z prawej, jak w wierszu */
+  padding: 0 1.9rem 0.15rem 0.9rem;
+  border-bottom: 2px solid var(--dim);
+  color: var(--dim);
+  font-size: 1.15rem;
+}
+.menu-replay-day:not(:first-child) {
+  margin-top: 1.1rem;
+}
+.menu-replay-day h3 {
+  grid-column: 1 / 5;
+  margin-left: -0.9rem !important;
+  color: var(--paper);
+  font: 400 1.9rem/1.2 var(--display);
+  letter-spacing: 0.02em;
+}
+.menu-replay-day h3::first-letter {
+  text-transform: uppercase;
+}
+.menu .menu-replay-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 2.7rem;
+  /* nad pierwszym wierszem przewija się też nazwa dnia */
+  scroll-margin-top: 2.8rem;
+  outline: none;
+  pointer-events: auto;
+}
+.menu-replay-row::before {
+  content: '';
+  position: absolute;
+  top: 0.35rem;
+  bottom: 0.35rem;
+  left: 0;
+  width: 0.28rem;
+  background: rgb(236 227 205 / 0.25);
+}
+.menu-replay-row.is-won::before {
+  background: #8fe0a0;
+}
+.menu-replay-row.is-selected::before {
+  visibility: hidden;
+}
+.menu-replay-cells {
+  flex: 1;
+  align-self: stretch;
+  padding-left: 0.9rem;
+  font-size: 1.35rem;
+  cursor: pointer;
+}
+.menu-replay-cells > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-replay-cells b {
+  font-weight: 600;
+}
+.menu-replay-row.is-outdated .menu-replay-cells {
+  opacity: 0.55;
+  cursor: default;
+}
+.menu-replay-row .menu-icon-button {
+  visibility: hidden;
+}
+.menu-replay-row.is-selected .menu-icon-button {
+  visibility: visible;
+}
+.menu-replay-ask {
+  display: none;
+  flex: 1;
+  padding-left: 0.9rem;
+  font-weight: 600;
+}
+.menu-replay-row.is-armed {
+  background: var(--start) !important;
+  color: var(--paper) !important;
+}
+.menu-replay-row.is-armed .menu-replay-cells {
+  display: none;
+}
+.menu-replay-row.is-armed .menu-replay-ask {
+  display: block;
+}
+.menu-replay-sheet {
+  align-self: start;
+}
+.menu-replay-title {
+  font: 400 3.2rem/1.1 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+.menu-replay-note {
+  color: var(--dim);
+}
+.menu-replay-pilots {
+  margin: 1.2rem 0 1.6rem;
+}
+.menu-replay-pilot {
+  display: grid;
+  grid-template-columns: 1fr 11rem 6.4rem 4.2rem;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 0.6rem;
+  margin: 0 -0.6rem;
+}
+.menu-replay-pilot.is-head {
+  border-bottom: 2px solid var(--dim);
+  color: var(--dim);
+  font-size: 1.15rem;
+}
+.menu-replay-pilot.is-head:not(:first-child) {
+  margin-top: 0.8rem;
+}
+.menu-replay-pilot.is-head b {
+  grid-column: 1 / 3;
+  color: var(--paper);
+  font: 400 1.7rem/1.2 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.menu-replay-pilot[data-team='0'] b {
+  color: var(--team-a);
+}
+.menu-replay-pilot[data-team='1'] b {
+  color: var(--team-b);
+}
+.menu-replay-nick {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-replay-pilot.is-own {
+  background: rgb(236 227 205 / 0.16);
+}
+.menu-replay-pilot.is-lost > * {
+  opacity: 0.5;
+}
+.menu .menu-replay-watch {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.35rem 1.6rem 0.25rem;
+  background: rgb(236 227 205 / 0.2);
+  font: 400 2.4rem/1.1 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.menu .menu-replay-watch:hover {
+  background: var(--paper);
+  color: var(--ink);
+}
+.menu-replay-watch .menu-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: currentcolor;
+}
+.menu-replays-foot {
+  min-height: 2.6rem;
+  padding-top: 0.6rem;
+}
+.menu .menu-minor.is-armed {
+  background: var(--start);
+  color: var(--paper);
 }
 
 /* --- pokój: stałe miejsca, żeby dochodzące boty niczego nie przesuwały --- */

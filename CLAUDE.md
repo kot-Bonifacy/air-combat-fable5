@@ -222,14 +222,13 @@ Serwer wysyła HIT także dla trafienia dobijającego, tuż przed KILL. Dźwięk
 przy 400 km/h zabiera ok. 2 km/h na sekundę zamiast niecałego 1. Ruchy myszą i lotki kosztują prawie tyle co przedtem; to, że małe ruchy prawie nie hamują, jest zgodne z fizyką (opór rośnie z kwadratem przeciążenia).
 Balans botów bez zmian na 240 walkach na parę; testy balansu „trudnych” liczą teraz 80 walk, bo progi A4 spełniały tylko szczęśliwe ziarna. ⏳ user: czy hamowanie sterem kierunku czuć w grze.
 
-**Bot „as” v3 (`docs/bot-as-v3.md`, etapy T1–T7), plan i baza wiedzy `docs/taktyki-walki.md` 2026-12-27; T1–T5 ✅, następny etap: T6.** Zmiana wchodzi do gry tylko wtedy, gdy testy pokażą realny wzrost
+**Bot „as” v3 (`docs/bot-as-v3.md`, etapy T1–T7), plan i baza wiedzy `docs/taktyki-walki.md` 2026-12-27; T1–T6 ✅, następny etap: T7.** Zmiana wchodzi do gry tylko wtedy, gdy testy pokażą realny wzrost
 skuteczności asa na wszystkich poziomach botów, także 1 na 2, z pomiarem czasu zwycięstwa (decyzja usera). Ustalenie: Spitfire i Bf 109 asa nie umieją zestrzelić nawet łatwego Zero (23 i 20 wygranych na 80), głównie przez
 odchodzenie na 1850 m z A4; bez niego 80 i 77.
 
 **T1 (zestaw pomiarowy i rejestrator, 2026-12-27, 1504 testy zielone, gra bez zmian, BEZ protokołu — v12, nic do wdrożenia):** `npm run taktyka` liczy skuteczność asa na 84 polach (boty 1 na 1 i 1 na 2, cele z klawiatury)
 i porównuje warianty z kryteriami z §4 (`server/tactics-probe.ts`, ok. 70 s na wariant); tabele z §3 odtwarza co do walki. As zamrożony w `frozen-ace.ts` to kopia ustawień, więc **nowe zachowanie asa musi mieć pole
-w `difficulty.json` z 0 = wyłączone** (pilnuje `frozen-levels.test.ts`; po zmianie fizyki wpisać nowe skróty). Rejestrator walk działa tylko lokalnie: `npm run dev:nagrywanie`.
-Decyzja usera: nagrywanie na serwerze i lista powtórek w menu to T6, na końcu prac; potem nagrania robi doświadczony gracz (T7). User nie nagrywa teraz niczego.
+w `difficulty.json` z 0 = wyłączone** (pilnuje `frozen-levels.test.ts`; po zmianie fizyki wpisać nowe skróty). Nagrania robi doświadczony gracz w T7, nie user.
 
 **T2 (Spitfire i Bf 109 przeciw Zeru, 2026-12-27, 1509 testów zielonych, BEZ protokołu — v12, deploy samego backendu):** as w każdym samolocie nie schodzi z czołówki, strzela od 900 m i odbija 1 s przed zderzeniem, także z botami
 i ze Spitfire'a przeciw działkom (decyzja usera, zastępuje obie notatki o czołówkach wyżej); potem odchodzi na 1500 m i wraca. Na ziarnach 101–180 wygrywa 19 355 zamiast 13 451 z 23 040 walk, średnio w 69 zamiast 164 s;
@@ -251,6 +250,11 @@ i wybiera najlepszy (`ai/trials.ts`, `ai/salvo.ts`, `trialRangeM`); poza tym lat
 Wrak gracza strzela aż do ziemi, a as lecący prosto pod ten ogień ginął prawie zawsze; teraz schodzi z drogi (z symulowanym człowiekiem 17 śmierci zamiast 356 na 360). Decyzja kosztuje 59 zamiast 1,8 µs, krok pokoju z 7 asami średnio 0,056 ms.
 **Decyzje usera:** zasada „as zawsze idzie na czołówkę” (D8) już nie obowiązuje, była obejściem słabości bota; czas walki jest drugorzędny (D9). Tabela reguł osobno dla par samolotów nic nie dała. Zużyte ziarna: 1–660, następne zmiany
 porównywać z `po-t4`. ⏳ user: obciążenie serwera w meczu z 7 asami (`docker stats`).
+
+**T6 (powtórki, 2026-12-27, 1541 testów zielonych, BEZ zmiany protokołu — v12, deploy front+back RAZEM, najlepiej z T2–T5):** serwer nagrywa każdą walkę (`server/replay-store.ts`, wolumen `replays`, najwyżej 300 MB), a w menu są „Powtórki”:
+lista własnych walk z kasowaniem i odtwarzacz z osią czasu, tempem, wyborem samolotu i swobodną kamerą (`client/src/replay/`, `menu/replays-screen.ts`). Decyzja usera: gracz widzi tylko swoje walki (klucz w przeglądarce).
+**Po zmianie terenu, lotniska, luf, stref, podwozia albo stanowisk podbić `REPLAY_VERSION`** (każe `scripts/replay-version.test.ts`): starsze nagrania zablokują się na liście. `npm run dev` nagrywa do `nagrania/`. Opis: `docs/nagrywanie-walk.md`.
+⏳ user: akceptacja zrzutów; po wdrożeniu sprawdzić, czy lista przetrwa kolejne; przed T7 zdecydować, jak user zobaczy powtórki innego gracza.
 
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),

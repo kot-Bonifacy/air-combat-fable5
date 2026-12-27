@@ -1,7 +1,7 @@
 # Bot „as” v3: taktyka dobrana do samolotu i sytuacji
 
-**Status: T1–T5 ✅ (2026-12-27), T6 i T7 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
-historia asa jest w [`bot-as-v2.md`](bot-as-v2.md). Zmienia się tylko poziom „as”, bez protokołu, **deploy samego backendu** (wyjątek: powtórki z T6, front i backend razem; do tego czasu rejestrator z T1 działa tylko lokalnie).
+**Status: T1–T6 ✅ (2026-12-27), T7 do zrobienia.** Jeden etap = jedna sesja od `/clear`. Na start sesji przeczytać ten plik i [`taktyki-walki.md`](taktyki-walki.md);
+historia asa jest w [`bot-as-v2.md`](bot-as-v2.md). Zmienia się tylko poziom „as”, bez protokołu, **deploy samego backendu** (wyjątek: powtórki z T6, front i backend razem).
 
 ---
 
@@ -402,13 +402,32 @@ Testy pilnujące: `ace-trials.test.ts`, `head-on.test.ts`, `trials.test.ts`, `sa
 - **Zgodność:** plik czyta tylko ta sama wersja protokołu. Po jej zmianie stare nagrania trzeba oznaczyć na liście jako nie do odtworzenia albo umieć je czytać.
 - Automatyczna powtórka ostatnich 20 s po zestrzeleniu (`PLAN.md`, backlog) zostaje osobnym zadaniem, ale odtwarzacz ma się do niej nadawać.
 
-**Do decyzji usera na początku etapu** (propozycje): kto widzi listę (wszyscy, nicki i tak widać w poczekalni), które walki nagrywać (wszystkie), ile trzymać (najnowsze do 1 GB).
+**Decyzje usera (2026-12-27):** gracz widzi tylko własne walki; nagrywają się wszystkie; najwyżej 300 MB, potem znikają najstarsze; powtórki da się kasować, a nagrane na starej mechanice są blokowane.
 
 **Kryteria:** walka rozegrana na serwerze pojawia się na liście i odtwarza zgodnie z tym, co widział gracz; nagrania przetrwają ponowne wdrożenie; nagrywanie nie wydłuża mierzalnie kroku serwera.
 
+#### Wynik T6 (2026-12-27)
+
+Opis dla gracza i programisty: [`nagrywanie-walk.md`](nagrywanie-walk.md). Bez zmiany protokołu (v12), front i backend wdrażać razem.
+
+- **T6a, serwer:** `replay-store.ts` trzyma listę, limit i kasowanie; opis walki powstaje przy jej końcu, także po wyjściu z pokoju i przy zamykaniu serwera. Plik idzie do gracza przez połączenie gry po 64 KB, więc nginx zostaje bez zmian.
+  Gracza rozpoznaje losowy klucz z przeglądarki, a serwer zapisuje tylko jego skrót.
+- **T6b, lista:** walki dniami z lewej, wynik i piloci zaznaczonej z prawej, kasowanie po powtórzeniu, nieaktualne przygaszone i do usunięcia razem. Po walce z botami ekran wyników ma „Obejrzyj powtórkę”.
+- **T6c, odtwarzacz:** `client/src/replay/`. Oś czasu ze znacznikami strat, pauza, tempo 0,25–4×, przewijanie w obie strony, dowolny samolot, kamera za samolotem i swobodna. Scenę rysuje ten sam kod co mecz (`updatePlanes`), a po skoku
+  odgrywa się po cichu ostatnie 2,5 s, więc dym i smugacze już są na miejscu.
+- **Do powtórki ostatnich 20 s po zestrzeleniu** (`PLAN.md`) wystarczy podać `ReplaySession` krótsze nagranie; panel i scena się nie zmienią.
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Walka z serwera jest na liście i odtwarza się tak, jak widział ją gracz | ✅ te same ramki co do bajtu (testy); w przeglądarce cała droga: walka z botami, lista, powtórka, kasowanie |
+| Nagrania przetrwają ponowne wdrożenie | ✅ nowy proces serwera odczytuje listę (test), wolumen jest w `docker-compose.yml`; ⏳ na prawdziwym kontenerze niesprawdzone |
+| Nagrywanie nie wydłuża mierzalnie kroku serwera | ✅ 8 samolotów: średnio 5–10 µs na snapshot, raz na sekundę zapis ok. 0,25 ms |
+
+**Otwarte przed T7:** przy „tylko własnych walkach” user nie zobaczy u siebie powtórek doświadczonego gracza. Trzeba je oglądać na komputerze gracza albo dodać sposób udostępniania.
+
 ### T7. Sprawdzenie i domknięcie
 - Całość na ziarnach 101–180, raport przed/po w układzie §3, testy pilnujące wyniku. To zrobić **przed** wdrożeniem T6.
-- **Walki doświadczonego gracza z asem na serwerze**, po kilka na każdym samolocie. User ogląda je w menu, a z plików liczymy wyniki, celność i sytuacje, w których as popełnia błędy.
+- **Walki doświadczonego gracza z asem na serwerze**, po kilka na każdym samolocie. User ogląda je w menu (na razie tylko w przeglądarce, w której grano, zob. „Wynik T6”), a z plików liczymy wyniki, celność i sytuacje, w których as popełnia błędy.
 - Poprawki po nagraniach nadal podlegają D1: zostają tylko te, które nie psują wyniku zestawu z §4.
 
 ## 6. Ryzyka

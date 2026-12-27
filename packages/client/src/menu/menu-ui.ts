@@ -9,6 +9,7 @@ import {
   planeLabelOf,
   type ChatMessage,
   type PlaneType,
+  type ReplayListMessage,
   type RoomSummary,
 } from '@air-combat/shared';
 import { isGestureKey } from '../fullscreen';
@@ -20,6 +21,7 @@ import { cycleValue, moveSelection, parentOf, type MenuScreen } from './menu-nav
 import { button, el, heading, link, text, type Item, type LiveScreen, type ScreenKit } from './menu-parts';
 import { PANEL_LAYER, Panel } from './panel';
 import { barFrac, planeFactsOf, type PlaneFacts } from './plane-facts';
+import { ReplaysScreen, type ReplaysActions } from './replays-screen';
 import { RoomScreen, type RoomActions } from './room-screen';
 import type { RoomView } from './room-view';
 import { RoomsScreen, type RoomsActions } from './rooms-screen';
@@ -35,6 +37,7 @@ export interface MenuHost {
   solo: SoloSetup;
   readonly rooms: RoomsActions;
   readonly room: RoomActions;
+  readonly replays: ReplaysActions;
   /** Po każdej zmianie ekranu. */
   onScreen(screen: MenuScreen): void;
   nick: string;
@@ -94,11 +97,13 @@ export class MenuUI extends Panel implements ScreenKit {
   private mainSelected = '';
   private readonly roomScreen: RoomScreen;
   private readonly roomsScreen: RoomsScreen;
+  private readonly replaysScreen: ReplaysScreen;
 
   constructor(private readonly host: MenuHost) {
     super('title', PANEL_LAYER.menu);
     this.roomScreen = new RoomScreen(host.room, () => this.open('settings'));
     this.roomsScreen = new RoomsScreen(host.rooms);
+    this.replaysScreen = new ReplaysScreen(host.replays);
     this.noticeEl.setAttribute('role', 'alert');
     this.root.append(this.noticeEl);
     this.bar.append(this.status);
@@ -140,6 +145,11 @@ export class MenuUI extends Panel implements ScreenKit {
   setRooms(rooms: readonly RoomSummary[]): void {
     this.roomsScreen.rooms = rooms;
     this.updateScreen('multiplayer');
+  }
+
+  setReplays(list: ReplayListMessage): void {
+    this.replaysScreen.list = list;
+    this.updateScreen('replays');
   }
 
   appendChat(msg: ChatMessage): void {
@@ -215,6 +225,7 @@ export class MenuUI extends Panel implements ScreenKit {
     this.root.dataset['screen'] = this.screen;
     if (this.screen === 'room') this.live(this.roomScreen);
     else if (this.screen === 'multiplayer') this.live(this.roomsScreen);
+    else if (this.screen === 'replays') this.live(this.replaysScreen);
     else this.body.replaceChildren(...this[this.screen]());
   }
 
@@ -238,6 +249,7 @@ export class MenuUI extends Panel implements ScreenKit {
     };
     add('solo', 'menu.solo', () => this.open('solo'));
     add('multiplayer', 'menu.multiplayer', () => this.open('multiplayer'));
+    add('replays', 'menu.replays', () => this.open('replays'));
     add('planes', 'menu.planes', () => this.open('planes'));
     add('settings', 'menu.settings', () => this.open('settings'));
     add('controls', 'menu.controls', () => this.open('controls'));

@@ -73,6 +73,7 @@ function headRow(group: RosterGroup, first: boolean): HTMLElement {
 
 function pilotRow(row: RosterRow): HTMLElement {
   const root = el('div', 'roster-row');
+  root.dataset['pilot'] = String(row.id);
   root.classList.toggle('is-own', row.isPlayer);
   root.classList.toggle('is-viewed', row.isViewed);
   root.classList.toggle('is-lost', row.isLost);
@@ -95,8 +96,14 @@ export class RosterOverlay {
   private readonly root = el('div', 'roster');
   /** Treść ostatnio narysowanej listy: `update` idzie co klatkę, a DOM zmienia się kilka razy na minutę. */
   private drawn = '';
+  /** Kliknięty pilot; klikać można tylko w powtórce (`replay.css`). */
+  onPick: ((id: number) => void) | null = null;
 
   constructor() {
+    this.root.addEventListener('click', (e) => {
+      const row = (e.target as Element).closest<HTMLElement>('[data-pilot]');
+      if (row) this.onPick?.(Number(row.dataset['pilot']));
+    });
     document.body.append(this.root);
   }
 

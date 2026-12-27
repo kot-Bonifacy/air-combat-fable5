@@ -345,7 +345,7 @@ NPM i certyfikat zostają bez zmian. `docker compose up -d --build` przebudowuje
 cd /opt/docker-apps/dogfight/deploy
 
 docker compose restart        # restart bez przebudowy
-docker compose down           # zatrzymaj i usuń kontener (dane = brak, gra jest bezstanowa)
+docker compose down           # zatrzymaj i usuń kontener (powtórki zostają w wolumenie; kasuje je `down -v`)
 docker compose up -d          # ponowny start z istniejącego obrazu
 docker compose up -d --build  # przebuduj i wystartuj
 ```
