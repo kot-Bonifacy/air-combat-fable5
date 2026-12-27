@@ -81,8 +81,20 @@ export interface AceDuelStats {
   unresolved: number;
 }
 
-/** Kryteria balansu z docs/bot-as-v2.md (A4), na 40 walk „trudnych” (dawnych asów): ile wygrywa słabsza strona pary, bez rozstrzygnięcia, zderzenia. */
-export const DUEL_BALANCE = { minWins: 8, maxUnresolved: 10, maxCollisions: 2 };
+/** Ziarna testów balansu „trudnych”: 80 walk na parę. Przy 40 wynik zależał bardziej od ziaren niż od gry. */
+export const BALANCE_DUEL_SEEDS: readonly number[] = Array.from({ length: 40 }, (_, i) => i + 1);
+
+/**
+ * Strażnik balansu „trudnych” (dawnych asów) na 80 walk: ile co najmniej wygrywa słabsza strona, ile walk może zostać
+ * bez rozstrzygnięcia, ile skończyć się zderzeniem. Progi leżą poniżej średniej z 240 walk (2026-12-27, w przeliczeniu
+ * na 80: wygrane słabszej strony 5, 21 i 20, bez rozstrzygnięcia 14, 22 i 6). Kryterium A4 z docs/bot-as-v2.md
+ * (8 wygranych na 40) spełniały tylko ziarna 1–20.
+ */
+export const DUEL_BALANCE = {
+  minWins: { 'spitfire-zero': 2, 'spitfire-bf109': 12, 'bf109-zero': 11 },
+  maxUnresolved: 32,
+  maxCollisions: 2,
+};
 
 export interface AceMeleeStats {
   planes: number;

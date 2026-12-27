@@ -51,7 +51,7 @@ function validRaw(): Record<string, unknown> {
       [450, 1],
       [720, 0.55],
     ],
-    ctrlDragK: { aileron: 0.01, rudder: 0.002 },
+    ctrlDragK: { aileron: 0.01, rudder: 0.002, slip: 0.006 },
     flaps: {
       positions: [
         { name: 'schowane', clMaxAdd: 0, cd0Add: 0, ripIasKmh: 2000 },

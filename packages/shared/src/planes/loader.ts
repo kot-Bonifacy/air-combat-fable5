@@ -98,7 +98,7 @@ export interface PlaneConfig {
   pitchAuthorityCurve: readonly (readonly [iasKmh: number, frac: number])[];
   /**
    * Opór manewrowy sterów (fizyka v2 R1, §6.1): dodatkowy człon biegunowej
-   * Cd_ctrl = aileron·δa + rudder·δr, gdzie δa/δr = znormalizowane REALNE wychylenie
+   * Cd_ctrl = aileron·δa + rudder·δr + slip·(ślizg)², gdzie δa/δr = znormalizowane REALNE wychylenie
    * (lotki: |roll żądany po kopercie| / szczyt krzywej rolla — sztywnienie przy dużej
    * IAS samo redukuje wychylenie, więc Zero nie płaci podwójnie). Kalibracja `aileron`:
    * 3 pełne beczki z 400 km/h zjadają ~40–60 km/h IAS-ekwiwalentu (§6.1).
@@ -219,13 +219,20 @@ export interface EngineThermalConfig {
  * Współczynniki oporu manewrowego sterów (fizyka v2 R1, §6.1) — Cd dodawany do
  * biegunowej przy PEŁNYM znormalizowanym wychyleniu danej powierzchni. Rząd wielkości:
  * pełna lotka ≈ +kilkadziesiąt % Cd0 (dokładna wartość z kalibracji celu §6.1);
- * ster kierunku kosmetyczny (max yaw 10°/s). 0 = powierzchnia bez oporu (stary model).
+ * ster kierunku niewiele, dopóki nie ustawi samolotu bokiem (`slip`). 0 = bez oporu.
  */
 export interface ControlDragConfig {
   /** Cd przy pełnym realnym wychyleniu lotek. */
   aileron: number;
-  /** Cd przy pełnym wychyleniu steru kierunku. */
+  /** Cd samej powierzchni przy pełnym wychyleniu steru kierunku. */
   rudder: number;
+  /**
+   * Cd kadłuba ustawionego bokiem przy ślizgu `FULL_RUDDER_SLIP_DEG`; rośnie z KWADRATEM ślizgu. W grze pełny ster daje
+   * tylko ok. 3,5°, a w próbach NACA (Spitfire VA, L-334, rys. 36) kopnięcie steru przy 380 km/h dawało do 15°.
+   * Człon dokłada opór, którego ten mały ślizg nie oddaje: razem z `dampSideslip` ok. 45 % Cd0, tyle co przy ślizgu 10°.
+   * Liczy się ślizg, a nie ster: instruktor myszy wychyla ster także po to, żeby samolot nie leciał bokiem.
+   */
+  slip: number;
 }
 
 /**
@@ -571,6 +578,7 @@ const WRECK_RANGES: Record<keyof WreckConfig, readonly [min: number, max: number
 const CTRL_DRAG_RANGES: Record<keyof ControlDragConfig, readonly [min: number, max: number]> = {
   aileron: [0, 0.05],
   rudder: [0, 0.05],
+  slip: [0, 0.05],
 };
 
 // Efekty śmigła (R3, §6.5): yaw/roll znakowane (kierunek obrotu śmigła), fade w km/h IAS.

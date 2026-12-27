@@ -218,6 +218,10 @@ trafienia czy zestrzelenia (decyzja usera): widzi je tylko na samolocie wroga i 
 (nagrania CC0 blachy i wybuchu, `hit-bullet-*`/`hit-shell-*`; wersję liczoną w kodzie user odrzucił jako „arcade z lat 80”, więc dźwięków uderzeń nie syntetyzować).
 Serwer wysyła HIT także dla trafienia dobijającego, tuż przed KILL. Dźwięki zaakceptowane przez usera. ⏳ user: czy bez znacznika widać, że się trafia.
 
+**Opór ślizgu (2026-12-27, 1490 testów zielonych, BEZ zmiany protokołu — v12, deploy front+back RAZEM):** samolot ustawiony bokiem hamuje (`ctrlDragK.slip`, rośnie z kwadratem ślizgu): trzymane Q/E
+przy 400 km/h zabiera ok. 2 km/h na sekundę zamiast niecałego 1. Ruchy myszą i lotki kosztują prawie tyle co przedtem; to, że małe ruchy prawie nie hamują, jest zgodne z fizyką (opór rośnie z kwadratem przeciążenia).
+Balans botów bez zmian na 240 walkach na parę; testy balansu „trudnych” liczą teraz 80 walk, bo progi A4 spełniały tylko szczęśliwe ziarna. ⏳ user: czy hamowanie sterem kierunku czuć w grze.
+
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),
 L3 (nos staje na celu bez kołysania? trudny i as nie za celni?), L4 (czuć granicę zakrętu po drganiach? klawiatura nadal przyjemna?),

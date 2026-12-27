@@ -76,13 +76,19 @@ Każda siła ma własną funkcję `(state, plane) => Vector3` i własną strzał
     (samoloty trzymały energię w ciasnym manewrze zbyt dobrze).
   - `postStallCdAdd · depth` — **opór oderwania** (v3 L4), proporcjonalny do głębokości przeciągnięcia z 6.5.
     Zastąpił `dragStallK`, który nigdy nie działał: do modułu oporu trafiało żądanie już obcięte do Cl_max.
-  - `Cd_ctrl = ctrlDragK.aileron · δa + ctrlDragK.rudder · δr` — **opór manewrowy sterów**
+  - `Cd_ctrl = ctrlDragK.aileron · δa + ctrlDragK.rudder · δr + ctrlDragK.slip · (β/3,5°)²` — **opór manewrowy sterów**
     (v2 R1, §6.1 rekalibracji): wychylenie lotek/steru kosztuje energię. `δa = |roll po
     kopercie| / szczyt krzywej rolla` (REALNE wychylenie — sztywnienie lotek samo redukuje
     δa przy dużej IAS, więc Zero „betonem lotek" nie płaci podwójnie), `δr` znormalizowane
     jak w `keyboardDemands`. Rząd: pełna lotka ≈ +15–25 % Cd0 (3 beczki z 400 km/h zjadają
     ~40–60 km/h IAS). Dodawany do biegunowej w `dragForce(..., cdExtra)`; `pilotStep` liczy
     `ctrlCd` z `rollClamped`, nie z `angularRates.roll` (tam siedzi wing-drop/damage bias).
+  - `ctrlDragK.slip · (β/3,5°)²` — **opór kadłuba ustawionego bokiem** (2026-12-27); `β` to ślizg, nasycony przy 3,5°
+    (`FULL_RUDDER_SLIP_DEG`, tyle daje w tym modelu pełny ster kierunku). Prawdziwy ślizg jest większy: w próbach NACA
+    Spitfire'a VA (L-334, 1942) kopnięcie steru przy 380 km/h dawało do 15°. Z nachylenia przechyłu w ustalonym ślizgu (rys. 31)
+    wychodzi `CY_β ≈ 0,28/rad`, a stąd szacunek oporu `≈ 0,30 · β²`, czyli przy 10° ok. 45 % Cd0. Pełny ster kosztuje przy
+    400 km/h ok. 2 km/h na sekundę (wcześniej niecały 1). Liczy się ślizg, a nie wychylenie steru: wersja z wychyleniem prawie
+    podwajała koszt szerokich ruchów myszą, bo instruktor używa steru także do celowania.
   - `Cd_śmigła = idlePropCd · max(0, 1 − gaz_ef / idlePropThrottle)` — **śmigło bez mocy hamuje** (v3 L6). `gaz_ef` zawiera uszkodzenia,
     pusty bak i pusty gaźnik, więc hamuje też silnik zgaszony. We wraku śmigło stoi i członu nie ma.
 - `D = q · S · Cd` przeciwnie do `v̂`.

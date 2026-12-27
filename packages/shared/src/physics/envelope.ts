@@ -159,6 +159,18 @@ export function weathervaneRates(
 
 const scratchRight = new Vector3();
 
+/** Ślizg, do jakiego w tym modelu dochodzi pełny ster kierunku [°]: tempo steru × `alignTauS`, bez części, którą gasi kadłub. */
+export const FULL_RUDDER_SLIP_DEG = 3.5;
+const FULL_RUDDER_SLIP_SIN = Math.sin(FULL_RUDDER_SLIP_DEG * DEG_TO_RAD);
+
+/** Ślizg jako ułamek ślizgu od pełnego steru [0..1]; powyżej (zwał, lot ogonem) nasycony, bo tam wzór na opór już nie obowiązuje. */
+export function sideslipFrac(state: PlaneState): number {
+  const speed = state.velocity.length();
+  if (speed < MIN_SPEED_MS) return 0;
+  getRight(state.orientation, scratchRight);
+  return Math.min(1, Math.abs(state.velocity.dot(scratchRight)) / (speed * FULL_RUDDER_SLIP_SIN));
+}
+
 /**
  * Koordynacja yaw (rozdz. 6.3): składowa boczna prędkości (body X) wygasa
  * ze stałą sideslipDamping, ale korekta na tick jest ograniczona realnym

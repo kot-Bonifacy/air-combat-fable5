@@ -63,7 +63,8 @@
   ],
   "ctrlDragK": {
     "aileron": 0.005,
-    "rudder": 0.002
+    "rudder": 0.002,
+    "slip": 0.006
   },
   "flaps": {
     "positions": [
