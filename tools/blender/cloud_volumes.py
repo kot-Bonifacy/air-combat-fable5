@@ -6,7 +6,8 @@ Zapisuje (wszystko spakowane `deflate`, po bajcie na punkt):
 - `assets/textures/fx/cloud-shapes-v1.bin`: 8 brył 128 × 102 × 80 (szerokość, głębokość, wysokość; szerokość zmienia się
   najszybciej, bryły leżą jedna na drugiej). 0 = powietrze, 128 = tuż pod brzegiem chmury, 255 = głęboko w środku;
 - `assets/textures/fx/cloud-noise-v1.bin`: kafelkowy szum 128³ ze średnią 0,5, który strzępi brzegi;
-- `scripts/cloud-cover-v1.bin`: krycie obrazków z atlasu, pomniejszone do 64 × 40, dla `scripts/cloud-shapes.test.ts`.
+- `assets/textures/fx/cloud-cover-v1.bin`: krycie obrazków z atlasu, pomniejszone do 64 × 40: z niego gra liczy cienie chmur
+  (`cloud-shadow.ts`), a `scripts/cloud-shapes.test.ts` sprawdza zgodność brył z obrazkami.
 
 Kształtów pilnuje wspólny `cloudkit.py`. Po zmianie kształtów puścić także `clouds.py`.
 """
@@ -92,4 +93,4 @@ def atlas_cover():
 
 save(FX, "cloud-shapes-v1.bin", shapes())
 save(FX, "cloud-noise-v1.bin", noise())
-save(os.path.join(ROOT, "scripts"), "cloud-cover-v1.bin", atlas_cover())
+save(FX, "cloud-cover-v1.bin", atlas_cover())

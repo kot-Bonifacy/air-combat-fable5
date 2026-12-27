@@ -85,7 +85,7 @@ export function shapeAt(shapes: Uint8Array, puff: CloudPuff, index: number, poin
   return sum / 255;
 }
 
-async function unpack(file: string, bytes: number): Promise<Uint8Array<ArrayBuffer>> {
+export async function unpack(file: string, bytes: number): Promise<Uint8Array<ArrayBuffer>> {
   const response = await fetch(`/textures/fx/${file}.bin`);
   if (!response.ok || !response.body) throw new Error(`${file}: HTTP ${String(response.status)}`);
   const data = new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());

@@ -1,5 +1,7 @@
-import { Color, type DataTexture, ShaderChunk, ShaderLib } from 'three';
-import { SKY_MAP_SIZE, skyMap } from './atmosphere';
+import { Color, type DataTexture, ShaderChunk, ShaderLib, Vector4 } from 'three';
+import { atmosphere, SKY_MAP_SIZE, skyMap, tinted } from './atmosphere';
+import { shared } from './cloud-shadow';
+import { CLEAR_M } from './cloud-volume';
 import { SUN_DIR } from './island-light';
 
 // Niebo i mgła wspólne dla wszystkich materiałów. Barwy liczy `atmosphere.ts`, tu są ich odczyty na karcie.
@@ -29,6 +31,29 @@ export const SKY_GLSL = /* glsl */ `
 
 export function skyUniforms(): { skyMap: { value: DataTexture } } {
   return { skyMap: { value: skyMap() } };
+}
+
+/** Barwa wnętrza chmury: światło rozproszone tyle razy, że nie ma już kierunku. */
+export const CLOUD_INSIDE = tinted(atmosphere().sun, 0.42).add(tinted(atmosphere().sky, 0.18));
+/**
+ * Mgła wokół kamery, która wleciała w chmurę z obrazków (w = gęstość [1/m], 0 poza chmurą). Same obrazki gasną z bliska, więc bez
+ * niej ze środka chmury widziałoby się na „niskiej” wszystko, a na „wysokiej” nic. Bryły (cloud-march.ts) mają ją we własnej gęstości.
+ */
+export const mist = shared(new Vector4(CLOUD_INSIDE.r, CLOUD_INSIDE.g, CLOUD_INSIDE.b, 0));
+/** Najdłuższa droga w chmurze [m]: dalej i tak nic nie widać, a niebo nie ma odległości. */
+const MIST_REACH_M = 500;
+export const MIST_GLSL = /* glsl */ `
+  uniform vec4 uMist;
+  float mistPass(float meters) {
+    float t = clamp((meters - ${f(CLEAR_M[0])}) / ${f(CLEAR_M[1] - CLEAR_M[0])}, 0.0, 1.0); // gęstnieje jak bryły: smoothstep po drodze
+    return exp(-uMist.w * (${f(CLEAR_M[1] - CLEAR_M[0])} * t * t * t * (1.0 - 0.5 * t) + clamp(meters - ${f(CLEAR_M[1])}, 0.0, ${f(MIST_REACH_M)})));
+  }
+`;
+/** To samo co `mistPass`; `density` [1/m]. */
+export function mistPass(meters: number, density: number): number {
+  const [from, full] = CLEAR_M;
+  const t = Math.min(Math.max((meters - from) / (full - from), 0), 1);
+  return Math.exp(-density * ((full - from) * t ** 3 * (1 - 0.5 * t) + Math.min(Math.max(meters - full, 0), MIST_REACH_M)));
 }
 
 /**
@@ -103,6 +128,7 @@ export function installFog(): void {
       ${SKY_GLSL}
       ${TOE_GLSL}
       ${AMOUNT_GLSL}
+      ${MIST_GLSL}
     #endif
   `;
   ShaderChunk.fog_vertex = /* glsl */ `
@@ -110,6 +136,12 @@ export function installFog(): void {
       vec3 fogTo = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz; // od kamery do punktu, w osiach świata
       vFogAmount = fogAmountOf(fogTo, cameraPosition.y);
       vFogHaze = fogHazeOf(fogTo);
+      if (uMist.w > 0.0) {
+        float seen = mistPass(length(fogTo));
+        vec3 both = 1.0 - seen * (1.0 - vFogAmount);
+        vFogHaze = (seen * vFogAmount * vFogHaze + (1.0 - seen) * sqrt(uMist.rgb - fogToe(uMist.rgb))) / max(both, 1e-4);
+        vFogAmount = both;
+      }
     #endif
   `;
   ShaderChunk.fog_pars_fragment = /* glsl */ `
@@ -126,13 +158,13 @@ export function installFog(): void {
     #endif
   `;
   for (const { uniforms } of Object.values(ShaderLib))
-    if ('fogColor' in uniforms) Object.assign(uniforms, skyUniforms());
+    if ('fogColor' in uniforms) Object.assign(uniforms, skyUniforms(), { uMist: { value: mist } });
 }
 
 /**
  * Uniformy mgły dla materiału z `fog: true`. Trzy ostatnie wpisuje renderer z `scene.fog`, więc muszą istnieć, choć shader ich
  * nie czyta: sama obecność `scene.fog` włącza mgłę.
  */
-export function fogUniforms(): Record<string, { value: Color | DataTexture | number }> {
-  return { ...skyUniforms(), fogColor: { value: new Color() }, fogNear: { value: 0 }, fogFar: { value: 0 } };
+export function fogUniforms(): Record<string, { value: Color | DataTexture | Vector4 | number }> {
+  return { ...skyUniforms(), uMist: { value: mist }, fogColor: { value: new Color() }, fogNear: { value: 0 }, fogFar: { value: 0 } };
 }

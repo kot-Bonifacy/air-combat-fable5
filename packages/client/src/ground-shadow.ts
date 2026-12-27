@@ -12,6 +12,7 @@ import {
   ZeroFactor,
 } from 'three';
 import { inLandingArea, type Terrain } from '@air-combat/shared';
+import { CLOUD_SHADOW_GLSL, cloudShadow } from './cloud-shadow';
 import { SUN_DIR } from './island-light';
 import { drawnTerrainHeightM } from './wreck-pose';
 
@@ -68,6 +69,7 @@ export function groundShadowMaterial(): ShaderMaterial {
     blendDst: ZeroFactor,
     uniforms: {
       ...frame,
+      ...cloudShadow.uniforms,
       uGround: { value: new Vector4(0, 1, 0, 0) },
       uStrength: { value: 0 },
       uSun: { value: SUN_DIR },
@@ -91,6 +93,7 @@ export function groundShadowMaterial(): ShaderMaterial {
       uniform vec2 uViewport;
       uniform float uCameraFar, uStrength;
       varying float vAbove;
+      ${CLOUD_SHADOW_GLSL}
       void main() {
         if (vAbove < 0.0) discard;
         vec2 ndc = gl_FragCoord.xy / uViewport * 2.0 - 1.0;
@@ -107,7 +110,7 @@ export function groundShadowMaterial(): ShaderMaterial {
             gl_FragDepth = 0.5 * z + 0.5;
           #endif
         #endif
-        float strength = uStrength * (1.0 - smoothstep(1500.0, 4000.0, dist));
+        float strength = uStrength * (1.0 - smoothstep(1500.0, 4000.0, dist)) * cloudSun(cameraPosition + ray * dist); // w cieniu chmury nie ma słońca do zasłonięcia
         gl_FragColor = vec4(mix(vec3(1.0), vec3(${SHADE.join(', ')}), strength), 1.0);
       }
     `,

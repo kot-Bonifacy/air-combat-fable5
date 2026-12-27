@@ -14,6 +14,8 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { atmosphere, tinted } from './atmosphere';
+import { CIRRUS_GLSL, cirrusTexture } from './cirrus';
+import { cloudShadow, installCloudShadow } from './cloud-shadow';
 import { createCloudField } from './clouds';
 import { createForest, type ForestLight } from './forest';
 import type { QualityPreset } from './graphics-quality';
@@ -28,9 +30,10 @@ import { SUN_DIR } from './island-light';
 import { createIslandMaterial } from './island-material';
 import { IslandMesh } from './island-mesh';
 import { loadRelief } from './island-relief';
+import { lensWetness } from './lens-drops';
 import { createPlaneShadow } from './plane-shadow';
 import { createShoreMap, loadSeaRocks } from './shore-map';
-import { installFog, SKY_GLSL, skyUniforms } from './sky-shader';
+import { installFog, mist, MIST_GLSL, SKY_GLSL, skyUniforms } from './sky-shader';
 import { loadFoam } from './surf';
 import { DITHER_GLSL } from './tone-mapping';
 import { createOceanWater, OCEAN_COLOR } from './water';
@@ -82,7 +85,7 @@ function createSkyDome(): Mesh<SphereGeometry, ShaderMaterial> {
     side: BackSide,
     depthWrite: false,
     fog: false,
-    uniforms: skyUniforms(),
+    uniforms: { ...skyUniforms(), uCirrus: { value: cirrusTexture() }, uMist: { value: mist } },
     vertexShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_vertex>
@@ -98,13 +101,16 @@ function createSkyDome(): Mesh<SphereGeometry, ShaderMaterial> {
       #include <logdepthbuf_pars_fragment>
       ${SKY_GLSL}
       ${DITHER_GLSL}
+      ${CIRRUS_GLSL}
+      ${MIST_GLSL}
       varying vec3 vDir;
       void main() {
         #include <logdepthbuf_fragment>
         vec3 dir = normalize(vDir);
-        vec3 c = skyAt(dir);
+        vec3 c = withCirrus(skyAt(dir), dir);
         // tarcza słońca: jasna na tyle, żeby dawała poświatę (bloom.ts); odblaski w obiektywie rysuje sun-flare.ts
         c += step(0.0, dir.y) * vec3(1.0, 0.86, 0.66) * ${SUN_DISC_LIGHT.toFixed(1)} * smoothstep(${SUN_DISC_RAD.toFixed(5)}, ${(SUN_DISC_RAD * 0.7).toFixed(5)}, length(cross(dir, SKY_SUN)));
+        c = mix(uMist.rgb, c, mistPass(1e5));
         #ifdef COMPACT_BUFFER
           // bufor 11/11/10 bitów ucina końcówkę liczby: losowa część kroku przed ucięciem daje średnio dobrą barwę
           c += dither() * exp2(floor(log2(c))) * vec3(0.015625, 0.015625, 0.03125);
@@ -172,12 +178,18 @@ export interface World {
   reload(): void;
   /** [0..1] jak bardzo punkt świata jest spowity chmurą — do przygaszania znacznika HUD. */
   cloudCoverAt(point: Vector3): number;
+  /** [0..1] ile kropel jest na obiektywie: przybywa ich w chmurze, a poza nią schną. */
+  readonly wetness: number;
+  /** Cienie chmur; w menu wyłączone, bo stanowisko ma światło wypieczone na stałe. */
+  setCloudShadows(on: boolean): void;
   /** Przelicza wszystkie fale bez czekania na zegar (pomiar kosztu w `tools/gfx-shots.mjs`). */
   recomputeWaves(): void;
 }
 
 export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: QualityPreset, renderer: WebGLRenderer): World {
   installFog();
+  installCloudShadow();
+  cloudShadow.setMirror(preset.waterDetail);
   scene.fog = new Fog(0); // sam włącznik: barwę i zasięg ma `installFog`
 
   // Światła scentralizowane tu (faza 20): kierunek słońca = SUN_DIR, wspólny z
@@ -270,6 +282,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
 
   let lastT = performance.now();
   let elapsedS = 0;
+  let wetness = 0;
   const world: World = {
     update: (camera, viewedPlanePos, effectsAt) => {
       const cameraPosition = camera.position;
@@ -281,6 +294,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       // niebo „w nieskończoności" — podąża za kamerą, gracz nie dolatuje do krawędzi
       sky.position.copy(cameraPosition);
       clouds.update(dtS, camera, effectsAt);
+      wetness = lensWetness(wetness, clouds.inside, dtS);
       water.update(elapsedS, cameraPosition);
       ground.setTime(elapsedS); // ten sam zegar co morze: fala przechodzi z wody na piasek
       forest.update(camera, elapsedS);
@@ -302,11 +316,16 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       if (!sameTextures) void loadTextures();
       setCompactBuffer(!next.hdr);
       water.setDetail(next.waterDetail);
+      cloudShadow.setMirror(next.waterDetail);
       clouds.setDetail(next.clouds);
       forest.setTreeCount(next.treeCount);
       planeShadow.setMapSize(next.shadowMapPx);
     },
     cloudCoverAt: (point) => clouds.coverAt(point),
+    get wetness() {
+      return wetness;
+    },
+    setCloudShadows: cloudShadow.setShade,
     recomputeWaves: water.recompute,
   };
   return world;

@@ -31,7 +31,7 @@ import { CLOUDS_PASS_GLSL, veil } from './cloud-veil';
 import { CLEAR_M, CLOUD_SIGMA_GLSL, FIELD_M, GROUND_FADE_M, NOISE_M, NOISE_PX, NOISE_SMALL } from './cloud-volume';
 import { FullScreenPass, passTarget } from './full-screen-pass';
 import { createDepthUniforms, depthOfGlsl, sceneDepthGlsl, setDepth } from './scene-depth';
-import { AIR_GLSL, skyUniforms } from './sky-shader';
+import { AIR_GLSL, CLOUD_INSIDE, skyUniforms } from './sky-shader';
 import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
 // Chmury, przez które da się przelecieć (docs/grafika-v3-rtx.md, etap W7). Siatka `mesh` rysuje się w scenie zaraz po wszystkim, co
@@ -89,7 +89,7 @@ export class CloudMarch {
   private readonly march: FullScreenPass;
   private readonly settle: FullScreenPass;
 
-  /** `drift` = o ile pole przesunęło się od złożenia [m]; zmienia go wołający. */
+  /** `drift` = o ile pole przesunęło się od złożenia [m], `uInside` = jak głęboko w chmurze jest kamera [0..1]; zmienia je wołający. */
   constructor(
     renderer: WebGLRenderer,
     volumes: CloudVolumes,
@@ -99,6 +99,7 @@ export class CloudMarch {
     light: CloudLight,
     fine: boolean,
     private readonly drift: Vector3,
+    uInside: IUniform<number>,
   ) {
     this.halve = new FullScreenPass(
       /* glsl */ `
@@ -125,7 +126,7 @@ export class CloudMarch {
         uniform vec2 uView;
         uniform mat3 uTurn;
         uniform vec3 uCamera, uDrift, uSun, uSky;
-        uniform float uPhase;
+        uniform float uPhase, uInside;
         ${AIR_GLSL}
         ${FIELD_AT_GLSL}
         ${CLOUD_SIGMA_GLSL}
@@ -133,6 +134,7 @@ export class CloudMarch {
           float g2 = g * g;
           return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5);
         }
+        const vec3 INSIDE = vec3(${CLOUD_INSIDE.toArray().map(f).join(', ')});
         float ragged(vec3 p, float pixelM) {
           float coarse = textureLod(uNoise, p / ${f(NOISE_M[0])}, log2(max(pixelM / ${f(NOISE_M[0] / NOISE_PX)}, 1.0))).r;
           float small = textureLod(uNoise, p / ${f(NOISE_M[1])}, log2(max(pixelM / ${f(NOISE_M[1] / NOISE_PX)}, 1.0))).r;
@@ -201,6 +203,8 @@ export class CloudMarch {
             float sky = mix(around.g, deep.g, 0.5);
             // zagłębienia między kłębkami są ciemniejsze: tego żadna z tekstur światła nie zna
             vec3 lit = (uSun * sun + uSky * (0.34 + 0.52 * sky) * mix(0.75, 1.0, exp(-0.6 * near))) * (0.72 + 0.5 * noise);
+            // z wnętrza chmura jest równą, jasną mgłą
+            lit = mix(lit, INSIDE * (0.9 + 0.2 * noise), 0.75 * uInside * exp(-here / 600.0));
 
             float pass = exp(-sigma * stepM * stretch);
             float part = through * (1.0 - pass);
@@ -229,6 +233,7 @@ export class CloudMarch {
         uCamera: this.uCamera,
         uDrift: { value: this.drift },
         uPhase: this.uPhase,
+        uInside,
         uSun: { value: light.sun },
         uSky: { value: light.sky },
         ...skyUniforms(),

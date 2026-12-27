@@ -4,8 +4,11 @@ import { inflateSync } from 'node:zlib';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createRng } from '../packages/shared/src/math/rng';
-import { type CloudPuff, hidesAtM, placeClouds } from '../packages/client/src/clouds';
-import { CLEAR_M, cloudSigma, NOISE_M, NOISE_PX, NOISE_SMALL, SHAPE, shapeAt, shapeOf } from '../packages/client/src/cloud-volume';
+import { mistPass } from '../packages/client/src/sky-shader';
+import { cloudMist, type CloudPuff, hidesAtM, MIST_DENSITY, placeClouds } from '../packages/client/src/clouds';
+import { CLOUD_MAP_PX, paintCloudMap } from '../packages/client/src/cloud-shadow';
+import { SUN_DIR } from '../packages/client/src/island-light';
+import { CLEAR_M, cloudSigma, FIELD_M, NOISE_M, NOISE_PX, NOISE_SMALL, SHAPE, shapeAt, shapeOf } from '../packages/client/src/cloud-volume';
 
 // Chmury na „niskiej” i „średniej” to obrazki, a na „wysokiej” i „ultra” bryły. Poziom grafiki nie może dawać przewagi, więc
 // oba rodzaje muszą zasłaniać tyle samo (docs/grafika-v3-rtx.md, D6 i etap W7).
@@ -15,7 +18,7 @@ const read = (file: string): Uint8Array => new Uint8Array(inflateSync(readFileSy
 const shapes = read('assets/textures/fx/cloud-shapes-v1.bin');
 const noise = read('assets/textures/fx/cloud-noise-v1.bin');
 /** Krycie obrazków z atlasu: 8 pól 64 × 40, górny wiersz pierwszy. */
-const atlas = read('scripts/cloud-cover-v1.bin');
+const atlas = read('assets/textures/fx/cloud-cover-v1.bin');
 const [CELL_W, CELL_H] = [64, 40];
 
 function noiseAt(p: Vector3): number {
@@ -67,9 +70,9 @@ function compare(): { flat: number[]; solid: number[] } {
   return { flat: mean(flat), solid: mean(solid) };
 }
 
-/** Prześwit obrazków między kamerą a celem: każdy zasłania to, co jest dalej niż jego przysunięta głębia (clouds.ts). */
+/** Prześwit obrazków między kamerą a celem: każdy zasłania to, co jest dalej niż jego przysunięta głębia (clouds.ts), a wokół kamery w chmurze jest mgła. */
 function flatPass(near: readonly [CloudPuff, number][], camera: Vector3, dir: Vector3, away: number): number {
-  let pass = 1;
+  let pass = mistPass(away, MIST_DENSITY * cloudMist(near.map(([puff]) => puff), camera));
   const up = new Vector3();
   const right = new Vector3();
   const from = new Vector3();
@@ -106,8 +109,8 @@ function solidPass(near: readonly [CloudPuff, number][], camera: Vector3, dir: V
   return Math.exp(-depth);
 }
 
-/** Losowe pościgi w chmurach: jak często cel 200–800 m przed kamerą niknie za obrazkami i w bryłach. */
-function chases(): { flat: number; solid: number; same: number } {
+/** Losowe pościgi w chmurach (`inside` = w chmurze jest kamera, a nie cel): jak często cel 200–800 m dalej niknie za obrazkami i w bryłach. */
+function chases(inside: boolean): { flat: number; solid: number; same: number } {
   const puffs = placeClouds();
   const rng = createRng(11);
   const n = 1500;
@@ -118,13 +121,38 @@ function chases(): { flat: number; solid: number; same: number } {
     target.set(rng() - 0.5, 0.6 * (rng() - 0.5), rng() - 0.5).multiplyScalar(1.1 * puff.sizeM).add(puff.position);
     const [heading, climb, away] = [rng() * 2 * Math.PI, 0.5 * (rng() - 0.5), 200 + 600 * rng()];
     dir.set(Math.cos(climb) * Math.cos(heading), Math.sin(climb), Math.cos(climb) * Math.sin(heading));
-    camera.copy(target).addScaledVector(dir, -away);
+    camera.copy(target).addScaledVector(dir, inside ? 0 : -away);
+    if (inside) target.addScaledVector(dir, away);
     const near = puffs.map((p, i): [CloudPuff, number] => [p, i]).filter(([p]) => p.position.distanceTo(target) < p.sizeM + away);
     const [flat, solid] = [flatPass(near, camera, dir, away) < 0.3, solidPass(near, camera, dir, away) < 0.3];
     sum.flat += Number(flat) / n;
     sum.solid += Number(solid) / n;
     sum.same += Number(flat === solid) / n;
   }
+  return sum;
+}
+
+/** Krycie cienia jednego kłębu na poziomie morza: z mapy i policzone wprost przez bryłę, wzdłuż promieni słońca. */
+function shadows(): { map: number; solid: number; apart: number } {
+  const sum = { map: 0, solid: 0, apart: 0 };
+  const n = 1024;
+  placeClouds().forEach((puff, index) => {
+    if (index % 9) return;
+    const map = paintCloudMap([Object.assign(puff, { position: new Vector3(0, puff.position.y, 0) })], atlas.slice(shapeOf(index).variant * CELL_W * CELL_H));
+    const layer = puff.position.y > 1100 ? 1 : 0;
+    const at = new Vector3();
+    for (let k = 0; k < n; k++) {
+      const [x, z] = [(((k * 0.618034) % 1) - 0.5) * 3000, (((k * 0.7548777) % 1) - 0.5) * 4000];
+      at.set(x, puff.position.y, z); // punkt na wysokości kłębu, a jego cień leży tam, gdzie promień dochodzi do morza
+      const [sx, sz] = [x - (SUN_DIR.x / SUN_DIR.y) * at.y, z - (SUN_DIR.z / SUN_DIR.y) * at.y];
+      const cell = (v: number): number => Math.floor((v / FIELD_M + 0.5) * CLOUD_MAP_PX);
+      const a = 1 - map[(cell(sz) * CLOUD_MAP_PX + cell(sx)) * 4 + layer]! / 255;
+      const b = 1 - volumePass(puff, index, at, SUN_DIR);
+      sum.map += a;
+      sum.solid += b;
+      sum.apart += Math.abs(a - b);
+    }
+  });
   return sum;
 }
 
@@ -147,9 +175,15 @@ describe('chmury z brył', () => {
     });
   });
 
-  it('samolot znika w nich równie często i zwykle w tym samym miejscu co za obrazkiem', () => {
-    const { flat, solid, same } = chases();
+  it('rzucają taki cień, jaki pokazuje wspólna mapa cieni', () => {
+    const { map, solid, apart } = shadows();
+    expect(Math.abs(map / solid - 1)).toBeLessThan(0.1);
+    expect(apart / solid).toBeLessThan(0.35);
+  });
+
+  it.each([false, true])('samolot znika w nich równie często i zwykle w tym samym miejscu co za obrazkiem (kamera w chmurze: %s)', (inside) => {
+    const { flat, solid, same } = chases(inside);
     expect(Math.abs(flat - solid)).toBeLessThan(0.04);
-    expect(same).toBeGreaterThan(0.8);
+    expect(same).toBeGreaterThan(0.85);
   });
 });

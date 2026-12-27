@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W7 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W8–W17 ⏳, następny: W8.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W8 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W9–W17 ⏳, następny: W9.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -125,7 +125,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | W6 | Plaża i brzeg | ✔ | W5 | ✅ |
 | **Chmury** | | | | |
 | W7 | Chmury wolumetryczne | ✔ | W1, W2 | ✅ |
-| W8 | Cienie chmur i dopracowanie | — | W5, W7 | ⏳ |
+| W8 | Cienie chmur i dopracowanie | — | W5, W7 | ✅ |
 | **Las** | | | | |
 | W9 | Nowe drzewa, krzewy i głazy | ✔ | — | ⏳ |
 | W10 | Las w grze | — | W5, W9 | ⏳ |
@@ -572,6 +572,50 @@ Poziomy z obrazkami tej tekstury nie wczytują, więc cień dla nich trzeba poli
 4. Wysoka, cienka warstwa pierzastych chmur jako tło, bez wpływu na grę.
 
 **Odbiór:** cienie dryfują razem z chmurami i leżą po właściwej stronie; w cieniu chmury cel nadal da się rozpoznać z 300 m; ≤ 0,3 ms na „ultra”; „niska” mieści się w §4.
+
+#### Wynik W8 (2026-12-27)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Cienie dryfują z chmurami i leżą po właściwej stronie | ✅ testy: cień leży od kłębu w stronę przeciwną do słońca, a mapa przesunięta o 20 minut wiatru zgadza się z położeniem kłębów. Powierzchnia cienia z mapy i z bryły różni się o 1 % |
+| Cel w cieniu rozpoznawalny z 300 m | ✅ różnica barwy względem tła 36 nad morzem (`z300cien`); w słońcu 59, a nad lasem w słońcu 23 |
+| ≤ 0,3 ms na „ultra” w 4K | ✅ klatka dłuższa o 0,01–0,20 ms. 🟡 `wchmurze` ma teraz 3,14 ms, a W7 zakładał dla niego 3 |
+| „Niska” na Radeonie ≤ 16,7 ms | ✅ najwięcej 14,2 ms (`menu`), w locie 11,7 |
+| Widoczność wroga (§5 pkt 9) | ✅ bez zmian: `z300` 59,4 → 58,6, `z300las` 22,3 → 22,7, `z200cale` 61,6 → 60,4, `celslonce300` 45,9 → 45,3, `z2000slonce` 100,9 → 100,4, `z2000tyl` 61,1 → 61,2 |
+| Zgodność poziomów (D6) | ✅ test: z wnętrza chmury wróg niknie na obrazkach w 28 % prób, a w bryłach w 27 %; z zewnątrz w 31 i 30 % |
+| Smugi, migotanie, brzeg | ✅ smugi do 4,6 ‰ (W7: do 6), migotanie do 0,9 ‰, brzeg 0–1 px na klatkę |
+| Tryb logarytmiczny, zmiana poziomu w meczu, utrata kontekstu | ✅ w przeglądarce; tryb logarytmiczny sprawdzony tylko na błędy, bez porównania zrzutów |
+| Akceptacja zrzutów (`cien*`, `z300cien`, `odbicie`, `pierzaste`, `wnetrze`, `wchmurze`) i wybór kropel | ⏳ user |
+
+Czas klatki [ms], Spitfire i 7 botów („przed” to stan po W7, zmierzony w tej samej sesji):
+
+| Ujęcie | Radeon 1080p, niska | RTX 1440p, średnia | RTX 1440p, wysoka | RTX 4K, ultra |
+| ------ | ------------------- | ------------------ | ----------------- | ------------- |
+| `poscig` | 10,5 → 10,7 | 0,81 → 0,86 | 1,25 → 1,31 | 2,55 → 2,61 |
+| `gestwina` | 11,1 → 11,7 | 1,01 → 1,00 | 1,47 → 1,46 | 3,01 → 3,02 |
+| `wchmurze` | 9,3 → 10,5 | 0,82 → 0,89 | 1,29 → 1,38 | 2,96 → 3,14 |
+| `chmurygora` | 10,0 → 10,4 | — | — | 2,52 → 2,70 |
+| `wybuchy8` | 10,6 → 11,7 | — | — | 2,39 → 2,59 |
+| `menu` | 13,4 → 14,2 | — | — | — |
+
+Pamięć karty +4–5 MB, pobieranie +4 KB.
+
+Co powstało: `cloud-shadow.ts` (mapa cienia i odbicia chmur), `cirrus.ts` (pierzaste chmury na kopule nieba), `lens-drops.ts` (krople), mgła wokół kamery w `sky-shader.ts`. W `gfx-shots` ujęcia `cien*`, `z300cien*`,
+`wnetrze`, `odbicie`, `pierzaste*` oraz `blowS` (wiatr przesunięty o tyle sekund) i `inShade` (samolot w cieniu kłębu).
+
+Decyzje i pułapki:
+- **Jedna mapa cienia dla wszystkich poziomów**, malowana raz na procesorze (ok. 60 ms) z krycia obrazków 64 × 40, a nie z tekstury 3D: cienie są wszędzie te same, a mapa przeżywa utratę kontekstu.
+  Trzyma osobno niską i wysoką warstwę chmur, bo samolot lata też między nimi.
+- **Materiały `three` dostają cień same** (`installCloudShadow` podmienia fragmenty światła), także przyszłe modele z W9–W16. Własny shader musi wołać `cloudSun(punkt)` i mieć `...cloudShadow.uniforms`.
+- **Uniform wspólny dla materiałów `three` musi przejść przez `shared()`**: biblioteka klonuje wartości uniformów osobno dla każdego materiału, więc zwykły wektor dryfu stałby w miejscu.
+- W pełnym cieniu zostaje 20 % słońca. **Słońce stoi 25° nad horyzontem, więc cień niskiej chmury leży 1,6 km od niej, a wysokiej 3,3 km**, i jest o ponad połowę dłuższy niż ona sama.
+- Na wyspę cienie dochodzą dopiero ok. 8–24 minuty od wczytania strony, bo tak rozłożone są chmury z `placeClouds`.
+- **Chmury odbite w wodzie, szybach i lakierze** liczy `cloudMirror` z tej samej mapy, od „średniej” wzwyż. W wodzie używa łagodniejszych fal niż odbicie nieba, bo inaczej brzeg chmury iskrzył pojedynczymi pikselami.
+- **Mgła wokół kamery jest tylko przy obrazkach** (`mist`); bryły mają ją we własnej gęstości i zmieniła się w nich sama barwa. Pierwsza wersja, dobrana na oko, chowała wroga na „niskiej” w 46 % prób zamiast 27; po zmianie mgły puścić `cloud-shapes.test.ts`.
+- **Krople zamiast drżenia obrazu**, bo drżenie przeszkadzałoby w celowaniu i nie da się go ocenić na zrzucie. Omijają środek kadru i schną 3,5 s po wylocie z chmury.
+- Promienie słońca z W3 uwzględniały chmury już wcześniej (przez czwartą składową bufora), więc nic tu nie zmieniono.
+- W menu cienie chmur są wyłączone, bo stanowisko ma światło wypieczone na stałe.
+- Pierzastych chmur nie ma w `skyAt`: z niego powstaje barwa mgły, która musi być gładka.
 
 ### W9 — Nowe drzewa, krzewy i głazy (Blender)
 

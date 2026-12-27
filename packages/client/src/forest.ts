@@ -26,6 +26,7 @@ import {
 } from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { CLOUD_SHADOW_GLSL, cloudShadow } from './cloud-shadow';
 import {
   FOREST_SHADOW_PX,
   paintForestShadow,
@@ -95,13 +96,13 @@ interface Batch {
 
 const FRAGMENT_LIGHT = /* glsl */ `
   uniform vec3 ambientColor, sunColor, sunDir;
-  varying float vSun; // 0 = drzewo w cieniu góry
+  varying vec2 vSun; // 0 = drzewo w cieniu: góry, chmury
   vec3 lit(vec3 albedo, vec3 n, vec3 toCamera) {
     float d = dot(n, sunDir);
     // liście przepuszczają światło: łagodne przejście w cień i poświata pod słońce
     float sun = max(d * 0.8 + 0.2, 0.0) + 0.25 * pow(max(-dot(toCamera, sunDir), 0.0), 3.0);
-    vec3 sky = ambientColor * (0.75 + 0.35 * n.y) * (1.35 - 0.35 * vSun); // odbite światło w cieniu, jak na gruncie
-    return albedo * (sky + sunColor * sun * vSun);
+    vec3 sky = ambientColor * (0.75 + 0.35 * n.y) * (1.35 - 0.35 * vSun.x); // odbite światło w cieniu, jak na gruncie
+    return albedo * (sky + sunColor * sun * vSun.x * vSun.y);
   }
 `;
 
@@ -118,6 +119,7 @@ const FRAGMENT_CUTOUT = /* glsl */ `
 function lightUniforms(light: ForestLight): Record<string, { value: unknown }> {
   return {
     ...fogUniforms(),
+    ...cloudShadow.uniforms,
     ambientColor: { value: light.ambient },
     sunColor: { value: light.sun },
     sunDir: { value: light.sunDir },
@@ -143,14 +145,15 @@ function treeMaterial(map: Texture, light: ForestLight): ShaderMaterial {
       #include <logdepthbuf_pars_vertex>
       attribute vec4 iPlace, iLook;
       attribute float iSun;
-      varying float vSun;
+      varying vec2 vSun;
+      ${CLOUD_SHADOW_GLSL}
       varying vec2 vUv;
       varying vec3 vN, vTint, vToCamera;
       vec3 turn(vec3 v) { return vec3(v.x * iLook.x + v.z * iLook.y, v.y, v.z * iLook.x - v.x * iLook.y); }
       void main() {
         vec3 world = turn(position) * iPlace.w + iPlace.xyz;
         vUv = uv;
-        vSun = iSun;
+        vSun = vec2(iSun, cloudSun(iPlace.xyz));
         vN = turn(normal);
         vTint = color.rgb * iLook.z;
         vToCamera = cameraPosition - world;
@@ -207,7 +210,8 @@ function impostorMaterial(
       #include <logdepthbuf_pars_vertex>
       attribute vec4 iPlace, iLook;
       attribute float iSun;
-      varying float vSun;
+      varying vec2 vSun;
+      ${CLOUD_SHADOW_GLSL}
       uniform vec2 uFrames[${n}];
       varying vec2 vUv;
       varying vec3 vToCamera;
@@ -234,7 +238,7 @@ function impostorMaterial(
         vToCamera = d;
         vTint = vec3(iLook.z);
         vTurn = iLook.xy;
-        vSun = iSun;
+        vSun = vec2(iSun, cloudSun(iPlace.xyz));
         vec4 mvPosition = viewMatrix * vec4(world, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <logdepthbuf_vertex>

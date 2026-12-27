@@ -25,6 +25,7 @@ import { installPlaneMark } from './frame-alpha';
 import { FullScreenPass } from './full-screen-pass';
 import type { QualityPreset } from './graphics-quality';
 import { SUN_DIR } from './island-light';
+import { LENS_DROPS_GLSL } from './lens-drops';
 import { MOTION_BLUR_GLSL, shutterTurn } from './motion-blur';
 import { createDepthUniforms, sceneDepthGlsl, setDepth } from './scene-depth';
 import { SunFlare } from './sun-flare';
@@ -51,6 +52,8 @@ export interface RenderPipeline {
   setPreset(preset: PipelinePreset): void;
   /** Rozmycie ruchu w tej chwili: wołający wyłącza je przy lunecie, w menu i gdy gracz go nie chce. Działa tylko na „ultra”. */
   motionBlur: boolean;
+  /** Krople na obiektywie [0..1]. */
+  wetness: number;
   /**
    * Kompiluje shadery obiektu poza klatką. `renderer.compileAsync` wprost przygotowałby je do rysowania na ekran,
    * czyli inne niż te, których użyje klatka.
@@ -90,6 +93,8 @@ export function createRenderPipeline(renderer: WebGLRenderer, preset: PipelinePr
   const uView: IUniform<Vector2> = { value: new Vector2() };
   const uTurn: IUniform<Matrix3> = { value: new Matrix3() };
   const uMoving: IUniform<boolean> = { value: false };
+  const uWet: IUniform<number> = { value: 0 };
+  const uDropTime: IUniform<number> = { value: 0 };
   const depth = createDepthUniforms();
   const output = new FullScreenPass(
     /* glsl */ `
@@ -98,6 +103,7 @@ export function createRenderPipeline(renderer: WebGLRenderer, preset: PipelinePr
       ${DITHER_GLSL}
       ${TONE_MAPPING_GLSL}
       ${COLOR_GRADE_GLSL}
+      ${LENS_DROPS_GLSL}
       #ifdef BLOOM
         uniform sampler2D uBloom;
       #endif
@@ -109,24 +115,33 @@ export function createRenderPipeline(renderer: WebGLRenderer, preset: PipelinePr
       #endif
       void main() {
         ivec2 pixel = ivec2(gl_FragCoord.xy);
+        vec2 at = vUv;
+        float rim = 1.0;
+        if (uWet > 0.0) {
+          vec3 drop = lensDrops(vUv, uView.x / uView.y);
+          at = clamp(vUv + drop.xy, 0.0, 0.9999);
+          rim = drop.z;
+          pixel = ivec2(at * vec2(textureSize(uFrame, 0)));
+        }
         vec4 frame = clamp(texelFetch(uFrame, pixel, 0), 0.0, 1000.0);
         vec3 light = frame.rgb;
         #ifdef DEPTH_EFFECTS
           float meters = depthM(pixel);
-          vec3 dir = vec3((vUv * 2.0 - 1.0) * uView, -1.0);
+          vec3 dir = vec3((at * 2.0 - 1.0) * uView, -1.0);
           light = blurred(frame, pixel, dir);
           if (!isSky(meters)) light *= openness(pixel, meters, dot(light, vec3(0.2126, 0.7152, 0.0722)), frame.a);
           if (uRayStrength > 0.0) light = withRays(light, meters, normalize(dir), frame.a);
         #endif
         #ifdef BLOOM
-          light += ${BLOOM_GAIN.toFixed(2)} * texture(uBloom, vUv).rgb;
+          light += ${BLOOM_GAIN.toFixed(2)} * texture(uBloom, at).rgb;
         #endif
+        light *= rim;
         vec3 c = toneMapped(light);
         c = mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, 12.92 * c, vec3(lessThanEqual(c, vec3(0.0031308))));
         outColor = vec4(graded(c) + (dither() - 0.5) / 255.0, 1.0);
       }
     `,
-    { uFrame, uBloom, uOpen, uRays, uRayStrength, uSunDir, uView, uTurn, uMoving, ...depth },
+    { uFrame, uBloom, uOpen, uRays, uRayStrength, uSunDir, uView, uTurn, uMoving, uWet, uDropTime, ...depth },
   );
   const flare = new SunFlare(renderer.capabilities.reversedDepthBuffer ? 0 : 1);
 
@@ -165,6 +180,7 @@ export function createRenderPipeline(renderer: WebGLRenderer, preset: PipelinePr
   const finish = (camera: PerspectiveCamera): void => {
     const frame = target.texture;
     const depthTexture = target.depthTexture!;
+    uDropTime.value = (performance.now() / 1000) % 3600;
     const { elements } = camera.projectionMatrix;
     uView.value.set(1 / elements[0]!, 1 / elements[5]!);
     uSunDir.value.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse);
@@ -197,6 +213,12 @@ export function createRenderPipeline(renderer: WebGLRenderer, preset: PipelinePr
     },
     set motionBlur(on) {
       blurOn = on;
+    },
+    get wetness() {
+      return uWet.value;
+    },
+    set wetness(wet) {
+      uWet.value = wet;
     },
     async compileAsync(object, camera, scene) {
       const before = renderer.getRenderTarget();

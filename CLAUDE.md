@@ -99,7 +99,7 @@ na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mi
 kolizje bez zmian (poziom 0). Na RTX 5070 Ti tafla zajmuje ok. 0,1 ms, a liczenie fal najwyżej 0,3 ms; na słabej grafice nie mierzono. Pogodę ustawiają stałe w `water-spectrum.ts`.
 ⏳ user: akceptacja zrzutów, ocena w locie i fps na laptopie.
 
-**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W8.** Obraz w HDR, atmosfera, rzeźba wyspy,
+**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W9.** Obraz w HDR, atmosfera, rzeźba wyspy,
 chmury wolumetryczne, las, efekty, ruchome stery. Nowy poziom „ultra”, domyślna zostaje „wysoka”. Zmienia się tylko klient; kształt wyspy do kolizji (`terrain.ts`)
 i `SUN_DIR` bez zmian (decyzja usera: wielkość wyspy mniej więcej zachowana).
 
@@ -133,6 +133,11 @@ kępy traw i wodorosty, poza nią bazaltowe skałki, a pas startowy wtapia się 
 **W7 (chmury wolumetryczne, 2026-12-27, 1612 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W6):** na „wysokiej” i „ultra” chmury są bryłami, przez które się przelatuje (`cloud-field.ts`, `cloud-march.ts`,
 kształty z `tools/blender/cloud_volumes.py`); „niska” i „średnia” mają dalej obrazki, ale zasłaniają one wroga wcześniej, żeby żaden poziom nie dawał przewagi (`scripts/cloud-shapes.test.ts`). **`hideBehind` przygasza teraz materiał
 przezroczysty także chmurami przed nim: wołać po ustawieniu `blendSrc` i `onBeforeCompile`.** „Ultra” w 4K do 3,04 ms, „niska” bez zmian. ⏳ user: akceptacja zrzutów, przelot przez chmurę.
+
+**W8 (cienie chmur, 2026-12-27, 1619 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W7):** chmury rzucają cień na wyspę, morze, las i samoloty (`cloud-shadow.ts`, na każdym poziomie ten sam),
+odbijają się w wodzie i szybach (od „średniej”), a wysoko na niebie są pierzaste (`cirrus.ts`). W środku chmury jest jasna mgła i krople na obiektywie (`lens-drops.ts`). **Własny shader ze słońcem musi wołać `cloudSun` i mieć
+`...cloudShadow.uniforms`; materiały `three` mają cień same.** Po zmianie mgły wokół kamery (`mist`) puścić `cloud-shapes.test.ts`. „Ultra” w 4K do 3,14 ms, „niska” na Radeonie z procesora do 14,2 ms.
+⏳ user: akceptacja zrzutów, krople czy lekkie drżenie obrazu, ocena w locie.
 
 **Menu v2 (`docs/menu-v2.md`, etapy M1–M8), M1 (podwozie Spitfire'a, 2026-12-25, 1079 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane,
 nic do wdrożenia):** `spitfire-gear-v1.glb` ze skryptu `tools/blender/gear.py`: golenie, osłony i ugięte koła, otwarte wnęki zakrywające namalowane klapy

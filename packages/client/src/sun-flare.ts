@@ -18,6 +18,7 @@ import {
 } from 'three';
 import { FRAME_ALPHA_GLSL } from './frame-alpha';
 import { SUN_DIR } from './island-light';
+import { mist, MIST_GLSL } from './sky-shader';
 import { DITHER_GLSL } from './tone-mapping';
 
 // Tarcza słońca i odblaski w obiektywie wzdłuż osi ekran–słońce. Zamiast `Lensflare` z three, które kopiuje kawałek
@@ -69,6 +70,7 @@ export class SunFlare {
           uAspect: this.uAspect,
           uDepth: this.uDepth,
           uFrame: this.uFrame,
+          uMist: { value: mist },
           uMap: { value: map },
           uColor: { value: new Color(color) },
         },
@@ -82,6 +84,7 @@ export class SunFlare {
           out vec2 vUv;
           out float vSeen;
           ${FRAME_ALPHA_GLSL}
+          ${MIST_GLSL}
           void main() {
             ivec2 size = textureSize(uDepth, 0);
             vec2 center = (uSun * 0.5 + 0.5) * vec2(size);
@@ -93,6 +96,7 @@ export class SunFlare {
               if (abs(texelFetch(uDepth, p, 0).r - ${clearDepth.toFixed(1)}) > 1e-6) continue;
               vSeen += seenThrough(texelFetch(uFrame, p, 0).a) / 9.0; // chmury i dym nie zapisują głębi
             }
+            vSeen *= mistPass(1e5);
             vUv = uv;
             vec2 at = uSun * ${(1 - 2 * along).toFixed(2)};
             vec2 halfSize = vec2(1.0 / uAspect, 1.0) * ${(sizePx / REFERENCE_HEIGHT_PX).toFixed(6)};

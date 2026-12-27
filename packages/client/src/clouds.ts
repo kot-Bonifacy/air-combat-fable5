@@ -23,9 +23,10 @@ import type { Terrain } from '@air-combat/shared';
 import { CloudVolumes } from './cloud-field';
 import { CloudMarch } from './cloud-march';
 import { veil } from './cloud-veil';
-import { CLOUD_FIELD_HALF_M, type CloudFiles, GROUND_FADE_M, loadCloudFiles } from './cloud-volume';
+import { cloudShadow, COVER } from './cloud-shadow';
+import { CLOUD_FIELD_HALF_M, type CloudFiles, GROUND_FADE_M, loadCloudFiles, SHAPE_HALF, unpack } from './cloud-volume';
 import { hideBehind } from './frame-alpha';
-import { fogUniforms } from './sky-shader';
+import { fogUniforms, mist } from './sky-shader';
 import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
 // Chmury (faza 20; wygląd z etapu G4 grafiki v2): kłęby z atlasu wyrenderowanego w Blenderze
@@ -100,6 +101,25 @@ export function cloudCover(puffs: readonly CloudPuff[], point: Vector3): number 
   return cover;
 }
 
+/**
+ * Jak daleko od środka bryły (1 = jej brzeg) mgła wokół kamery jest pełna i gdzie się kończy. Dobrane tak, żeby z wnętrza chmury
+ * wróg niknął na obrazkach równie często jak w bryłach (scripts/cloud-shapes.test.ts).
+ */
+const MIST_FROM = [0.1, 0.7] as const;
+/** Gęstość tej mgły [1/m], taka jak w głębi bryły. */
+export const MIST_DENSITY = 0.0115;
+
+/** [0..1] jak głęboko kamera tkwi w chmurze: 1 = gęsta mgła dookoła, 0 = poza nią. */
+export function cloudMist(puffs: readonly CloudPuff[], point: Vector3): number {
+  let nearest = Infinity;
+  for (const { position: p, sizeM } of puffs) {
+    const [x, y, z] = [(point.x - p.x) / SHAPE_HALF[0], (point.y - p.y) / SHAPE_HALF[1], (point.z - p.z) / SHAPE_HALF[2]];
+    nearest = Math.min(nearest, (x * x + y * y + z * z) / (sizeM * sizeM));
+  }
+  const t = Math.min(1, Math.max(0, (MIST_FROM[1] - Math.sqrt(nearest)) / (MIST_FROM[1] - MIST_FROM[0])));
+  return t * t * (3 - 2 * t);
+}
+
 /** Układ atlasu i najjaśniejsza zapisana wartość — te same liczby co w tools/blender/clouds.py. */
 export const CLOUD_ATLAS = { cols: 4, rows: 2, lightMax: 0.7 } as const;
 const CLOUD_VARIANTS = CLOUD_ATLAS.cols * CLOUD_ATLAS.rows;
@@ -126,6 +146,8 @@ export interface CloudField {
    */
   update(dtS: number, camera: PerspectiveCamera, effectsAt: Vector3 | null): void;
   coverAt(point: Vector3): number;
+  /** [0..1] jak głęboko kamera tkwiła w chmurze przy ostatnim `update`. */
+  readonly inside: number;
   setDetail(detail: CloudDetail): void;
   /** Po utracie kontekstu WebGL pole brył trzeba złożyć od nowa. */
   reload(): void;
@@ -144,6 +166,17 @@ interface Batch {
 export function createCloudField(scene: Scene, terrain: Terrain, light: CloudLight, renderer: WebGLRenderer): CloudField {
   const puffs = placeClouds();
   const heights = heightTexture(terrain);
+  /** Ruch kłębów od startu: o tyle przesuwa się mapa cieni, złożona z ich pierwszego położenia. */
+  const moved = new Vector3();
+  const start = placeClouds();
+  unpack('cloud-cover-v1', COVER.w * COVER.h * COVER.count).then(
+    (cover) => {
+      cloudShadow.paint(start, cover);
+    },
+    (err: unknown) => {
+      console.warn('[clouds] krycie chmur niewczytane, nie rzucają cienia.', err);
+    },
+  );
   const atlas = new TextureLoader().load('/textures/fx/clouds-v1.webp');
   atlas.minFilter = LinearMipmapLinearFilter;
   const material = cloudMaterial(atlas, heights, terrain, light);
@@ -168,6 +201,9 @@ export function createCloudField(scene: Scene, terrain: Terrain, light: CloudLig
   const far = makeBatch('clouds_far');
   const near = makeBatch('clouds_near');
   far.mesh.userData.puffs = puffs; // dla ujęć w tools/gfx-shots.mjs
+  far.mesh.userData.blow = (seconds: number): void => {
+    blow(seconds);
+  };
 
   const order = puffs.map((puff, i) => ({ puff, i, depth: 0 }));
   const forward = new Vector3();
@@ -193,6 +229,7 @@ export function createCloudField(scene: Scene, terrain: Terrain, light: CloudLig
   let march: CloudMarch | null = null;
   /** Ruch kłębów od złożenia pola brył. */
   const drift = new Vector3();
+  const uInside = { value: 0 };
   const drop = (): void => {
     march?.mesh.removeFromParent();
     march?.dispose();
@@ -207,7 +244,7 @@ export function createCloudField(scene: Scene, terrain: Terrain, light: CloudLig
       volumes.bake(renderer, puffs);
       drift.set(0, 0, 0);
     }
-    march = new CloudMarch(renderer, volumes, loaded.noise, heights, (terrain.gridN - 1) * terrain.gridSpacingM, light, detail > 1, drift);
+    march = new CloudMarch(renderer, volumes, loaded.noise, heights, (terrain.gridN - 1) * terrain.gridSpacingM, light, detail > 1, drift, uInside);
     scene.add(march.mesh);
   };
   /** Do czasu złożenia brył (i gdy plików nie ma) rysują się obrazki. */
@@ -216,6 +253,16 @@ export function createCloudField(scene: Scene, terrain: Terrain, light: CloudLig
       files = null;
       console.warn('[clouds] bryły chmur niewczytane, zostają obrazki.', err);
     });
+  };
+  /** Wiatr przesuwa kłęby, bryły i mapę cieni razem. */
+  const blow = (dtS: number): void => {
+    driftClouds(puffs, dtS);
+    for (const sum of [drift, moved]) {
+      sum.addScaledVector(CLOUD_WIND, dtS);
+      sum.x %= 2 * CLOUD_FIELD_HALF_M;
+      sum.z %= 2 * CLOUD_FIELD_HALF_M;
+    }
+    cloudShadow.drift(moved);
   };
   // przygaszanie za chmurą włącza dopiero siatka brył, jeśli narysuje się w tej klatce
   scene.onBeforeRender = () => {
@@ -239,10 +286,9 @@ export function createCloudField(scene: Scene, terrain: Terrain, light: CloudLig
       if (detail > 0) show();
     },
     update: (dtS, camera, effectsAt) => {
-      driftClouds(puffs, dtS);
-      drift.addScaledVector(CLOUD_WIND, dtS);
-      drift.x %= 2 * CLOUD_FIELD_HALF_M;
-      drift.z %= 2 * CLOUD_FIELD_HALF_M;
+      blow(dtS);
+      uInside.value = cloudMist(puffs, camera.position);
+      mist.w = march ? 0 : MIST_DENSITY * uInside.value;
       far.mesh.visible = near.mesh.visible = !march;
       if (march) return;
       camera.getWorldDirection(forward);
@@ -255,6 +301,9 @@ export function createCloudField(scene: Scene, terrain: Terrain, light: CloudLig
       fill(near, order.slice(cut));
     },
     coverAt: (point) => cloudCover(puffs, point),
+    get inside() {
+      return uInside.value;
+    },
   };
 }
 

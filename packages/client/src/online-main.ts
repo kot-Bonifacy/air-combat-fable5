@@ -1399,12 +1399,14 @@ function openMenuScene(): void {
   clearEffects(); // poza meczem czas efektów stoi, więc dym wisiałby nad lotniskiem
   menuScene.show(loadPlane());
   menuScene.enter();
+  world.setCloudShadows(false);
   chaseCamera.enabled = false;
   updateMouseAimEnabled();
 }
 
 function closeMenuScene(): void {
   menuScene.exit();
+  world.setCloudShadows(true);
   camera.fov = BASE_FOV; // od razu, bez dojazdu widocznego na początku meczu
   camera.updateProjectionMatrix();
   chaseCamera.enabled = true;
@@ -3708,6 +3710,7 @@ renderer.setAnimationLoop(() => {
   }
   // przy lunecie obraz ma być ostry, bo wtedy się celuje
   pipeline.motionBlur = motionBlur && phase !== 'lobby' && camera.fov === BASE_FOV;
+  pipeline.wetness = phase === 'lobby' ? 0 : world.wetness;
   pipeline.render(scene, camera);
 });
 

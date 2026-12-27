@@ -1,4 +1,5 @@
 import { type Color, ShaderMaterial, type Texture } from 'three';
+import { CLOUD_SHADOW_GLSL, cloudShadow } from './cloud-shadow';
 import { FOREST_SHADOW_HALF_M } from './forest-layout';
 import { GROUND_MATERIALS, type GroundTextures, NOISE_CELLS, noiseTexture } from './ground-textures';
 import { SUN_DIR } from './island-light';
@@ -48,6 +49,7 @@ const FRAGMENT = /* glsl */ `
   varying vec3 vWorldPos;
   ${SKY_GLSL}
   ${SURF_GLSL}
+  ${CLOUD_SHADOW_GLSL}
 
   const vec3 SUN = vec3(${SUN_DIR.toArray().map(f).join(', ')});
   const int MATERIALS = ${String(GROUND_MATERIALS.length)};
@@ -315,7 +317,8 @@ const FRAGMENT = /* glsl */ `
       n = normalize(n + (0.9 - 0.75 * wave.x) * push / total); // warstwa wody wygładza piasek
     #endif
     float facing = max(dot(n, SUN), 0.0);
-    float sun = baked.x * (1.0 - 0.9 * shade);
+    float clouds = cloudSun(p);
+    float sun = baked.x * (1.0 - 0.9 * shade) * clouds;
     // w cieniu góry dochodzi światło odbite od jasnych zboczy i morza; jaśniejsza jest ta strona nieba, po której stoi słońce
     float bounce = 1.0 + 0.35 * (1.0 - baked.x);
     float sky = baked.y * bounce * (1.0 - 0.45 * shade) * (0.82 + 0.18 * n.y + 0.22 * dot(n, vec3(SUN.x, 0.0, SUN.z)));
@@ -343,7 +346,7 @@ const FRAGMENT = /* glsl */ `
       vec3 to = reflect(-toCamera, n);
       light = mix(light, skyAt(normalize(vec3(to.x, abs(to.y), to.z))), mirror * wave.x * (1.0 - min(wave.y, 1.0)));
     }
-    light = mix(light, vec3(${FOAM_LIGHT.toArray().map(f).join(', ')}), 0.85 * min(wave.y, 1.0)); // ta sama barwa co na wodzie
+    light = mix(light, vec3(${FOAM_LIGHT.toArray().map(f).join(', ')}) * (0.4 + 0.6 * clouds), 0.85 * min(wave.y, 1.0)); // ta sama barwa co na wodzie
     gl_FragColor = vec4(light, 1.0);
     #include <fog_fragment>
   }
@@ -375,6 +378,7 @@ export function createIslandMaterial(
     fog: true,
     uniforms: {
       ...fogUniforms(),
+      ...cloudShadow.uniforms,
       uColor,
       uBumps,
       uNormal,

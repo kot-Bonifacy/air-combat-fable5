@@ -8,6 +8,7 @@ import {
   Vector3,
   type WebGLRenderer,
 } from 'three';
+import { CLOUD_SHADOW_GLSL, cloudShadow } from './cloud-shadow';
 import { SHORE_DEPTH_M, SHORE_MAP_HALF_M, SHORE_REACH_M } from './shore-map';
 import { fogUniforms, SKY_GLSL } from './sky-shader';
 import { FOAM_LIGHT, SURF_GLSL } from './surf';
@@ -143,6 +144,7 @@ export function createOceanWater(shore: Texture, sunLight: Color, renderer: WebG
     // bez polygonOffset: przy odwróconej głębi odsuwałby taflę i odsłaniał dno, przesuwając linię brzegu
     uniforms: {
       ...fogUniforms(),
+      ...cloudShadow.uniforms,
       uFoam: { value: foamMap },
       uShore: { value: shore },
       uCameraPos,
@@ -201,6 +203,7 @@ export function createOceanWater(shore: Texture, sunLight: Color, renderer: WebG
       ${SHORE_GLSL}
       ${SKY_GLSL}
       ${SURF_GLSL}
+      ${CLOUD_SHADOW_GLSL}
 
       void main() {
         #include <logdepthbuf_fragment>
@@ -253,6 +256,13 @@ export function createOceanWater(shore: Texture, sunLight: Color, renderer: WebG
         vec3 R = reflect(-V, N);
         float up = min(abs(R.y) + sigma, 1.0); // woda odbija TYLKO niebo (nigdy „pod siebie")
         vec3 reflected = skyAt(normalize(vec3(R.x, up, R.z)));
+        if (uCloudState.w > 0.0) {
+          // brzeg chmury jest ostry, więc w pełnych falach rozpadałby się na iskrzące piksele: liczą się tylko łagodne
+          vec3 calm = reflect(-V, normalize(vec3(-0.35 * tilt.x, 1.0, -0.35 * tilt.y)));
+          vec4 cloud = cloudMirror(vWorldPos, normalize(vec3(calm.x, abs(calm.y) + 0.5 * sigma, calm.z)));
+          reflected = mix(reflected, cloud.rgb * vec3(0.8, 1.0, 1.02), 0.85 * cloud.a); // na błękicie zwykła szarość wyglądałaby fioletowo
+        }
+        float sunny = cloudSun(vWorldPos);
 
         // światło z głębi: prawie równe; stoki ku słońcu i cienkie grzbiety pod światło trochę jaśniejsze
         float facing = dot(N, SKY_SUN) - SKY_SUN.y;
@@ -292,6 +302,7 @@ export function createOceanWater(shore: Texture, sunLight: Color, renderer: WebG
             foam = max(foam, clamp(surf, 0.0, 1.0) * 0.85 * min(1.0, 4.5 / soft));
           }
         }
+        body *= 0.45 + 0.55 * sunny; // resztę światła w głębi daje niebo
         vec3 col = mix(body, reflected, fresnel);
 
         // słońce: ile zmarszczek w tym pikselu ma nachylenie odbijające je prosto w oko
@@ -299,9 +310,9 @@ export function createOceanWater(shore: Texture, sunLight: Color, renderer: WebG
         vec2 miss = -H.xz / H.y - tilt;
         float glints = exp(-0.5 * dot(miss, miss) / variance) / (2.0 * PI * variance);
         float sunFresnel = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-        col += sunColor * PI * ${f(GLINT_GAIN)} * sunFresnel * glints / (4.0 * max(cosV, 0.12) * pow(H.y, 4.0));
+        col += sunny * sunColor * PI * ${f(GLINT_GAIN)} * sunFresnel * glints / (4.0 * max(cosV, 0.12) * pow(H.y, 4.0));
 
-        col = mix(col, foamColor, foam);
+        col = mix(col, foamColor * (0.4 + 0.6 * sunny), foam);
         // tuż nad wodą całe dalekie morze mieści się w kilku pikselach: przymglone, żeby horyzont nie był kreską
         if (V.y < 0.03) col = mix(col, skyAt(-V), 0.8 * exp(-V.y * 170.0));
         gl_FragColor = vec4(col, 1.0);

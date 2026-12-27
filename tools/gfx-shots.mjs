@@ -493,6 +493,23 @@ const SHOTS = {
   ...Object.fromEntries([-0.42, -0.3, -0.22, -0.15, 0].map((deep, i) => [`wrogchmura${i + 1}`, { ...VIEW, inCloud: deep, contrast: true, cam: [0, 0, 0], look: [0, 0, 1] }])),
   dymchmura: { ...VIEW, inCloud: -0.05, effects: 'dym', cam: [0, 0, 0], look: [0, 0, 1] },
   tlochmura: { ...VIEW, inCloud: -1, away: 22, cam: [0, 0, 0], look: [0, 0, 1] },
+  // --- W8: cienie chmur z góry i na zboczu, samolot w cieniu (`inShade` stawia go w cieniu niskiego kłębu), wnętrze chmury, odbicia, pierzaste
+  ciengora: { ...VIEW, world: true, cam: [-4200, 3000, -6200], look: [600, 0, -600] },
+  cienmorze: { ...VIEW, world: true, cam: [-6500, 420, -7500], look: [-3000, 0, -5200] },
+  ciensamolot: { ...VIEW, inShade: true, cam: [3.4, 4.5, -15.6], look: [-12, 0, 60] },
+  cienbliska: { ...VIEW, inShade: true, cam: [8.5, 3, 9.5], look: [0, 0, 0] },
+  z300cien: { ...VIEW, inShade: true, bankDeg: 50, noseYawDeg: 120, contrast: true, cam: [-190, 60, -224], look: [0, 0, 0] },
+  z300ciendol: { ...VIEW, inShade: true, bankDeg: 50, noseYawDeg: 120, contrast: true, cam: [-120, 210, -170], look: [0, 0, 0] },
+  wnetrze: { ...VIEW, inCloud: 0, away: 16, cam: [0, 0, 0], look: [0, 0, 1] },
+  odbicie: { ...VIEW, world: true, cam: [-5200, 40, -6500], look: [-8600, 0, -9000] },
+  // `blowS` = chmury przesunięte o tyle sekund wiatru, żeby cienie padały na wyspę
+  cienwyspa: { ...VIEW, world: true, blowS: 600, cam: [-4300, 1500, -5600], look: [0, 100, -600] },
+  cienstok: { ...VIEW, world: true, blowS: 660, cam: [-2600, 900, -2600], look: [-200, 300, -300] },
+  cienslonce: { ...VIEW, world: true, blowS: 720, cam: [3900, 1300, 4300], look: [0, 200, 0] },
+  cienlas: { ...VIEW, world: true, blowS: 720, cam: [-900, 420, -3300], look: [200, 60, -2000] },
+  cienplaza: { ...VIEW, world: true, blowS: 660, cam: [900, 300, -4500], look: [0, 0, -3300] },
+  pierzaste: { ...VIEW, world: true, cam: [900, 1900, -4600], look: [-1500, 3000, -6600] },
+  pierzasteslonce: { ...VIEW, world: true, cam: [900, 2100, -4600], look: [2900, 4600, -1000] },
   chmuryspod: { ...VIEW, world: true, cam: [5200, 250, -3000], look: [7000, 900, -5000] },
   // samolot na tle słońca: z bliska zasłania tarczę (odblasków nie ma), z 80 m leci tuż obok niej
   podslonce: { ...VIEW, noseYawDeg: 0, contrast: true, cam: [-6.3, -5.88, -11.06], look: [0, 0, 0] },
@@ -622,6 +639,21 @@ async function applyShot(page, shot) {
       plane.copy(lone.position).addScaledVector(dir, s.inCloud * lone.sizeM);
       cam = plane.clone().addScaledVector(dir, -(s.away ?? 300));
       look = plane.clone();
+    }
+    // wiatr przesuwa chmury tylko w przód, a całe pole wraca na swoje miejsce co 22 000 s
+    const { userData: field } = gfx.scene.getObjectByName('clouds_far');
+    const wantedS = s.blowS ?? 0;
+    for (let left = (wantedS - (field.blownS ?? 0) + 22_000) % 22_000; left > 0; left -= 100) field.blow(Math.min(left, 100));
+    field.blownS = wantedS;
+    if (s.inShade) {
+      const { SUN_DIR } = await import('/src/island-light.ts');
+      const puffs = gfx.scene.getObjectByName('clouds_far').userData.puffs;
+      const shade = (p) => p.position.clone().addScaledVector(SUN_DIR, -(p.position.y - 180) / SUN_DIR.y);
+      const from = new V(...s.plane);
+      const low = puffs.filter((p) => p.position.y < 1000 && shade(p).setY(0).length() > 4800);
+      plane.copy(shade(low.sort((a, b) => shade(a).distanceTo(from) - shade(b).distanceTo(from))[0]));
+      cam = rot(s.cam);
+      look = rot(s.look);
     }
     if (s.behindCloud) {
       // kamera tyle metrów od kłębu, że zasłania on słońce; bierze największy z tych, które wiszą nad otwartym morzem
