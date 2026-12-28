@@ -42,6 +42,23 @@ GAME_FROM_SOURCE = {
 }
 
 
+# Numery plików w grze. Nowy model to nowe UV, więc `damage.py` i `debris.py` trzeba wtedy puścić od nowa (nowy numer zestawu).
+MODEL_FILE = {"spitfire": "spitfire-v3", "bf109": "bf109-v2", "zero": "zero-v2"}
+KIT_VERSION = {"spitfire": "v2", "bf109": "v1", "zero": "v1"}
+
+# Ruchome części (W14): numer w atrybucie ścian `move` i część samolotu, do której należą w spoczynku.
+# Ster wysokości to jeden węzeł, bo obie połówki siedzą na wspólnym wale.
+AILERON, ELEVATOR, RUDDER, FLAP = 1, 2, 3, 4
+MOVABLE = {
+    "aileron_L": (AILERON, 1, "wing_L_outer"),
+    "aileron_R": (AILERON, -1, "wing_R_outer"),
+    "elevator": (ELEVATOR, 0, "airframe"),
+    "rudder": (RUDDER, 0, "airframe"),
+    "flap_L": (FLAP, 1, "airframe"),
+    "flap_R": (FLAP, -1, "airframe"),
+}
+
+
 def blend(p):
     """Punkt z układu gry w układzie Blendera."""
     return Vector((p[0], -p[2], p[1]))
@@ -143,6 +160,77 @@ def set_face_attrs(o, part, tint, rough=0.6, metal=0.0):
         a.data.foreach_set("value", np.full(n, val, np.float32))
     a = me.attributes.get("tint") or me.attributes.new("tint", "FLOAT_VECTOR", "FACE")
     a.data.foreach_set("vector", np.tile(np.array(tint, np.float32), n))
+
+
+def set_move(o, move, faces=None):
+    """Ruchoma część, do której należą ściany (AILERON…); bez wywołania ściana jest nieruchoma."""
+    a = o.data.attributes.get("move") or o.data.attributes.new("move", "FLOAT", "FACE")
+    v = np.zeros(len(o.data.polygons), np.float32)
+    a.data.foreach_get("value", v)
+    v[slice(None) if faces is None else faces] = move
+    a.data.foreach_set("value", v)
+
+
+def sheet(name, grid, outward, material):
+    """Płat z siatki punktów `grid[i][j]` (układ gry), zwrócony w stronę `outward`."""
+    n = len(grid[0])
+    verts = [tuple(p) for row in grid for p in row]
+    faces = [(i * n + j, i * n + j + 1, (i + 1) * n + j + 1, (i + 1) * n + j) for i in range(len(grid) - 1) for j in range(n - 1)]
+    o = mesh_from(name, verts, faces, material)
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    for f in bm.faces:
+        if f.normal.dot(blend(outward)) < 0:
+            f.normal_flip()
+    bm.to_mesh(o.data)
+    bm.free()
+    return o
+
+
+def hinge_nose(name, control, a, b, up, material, n=8, k=6):
+    """Zaokrąglony nosek steru wokół zawiasu a→b: w spoczynku siedzi w skrzydle, po wychyleniu wypełnia szczelinę.
+
+    `up` = kierunek w poprzek grubości steru. Promień bierze się z grubości steru przy zawiasie, tuż pod poszyciem.
+    """
+    hit = surface(control)
+    a, b, up = np.array(a, float), np.array(b, float), np.array(up, float)
+    axis = (b - a) / np.linalg.norm(b - a)
+    fwd = np.array((0, 0, 1.0)) - axis * axis[2]
+    fwd /= np.linalg.norm(fwd)
+    up = up - axis * (axis @ up)
+    up /= np.linalg.norm(up)
+    rings = []
+    for t in np.linspace(0, 1, n):
+        c = a + (b - a) * t
+        q = c - fwd * 0.004
+        far = [(np.array(h) - c) @ up if (h := hit(q + d * up * 0.3, -d * up)) else d * 0.004 for d in (1, -1)]
+        c, r = c + up * sum(far) / 2, 0.48 * (far[0] - far[1])  # środek grubości bywa o centymetr obok prostego zawiasu
+        rings.append([c + r * (up * np.sin(w) + fwd * np.cos(w)) for w in np.linspace(-np.pi / 2, np.pi / 2, k + 1)])
+    print("INFO nosek", name, "promień", [round(float(np.linalg.norm(r[0] - r[-1]) / 2), 3) for r in rings])
+    return loft(name, rings, material)
+
+
+def hinge_frame(a, b):
+    """Węzeł steru w układzie Blendera: początek w połowie zawiasu, lokalna oś X = zawias a→b, Z do przodu.
+
+    Dodatni obrót wokół X podnosi krawędź spływu (a przy zawiasie skierowanym w górę przesuwa ją w prawo).
+    """
+    a, b = Vector(a), Vector(b)
+    x = (b - a).normalized()
+    z = Vector((0, 0, 1))
+    z = (z - x * z.dot(x)).normalized()
+    m = Matrix((x, z.cross(x), z)).transposed().to_4x4()
+    m.translation = (a + b) / 2
+    return AXES @ m @ AXES.inverted()
+
+
+def merge_controls(objs, lod=0):
+    """Dokleja stery wczytanego modelu do kadłuba i skrzydeł (siatki już w układzie samolotu); modele bez sterów bez zmian."""
+    for name, (_, _, home) in MOVABLE.items():
+        part = objs.pop(f"{name}_lod{lod}", None)
+        if part:
+            home = f"{home}_lod{lod}"
+            objs[home] = join([objs[home], part], home)
 
 
 def mesh_from(name, verts, faces, material):
@@ -1135,20 +1223,24 @@ def thaw_normals(o):
 
 
 def split_by_part(o, groups):
-    """Dzieli mesh na obiekty wg funkcji `groups: {nazwa: f(part, centroid_gry) -> bool}` (pierwsza trafiona)."""
+    """Dzieli mesh na obiekty wg funkcji `groups: {nazwa: f(part, centroid_gry, move) -> bool}` (pierwsza trafiona)."""
     out = {}
     me = o.data
     n = len(me.polygons)
     part = np.empty(n, np.float32)
     me.attributes["part"].data.foreach_get("value", part)
     part = np.rint(part).astype(int)
+    move = np.zeros(n, np.float32)
+    if "move" in me.attributes:
+        me.attributes["move"].data.foreach_get("value", move)
+    move = np.rint(move).astype(int)
     c = np.empty(n * 3, np.float32)
     me.polygons.foreach_get("center", c)
     c = c.reshape(-1, 3)
     c = np.stack([c[:, 0], c[:, 2], -c[:, 1]], -1)
     owner = np.full(n, -1)
     for gi, f in enumerate(groups.values()):
-        owner[(owner < 0) & f(part, c)] = gi
+        owner[(owner < 0) & f(part, c, move)] = gi
     for gi, name in enumerate(groups):
         d = duplicate(o, name)
         bm = bmesh.new()
@@ -1168,7 +1260,7 @@ def finish_mesh(o, material):
     if material:
         me.materials.append(material)
         me.polygons.foreach_set("material_index", np.zeros(len(me.polygons), np.int32))
-    for name in ("part", "rough0", "metal0", "tint", "keep_n"):
+    for name in ("part", "move", "rough0", "metal0", "tint", "keep_n"):
         a = me.attributes.get(name)
         if a:
             me.attributes.remove(a)
@@ -1220,11 +1312,13 @@ def export_plane(
     lods,
     prepare=None,
     normals=None,
+    hinges=None,
 ):
     """Trzy LOD-y pocięte na węzły z §5, tarcza śmigła, znaczniki luf i zapis GLB.
 
     `lods` opisuje LOD1 i LOD2: budżet trójkątów (`tris`, `blades`, opcjonalnie `glass`), części do usunięcia (`drop`) i kąt
     wygładzania. `prepare(rest, lod)` działa przed uproszczeniem, `normals(o)` po wygładzeniu.
+    `hinges` = {nazwa z MOVABLE: (początek, koniec zawiasu)}: te części dostają na LOD0 i LOD1 własne węzły na zawiasach.
     """
     hub, axis, radius = prop
     # węzeł śmigła: początek w piaście, lokalne +Z gry = oś wału
@@ -1233,12 +1327,18 @@ def export_plane(
     exported, report = [], {}
 
     for lod, spec in enumerate((None, *lods)):
+        frames = {f"{name}_lod{lod}": hinge_frame(*ab) for name, ab in (hinges or {}).items() if lod < 2}
+        frames |= {f"prop_{name}_lod{lod}": prop_frame for name in ("blades", "spinner")}
         groups = {
-            f"prop_blades_lod{lod}": lambda part, c: part == blade,
-            f"prop_spinner_lod{lod}": lambda part, c: part == spinner,
-            f"wing_L_outer_lod{lod}": lambda part, c: np.isin(part, outer_parts) & (c[:, 0] > cut_x),
-            f"wing_R_outer_lod{lod}": lambda part, c: np.isin(part, outer_parts) & (c[:, 0] < -cut_x),
-            f"airframe_lod{lod}": lambda part, c: np.ones(len(part), bool),
+            f"{name}_lod{lod}": lambda part, c, move, k=MOVABLE[name][0], s=MOVABLE[name][1]: (move == k) & (c[:, 0] * s >= 0)
+            for name in (hinges or {})
+            if lod < 2
+        } | {
+            f"prop_blades_lod{lod}": lambda part, c, move: part == blade,
+            f"prop_spinner_lod{lod}": lambda part, c, move: part == spinner,
+            f"wing_L_outer_lod{lod}": lambda part, c, move: np.isin(part, outer_parts) & (c[:, 0] > cut_x),
+            f"wing_R_outer_lod{lod}": lambda part, c, move: np.isin(part, outer_parts) & (c[:, 0] < -cut_x),
+            f"airframe_lod{lod}": lambda part, c, move: np.ones(len(part), bool),
         }
         m = duplicate(full, "lod")
         if spec:
@@ -1268,9 +1368,9 @@ def export_plane(
         for name, o in split_by_part(m, groups).items():
             thaw_normals(o)
             finish_mesh(o, paint_mat)
-            if name.startswith("prop"):
-                o.data.transform(prop_frame.inverted())
-                o.matrix_world = prop_frame
+            if name in frames:
+                o.data.transform(frames[name].inverted())
+                o.matrix_world = frames[name]
             exported.append(o)
             report[name] = tri_count(o)
         bpy.data.objects.remove(m)

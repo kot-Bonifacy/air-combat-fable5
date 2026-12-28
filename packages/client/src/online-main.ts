@@ -110,7 +110,8 @@ import {
   GROUND_FLAME_TIER,
 } from './smoke';
 import type { TrailLook } from './smoke-trail';
-import { createPlaneMesh, type PlaneModel } from './plane-mesh';
+import { ControlSurfaces, type Deflections } from './control-surfaces';
+import { createPlaneMesh, type PlaneModel, setPlaneTextures } from './plane-mesh';
 import { WING_SIDES } from './plane-damage';
 import { type DrawnTerrain, drawnTerrainHeightM, wreckPose } from './wreck-pose';
 import { LoadFactorEstimate, vaporStrength, WingVapor } from './wing-vapor';
@@ -914,6 +915,8 @@ if (import.meta.env.DEV) {
       menuUi: (screen: MenuScreen, plane: PlaneType) => void;
       localModel: () => PlaneModel | null;
       models: () => PlaneModel[];
+      /** Wychylenia sterów w tej klatce; `own` = własny samolot. */
+      controls: () => { own: boolean; now: Readonly<Deflections> }[];
       emplacements: readonly EmplacementView[];
       aaVolley: (index: number, dir: Vector3) => void;
       effects: () => { explosions: Explosions; sprites: Effects; debris: Debris; marks: GroundMarks; vapor: WingVapor; gunfire: Gunfire };
@@ -1065,6 +1068,7 @@ if (import.meta.env.DEV) {
       },
       localModel: () => meshes.get(net?.localPlayerId ?? -1) ?? null,
       models: () => [...meshes.values()],
+      controls: () => [...controlsById].map(([id, c]) => ({ own: id === net?.localPlayerId, now: { ...c.now } })),
       emplacements,
       aaVolley: (index, dir) => spawnAaVolley(index, 1, 6, dir),
       effects: () => ({ explosions, sprites: effects, debris, marks: groundMarks, vapor: wingVapor, gunfire }),
@@ -1127,6 +1131,7 @@ const loadBlasts = (): void => {
   });
 };
 loadBlasts();
+setPlaneTextures(QUALITY_PRESETS[graphicsQuality].planeTextures);
 const groundMarks = new GroundMarks(scene, terrain, world.site, (bare) => {
   world.setBurns(bare);
 });
@@ -1143,6 +1148,13 @@ const explosions: Explosions = new Explosions(effects, debris);
 explosions.density = QUALITY_PRESETS[graphicsQuality].effectDensity;
 const wingVapor = new WingVapor(scene, MAX_PLAYERS_PER_ROOM * 2);
 const loadFactorById = new Map<number, LoadFactorEstimate>();
+/** Wychylenia sterów; po zestrzeleniu zastygają. */
+const controlsById = new Map<number, ControlSurfaces>();
+function controlsOf(id: number): ControlSurfaces {
+  let c = controlsById.get(id);
+  if (!c) controlsById.set(id, (c = new ControlSurfaces()));
+  return c;
+}
 let highestGroundM = 0; // bez rzeźby, więc niżej z zapasem na nią
 for (let i = 0; i < terrain.gridN ** 2; i++)
   highestGroundM = Math.max(highestGroundM, terrain.nodeHeightM(i % terrain.gridN, Math.floor(i / terrain.gridN)));
@@ -1349,6 +1361,7 @@ function silencePlanes(): void {
 function forgetPlanes(): void {
   clearEffects();
   loadFactorById.clear();
+  controlsById.clear();
   killFeed.length = 0;
   healthFracById.clear();
   damageById.clear();
@@ -1499,6 +1512,7 @@ function dropMissingPlanes(): void {
     emittersById.delete(id);
     landingById.delete(id);
     loadFactorById.delete(id);
+    controlsById.delete(id);
     wreckPoseById.delete(id);
     burningWreckIds.delete(id);
     sinkingWrecks.delete(id);
@@ -1814,6 +1828,7 @@ function setGraphicsQuality(quality: GraphicsQuality): void {
   pipeline.setPreset(QUALITY_PRESETS[quality]);
   explosions.density = QUALITY_PRESETS[quality].effectDensity;
   loadBlasts();
+  setPlaneTextures(QUALITY_PRESETS[quality].planeTextures);
   resize();
 }
 
@@ -3529,6 +3544,7 @@ function updatePlanes(frameDtS: number): void {
       m.object.visible = newLife !== 'dead' || burningWreckIds.has(id) || sinkingWrecks.has(id);
       m.update(frameDtS, s.throttle, newLife === 'alive', s.onGround);
       landingOf(id).update(m, s, terrain, frameDtS, localPlane.gear.extendTimeS);
+      if (newLife === 'alive') m.setControls(controlsOf(id).fromPilot(frameDtS, predictor.sim, localPlane, predictor.demands, inputFrame));
       aThrottle = s.throttle;
       aSpeed = velocityOf(id).copy(s.velocity).length();
     } else if (replay ? replay.line.sample(id, interpOut) : interpolator.sample(id, interpOut)) {
@@ -3539,7 +3555,10 @@ function updatePlanes(frameDtS: number): void {
       newLife = interpOut.life;
       m.object.visible = newLife !== 'dead' || burningWreckIds.has(id) || sinkingWrecks.has(id);
       m.update(frameDtS, interpOut.throttle, newLife === 'alive', interpOut.onGround);
-      landingOf(id).update(m, interpOut, terrain, frameDtS, planeConfigOf(planeTypeOf(id)).gear.extendTimeS);
+      const plane = planeConfigOf(planeTypeOf(id));
+      landingOf(id).update(m, interpOut, terrain, frameDtS, plane.gear.extendTimeS);
+      if (newLife === 'alive')
+        m.setControls(controlsOf(id).fromMotion(frameDtS, interpOut.orientation, interpOut.velocity, interpOut.position.y, plane));
       aThrottle = interpOut.throttle;
       aSpeed = velocityOf(id).copy(interpOut.velocity).length();
       if (id === spectateId) {

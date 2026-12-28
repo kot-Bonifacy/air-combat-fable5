@@ -6,6 +6,7 @@ import {
   PITCH_LIMITS_DEG,
   YAW_LIMITS_DEG,
 } from '../packages/client/src/menu-camera';
+import { planeFiles } from '../packages/client/src/plane-mesh';
 import { drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
 import { PLANE_TYPES } from '../packages/shared/src';
 import { createTerrain } from '../packages/shared/src/world/terrain';
@@ -29,7 +30,7 @@ describe.each(PLANE_TYPES)('kamera menu wokół %s', (type) => {
   const stand = new Vector3().setFromMatrixPosition(apron.matrix(`${type}_stand`));
   const gear = readGlb(resolve(models, type, `${type}-gear-v1.glb`));
   const toWorld = apron.matrix(`${type}_stand`).multiply(gear.matrix('stance'));
-  const body = readGlb(resolve(models, type, `${type}-v2.glb`));
+  const body = readGlb(`${root}/assets${planeFiles(type).url}`);
   const solid = [
     ...scenery,
     ...['airframe_lod0', 'wing_L_outer_lod0', 'wing_R_outer_lod0'].flatMap((n) => place(body, n, toWorld)),

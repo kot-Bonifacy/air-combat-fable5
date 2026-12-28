@@ -37,16 +37,18 @@ export interface QualityPreset {
   clouds: 0 | 1 | 2;
   /** Bok mapy cienia oglądanego samolotu [px]; 0 = bez cieni. */
   shadowMapPx: number;
+  /** Atlasy poszycia samolotów [tys. px]. */
+  planeTextures: 2 | 4;
   /** Mnożnik liczby kłębów dymu i odłamków. */
   effectDensity: number;
 }
 
 export const QUALITY_PRESETS: Record<GraphicsQuality, QualityPreset> = {
-  low: { maxPixelRatio: 1, hdr: false, bloom: false, depthEffects: 0, motionBlur: false, treeCount: 5_000, plantDetail: 0, undergrowth: 0, terrainStepM: 48, groundTextures: 1, groundBumps: false, waterDetail: false, clouds: 0, shadowMapPx: 0, effectDensity: 0.5 },
-  medium: { maxPixelRatio: 1.5, hdr: true, bloom: true, depthEffects: 0, motionBlur: false, treeCount: 12_000, plantDetail: 1, undergrowth: 0, terrainStepM: 48, groundTextures: 2, groundBumps: false, waterDetail: true, clouds: 0, shadowMapPx: 1024, effectDensity: 1 },
-  high: { maxPixelRatio: 2, hdr: true, bloom: true, depthEffects: 1, motionBlur: false, treeCount: 25_000, plantDetail: 2, undergrowth: 1, terrainStepM: 24, groundTextures: 2, groundBumps: true, waterDetail: true, clouds: 1, shadowMapPx: 2048, effectDensity: 1 },
+  low: { maxPixelRatio: 1, hdr: false, bloom: false, depthEffects: 0, motionBlur: false, treeCount: 5_000, plantDetail: 0, undergrowth: 0, terrainStepM: 48, groundTextures: 1, groundBumps: false, waterDetail: false, clouds: 0, shadowMapPx: 0, planeTextures: 2, effectDensity: 0.5 },
+  medium: { maxPixelRatio: 1.5, hdr: true, bloom: true, depthEffects: 0, motionBlur: false, treeCount: 12_000, plantDetail: 1, undergrowth: 0, terrainStepM: 48, groundTextures: 2, groundBumps: false, waterDetail: true, clouds: 0, shadowMapPx: 1024, planeTextures: 2, effectDensity: 1 },
+  high: { maxPixelRatio: 2, hdr: true, bloom: true, depthEffects: 1, motionBlur: false, treeCount: 25_000, plantDetail: 2, undergrowth: 1, terrainStepM: 24, groundTextures: 2, groundBumps: true, waterDetail: true, clouds: 1, shadowMapPx: 2048, planeTextures: 2, effectDensity: 1 },
   // reszta dochodzi w kolejnych etapach (docs/grafika-v3-rtx.md §4.1)
-  ultra: { maxPixelRatio: 2, hdr: true, bloom: true, depthEffects: 2, motionBlur: true, treeCount: 50_000, plantDetail: 3, undergrowth: 2, terrainStepM: 12, groundTextures: 4, groundBumps: true, waterDetail: true, clouds: 2, shadowMapPx: 4096, effectDensity: 1 },
+  ultra: { maxPixelRatio: 2, hdr: true, bloom: true, depthEffects: 2, motionBlur: true, treeCount: 50_000, plantDetail: 3, undergrowth: 2, terrainStepM: 12, groundTextures: 4, groundBumps: true, waterDetail: true, clouds: 2, shadowMapPx: 4096, planeTextures: 4, effectDensity: 1 },
 };
 
 function isQuality(raw: string | null): raw is GraphicsQuality {

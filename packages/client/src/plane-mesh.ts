@@ -4,11 +4,13 @@ import {
   ConeGeometry,
   DataTexture,
   Group,
+  ImageBitmapLoader,
   type Material,
   type Matrix4,
   Mesh,
   MeshStandardMaterial,
   type Object3D,
+  Source,
   type Texture,
   TextureLoader,
   type Vector3,
@@ -29,6 +31,7 @@ import {
   type WingTips,
   wingTipsOf,
 } from './plane-lod';
+import type { ControlThrows, Deflections } from './control-surfaces';
 import { markPlane } from './frame-alpha';
 import { type GearScenes, prepareGearScenes } from './gear-rig';
 import { type DamageKit, WING_SIDES, type WingSide } from './plane-damage';
@@ -46,6 +49,10 @@ interface ModelSpec {
   debrisUrl: string;
   /** Podwozie: materiał, wnęki i postawa z tools/blender/gear.py (`-v1`), ruchome części z gear_parts.py (`-parts-v1`). */
   gearUrl: string;
+  /** Atlas 4K dla „ultra” w tym samym układzie UV (`<adres>-color-4k.avif`…); bez niego zostaje 2K z modelu. */
+  fineUrl?: string;
+  /** Pełne wychylenia sterów; bez nich stery są nieruchome. */
+  throws?: ControlThrows;
   /**
    * Wyloty luf MODELU w body frame [m] (kolejność jak w JSON samolotu) — stąd wychodzą błysk i smugacze.
    * Fizyka strzela z punktów w JSON; te są tylko dla oka. W pliku to węzły `muzzle_*` (pilnuje test).
@@ -56,10 +63,12 @@ interface ModelSpec {
 const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   // Spitfire Mk IIa (bryła i tekstury: barking_dogo) — buduje go tools/blender/spitfire.py z assets-src/spitfire.
   spitfire: {
-    url: '/models/spitfire/spitfire-v2.glb',
-    damageUrl: '/models/spitfire/spitfire-damage-v1',
-    debrisUrl: '/models/spitfire/spitfire-debris-v1.glb',
+    url: '/models/spitfire/spitfire-v3.glb',
+    damageUrl: '/models/spitfire/spitfire-damage-v2',
+    debrisUrl: '/models/spitfire/spitfire-debris-v2.glb',
     gearUrl: '/models/spitfire/spitfire-gear',
+    fineUrl: '/models/spitfire/spitfire-v3',
+    throws: { aileronUp: 26, aileronDown: 19, elevatorUp: 28, elevatorDown: 23, rudder: 28, flaps: 85 },
     visualMuzzlesM: [
       [2.15, -0.34, 2.636],
       [2.77, -0.27, 2.614],
@@ -99,6 +108,11 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   },
 };
 
+/** Ścieżki plików modelu; testy i podglądy biorą je stąd, żeby numer pliku zmieniać w jednym miejscu. */
+export function planeFiles(type: PlaneType): Pick<ModelSpec, 'url' | 'damageUrl' | 'debrisUrl' | 'fineUrl' | 'throws'> {
+  return MODEL_SPECS[type];
+}
+
 // Obroty śmigła [obr./s] — czysto wizualne. Trzymane wysoko (wrażenie mocy);
 // aliasing (wagon-wheel) maskujemy wygaszaniem łopat do półprzezroczystej tarczy.
 const PROP_IDLE_REV_S = 6;
@@ -134,6 +148,8 @@ export interface PlaneModel {
   update(dtS: number, throttle01: number, engineRunning?: boolean, onGround?: boolean): void;
   /** Podwozie wysunięte w tylu częściach (0 = schowane, 1 = całe); tanie, wołać co klatkę. */
   setGear(gearFrac: number): void;
+  /** Wychyla lotki, stery i klapy; tanie, wołać co klatkę. */
+  setControls(deflections: Deflections): void;
   /** Punkty styku kół głównych z ziemią w układzie samolotu; null bez pliku podwozia. */
   readonly wheels: readonly [left: Vector3, right: Vector3] | null;
   /** Cień na gruncie `ground` (płaszczyzna n·p = w); siła 0 = bez cienia. */
@@ -199,6 +215,7 @@ interface ModelRefs {
   damage: PlaneDamage | null;
   wingTips: WingTips | null;
   setGear: LodPlane['setGear'] | null;
+  setControls: LodPlane['setControls'] | null;
   setGroundShadow: LodPlane['setGroundShadow'] | null;
   stance: Matrix4 | null;
   wheels: readonly [Vector3, Vector3] | null;
@@ -226,10 +243,77 @@ interface LoadedPlane {
   kit: DamageKit;
   gear: GearScenes | null;
   wingTips: WingTips | null;
+  atlas: PlaneAtlas;
 }
 
 /** Wczytane modele wg typu: 8 samolotów jednego typu dzieli geometrię i tekstury. */
 const loaded = new Map<PlaneType, Promise<LoadedPlane | null>>();
+
+/** Czy samoloty mają mieć atlasy 4K („ultra”). */
+let fineAtlases = false;
+
+/** Zmiana dokładności tekstur samolotów, także już wczytanych. */
+export function setPlaneTextures(size: 2 | 4): void {
+  fineAtlases = size === 4;
+  for (const plane of loaded.values()) void plane.then((p) => p?.atlas.refresh());
+}
+
+/**
+ * Tekstury poszycia jednego typu. 4K wchodzi do tych samych obiektów `Texture`, więc dostają je naraz wszystkie kopie materiału:
+ * samoloty na scenie, menu i odłamki.
+ */
+export class PlaneAtlas {
+  private readonly slots: { textures: Texture[]; coarse: Source<unknown>; file: string }[] = [];
+  private fine: Promise<ImageBitmap[]> | null = null;
+  private shown = false;
+
+  constructor(
+    scene: Object3D,
+    private readonly url: string | undefined,
+    private readonly load = (file: string): Promise<ImageBitmap> =>
+      new ImageBitmapLoader().setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).loadAsync(file),
+  ) {
+    const skin = scene.children.find((o) => o.name.startsWith('airframe'));
+    if (!(skin instanceof Mesh) || !(skin.material instanceof MeshStandardMaterial)) return;
+    const { map, normalMap, aoMap, roughnessMap, metalnessMap } = skin.material;
+    for (const [file, used] of Object.entries({ color: [map], orm: [aoMap, roughnessMap, metalnessMap], normal: [normalMap] })) {
+      const textures = [...new Set(used)].filter((t) => t !== null);
+      if (textures[0]) this.slots.push({ textures, coarse: textures[0].source as Source<unknown>, file });
+    }
+  }
+
+  /** Dopasowuje tekstury do `fineAtlases`. Nieudane pobranie zostawia 2K. */
+  async refresh(): Promise<void> {
+    const { url } = this;
+    if (!url) return;
+    if (!fineAtlases) {
+      this.fine = null; // pobieranie w toku już nic nie podmieni
+      if (this.shown) this.show(this.slots.map((s) => s.coarse));
+      this.shown = false;
+      return;
+    }
+    if (this.shown) return;
+    const fine = (this.fine ??= Promise.all(this.slots.map(({ file }) => this.load(`${url}-${file}-4k.avif`))));
+    const images = await orNull(`${url}-*-4k.avif (zostają tekstury 2K)`, fine);
+    if (this.fine !== fine || this.shown) return; // w międzyczasie zmienił się poziom
+    if (!images) {
+      this.fine = null;
+      return;
+    }
+    this.shown = true;
+    this.show(images.map((image) => new Source(image)));
+  }
+
+  private show(sources: Source<unknown>[]): void {
+    this.slots.forEach(({ textures }, i) => {
+      for (const t of textures) {
+        t.dispose(); // rozmiar tekstury na karcie jest stały, więc nowy obraz wymaga nowej
+        t.source = sources[i]!;
+        t.needsUpdate = true;
+      }
+    });
+  }
+}
 
 const orNull = <T>(what: string, p: Promise<T>): Promise<T | null> =>
   p.catch((err: unknown) => {
@@ -247,7 +331,7 @@ function emptyMask(): Texture {
 function loadPlane(type: PlaneType): Promise<LoadedPlane | null> {
   let p = loaded.get(type);
   if (!p) {
-    const { url, damageUrl, gearUrl } = MODEL_SPECS[type];
+    const { url, damageUrl, gearUrl, fineUrl } = MODEL_SPECS[type];
     const loader = makeGltfLoader();
     p = Promise.all([
       orNull(`${url} (zostaje bryła zastępcza)`, loader.loadAsync(url)),
@@ -255,7 +339,7 @@ function loadPlane(type: PlaneType): Promise<LoadedPlane | null> {
       orNull(`${damageUrl}.webp`, new TextureLoader().loadAsync(`${damageUrl}.webp`)),
       orNull(`${gearUrl}-v1.glb`, loader.loadAsync(`${gearUrl}-v1.glb`)),
       orNull(`${gearUrl}-parts-v1.glb`, loader.loadAsync(`${gearUrl}-parts-v1.glb`)),
-    ]).then(([model, parts, mask, gearBase, gearParts]) => {
+    ]).then(async ([model, parts, mask, gearBase, gearParts]) => {
       if (!model) {
         loaded.delete(type); // następny samolot spróbuje ponownie
         return null;
@@ -268,11 +352,14 @@ function loadPlane(type: PlaneType): Promise<LoadedPlane | null> {
       const gear = gearBase && gearParts && { base: gearBase.scene, parts: gearParts.scene };
       if (gear) prepareGearScenes(gear, TEXTURE_ANISOTROPY);
       tagDamageZones([model.scene, parts?.scene ?? null], planeConfigOf(type).zones);
+      const atlas = new PlaneAtlas(model.scene, fineUrl);
+      await atlas.refresh();
       return {
         scene: model.scene,
         kit: { mask: mask ?? emptyMask(), parts: parts?.scene ?? null },
         gear,
         wingTips: wingTipsOf(model.scene),
+        atlas,
       };
     });
     loaded.set(type, p);
@@ -287,7 +374,7 @@ function loadPlane(type: PlaneType): Promise<LoadedPlane | null> {
 async function loadPlaneModel(group: Group, placeholder: Group, refs: ModelRefs, type: PlaneType): Promise<void> {
   const model = await loadPlane(type);
   if (!model) return;
-  const plane = buildLodPlane(model.scene, model.kit, model.gear);
+  const plane = buildLodPlane(model.scene, model.kit, model.gear, MODEL_SPECS[type].throws);
   group.add(plane.root);
   group.remove(placeholder);
   disposePlaceholder(placeholder);
@@ -295,6 +382,7 @@ async function loadPlaneModel(group: Group, placeholder: Group, refs: ModelRefs,
   refs.damage = plane.damage;
   refs.wingTips = model.wingTips;
   refs.setGear = plane.setGear;
+  refs.setControls = plane.setControls;
   refs.setGroundShadow = plane.setGroundShadow;
   const [left, right] = ['wheel_L', 'wheel_R'].map((name) => model.gear?.parts.getObjectByName(name)?.position);
   refs.wheels = left && right ? [left, right] : null;
@@ -337,6 +425,7 @@ export function createPlaneMesh(type: PlaneType): PlaneModel {
     damage: null,
     wingTips: null,
     setGear: null,
+    setControls: null,
     setGroundShadow: null,
     stance: null,
     wheels: null,
@@ -365,6 +454,7 @@ export function createPlaneMesh(type: PlaneType): PlaneModel {
       refs.prop.update(currentRevPerS * TAU * dtS, blur, dtS);
     },
     setGear: (gearFrac) => refs.setGear?.(gearFrac),
+    setControls: (deflections) => refs.setControls?.(deflections),
     setGroundShadow: (ground, strength) => refs.setGroundShadow?.(ground, strength),
     get wheels() {
       return refs.wheels;

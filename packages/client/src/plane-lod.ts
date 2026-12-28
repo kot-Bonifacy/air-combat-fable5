@@ -28,6 +28,7 @@ import {
   type WingSide,
 } from './plane-damage';
 import { GEAR_LEVELS, GearRig, type GearScenes } from './gear-rig';
+import { CONTROL_NODE, ControlRig, type ControlThrows, type Deflections } from './control-surfaces';
 import { groundShadowMaterial } from './ground-shadow';
 import { hideBehind, markPlane } from './frame-alpha';
 import { setCoverLikeScreen } from './tone-mapping';
@@ -74,6 +75,8 @@ export interface LodPlane {
   damage: PlaneDamage | null;
   /** 0 = podwozie schowane, 1 = wysunięte. */
   setGear: (gearFrac: number) => void;
+  /** Wychyla stery; bez węzłów sterów w pliku nic nie robi. */
+  setControls: (deflections: Deflections) => void;
   /** Cień na gruncie `ground` (n·p = w); siła 0 = bez cienia. */
   setGroundShadow: (ground: Vector4, strength: number) => void;
 }
@@ -83,17 +86,18 @@ export type WingTips = Record<WingSide, Vector3>;
 
 const AXIS_Z = new Vector3(0, 0, 1);
 /** Poszycie z maską uszkodzeń; łopaty śmigła i szyby jej nie mają. */
-const PAINTED = /^(airframe|prop_spinner|wing_)/;
+const PAINTED = /^(airframe|prop_spinner|wing_|aileron_|elevator|rudder|flap_)/;
 
 /**
  * Składa samolot z wczytanego pliku: `scene` jest tylko czytana (wspólna dla wszystkich samolotów tego
  * typu), geometria, tekstury i materiał poszycia są współdzielone; własne są jedynie materiały śmigła.
- * `gearScenes` = pliki podwozia; schowane, dopóki nikt nie zawoła `setGear`.
+ * `gearScenes` = pliki podwozia; schowane, dopóki nikt nie zawoła `setGear`. `throws` = pełne wychylenia sterów.
  */
 export function buildLodPlane(
   scene: Object3D,
   kit: DamageKit | null = null,
   gearScenes: GearScenes | null = null,
+  throws: ControlThrows | null = null,
 ): LodPlane {
   const root = new Group();
   const lod = new LOD();
@@ -105,6 +109,7 @@ export function buildLodPlane(
   const discs: Object3D[] = [];
   const discMats: Material[] = [];
   const gear = new GearRig(gearScenes);
+  const controls = new ControlRig(throws);
 
   LOD_DISTANCES_M.forEach((distanceM, level) => {
     const suffix = `_lod${String(level)}`;
@@ -114,6 +119,7 @@ export function buildLodPlane(
       const node = source.clone(true);
       group.add(node);
       if (node.name.startsWith('prop_')) spinning.push(node);
+      if (CONTROL_NODE.test(node.name)) controls.add(node);
       if (node.name.startsWith('prop_blades')) {
         blades.push(node);
         bladeMats.push(...ownMaterials(node));
@@ -176,6 +182,7 @@ export function buildLodPlane(
     prop,
     damage: kit && buildDamage(scene, kit, root, lod, shadow),
     setGear: (gearFrac) => gear.pose(gearFrac),
+    setControls: (deflections) => controls.pose(deflections),
     setGroundShadow(ground, strength) {
       shadow.visible = strength > 0 && lod.visible;
       if (!shadow.visible) return;
@@ -200,7 +207,8 @@ function buildDamage(scene: Object3D, kit: DamageKit, root: Group, lod: LOD, sha
   const outer = { L: [] as Object3D[], R: [] as Object3D[] };
   const stubs = {} as Record<WingSide, Group>;
   for (const side of WING_SIDES) {
-    outer[side] = [...skin, ...shadow.children].filter((m) => m.name.includes(`wing_${side}_outer`));
+    // lotka siedzi w końcówce skrzydła, więc odpada razem z nią
+    outer[side] = [...skin, ...shadow.children].filter((m) => m.name.includes(`wing_${side}_outer`) || m.name.startsWith(`aileron_${side}`));
     stubs[side] = damageParts(kit, paint, `stub_${side}`);
     stubs[side].visible = false;
     root.add(stubs[side]);
@@ -290,7 +298,7 @@ export function tagDamageZones(scenes: (Object3D | null)[], zones: readonly HitZ
   const toBody = new Matrix4();
   for (const scene of scenes)
     for (const o of scene?.children ?? []) {
-      if (!(o instanceof Mesh) || !/^(airframe|prop_spinner|wing_|stub_|tip_)/.test(o.name)) continue;
+      if (!(o instanceof Mesh) || !(PAINTED.test(o.name) || /^(stub_|tip_)/.test(o.name))) continue;
       o.updateMatrix();
       addZoneAttribute(o.geometry as BufferGeometry, zones, toBody.copy(o.matrix));
     }

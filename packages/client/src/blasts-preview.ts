@@ -27,6 +27,7 @@ import { fixReversedDepthSort } from './depth-sort';
 import { hideBehind } from './frame-alpha';
 import { loadGraphicsQuality, QUALITY_PRESETS } from './graphics-quality';
 import { SUN_DIR } from './island-light';
+import { planeFiles } from './plane-mesh';
 import { createRenderPipeline } from './render-pipeline';
 import { fogUniforms } from './sky-shader';
 import { createSkyEnvironment, createWorld, GROUND_AMBIENT, PAPER_WHITE } from './world';
@@ -248,7 +249,7 @@ const PLANES = ['spitfire', 'bf109', 'zero'] as const;
 const debris = Object.fromEntries(
   await Promise.all(
     PLANES.map(async (plane) => {
-      const [pieces, model] = await Promise.all([draco(`/models/${plane}/${plane}-debris-v1.glb`), draco(`/models/${plane}/${plane}-v2.glb`)]);
+      const [pieces, model] = await Promise.all([draco(planeFiles(plane).debrisUrl), draco(planeFiles(plane).url)]);
       const paint = model.find((m) => m.name.startsWith('airframe'))!.material;
       const material = debrisMaterial(paint as MeshStandardMaterial);
       for (const piece of pieces) piece.material = material;

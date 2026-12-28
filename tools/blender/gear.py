@@ -527,7 +527,7 @@ for wheel in tyres:
     parts.append(o)
 # model z gry: kółko ogonowe do ustawienia (jeśli w nim zostało), barwa farby, a dla wypieku zasłona nad podwoziem
 known = set(bpy.data.objects)
-bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, f"{args.plane}-v2.glb"))
+bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, pk.MODEL_FILE[args.plane] + ".glb"))
 new = [o for o in bpy.data.objects if o not in known]
 airframe = [o for o in new if o.type == "MESH" and (o.name.endswith("_lod0"))]
 for o in new:

@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Grafika v3 W14 — ruchome stery i Spitfire](project_grafika_v3_w14_decisions.md) — zawiasy i kierunki, noski w szczelinach, wspólny atlas 4K, jak mierzyć „przed” w kopii repo
 - [Grafika v3 W13 — efekty w grze](project_grafika_v3_w13_decisions.md) — dym jako ciągła bryła, światło ognia, odłamki, kratery; oceniać z wysokości walki, a nie z 50 m
 - [Grafika v3 W12 — decyzje](project_grafika_v3_w12_decisions.md) — rzeczy wyrzucone liczyć jako cząstki, wiele małych źródeł ognia, trwałe dane Cycles tylko w obrębie klatki, dwa rendery naraz
 - [Grafika v3 W11 — decyzje](project_grafika_v3_w11_decisions.md) — trawa czyta mapę gruntu z shadera wyspy, zero w `smoothstep`, odbicie odwraca ścianki, wyciek widać po kilku przełączeniach

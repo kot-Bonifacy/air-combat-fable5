@@ -1,13 +1,13 @@
-"""Uszkodzenia i wrak samolotu (etap G5) z gotowego modelu gry `<samolot>-v2.glb`:
+"""Uszkodzenia i wrak samolotu (etap G5) z gotowego modelu gry (`planekit.MODEL_FILE`):
 
     blender --background --python-exit-code 1 --python tools/blender/damage.py -- bf109|spitfire|zero
             [--only mask|mesh] [--preview katalog] [--out katalog]
 
 Maska i siatki nie zależą od siebie: dwa procesy z `--only` robią to samo dwa razy szybciej.
 
-- `<samolot>-damage-v1.webp`: maska w atlasie modelu. R = przestrzeliny z karabinów, G = wyrwy po działku,
+- `<samolot>-damage-<numer>.webp`: maska w atlasie modelu. R = przestrzeliny z karabinów, G = wyrwy po działku,
   B = sadza. R i G: 0 poszycie, ok. 0,5 goła blacha na brzegu, 1 dziura; dzięki temu brzeg wychodzi sam z filtrowania.
-- `<samolot>-damage-v1.glb`: kikuty i urwane końcówki skrzydeł oraz wrak. UV jak w modelu, materiały
+- `<samolot>-damage-<numer>.glb`: kikuty i urwane końcówki skrzydeł oraz wrak. UV jak w modelu, materiały
   `paint` (poszycie) i `inner` (wnętrze) podstawia gra.
 
 Współrzędne w układzie gry (m): x lewe skrzydło, y góra, z nos.
@@ -39,10 +39,10 @@ args = ap.parse_args(sys.argv[sys.argv.index("--") + 1 :])
 # cut = podział skrzydła w modelu (WING_CUT_X), brk = złamanie kadłuba za kabiną, belly = poziom ziemi pod wrakiem
 SPEC = {
     "bf109": dict(json="bf109-e", cut=2.6, brk=-1.75, belly=-0.62),
-    "spitfire": dict(json="spitfire-mk2", cut=2.9, brk=-1.8, belly=-0.62),
+    "spitfire": dict(json="spitfire-mk2", cut=2.8, brk=-1.8, belly=-0.62),
     "zero": dict(json="a6m2-zero", cut=3.2, brk=-1.9, belly=-0.72),
 }[args.plane]
-MODEL = os.path.join(ROOT, "assets", "models", args.plane, f"{args.plane}-v2.glb")
+MODEL = os.path.join(ROOT, "assets", "models", args.plane, pk.MODEL_FILE[args.plane] + ".glb")
 OUT = args.out or os.path.dirname(MODEL)
 CUT, BRK = SPEC["cut"], SPEC["brk"]
 BAND = 0.75  # szerokość strefy rozdarcia skrzydła [m]
@@ -62,7 +62,7 @@ for o in src.values():
     if o.data.uv_layers:
         o.data.uv_layers[0].name = "atlas"
     pk.freeze_normals(o)
-hub_node = game(bpy.data.objects["prop_blades_lod0"].matrix_world.translation)
+pk.merge_controls(src)
 PAINT_SRC = src["airframe_lod0"].data.materials[0]
 
 
@@ -374,7 +374,7 @@ with open(MODEL, "rb") as f:
     glb = json.loads(f.read(int.from_bytes(head[12:16], "little")))
 HUB = next(n for n in glb["nodes"] if n["name"] == "prop_blades_lod0")["translation"]
 
-name = f"{args.plane}-damage-v1"
+name = f"{args.plane}-damage-{pk.KIT_VERSION[args.plane]}"
 os.makedirs(OUT, exist_ok=True)
 if args.only != "mesh":
     mask = pk.downsample(paint_mask(), 2)

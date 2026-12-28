@@ -88,8 +88,8 @@ def stand_on(contacts):
 
 def load_plane(name):
     known = set(bpy.data.objects)
-    for kind in ("v2", "gear-v1"):
-        bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, name, f"{name}-{kind}.glb"))
+    for file in (pk.MODEL_FILE[name], f"{name}-gear-v1"):
+        bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, name, f"{file}.glb"))
     new = [o for o in bpy.data.objects if o not in known]
     stance = next(o for o in new if o.name.startswith("stance")).matrix_world.copy()
     parts = {}

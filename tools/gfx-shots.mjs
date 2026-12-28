@@ -11,6 +11,7 @@
 //        [--wybuchy]  (strona blasts.html: wybuchy, odłamki i krater z bliska; ujęcia `film-*` dają 25 klatek na sekundę do katalogu)
 //        [--przelot]  (400 km/h przez kadr: kępy, które wyskakują przez samo dobieranie, i czas dobierania)
 //        [--trawa]  (średnia barwa miejsc, które zmienia trawa: z trawą i bez niej)
+//        [--stery]  (prawdziwy lot: klawisze D, A, S, W, E, Q po kolei, wychylenia własnych sterów i praca sterów botów)
 //        [--smugi]  (chmury z brył uśredniają klatki: ‰ pikseli innych w ruchu niż w bezruchu)
 //
 // Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
@@ -39,6 +40,7 @@ const { values: args } = parseArgs({
     migotanie: { type: 'boolean', default: false },
     smugi: { type: 'boolean', default: false },
     trawa: { type: 'boolean', default: false },
+    stery: { type: 'boolean', default: false },
     przelot: { type: 'boolean', default: false },
     lod: { type: 'boolean', default: false },
     igpu: { type: 'boolean', default: false },
@@ -614,6 +616,19 @@ const SHOTS = {
   // wszystkie samoloty meczu przed kamerą (puścić z `--bots 7`); z `--ms` także czas bez podwozia i bez cienia na gruncie
   osiemlot: { ...VIEW, cam: [0, 3, -18], look: [0, 0, 60], gear: 1, formation: [22, 7] },
   osiempas: { ...VIEW, noseYawDeg: 86, airfield: [-200, 0], gear: 1, cam: [0, 4.5, -18], look: [0, 0, 60], formation: [13, 0] },
+  // --- W14: `controls` = wychylenia [lotki, ster wysokości, kierunku] −1..1 (prawo, w górę, prawo) i klapy 0..1.
+  // Najpierw kamera pościgowa i odległości walki, potem z bliska
+  sterypoziom: { ...VIEW, noseYawDeg: -12, cam: [0, 4.5, -16], look: [0, 0, 60] },
+  sterywprawo: { ...VIEW, noseYawDeg: -12, cam: [0, 4.5, -16], look: [0, 0, 60], controls: [1, 0, 0] },
+  steryciagnie: { ...VIEW, noseYawDeg: -12, bankDeg: 60, cam: [0, 4.5, -16], look: [0, 0, 60], controls: [0, 1, 0] },
+  sterykierunek: { ...VIEW, noseYawDeg: -12, cam: [0, 4.5, -16], look: [0, 0, 60], controls: [0, 0, 1] },
+  steryklapy: { ...VIEW, noseYawDeg: -12, cam: [0, 4.5, -16], look: [0, 0, 60], controls: [0, 0, 0, 1] },
+  steryz50: { ...VIEW, noseYawDeg: -12, bankDeg: 30, cam: [6, 14, -48], look: [0, 0, 0], controls: [1, 0.6, 0.4] },
+  steryz150: { ...VIEW, noseYawDeg: -12, bankDeg: 30, cam: [30, 50, -138], look: [0, 0, 0], fov: 25, controls: [1, 0.6, 0.4] },
+  sterybok: { ...VIEW, noseYawDeg: -12, cam: [6.5, 3.6, -8.5], look: [0.6, 0, -0.8], controls: [1, 0.7, 0.8] },
+  lotka: { ...VIEW, noseYawDeg: -12, cam: [4.6, 1.2, -1.6], look: [3.7, -0.15, 0.9], controls: [1, 0, 0] },
+  ogon: { ...VIEW, noseYawDeg: -12, cam: [1.9, 1.9, -6.2], look: [0.1, 0.6, -3.7], controls: [0, 1, 1] },
+  klapyspod: { ...VIEW, noseYawDeg: -12, cam: [3.4, -2.6, -4.2], look: [1.4, -0.4, 0.6], controls: [0, 0, 0, 1] },
   horyzont: {
     plane: [900, 420, -4600],
     noseYawDeg: 0,
@@ -750,6 +765,8 @@ async function applyShot(page, shot) {
         mesh.rotateZ(((s.bankDeg ?? 0) * Math.PI) / 180);
         model.setDamage(s.levels ?? null);
         model.setGear(s.gear ?? 0);
+        const [aileron = 0, elevator = 0, rudder = 0, flaps = 0] = s.controls ?? [];
+        model.setControls({ aileron, elevator, rudder, flaps });
         if (s.formation) {
           const [gap, rise] = s.formation;
           gfx.models().filter((m) => m !== model).forEach((m, i) => {
@@ -982,6 +999,51 @@ function measureContrast(page, inCloud = false) {
     }
     return { piksele: px, roznica: Number((diff / Math.max(px, 1)).toFixed(1)), jasnosc: Number((light / Math.max(px, 1)).toFixed(1)), suma: Math.round(diff) };
   }, inCloud);
+}
+
+/**
+ * Stery w prawdziwym locie. `wlasne` = wychylenie po 0,5 s trzymania klawisza (lotki, wysokość, kierunek; −1..1), `boty` = największe
+ * wychylenia i `drganie` = średnia zmiana steru w klatce, gdy ruch zmienia kierunek co klatkę (0 = gładko).
+ */
+async function measureControls(page, plane) {
+  await page.evaluate(() => {
+    const { gfx } = window.__acDebug;
+    gfx.direct(null);
+    window.__controls = [];
+    const sample = () => {
+      window.__controls.push(gfx.controls());
+      window.requestAnimationFrame(sample);
+    };
+    sample();
+  });
+  const wlasne = {};
+  for (const [key, step] of Object.entries({ D: { rollRight: 1 }, A: { rollRight: -1 }, S: { pitchUp: 1 }, W: { pitchUp: -1 }, E: { yawRight: 1 }, Q: { yawRight: -1 } })) {
+    await page.evaluate((s) => window.__acDebug.overrideInput({ steps: [{ tS: 0, throttle: 0.8, ...s }], durationS: 0.7 }), step);
+    await sleep(500);
+    const now = await page.evaluate(() => window.__acDebug.gfx.controls().find((c) => c.own).now);
+    wlasne[key] = [now.aileron, now.elevator, now.rudder].map((v) => Number(v.toFixed(2)));
+    if (!args['no-images']) await screenshot(page, `lot-${key}-${plane}.jpg`);
+    await sleep(900); // stery wracają, instruktor wyrównuje
+  }
+  await sleep(4000);
+  const boty = await page.evaluate(() => {
+    const out = {};
+    for (const k of ['aileron', 'elevator', 'rudder']) {
+      const rows = window.__controls.map((f) => f.filter((c) => !c.own).map((c) => c.now[k]));
+      let [most, shake, n] = [0, 0, 0];
+      for (let i = 0; i < rows.length; i++)
+        rows[i].forEach((v, b) => {
+          most = Math.max(most, Math.abs(v));
+          const [p, q] = [rows[i - 1]?.[b], rows[i - 2]?.[b]];
+          if (p === undefined || q === undefined) return;
+          n++;
+          if ((v - p) * (p - q) < 0) shake += Math.min(Math.abs(v - p), Math.abs(p - q));
+        });
+      out[k] = { najwiecej: Number(most.toFixed(2)), drganie: Number((shake / Math.max(n, 1)).toFixed(4)) };
+    }
+    return out;
+  });
+  return { wlasne, boty };
 }
 
 /** Liczniki całej klatki. Three zeruje je w każdym przebiegu i PO mapie cienia, więc zerujemy sami raz przed klatką. */
@@ -1551,7 +1613,7 @@ try {
     }
     report.menu = menuRows;
   }
-  for (const plane of names.length || args.linie || args.lod || args.brzeg ? args.planes.split(',') : []) {
+  for (const plane of names.length || args.linie || args.stery || args.lod || args.brzeg ? args.planes.split(',') : []) {
     await startMatch(page, plane, Number(args.bots));
     const rows = (report.wyniki[plane] = {});
     // ujęcia krajobrazu nie zależą od typu samolotu — wystarczą z pierwszego
@@ -1578,6 +1640,10 @@ try {
       }
       if (shot.aa) await page.evaluate((i) => window.__acDebug.gfx.emplacements[i].setDestroyed(false), shot.aa[0]);
       console.log(plane, name, JSON.stringify(row));
+    }
+    if (args.stery) {
+      rows.stery = await measureControls(page, plane);
+      console.log(plane, 'stery:', JSON.stringify(rows.stery));
     }
     if (args.linie) {
       rows.migotanieLiniiPromile = await measureLines(page);

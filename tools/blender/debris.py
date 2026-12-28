@@ -1,8 +1,8 @@
-"""Odłamki samolotu (docs/grafika-v3-rtx.md, etap W12) wycięte z gotowego modelu gry `<samolot>-v2.glb`:
+"""Odłamki samolotu (docs/grafika-v3-rtx.md, etap W12) wycięte z gotowego modelu gry (`planekit.MODEL_FILE`):
 
     blender --background --python-exit-code 1 --python tools/blender/debris.py -- bf109|spitfire|zero [--preview katalog]
 
-Wynik: `<samolot>-debris-v1.glb`, dziesięć kawałków w prawdziwej wielkości, każdy z początkiem układu w swoim środku:
+Wynik: `<samolot>-debris-<numer>.glb`, dziesięć kawałków w prawdziwej wielkości, każdy z początkiem układu w swoim środku:
 `wing_a`, `wing_b`, `side`, `spine`, `cowl` (rozdarte poszycie z żebrami), `tip`, `tail`, `fin` (urwane końcówki), `blade`, `ribs`.
 UV jak w modelu samolotu, więc barwa i oznaczenia są prawdziwe. Blacha ma jedną warstwę: przód to farba, tył to wnętrze, więc
 gra rysuje ją z obu stron i rozróżnia je po `gl_FrontFacing`. Barwa wierzchołka to dane: R = 1 farba, 0 goły metal, G = okopcenie.
@@ -30,7 +30,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("plane", choices=["bf109", "spitfire", "zero"])
 ap.add_argument("--preview", default="")
 args = ap.parse_args(sys.argv[sys.argv.index("--") + 1 :])
-MODEL = os.path.join(ROOT, "assets", "models", args.plane, f"{args.plane}-v2.glb")
+MODEL = os.path.join(ROOT, "assets", "models", args.plane, pk.MODEL_FILE[args.plane] + ".glb")
 
 X, Y, Z = np.eye(3)
 # panel: część modelu, skąd i dokąd patrzymy na poszycie, oś `u`, połowa długości i szerokości [m]
@@ -67,6 +67,7 @@ for o in src.values():
     o.matrix_world = Matrix()
     if o.data.uv_layers:
         o.data.uv_layers[0].name = "atlas"
+pk.merge_controls(src)
 hub = np.array(game(next(o for o in bpy.data.objects if o.name == "prop_blades_lod0").matrix_world.translation))
 SKIN = src["airframe_lod0"].data.materials[0]
 PLAIN = bpy.data.materials.new("debris")
@@ -328,7 +329,7 @@ out += [end(n, 140 + 13 * i) for i, n in enumerate(PIECES[5:8])] + [blade(5), ri
 for o in out:
     size = np.ptp(verts(o), 0)
     print("INFO", o.name, pk.tri_count(o), "trójkątów,", " × ".join(f"{s:.2f}" for s in size), "m")
-path = os.path.join(os.path.dirname(MODEL), f"{args.plane}-debris-v1.glb")
+path = os.path.join(os.path.dirname(MODEL), f"{args.plane}-debris-{pk.KIT_VERSION[args.plane]}.glb")
 pk.select_only(*out)
 bpy.ops.export_scene.gltf(
     filepath=path, use_selection=True, export_yup=True, export_animations=False, export_materials="NONE",

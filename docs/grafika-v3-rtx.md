@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W13 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W14–W17 ⏳, następny: W14.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W14 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W15–W17 ⏳, następny: W15.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -137,7 +137,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | W12 | Ogień, dym i odłamki | ✔ | W1 | ✅ |
 | W13 | Efekty w grze | — | W3, W12 | ✅ |
 | **Samoloty** | | | | |
-| W14 | Ruchome stery i Spitfire | ✔ | — | ⏳ |
+| W14 | Ruchome stery i Spitfire | ✔ | — | ✅ |
 | W15 | Bf 109 | ✔ | W14 | ⏳ |
 | W16 | Zero | ✔ | W14 | ⏳ |
 | W17 | Odbicia, strojenie i domknięcie | — | wszystkie | ⏳ |
@@ -837,7 +837,7 @@ Decyzje i pułapki:
 - **Woda, ziemia i smugi za odłamkami to cząstki na torach balistycznych dodane do gazu.** Sam gaz dawał bańki i gładkie „macki”.
 - **Jeden atlas dla wszystkich efektów**, żeby nadal mieściły się w jednym draw callu i sortowały razem.
 - Jeden odczyt mapy ruchu wystarcza dla obu klatek, bo opisuje chwilę w połowie między nimi.
-- Odłamki są z modelu gry (`<samolot>-v2.glb`), więc **po zmianie modelu w W14–W16 puścić też `debris.py`**.
+- Odłamki są z modelu gry (`planekit.MODEL_FILE`), więc **po zmianie modelu w W14–W16 puścić też `debris.py`**.
 - Funkcje rozdzierania blachy z `damage.py` są teraz w `tornkit.py`; pliki uszkodzeń wychodzą takie same co do bajtu.
 
 ### W13 — Efekty w grze
@@ -918,6 +918,47 @@ Przeczytać: `spitfire.py`, `planekit.py`, `plane-lod.ts`, `gear-rig.ts`, `damag
 **Pułapki:** nowy numer pliku modelu oznacza ponowne puszczenie `damage.py`, `debris.py` i `gear_parts.py`. Limity z `plane-models.test.ts` (3 MB, 6 draw calli) trzeba podnieść świadomie, osobno dla 2K i 4K.
 Tekstury źródłowe Spitfire'a mają najwyżej 2K, więc zysk z 4K dają linie i nity rysowane przez skrypt.
 
+#### Wynik W14 (2026-12-28)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Stery na zawiasach | ✅ lotki, stery wysokości i kierunku, klapy na LOD0 i LOD1; w prawdziwym locie D, A, S, W, E, Q ruszają właściwym sterem we właściwą stronę (`--stery`) |
+| Obce samoloty i powtórka | ✅ wychylenia odtworzone z ruchu, bez drgań; klapy tylko u siebie |
+| Szczeliny zamknięte | ✅ stery mają zaokrąglone noski, klapa wnękę z żebrami |
+| Uszkodzenia, podwozie, wrak | ✅ lotka odpada z końcówką skrzydła; po zestrzeleniu wychylenie zastyga, a wrak na ziemi ma stery w spoczynku |
+| Położenie luf, stref i bryły | ✅ ±2 cm (`plane-models.test.ts`), oznaczenia zachowane w 100 % |
+| Atlas 4K dla „ultra” | ✅ 2,8 MB, ten sam układ UV; różnicę widać dopiero z kilku metrów |
+| Widoczność z 300 m | ✅ nad morzem −1 %, na tle lasu +7 % |
+| Migotanie linii | do 100 m bez zmian, z 200–300 m wyższe o 8–13 % (rozrzut pomiaru 20–40 %) |
+| Akceptacja zrzutów | ⏳ user |
+
+Czas klatki [ms], w nawiasie przed etapem:
+
+| Ujęcie | niska, Radeon 1080p | ultra 4K |
+| ------ | ------------------- | -------- |
+| `poscig` | 11,6 (11,6) | 2,9 (2,9) |
+| `osiemlot`, 8 samolotów | 14,9 (15,2) | 2,8 (2,8) |
+| `gestwinaultra` | – | 7,1 (7,1) |
+
+„Średniej” i „wysokiej” nie mierzono: różnią się od „ultra” tylko mniejszym atlasem. Spitfire ma teraz 12 draw calli zamiast 6 (stery) i 33,7 / 7,1 / 1,4 tys. trójkątów, plik 1,5 MB.
+
+Pliki: `control-surfaces.ts` (wychylenia i obroty węzłów), `PlaneAtlas` w `plane-mesh.ts` (podmiana 2K na 4K), `spitfire-v3.glb`, `spitfire-v3-color|orm|normal-4k.avif`, `spitfire-damage-v2.*`, `spitfire-debris-v2.glb`.
+Podwozie zostaje w `spitfire-gear-parts-v1.glb`: `gear_parts.py` daje na nowym modelu te same zawiasy i trójkąty. Nowe ujęcia: `stery*`, `lotka`, `ogon`, `klapyspod`.
+
+Co zrobić w W15 i W16:
+1. W skrypcie samolotu oznaczyć ściany przez `pk.set_move(…, AILERON | ELEVATOR | RUDDER | FLAP)`, dodać noski (`pk.hinge_nose`) i podać `hinges` do `pk.export_plane`. Zawias biegnie od prawej do lewej (+X), a w sterze kierunku od dołu do góry; od tego zależy strona wychylenia.
+   Bf 109 i Zero mają stery zlane ze skrzydłem, więc trzeba je najpierw wyciąć, tak jak klapę w `cut_flap`.
+2. Podział skrzydła (`WING_CUT_X` i `cut` w `damage.py`) przesunąć tuż przed lotkę, inaczej połowa lotki zostanie przy kadłubie.
+3. Podbić `MODEL_FILE` i `KIT_VERSION` w `planekit.py`, puścić `damage.py`, `debris.py` i `gear_parts.py`.
+4. W `MODEL_SPECS` (`plane-mesh.ts`) wpisać nowe pliki, `throws` i `fineUrl`; w `plane-models.test.ts` `file`, `kit` i `controls`. Reszta testów bierze ścieżki z `planeFiles`.
+
+Decyzje i pułapki:
+- **Lotki i stery były w źródle osobnymi bryłami**, a skrzydło miało pod nimi zamknięte wnęki; wycinać trzeba było tylko klapy, wzdłuż obrysu narysowanego w teksturze.
+- Wypieczony cień jest liczony w spoczynku, więc wnękę klapy i noski zaczerniłby całkiem; skrypt daje im własną jasność.
+- Atlas 4K to mapy robocze sprzed zmniejszenia, więc nie wydłuża wypieku. AVIF z jakością ok. 60 zacierał nity; jest 76–84.
+- 4K wchodzi do tych samych obiektów `Texture` (`dispose`, nowe `source`), dzięki czemu dostają je naraz samoloty, menu i odłamki. Spóźnione pobieranie po zejściu z „ultra” musi zostać odrzucone (`plane-atlas.test.ts`).
+- Ster wysokości wychyla się tym mocniej, im bliżej granicy nośności, więc przy dużej prędkości rusza się mniej. Tak jest w prawdziwym samolocie.
+
 ### W15 — Bf 109
 
 Jak W14, bez punktów 4 i 5. Dodatkowo sloty na krawędzi natarcia, które wysuwają się przy dużym kącie natarcia. Zdjęcia do porównania: egzemplarz E-3.
@@ -955,6 +996,8 @@ node tools/gfx-shots.mjs --out <katalog> --quality low --size 1920x1080 --igpu -
 node tools/gfx-shots.mjs --out <katalog> --quality high --bots 7 --ms --shots osiemlot,gestwina
 # drzewa, krzewy i głazy z bliska (strona flora.html zamiast gry)
 node tools/gfx-shots.mjs --rosliny --out <katalog> --size 1920x1080
+# stery w prawdziwym locie: klawisze po kolei i praca sterów botów
+node tools/gfx-shots.mjs --stery --shots none --out <katalog> --planes spitfire --bots 3
 # wybuchy, odłamki i krater z bliska (strona blasts.html)
 node tools/gfx-shots.mjs --wybuchy --out <katalog> --size 1920x1080 --quality ultra
 # efekty tak, jak widać je w walce: z kilkuset metrów
