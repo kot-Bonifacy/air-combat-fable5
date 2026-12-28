@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W8 ✅ (2026-12-27, zrzuty czekają na akceptację usera), W9–W17 ⏳, następny: W9.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W9 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W10–W17 ⏳, następny: W10.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -127,7 +127,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | W7 | Chmury wolumetryczne | ✔ | W1, W2 | ✅ |
 | W8 | Cienie chmur i dopracowanie | — | W5, W7 | ✅ |
 | **Las** | | | | |
-| W9 | Nowe drzewa, krzewy i głazy | ✔ | — | ⏳ |
+| W9 | Nowe drzewa, krzewy i głazy | ✔ | — | ✅ |
 | W10 | Las w grze | — | W5, W9 | ⏳ |
 | W11 | Trawa i podszyt | ✔ | W5, W10 | ⏳ |
 | **Efekty** | | | | |
@@ -630,6 +630,48 @@ Przeczytać: `trees.py`, `forest-layout.ts` (nazwy i progi), „Wynik G1”.
 
 **Odbiór:** podgląd z Blendera i na próbnej stronie ze światłem z gry zaakceptowany; pliki ≤ 8 MB; test liczby trójkątów i nazw węzłów jak dla `trees-v1`.
 
+#### Wynik W9 (2026-12-28)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Drzewa wytrzymują kadr z 20 m | ✅ zrzuty `jodla-20m`, `sosna-20m`, `lisciaste-20m`; z 7 m (`sosna-6m`) widać pojedyncze igły |
+| Siedem dawnych sylwetek | ✅ te same skany i wysokości co w G1; korony są rzadsze, tak jak w skanie |
+| Trójkąty | ✅ drzewa: bliski 5,7–5,9 tys., średni do 2,9 tys., daleki do 480; krzewy 1500/420/108, głazy 2000/450/100 |
+| Przejścia między poziomami | ✅ z boku krycie zgodne do 3 %, jasność wyrównana, wysokość do 1 m (test); 🟡 z 900 m obrazek jest pełniejszy od dalekiego poziomu |
+| Pliki ≤ 8 MB | ✅ 5,9 MB; „niska” pobierze 1,7 MB, a po usunięciu `trees-v1` odejdzie 0,9 |
+| Powtarzalność | ✅ drugi przebieg kształtu drzew daje ten sam plik co do bajtu |
+| Akceptacja podglądu | ⏳ user |
+
+Gra jeszcze z tych plików nie korzysta. Jedyna zmiana w grze to usunięty przeciek chmur (niżej). Czasu klatki nie mierzono.
+
+| Plik w `assets/models/trees/` | Zawartość |
+| ---- | --------- |
+| `trees-near-v2.glb` | `<drzewo>_near`, tylko dla „wysokiej” i „ultra” |
+| `trees-v2.glb` | `<drzewo>_mid`, `<drzewo>_far` |
+| `bushes-v2.glb`, `boulders-v2.glb` | `bush_a–c` (3,2, 2,3 i 2 m) i `boulder_a–d` (2,2–4,6 m), każdy `_near/_mid/_far` |
+| `flora-v2-color-1k/2k.avif` | wspólny atlas drzew i krzewów: barwa, alfa wycięcia |
+| `flora-v2-detail-1k/2k.avif` | RG normalna karty, B ile światła przepuszcza liść, alfa własny cień gałązki |
+| `boulders-v2-color/detail-1k/2k.avif` | barwa; RG normalna, B szorstkość, alfa własny cień |
+| `trees-v2-impostor.avif`, `-shape.avif` | klatki w układzie z G1; `-shape` to normalna i głębia w alfie (0,5 = środek drzewa, 1 = pół klatki bliżej kamery) |
+
+Jak powstają: `tools/blender/flora.py` (ok. 75 s; `--reuse` pomija atlas) i `boulders.py` (ok. 20 s). Skany z Poly Haven (2,3 GB) pobierają same i trzymają poza repo.
+Podgląd ze światłem z gry: `npm run dev` i `http://localhost:5173/flora.html` (strzałki zmieniają ujęcie) albo `gfx-shots.mjs --rosliny`. Strona nie wchodzi do wersji produkcyjnej.
+
+Dla W10:
+- **Barwa wierzchołków to dane, nie kolor:** R ugięcie pnia, G wychylenie konaru, B trzepot liścia (0 sztywne, 1 najluźniejsze), A ile nieba widać. R i G zależą tylko od miejsca w drzewie,
+  więc gałązka i konar w tym samym punkcie ruszają się razem. Średni poziom ma te same dane co bliski.
+- **Próg wycięcia ma być stały (ok. 0,47), a nie rosnąć z odległością jak dziś w `forest.ts`:** tamten zlewa rzadkie igły w pełne płaty. Sama alfa jako krycie MSAA też odpada, bo korona z 60 m staje się przezroczysta.
+  Gotowy wzór jest w `flora-preview.ts`, razem z prześwitującymi liśćmi, normalną z mapy bez stycznych i przesuwaniem obrazka według głębi.
+- Tekstury wczytywać z `flipY = false`, obrazki dalekich drzew z domyślnym.
+- Pień sięga 0,5–0,7 m pod ziemię, więc `SINK_M` można zmniejszyć. Drzewa są rzadsze niż w G1, więc ten sam las może potrzebować większego zagęszczenia.
+- Średni poziom ma trzy razy więcej trójkątów niż dzisiejszy bliski. „Niska” powinna przechodzić na daleki dużo wcześniej niż z 220 m.
+- Usunąć `trees-v1*`, `trees.py` i `assets-src/trees/`.
+
+Decyzje i pułapki:
+- **Gałązki stoją dokładnie tam, gdzie w skanie.** Skan to 400–2400 kopii 4–7 gałązek z nietkniętymi UV, więc położenie każdej da się odczytać. Najrzadsza jodła ma dołożone gałązki.
+- **Dalsze poziomy to gęste konary wycięte z tego samego drzewa**, a wielkość kart dobiera się sama, aż krycie z boku zgadza się z bliskim poziomem.
+- **Przy okazji naprawiony przeciek chmur (`cloud-march.ts`, od W7):** chmura zza góry prześwitywała białymi iskierkami na zboczu przy brzegu bliskiego drzewa lub samolotu. Smugi chmur bez zmian (z poprawką 5,7 ‰, bez niej 5,8).
+
 ### W10 — Las w grze
 
 1. Liście przepuszczają słońce, korony mają cień własny, pnie są ciemniejsze przy ziemi.
@@ -727,6 +769,8 @@ node tools/gfx-shots.mjs --out <katalog> --planes spitfire --quality high --size
 node tools/gfx-shots.mjs --out <katalog> --quality low --size 1920x1080 --igpu --ms --shots gestwina,wybuchy8,wchmurze
 # najgorszy przypadek z ośmioma samolotami
 node tools/gfx-shots.mjs --out <katalog> --quality high --bots 7 --ms --shots osiemlot,gestwina
+# drzewa, krzewy i głazy z bliska (strona flora.html zamiast gry)
+node tools/gfx-shots.mjs --rosliny --out <katalog> --size 1920x1080
 ```
 
 - 21 ujęć ze zrzutami i pomiarem trwało na RTX 5070 Ti 22 s. Komplet „przed” zrobić na początku etapu, zanim zmieni się kod.

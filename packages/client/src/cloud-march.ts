@@ -264,6 +264,7 @@ export class CloudMarch {
           // zakres barw w sąsiedztwie: stary obraz spoza niego to smuga po czymś, czego już tu nie ma
           vec4 lo = now, hi = now, mean = vec4(0.0), square = vec4(0.0);
           vec2 cloud = span;
+          float nearest = 1e9; // najbliższa chmura w sąsiedztwie
           for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
             ivec2 q = clamp(p + ivec2(x, y), ivec2(0), last);
             vec4 c = texelFetch(uFresh, q, 0);
@@ -272,8 +273,12 @@ export class CloudMarch {
             lo = min(lo, c);
             hi = max(hi, c);
             vec2 s = texelFetch(uFreshSpan, q, 0).rg;
+            if (c.a < 0.98) nearest = min(nearest, s.x);
             if (c.a < 0.98 && s.x < cloud.x) cloud = s; // brzeg chmury porusza się razem z nią, a nie z tłem
           }
+          // Promień skończył się na zboczu, a chmura jest dopiero za nim: widzi ją tylko sąsiad zasłonięty czymś bliskim
+          // (NEAR_SURFACE_M). Bez tego przeciekała na zbocze przy brzegu drzewa albo samolotu.
+          if (now.a > 0.999 && nearest < 1e9 && nearest > span.x) return;
           vec4 spread = 1.25 * sqrt(max(square - mean * mean, 0.0)) + 0.004;
           float meters = cloud.x + min(0.5 * (cloud.y - cloud.x), 120.0);
           vec3 from = uTurn * vec3((vUv * 2.0 - 1.0) * uView, -1.0) * meters + uMoved;

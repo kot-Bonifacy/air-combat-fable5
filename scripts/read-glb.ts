@@ -19,15 +19,19 @@ interface GlbJson {
     mesh?: number;
     translation?: [number, number, number];
     rotation?: [number, number, number, number];
+    extras?: Record<string, number>;
   }[];
   meshes: {
     primitives: {
       material: number;
+      indices: number;
+      attributes: Record<string, number>;
       extensions: {
-        KHR_draco_mesh_compression: { bufferView: number; attributes: { POSITION: number } };
+        KHR_draco_mesh_compression: { bufferView: number; attributes: { POSITION: number; COLOR_0?: number } };
       };
     }[];
   }[];
+  accessors: { count: number; type: string; min?: number[]; max?: number[] }[];
   bufferViews: { byteOffset?: number; byteLength: number }[];
 }
 
@@ -96,14 +100,19 @@ export function readGlb(file: string) {
     if (!decoder.DecodeArrayToMesh(data, data.byteLength, packed).ok())
       throw new Error(`${file}: zepsuta siatka ${name}`);
     const [points, faces] = [packed.num_points(), packed.num_faces()];
-    const ptr = draco._malloc(Math.max(points, faces) * 12);
+    const ptr = draco._malloc(Math.max(points, faces) * 16);
     const position = decoder.GetAttributeByUniqueId(packed, ext.attributes.POSITION);
     decoder.GetAttributeDataArrayForAllPoints(packed, position, draco.DT_FLOAT32, points * 12, ptr);
     const xyz = draco.HEAPF32.slice(ptr / 4, ptr / 4 + points * 3);
+    const geometry = new BufferGeometry();
+    if (ext.attributes.COLOR_0 !== undefined) {
+      const color = decoder.GetAttributeByUniqueId(packed, ext.attributes.COLOR_0);
+      decoder.GetAttributeDataArrayForAllPoints(packed, color, draco.DT_FLOAT32, points * 16, ptr);
+      geometry.setAttribute('color', new BufferAttribute(draco.HEAPF32.slice(ptr / 4, ptr / 4 + points * 4), 4));
+    }
     decoder.GetTrianglesUInt32Array(packed, faces * 12, ptr);
     const index = draco.HEAPU32.slice(ptr / 4, ptr / 4 + faces * 3);
     draco._free(ptr);
-    const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(xyz, 3));
     geometry.setIndex(new BufferAttribute(index, 1));
     return new Mesh(geometry, new MeshBasicMaterial({ side: DoubleSide }));

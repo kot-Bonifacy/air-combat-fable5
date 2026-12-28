@@ -7,6 +7,7 @@
 //        [--klatki 6] [--odstep 2000]  (tyle kolejnych zrzutów każdego ujęcia co tyle ms: ruch wody, piany)
 //        [--query "depth=log"] [--shots poscig,wyspa] [--no-images] [--linie] [--lod]
 //        [--migotanie]  (‰ pikseli kadru, które skaczą przy obrocie kamery o ułamek piksela)
+//        [--rosliny]  (zamiast gry strona flora.html: drzewa, krzewy i głazy z bliska; `--shots` wybiera ujęcia)
 //        [--smugi]  (chmury z brył uśredniają klatki: ‰ pikseli innych w ruchu niż w bezruchu)
 //
 // Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
@@ -36,6 +37,7 @@ const { values: args } = parseArgs({
     smugi: { type: 'boolean', default: false },
     lod: { type: 'boolean', default: false },
     igpu: { type: 'boolean', default: false },
+    rosliny: { type: 'boolean', default: false },
     size: { type: 'string', default: '1600x900' },
     dpr: { type: 'string', default: '1' },
     query: { type: 'string', default: '' },
@@ -1315,7 +1317,18 @@ let page;
 try {
   page = await openPage(profileDir);
   const report = { opcje: args, gpu: null, wyniki: {} };
-  const wanted = args.shots?.split(',') ?? [...Object.keys(MENU_SHOTS), ...Object.keys(SHOTS)];
+  if (args.rosliny) {
+    await page.send('Page.navigate', { url: `http://localhost:${CLIENT_PORT}/flora.html` });
+    await until('strona z roślinami', () => page.evaluate(() => !!window.__flora?.ready()), 20_000);
+    for (const name of args.shots?.split(',') ?? (await page.evaluate(() => window.__flora.names))) {
+      await page.evaluate((n) => {
+        window.__flora.show(n);
+        return new Promise((r) => setTimeout(r, 400)); // shadery nowego ujęcia, chmury z brył
+      }, name);
+      await screenshot(page, `${name}.jpg`);
+    }
+  }
+  const wanted = args.rosliny ? [] : args.shots?.split(',') ?? [...Object.keys(MENU_SHOTS), ...Object.keys(SHOTS)];
   const [menuNames, names] = [MENU_SHOTS, SHOTS].map((set) => wanted.filter((n) => n in set));
   const menuRows = {};
   if (menuNames.length) {
@@ -1380,8 +1393,10 @@ try {
     report.migotaniePikseliNaKlatke = await measureShore(page);
     console.log('migotanie brzegu [px/klatkę]:', JSON.stringify(report.migotaniePikseliNaKlatke));
   }
-  report.gpu ??= await gpuName(page);
-  report.buforPx ??= await bufferSize(page);
+  if (!args.rosliny) {
+    report.gpu ??= await gpuName(page);
+    report.buforPx ??= await bufferSize(page);
+  }
   report.bledyKonsoli = page.errors;
   writeFileSync(
     join(outDir, `raport-${args.planes.replaceAll(',', '-')}.json`),
