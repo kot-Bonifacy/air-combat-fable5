@@ -119,7 +119,7 @@ const BUMP_GLSL = /* glsl */ `
  * Próg wycięcia, który na każdej mipmapie zostawia tyle samo gałązki, zmierzony na gotowym atlasie („Wynik W9”): prawie stały.
  * Podnoszenie alfy z odległością zlewało rzadkie igły w pełne płaty, a sama alfa jako krycie prześwitywała przez całą koronę.
  */
-const CUTOUT_GLSL = /* glsl */ `
+export const CUTOUT_GLSL = /* glsl */ `
   float cutout(float alpha, vec2 texel) {
     vec2 dx = dFdx(texel), dy = dFdy(texel);
     float mip = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));

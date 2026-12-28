@@ -28,7 +28,7 @@ const pipeline = createRenderPipeline(renderer, quality);
 const scene = new Scene();
 const camera = new PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 66_000);
 const terrain: DrawnTerrain = createTerrain();
-const world = createWorld(scene, terrain, { ...quality, treeCount: 0 }, renderer);
+const world = createWorld(scene, terrain, { ...quality, treeCount: 0, undergrowth: 0 }, renderer);
 
 // --- materiały --------------------------------------------------------------------------------------------
 

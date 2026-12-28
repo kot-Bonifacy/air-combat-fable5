@@ -127,7 +127,7 @@ export interface Tile {
 /** Skała i piarg z `island-cover-v1.bin` (tools/island-relief.ts): bajt na węzeł rzeźby, po 4 bity. */
 export type GroundCover = Uint8Array;
 
-function coverAt(cover: GroundCover, x: number, z: number): { bare: number; scree: number } {
+export function coverAt(cover: GroundCover, x: number, z: number): { bare: number; scree: number } {
   const [ix, iz] = [x, z].map((v) => Math.round((v + RELIEF_HALF_M) / RELIEF_STEP_M)) as [number, number];
   const byte = cover[iz * RELIEF_NODES + ix] ?? 0;
   return { bare: byte >> 4, scree: byte & 15 };
@@ -311,6 +311,19 @@ export function plantIsland(
     }
   }
   return { trees, bushes, boulders };
+}
+
+/** Test, czy kula o środku (dx, dy, dz) od kamery, odległa o `away`, wchodzi w stożek widzenia wokół `ahead`. */
+export function viewCone(
+  { x: ax, y: ay, z: az }: { x: number; y: number; z: number },
+  halfAngle: number,
+): (dx: number, dy: number, dz: number, away: number, radius: number) => boolean {
+  const cone = Math.min(Math.PI / 2, halfAngle);
+  const [cos, sin] = [Math.cos(cone), Math.sin(cone)];
+  return (dx, dy, dz, away, radius) => {
+    const along = dx * ax + dy * ay + dz * az;
+    return away < radius || Math.sqrt(Math.max(0, away * away - along * along)) * cos - along * sin < radius;
+  };
 }
 
 /** Układa rośliny kaflami (w miejscu) i zwraca kafle. `marginM` = zapas sfery na wysokość i koronę. */

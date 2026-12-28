@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W10 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W11–W17 ⏳, następny: W11.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W11 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W12–W17 ⏳, następny: W12.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -129,7 +129,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | **Las** | | | | |
 | W9 | Nowe drzewa, krzewy i głazy | ✔ | — | ✅ |
 | W10 | Las w grze | — | W5, W9 | ✅ |
-| W11 | Trawa i podszyt | ✔ | W5, W10 | ⏳ |
+| W11 | Trawa i podszyt | ✔ | W5, W10 | ✅ |
 | **Efekty** | | | | |
 | W12 | Ogień, dym i odłamki | ✔ | W1 | ⏳ |
 | W13 | Efekty w grze | — | W3, W12 | ⏳ |
@@ -737,6 +737,48 @@ Decyzje i pułapki:
 3. Drobne kamienie na piargach i kępy na wydmach.
 
 **Odbiór:** przelot na 15 m przy 400 km/h bez wyskakiwania kęp; ≤ 1 ms na „ultra” w 4K; „niska” i „średnia” bez kosztu.
+
+#### Wynik W11 (2026-12-28)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Przelot na 15 m przy 400 km/h bez wyskakiwania kęp | ✅ każda kępa rośnie przez co najmniej 6 klatek (test); samo dobieranie w locie zmienia najwyżej 51 z 3,7 mln pikseli kadru (nowe `--przelot`). ⏳ user: ocena w locie |
+| ≤ 1 ms na „ultra” w 4K | ✅ najwyżej 0,87 ms |
+| „Niska” i „średnia” bez kosztu | ✅ nic nie pobierają i nie rysują; stary i nowy shader gruntu dają na Radeonie ten sam czas |
+| Najgęstszy las w budżecie §4 | 🟡 „wysoka” 2,98–3,03 ms przy limicie 3, czyli na granicy: sam las zajmuje 2,84–2,91, a skracanie trawy już nic nie daje. „Ultra” 4,64 z 5 i 6,69 z 10. Zapas trzeba znaleźć w W17 |
+| Trawa ma barwę gruntu | ✅ średnia barwa z trawą i bez różni się na łące o najwyżej 8 z 255 (nowe `--trawa`) |
+| Widoczność wroga (§5 pkt 9) | ✅ `z300` 60,2, `z300las` 21,0 → 20,9 |
+| Migotanie | 🟡 z trawą większe: `laka` 2,1 → 3,4 ‰, `lakanisko` 2,7 → 4,2, `kepywydmy` 1,1 → 9,6; `piargi`, `laka60` i `gestwina` jak przedtem |
+| Pas, stanowisko z menu, stanowiska AA i domy bez trawy | ✅ na zrzutach |
+| Zmiana poziomu w meczu, szybkie przełączanie, utrata kontekstu, tryb logarytmiczny | ✅ w przeglądarce; pamięć karty wraca do tej samej wartości |
+| Akceptacja zrzutów (nowe `laka`, `lakanisko`, `lakaslonce`, `laka60`, `kepywydmy`, `piargi`, `podszyt`) | ⏳ user |
+
+Czas klatki [ms] bez trawy i z trawą, Spitfire i 7 botów:
+
+| Ujęcie | RTX 1440p, wysoka | RTX 4K, ultra |
+| ------ | ----------------- | ------------- |
+| `laka` (15 m nad ziemią) | 1,90 → 2,11 | 6,14 → 6,56 |
+| `lakanisko` (4 m) | 1,69 → 1,90 | 4,14 → 4,91 |
+| `kepywydmy` | 1,65 → 1,94 | 3,89 → 4,76 |
+| `podszyt` | 1,79 → 2,01 | 3,38 → 4,15 |
+| `laka60` | 2,09 → 2,13 | 4,99 → 5,14 |
+| `piargi` | 1,81 → 1,90 | 4,02 → 4,34 |
+| `gestwina` / `gestwinaultra` | 2,84 → 2,98 | 6,64 → 6,69 |
+
+Dobieranie trawy razem z mapą gruntu trwa średnio 0,2 ms, najdłużej 0,6. Powyżej 150 m nad ziemią („ultra”: 300 m) trawy nie ma i nic nie kosztuje. Pobieranie: 1,6 MB na „wysokiej” i „ultra”.
+
+Co powstało: `undergrowth-layout.ts` (gęstość i zasięgi, tabela `UNDERGROWTH`), `undergrowth.ts` (dobór kwadratów w kadrze), `undergrowth-material.ts` (shadery), `ground-survey.ts` (mapa gruntu wokół kamery),
+`tools/blender/undergrowth.py` (16 kart traw i kwiatów, trzy paprocie i cztery kamyki, ok. 16 s), a w presetach `undergrowth`.
+
+Decyzje i pułapki:
+- **Mapę gruntu rysuje ten sam shader co wyspę** (`SURVEY` w `island-material.ts`): barwa, światło, łąka, kamienie i kępy na wydmach. Trawa rośnie więc tam, gdzie widać łąkę, i zmienia się razem z gruntem bez osobnych reguł.
+  Kto zmienia wygląd albo cienie gruntu, woła `undergrowth.groundChanged`.
+- **Miejsce kępy nie zależy od kamery.** Wzór kwadratu 8 × 8 m powtarza się w stałej siatce świata w ośmiu ułożeniach, a każda kępa ma własny zasięg, przed którym maleje do zera. Nie ma więc progów, na których coś by przeskakiwało.
+- **Piksel mapy (0,75 m) mieści się w oczku gruntu całkowitą liczbę razy, a jego numer liczy się ze współrzędnych świata, bez wygładzania.** Inaczej po każdym przesunięciu mapy część kęp zmieniała wysokość, a pojedyncze przeskakiwały.
+- Karty trawy są odchylone od pionu i znikają, gdy patrzy się na nie z kantu. Pionowe wyglądały z góry jak krzyżyki.
+- Z daleka źdźbła mają miękki brzeg zamiast ostrego wycięcia, bo tło ma tę samą barwę. To i mniejsza mipmapa zmniejszyły migotanie o połowę.
+- Nowy budynek poza lotniskiem omija trawa sama (`ground.json`, pozycje `skirt`), ale takich miejsc razem ze stanowiskami AA może być najwyżej 16 (`MAX_CLEARINGS`), dziś jest ich 12.
+- `shaders` i `render` z `flora.py` są teraz w `scankit.py`; kształt i barwy drzew wychodzą z niego takie same jak przedtem.
 
 ### W12 — Ogień, dym i odłamki (Blender)
 

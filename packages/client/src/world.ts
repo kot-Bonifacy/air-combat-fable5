@@ -37,6 +37,7 @@ import { createShoreMap, loadSeaRocks } from './shore-map';
 import { installFog, mist, MIST_GLSL, SKY_GLSL, skyUniforms } from './sky-shader';
 import { loadFoam } from './surf';
 import { DITHER_GLSL } from './tone-mapping';
+import { createUndergrowth } from './undergrowth';
 import { createOceanWater, OCEAN_COLOR } from './water';
 import type { DrawnTerrain } from './wreck-pose';
 
@@ -216,6 +217,8 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
   const island = new IslandMesh(ground.material, DRAW_ORDER.ground);
   island.build(terrain);
   scene.add(island.object);
+  const undergrowth = createUndergrowth(scene, terrain, light, ground, preset, renderer);
+  forest.onShadow = undergrowth.groundChanged;
   /** Każda zmiana poziomu unieważnia wczytywanie poprzedniego. */
   let request = 0;
   const loadTextures = async (): Promise<void> => {
@@ -230,6 +233,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       textures = { ...textures, ...loaded };
       ground.use(textures);
       forest.useGroundLight(textures.light);
+      undergrowth.groundChanged();
       disposeGround(Object.fromEntries(Object.keys(loaded).map((k) => [k, old[k as keyof GroundTextures]])));
     };
     try {
@@ -245,6 +249,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     terrain.relief = { ...terrain.relief, stepM: preset.terrainStepM };
     island.build(terrain);
     forest.settle();
+    undergrowth.groundChanged(true);
     world.onGroundMoved();
   };
   ground.setRich(preset.groundTextures > 1);
@@ -301,6 +306,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       water.update(elapsedS, cameraPosition);
       ground.setTime(elapsedS); // ten sam zegar co morze: fala przechodzi z wody na piasek
       forest.update(camera, elapsedS);
+      undergrowth.update(camera);
       planeShadow.follow(viewedPlanePos);
     },
     onGroundMoved: () => {},
@@ -310,6 +316,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       ground.use(textures);
       forest.useGroundLight(textures.light);
       forest.reload();
+      undergrowth.groundChanged();
       void loadTextures();
       clouds.reload();
     },
@@ -324,6 +331,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       cloudShadow.setMirror(next.waterDetail);
       clouds.setDetail(next.clouds);
       forest.setQuality(next);
+      undergrowth.setQuality(next);
       planeShadow.setMapSize(next.shadowMapPx);
     },
     cloudCoverAt: (point) => clouds.coverAt(point),

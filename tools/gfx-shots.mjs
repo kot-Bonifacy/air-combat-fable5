@@ -8,6 +8,8 @@
 //        [--query "depth=log"] [--shots poscig,wyspa] [--no-images] [--linie] [--lod]
 //        [--migotanie]  (‰ pikseli kadru, które skaczą przy obrocie kamery o ułamek piksela)
 //        [--rosliny]  (zamiast gry strona flora.html: drzewa, krzewy i głazy z bliska; `--shots` wybiera ujęcia)
+//        [--przelot]  (400 km/h przez kadr: kępy, które wyskakują przez samo dobieranie, i czas dobierania)
+//        [--trawa]  (średnia barwa miejsc, które zmienia trawa: z trawą i bez niej)
 //        [--smugi]  (chmury z brył uśredniają klatki: ‰ pikseli innych w ruchu niż w bezruchu)
 //
 // Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
@@ -35,6 +37,8 @@ const { values: args } = parseArgs({
     linie: { type: 'boolean', default: false },
     migotanie: { type: 'boolean', default: false },
     smugi: { type: 'boolean', default: false },
+    trawa: { type: 'boolean', default: false },
+    przelot: { type: 'boolean', default: false },
     lod: { type: 'boolean', default: false },
     igpu: { type: 'boolean', default: false },
     rosliny: { type: 'boolean', default: false },
@@ -483,6 +487,14 @@ const SHOTS = {
   wydmy: { ...VIEW, world: true, cam: [-1150, 45, -3100], look: [-700, 0, -2850] },
   granica: { ...VIEW, world: true, cam: [500, 55, -3050], look: [380, 0, -2750] },
   brzegskaly: { ...VIEW, world: true, cam: [2990, 24, 330], look: [2890, 0, 150] },
+  // --- W11: trawa z lotu na 15 m, z 4 i 60 m, kępy na wydmach, piarg i dno lasu
+  laka: { ...VIEW, world: true, aboveGroundM: 15, levelLook: -5, cam: [-1330, 0, -2330], look: [-1500, 0, -2100] },
+  lakanisko: { ...VIEW, world: true, aboveGroundM: 4, levelLook: -1, cam: [-1860, 0, 1480], look: [-1880, 0, 1440] },
+  lakaslonce: { ...VIEW, world: true, aboveGroundM: 8, levelLook: -3, cam: [-1900, 0, 1420], look: [-1870, 0, 1473] },
+  laka60: { ...VIEW, world: true, aboveGroundM: 60, levelLook: -30, cam: [-1860, 0, 1600], look: [-1900, 0, 1400] },
+  kepywydmy: { ...VIEW, world: true, aboveGroundM: 7, levelLook: -3, cam: [-990, 0, -2965], look: [-950, 0, -2925] },
+  piargi: { ...VIEW, world: true, aboveGroundM: 12, levelLook: -8, cam: [660, 0, -220], look: [600, 0, -200] },
+  podszyt: { ...VIEW, world: true, aboveGroundM: 5, levelLook: -7, cam: [-1800, 0, 1380], look: [-1775, 0, 1360] },
   // w środku ławicy: chmury na całym ekranie, najgorszy przypadek dla karty
   wchmurze: { ...VIEW, world: true, cam: [-5700, 704, -9500], look: [-4700, 740, -8800] },
   chmury: { ...VIEW, world: true, cam: [-5000, 900, 3000], look: [-9000, 900, 4500] },
@@ -631,7 +643,7 @@ async function applyShot(page, shot) {
     let look = gun ? new V(...s.look).add(gun.pivot) : s.world ? new V(...s.look) : s.forest || s.boulder ? null : rot(s.look);
     if (s.aboveGroundM) {
       cam.y = gfx.groundHeightM(cam.x, cam.z) + s.aboveGroundM;
-      look.y = cam.y - 100;
+      look.y = cam.y + (s.levelLook ?? -100);
     }
     if (s.inCloud !== undefined) {
       // samolot tyle szerokości kłębu od jego środka (w poziomie, na osi patrzenia), kamera `away` metrów za nim
@@ -922,7 +934,7 @@ const counters = (page) =>
  * Czas klatki [ms]: paczki po 8 renderów, każda domknięta odczytem piksela (GPU musi skończyć). Pojedynczy render
  * z odczytem zaokrąglał się w górę do odświeżania monitora (6,25 ms przy 160 Hz). Bez zdejmowania vsync —
  * zalana kolejka słabej karty zawieszała resztę skryptu. Kolejne wartości: cała klatka, sama obróbka obrazu, bez efektów (dym, wybuchy,
- * odłamki, para), bez obiektów naziemnych, bez drzew, bez drzew i chmur.
+ * odłamki, para), bez obiektów naziemnych, bez trawy, bez drzew, bez drzew i chmur.
  */
 const measureMs = (page, shot) =>
   page.evaluate((s) => {
@@ -968,6 +980,13 @@ const measureMs = (page, shot) =>
     for (const o of ground) o.visible = false;
     const noGround = median();
     for (const o of ground) o.visible = true;
+    const grass = [];
+    gfx.scene.traverse((o) => {
+      if (o.name.startsWith('undergrowth_') && o.visible) grass.push(o);
+    });
+    for (const o of grass) o.visible = false;
+    const noGrass = grass.length ? median() : all;
+    for (const o of grass) o.visible = true;
     for (const o of trees) o.visible = false;
     const noForest = median();
     const clouds = [];
@@ -991,7 +1010,7 @@ const measureMs = (page, shot) =>
       for (const o of shadows) o.visible = true;
       Object.assign(parts, { samoloty: models.length, msCalosc: a, msBezCienia: noShadow, msBezPodwozia: b[0], msZPodwoziem: gearAgain });
     }
-    return { ...parts, ms: all, msObrobka: post, msFale: waves, msBezMorza: noSea, msBezEfektow: noEffects, msBezObiektow: noGround, msBezLasu: noForest, msBezLasuIChmur: noClouds };
+    return { ...parts, ms: all, msObrobka: post, msFale: waves, msBezMorza: noSea, msBezEfektow: noEffects, msBezObiektow: noGround, msBezTrawy: noGrass, msBezLasu: noForest, msBezLasuIChmur: noClouds };
   }, shot);
 
 /**
@@ -1098,6 +1117,93 @@ const measureShimmer = (page) =>
     camera.quaternion.copy(still);
     for (const o of hidden) o.visible = true;
     return Number(((1000 * flicker) / count).toFixed(2));
+  });
+
+/**
+ * Przelot przez kadr ujęcia: 400 km/h na stałej wysokości nad gruntem, 60 klatek na sekundę. Każda klatka porównana z tym samym kadrem,
+ * w którym trawę dobrano od zera: różnice to kępy, które wyskoczyły lub znikły przez samo dobieranie. Do tego czas dobierania.
+ */
+const measureFlight = (page) =>
+  page.evaluate(() => {
+    const { gfx } = window.__acDebug;
+    const { scene, camera, renderer, pipeline } = gfx;
+    const grass = scene.getObjectByName('undergrowth_grass_0').userData;
+    const clouds = [];
+    scene.traverse((o) => {
+      if (o.name.startsWith('clouds') && o.visible) clouds.push(o); // uśredniają klatki
+    });
+    for (const o of clouds) o.visible = false;
+    const { motionBlur } = pipeline;
+    pipeline.motionBlur = false;
+    const gl = renderer.getContext();
+    const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+    const grab = () => {
+      pipeline.render(scene, camera);
+      const b = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b);
+      return b;
+    };
+    const still = camera.position.clone();
+    const agl = still.y - gfx.groundHeightM(still.x, still.z);
+    const ahead = camera.getWorldDirection(still.clone()).setY(0).normalize();
+    const px = new Uint8Array(4);
+    let [worst, slowest, sum] = [0, 0, 0];
+    const frames = 60;
+    for (let i = 0; i < frames; i++) {
+      camera.position.addScaledVector(ahead, 111 / 60);
+      camera.position.y = gfx.groundHeightM(camera.position.x, camera.position.z) + agl;
+      camera.updateMatrixWorld();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const t0 = performance.now();
+      grass.update(camera);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const ms = performance.now() - t0;
+      sum += ms;
+      slowest = Math.max(slowest, ms);
+      const flown = grab();
+      grass.groundChanged();
+      grass.update(camera);
+      const fresh = grab();
+      let jumped = 0;
+      for (let k = 0; k < flown.length; k += 4) if (Math.abs(flown[k + 1] - fresh[k + 1]) >= 6) jumped++;
+      worst = Math.max(worst, jumped);
+    }
+    camera.position.copy(still);
+    for (const o of clouds) o.visible = true;
+    pipeline.motionBlur = motionBlur;
+    return { najwiecejPikseli: worst, msDobierania: Number((sum / frames).toFixed(3)), msNajdluzsze: Number(slowest.toFixed(2)) };
+  });
+
+/** Średnia barwa (0–255) pikseli zmienionych przez trawę, z nią i bez niej: różnica jasności zdradzałaby, gdzie trawa się kończy. */
+const measureGrass = (page) =>
+  page.evaluate(() => {
+    const { scene, camera, renderer, pipeline } = window.__acDebug.gfx;
+    const grass = [];
+    scene.traverse((o) => {
+      if (o.name.startsWith('undergrowth_') && o.visible) grass.push(o);
+    });
+    const gl = renderer.getContext();
+    const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+    const grab = (shown) => {
+      for (const o of grass) o.visible = shown;
+      const b = new Uint8Array(w * h * 4);
+      for (let i = 0; i < 30; i++) pipeline.render(scene, camera); // chmury uśredniają klatki
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b);
+      return b;
+    };
+    const [bare, grown] = [grab(false), grab(true)];
+    const sum = [0, 0, 0, 0, 0, 0];
+    let n = 0;
+    for (let i = 0; i < bare.length; i += 4) {
+      if (Math.max(Math.abs(bare[i] - grown[i]), Math.abs(bare[i + 1] - grown[i + 1])) < 4) continue;
+      n++;
+      for (let c = 0; c < 3; c++) {
+        sum[c] += grown[i + c];
+        sum[c + 3] += bare[i + c];
+      }
+    }
+    const mean = sum.map((v) => Math.round(v / Math.max(n, 1)));
+    return { krycie: Number((n / (w * h)).toFixed(3)), zTrawa: mean.slice(0, 3), bezTrawy: mean.slice(3) };
   });
 
 /**
@@ -1368,6 +1474,8 @@ try {
       const row = (rows[name] = await counters(page));
       if (args.ms) Object.assign(row, await measureMs(page, shot));
       if (args.migotanie) row.migotaniePromile = await measureShimmer(page);
+      if (args.przelot) row.przelot = await measureFlight(page);
+      if (args.trawa) row.trawa = await measureGrass(page);
       if (args.smugi) row.smugiPromile = await measureGhosts(page);
       if (shot.horizon) row.horyzont = await measureHorizon(page);
       if (shot.contrast) row.kontrast = await measureContrast(page, shot.inCloud !== undefined);

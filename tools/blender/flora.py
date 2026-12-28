@@ -35,7 +35,7 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from planekit import decimate, dilate, select_only, srgb, to_linear, to_srgb, tri_count, weld  # noqa: E402
-from scankit import CACHE, Geo, build, fetch, find_copies, halve, halve_covered, load_objects, merged, realize, save_avif  # noqa: E402
+from scankit import CACHE, Geo, build, fetch, find_copies, halve, halve_covered, load_objects, merged, realize, render, save_avif, shaders  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 OUT = os.path.join(ROOT, "assets", "models", "trees")
@@ -204,118 +204,6 @@ def cut_sprigs(geo, count, rng):
         g.v -= np.array([np.median(g.v[:, 0]), g.v[:, 1].min(), np.median(g.v[:, 2])])
         out.append(g)
     return out
-
-
-def shaders(mode, geo_mats, shadow_reach, through):
-    """Materiały atlasu: świecą tym, co ma trafić do obrazu (`color`, `normal`, `shadow`, `light`)."""
-    out = []
-    for source in geo_mats:
-        images = {}
-        for n in source.node_tree.nodes:
-            if n.type == "TEX_IMAGE" and n.image:
-                for kind in ("_diff", "_alpha", "_nor_gl"):
-                    if kind in n.image.name:
-                        images[kind] = n.image
-        m = bpy.data.materials.new(f"{mode}_{source.name}")
-        m.use_nodes = True
-        t = m.node_tree
-        t.nodes.clear()
-        node, link = t.nodes.new, t.links.new
-        uv = node("ShaderNodeAttribute")
-        uv.attribute_name = "UVMap"
-
-        def picture(kind, data=True):
-            n = node("ShaderNodeTexImage")
-            n.image = images[kind]
-            if data:
-                n.image.colorspace_settings.name = "Non-Color"
-            link(uv.outputs["Vector"], n.inputs[0])
-            return n.outputs["Color"]
-
-        surface = node("ShaderNodeEmission")
-        if mode == "color":
-            link(picture("_diff", data=False), surface.inputs[0])
-        elif mode == "normal":
-            bump = node("ShaderNodeNormalMap")
-            bump.uv_map = "UVMap"
-            link(picture("_nor_gl"), bump.inputs["Color"])
-            half = node("ShaderNodeVectorMath")
-            half.operation = "MULTIPLY_ADD"
-            half.inputs[1].default_value = half.inputs[2].default_value = (0.5,) * 3
-            link(bump.outputs[0], half.inputs[0])
-            link(half.outputs[0], surface.inputs[0])
-        elif mode == "shadow":
-            ao = node("ShaderNodeAmbientOcclusion")
-            ao.samples = 8
-            ao.inputs["Distance"].default_value = shadow_reach
-            link(ao.outputs["AO"], surface.inputs[0])
-        elif "_alpha" in images:
-            surface = node("ShaderNodeBsdfTransparent")
-            surface.inputs[0].default_value = (through,) * 3 + (1,)
-        else:
-            surface.inputs[0].default_value = (0, 0, 0, 1)
-        end = node("ShaderNodeOutputMaterial")
-        if "_alpha" in images:
-            cut, mix, clear = node("ShaderNodeMath"), node("ShaderNodeMixShader"), node("ShaderNodeBsdfTransparent")
-            cut.operation = "GREATER_THAN"
-            cut.inputs[1].default_value = 0.5
-            link(picture("_alpha"), cut.inputs[0])
-            link(cut.outputs[0], mix.inputs[0])
-            link(clear.outputs[0], mix.inputs[1])
-            link(surface.outputs[0], mix.inputs[2])
-            link(mix.outputs[0], end.inputs[0])
-        else:
-            link(surface.outputs[0], end.inputs[0])
-        out.append(m)
-    return out
-
-
-def render(path, w, h, cam_matrix, scale, samples=16, clear=True, background=0.0):
-    """Obraz liniowy RGBA, wiersz 0 = dół; `scale` = dłuższy bok kadru."""
-    sc = bpy.context.scene
-    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
-    cam.data.type = "ORTHO"
-    cam.data.ortho_scale = scale
-    cam.data.clip_start, cam.data.clip_end = 0.01, 4000
-    cam.matrix_world = cam_matrix
-    sc.collection.objects.link(cam)
-    sc.camera = cam
-    sc.world = sc.world or bpy.data.worlds.new("w")
-    sc.world.use_nodes = True
-    bg = next(n for n in sc.world.node_tree.nodes if n.type == "BACKGROUND")
-    bg.inputs[0].default_value = (background,) * 3 + (1,)
-    bg.inputs[1].default_value = 1
-    prefs = bpy.context.preferences.addons["cycles"].preferences
-    prefs.compute_device_type = "OPTIX"
-    prefs.refresh_devices()
-    for d in prefs.devices:
-        d.use = d.type == "OPTIX"
-    sc.render.engine = "CYCLES"
-    sc.cycles.device = "GPU"
-    sc.cycles.samples = samples
-    sc.cycles.use_adaptive_sampling = False
-    sc.cycles.use_denoising = False
-    sc.cycles.max_bounces = 0
-    sc.cycles.transparent_max_bounces = 128
-    sc.cycles.pixel_filter_type = "BOX"
-    sc.cycles.filter_width = 1.0
-    sc.render.film_transparent = clear
-    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = w, h, 100
-    sc.view_settings.view_transform = "Raw"
-    sc.render.image_settings.file_format = "OPEN_EXR"
-    sc.render.image_settings.color_mode = "RGBA"
-    sc.render.image_settings.color_depth = "16"
-    sc.render.filepath = path
-    bpy.ops.render.render(write_still=True)
-    bpy.data.objects.remove(cam)
-    img = bpy.data.images.load(path, check_existing=False)
-    a = np.empty(w * h * 4, np.float32)
-    img.pixels.foreach_get(a)
-    bpy.data.images.remove(img)
-    a = a.reshape(h, w, 4)
-    if clear:  # EXR ma barwę × alfę
-        a[..., :3] = np.where(a[..., 3:4] > 1e-3, a[..., :3] / np.maximum(a[..., 3:4], 1e-3), 0)
-    return a
 
 
 def pack(sizes, width, height):

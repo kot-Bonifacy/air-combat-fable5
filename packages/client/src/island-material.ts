@@ -1,7 +1,8 @@
-import { type Color, ShaderMaterial, type Texture } from 'three';
+import { type Color, type IUniform, ShaderMaterial, type Texture } from 'three';
 import { CLOUD_SHADOW_GLSL, cloudShadow } from './cloud-shadow';
 import { FOREST_SHADOW_HALF_M } from './forest-layout';
 import { GROUND_MATERIALS, type GroundTextures, NOISE_CELLS, noiseTexture } from './ground-textures';
+import { MAX_CLEARINGS, NODES_GLSL } from './ground-survey';
 import { SUN_DIR } from './island-light';
 import { RELIEF_HALF_M, SHORE_PLANTS_BELOW_M } from './island-relief';
 import { fogUniforms, SKY_GLSL } from './sky-shader';
@@ -136,9 +137,20 @@ const FRAGMENT = /* glsl */ `
     return vec2(wet, foam) * (1.0 - smoothstep(0.9, 1.05, h));
   }
 
+  #ifdef SURVEY
+    // zamiast obrazu: co tu leży i jak jest oświetlone, dla trawy i kamyków (ground-survey.ts)
+    layout(location = 1) out highp vec4 surveyMore;
+    uniform vec4 uClear[${String(MAX_CLEARINGS)}]; // tu nic nie rośnie: x, z, promień
+    ${NODES_GLSL}
+  #endif
+
   void main() {
-    #include <logdepthbuf_fragment>
-    vec3 p = vWorldPos;
+    #ifdef SURVEY
+      vec3 p = groundAt(vWorldPos.xz);
+    #else
+      #include <logdepthbuf_fragment>
+      vec3 p = vWorldPos;
+    #endif
     vec3 dx = dFdx(p), dy = dFdy(p);
     vec2 at = p.xz / ${f(2 * RELIEF_HALF_M)} + 0.5;
     vec2 lean = texture(uNormal, at).ra * 2.0 - 1.0;
@@ -163,6 +175,7 @@ const FRAGMENT = /* glsl */ `
     float left = 1.0 - snow;
     float sand = 0.0, soaked = 0.0, lava = 0.0, damp = 0.0, tufts = 0.0, weed = 0.0;
     vec2 wave = vec2(0.0); // mokra warstwa i piana
+    float meadow = 0.0, stony = 0.0;
     most = vec4(0.0);
     which = ivec4(0);
     if (left > 0.0) {
@@ -194,6 +207,8 @@ const FRAGMENT = /* glsl */ `
         float earth = max(0.8 * (1.0 - smoothstep(0.55, 0.88, n.y + 0.1 * fine.y)), 0.55 * smoothstep(0.15, 0.7, mid.z));
         earth = (1.0 - bare) * max(earth, smoothstep(480.0, 640.0, p.y + 2.0 * bent));
         float land = left * (1.0 - sand);
+        meadow = max(0.0, 1.0 - bare - 0.7 * earth) * land;
+        stony = max(scree, 0.7 * cinder) * land;
         put(${layerOf('grass')}, max(0.0, 1.0 - bare - earth) * land);
         put(${layerOf('earth')}, earth * land);
         put(${layerOf('scree')}, scree * land);
@@ -318,11 +333,22 @@ const FRAGMENT = /* glsl */ `
       n = normalize(n + (0.9 - 0.75 * wave.x) * push / total); // warstwa wody wygładza piasek
     #endif
     float facing = max(dot(n, SUN), 0.0);
-    float clouds = cloudSun(p);
+    #ifdef SURVEY
+      const float clouds = 1.0; // chmury płyną, więc dolicza je sama trawa
+    #else
+      float clouds = cloudSun(p);
+    #endif
     float sun = baked.x * (1.0 - 0.9 * shade) * clouds;
     // w cieniu góry dochodzi światło odbite od jasnych zboczy i morza; jaśniejsza jest ta strona nieba, po której stoi słońce
     float bounce = 1.0 + 0.35 * (1.0 - baked.x);
     float sky = baked.y * bounce * (1.0 - 0.5 * forest.g) * (0.82 + 0.18 * n.y + 0.22 * dot(n, vec3(SUN.x, 0.0, SUN.z)));
+    #ifdef SURVEY
+      float open = 1.0;
+      for (int i = 0; i < ${String(MAX_CLEARINGS)}; i++) open *= smoothstep(uClear[i].z, uClear[i].z + 1.5, distance(p.xz, uClear[i].xy));
+      gl_FragColor = vec4(albedo, meadow * open);
+      surveyMore = vec4(sun * facing, sky, (stony - tufts) * open, forest.g);
+      return;
+    #endif
     vec3 light = albedo * (ambientColor * sky + sunColor * sun * facing);
     // każda powierzchnia odbija ok. 4 % nieba, a tone mapping tyle odejmuje: bez tego ciemne skały w cieniu są granatowe
     light += ${f(SKY_SHEEN)} * dot(ambientColor, vec3(0.3333)) * sky;
@@ -358,6 +384,8 @@ export interface IslandMaterial {
   use(textures: GroundTextures): void;
   /** Przesunięcia kafli i trzeci materiał w pikselu; bez nich shader jest o połowę tańszy. */
   setRich(on: boolean): void;
+  /** Ten sam shader, który zamiast obrazu zapisuje mapę gruntu (ground-survey.ts). */
+  surveyMaterial(own: Record<string, IUniform>, vertexShader: string): ShaderMaterial;
   /** Zegar fal [s], ten sam co w `Water.update`. */
   setTime(elapsedS: number): void;
 }
@@ -427,6 +455,15 @@ export function createIslandMaterial(
       rich = on;
       redefine();
     },
+    surveyMaterial: (own, vertexShader) =>
+      new ShaderMaterial({
+        depthTest: false,
+        depthWrite: false,
+        defines: { ROAM: '', SURVEY: '' },
+        uniforms: { ...material.uniforms, ...own },
+        vertexShader,
+        fragmentShader: FRAGMENT,
+      }),
     setTime(elapsedS) {
       uTime.value = elapsedS;
     },

@@ -35,6 +35,7 @@ import {
   type Tile,
   tileForest,
   TREE_NAMES,
+  viewCone,
 } from './forest-layout';
 import { ForestShadow, type ShadowCaster } from './forest-shadow';
 import type { QualityPreset } from './graphics-quality';
@@ -60,7 +61,7 @@ const TILE_MARGIN_M = 42;
  * Co tyle metrów lotu i stopni obrotu kamery dobierają się na nowo rośliny do rysowania; o tyle szersze są zakresy poziomów i stożek
  * widzenia. Większy zapas to rzadsza praca procesora, ale więcej trójkątów poza kadrem.
  */
-const REFRESH = { m: 8, rad: (6 * Math.PI) / 180 } as const;
+export const REFRESH = { m: 8, rad: (6 * Math.PI) / 180 } as const;
 /** Promień kuli wokół podstawy, w której mieści się całe drzewo [m]. */
 const PLANT_REACH_M = 40;
 /** Na jakim odcinku [m] mierzymy pochylenie gruntu w stronę, w którą pada cień. */
@@ -70,6 +71,8 @@ const FLOATS_PER_INSTANCE = 8;
 export interface Forest {
   /** Cienie na gruncie (forest-shadow.ts) — czyta je shader terenu. */
   readonly shadow: { value: Texture };
+  /** Wołane po narysowaniu nowych cieni na gruncie. */
+  onShadow: () => void;
   /** Wołać co klatkę po ustawieniu kamery. */
   update(camera: PerspectiveCamera, elapsedS: number): void;
   /** Zmiana presetu; stary las stoi do czasu wczytania plików nowego. */
@@ -97,15 +100,25 @@ export interface PlantFiles {
 }
 
 const models = new Map<string, Promise<GLTF>>();
-function model(file: string): Promise<GLTF> {
-  let loaded = models.get(file);
+/** Model z dysku; każdy plik wczytuje się raz. */
+export function loadGltf(url: string): Promise<GLTF> {
+  let loaded = models.get(url);
   if (!loaded) {
     const draco = new DRACOLoader().setDecoderPath('/draco/');
-    loaded = new GLTFLoader().setDRACOLoader(draco).loadAsync(`${DIR}${file}.glb`);
-    loaded.catch(() => models.delete(file)).finally(() => draco.dispose());
-    models.set(file, loaded);
+    loaded = new GLTFLoader().setDRACOLoader(draco).loadAsync(url);
+    loaded.catch(() => models.delete(url)).finally(() => draco.dispose());
+    models.set(url, loaded);
   }
   return loaded;
+}
+
+/** Atlas do modelu glTF: V liczone od góry obrazu. */
+export async function loadPicture(url: string, color: boolean, anisotropy: number): Promise<Texture> {
+  const t = await new TextureLoader().loadAsync(url);
+  t.colorSpace = color ? SRGBColorSpace : NoColorSpace;
+  t.anisotropy = anisotropy;
+  t.flipY = false;
+  return t;
 }
 
 const pictures = new Map<string, Promise<Texture>>();
@@ -137,7 +150,7 @@ export async function loadPlants(plantDetail: QualityPreset['plantDetail']): Pro
   if (detail.bushesPerTree > 0) files.push('bushes-v2');
   if (detail.boulders > 0) files.push('boulders-v2');
   const [gltf, map, leafDetail, stone, stoneDetail, card, shape] = await Promise.all([
-    Promise.all(files.map(model)),
+    Promise.all(files.map((file) => loadGltf(`${DIR}${file}.glb`))),
     picture(`flora-v2-color-${size}`, true, true, sharp),
     picture(`flora-v2-detail-${size}`, false, true, sharp),
     detail.boulders > 0 ? picture(`boulders-v2-color-${size}`, true, true, sharp) : null,
@@ -184,7 +197,7 @@ function dropOtherAtlases(files: PlantFiles): void {
     );
 }
 
-async function loadCover(): Promise<GroundCover> {
+export async function loadCover(): Promise<GroundCover> {
   try {
     const response = await fetch('/textures/terrain/island-cover-v1.bin');
     if (!response.ok || !response.body) throw new Error(`HTTP ${String(response.status)}`);
@@ -420,14 +433,8 @@ export function createForest(
   };
 
   const fill = ({ plants, tiles, rows, limits, batches }: Crop): void => {
-    const { eye, ahead: { x: ax, y: ay, z: az } } = view;
-    const cone = Math.min(Math.PI / 2, view.halfAngle + REFRESH.rad);
-    const [cos, sin] = [Math.cos(cone), Math.sin(cone)];
-    /** Czy kula o środku (dx, dy, dz) od kamery wchodzi w stożek widzenia. */
-    const seen = (dx: number, dy: number, dz: number, away: number, radius: number): boolean => {
-      const along = dx * ax + dy * ay + dz * az;
-      return away < radius || Math.sqrt(Math.max(0, away * away - along * along)) * cos - along * sin < radius;
-    };
+    const { eye } = view;
+    const seen = viewCone(view.ahead, view.halfAngle + REFRESH.rad);
     const spans = LEVELS.map((_, level) => levelSpan(limits, level as 0 | 1 | 2, REFRESH.m));
     const reach = limits[2] > 0 ? spans[2]![1] : 0;
     for (const row of batches) for (const b of row) if (b) b.count = 0;
@@ -462,8 +469,9 @@ export function createForest(
       }
   };
 
-  return {
+  const forest: Forest = {
     shadow: shadow.uniform,
+    onShadow: () => {},
     setQuality,
     useGroundLight(baked) {
       site.uLight.value = baked;
@@ -487,6 +495,7 @@ export function createForest(
       if (shadowStale) {
         shadowStale = false;
         paintShadow(grown);
+        forest.onShadow();
       }
       camera.getWorldDirection(ahead);
       // od osi do rogu kadru
@@ -502,4 +511,5 @@ export function createForest(
       warmUp = false;
     },
   };
+  return forest;
 }
