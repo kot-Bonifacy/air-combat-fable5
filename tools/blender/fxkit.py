@@ -1,4 +1,4 @@
-"""Wspólne części atlasów efektów (effects.py, gunfire.py): symulacja gazu, światło i kamera, zapis atlasu."""
+"""Wspólne części atlasów efektów (gunfire.py): symulacja gazu, światło i kamera, zapis atlasu."""
 
 import os
 

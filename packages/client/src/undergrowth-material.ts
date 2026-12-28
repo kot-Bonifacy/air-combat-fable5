@@ -1,5 +1,6 @@
 import { type Color, DoubleSide, FrontSide, ShaderMaterial, type Texture } from 'three';
 import { CLOUD_SHADOW_GLSL, cloudShadow } from './cloud-shadow';
+import { FIRE_LIGHT_GLSL, fireUniforms } from './fire-light';
 import { type GroundSurvey, NODES_GLSL, PIXEL_M } from './ground-survey';
 import { SUN_DIR } from './island-light';
 import { CUTOUT_GLSL } from './plant-material';
@@ -42,6 +43,7 @@ export function undergrowthMaterial(
     uniforms: {
       ...fogUniforms(),
       ...cloudShadow.uniforms,
+      ...fireUniforms,
       ...windUniforms,
       ...survey.uniforms,
       uMap: { value: map },
@@ -60,8 +62,10 @@ export function undergrowthMaterial(
       varying vec3 vN, vWorld;
       varying vec3 vLit; // słońce, niebo, wysokość w kępie 0..1
       flat varying vec4 vTone; // barwa, przez którą mnoży się obraz; A = ile zostaje własnej barwy
+      varying vec3 vFire; // światło ognia
       flat varying vec3 vBase; // barwa gruntu do pomnożenia przez samą jasność obrazu
       ${CLOUD_SHADOW_GLSL}
+      ${FIRE_LIGHT_GLSL}
       ${NODES_GLSL}
       ${WIND_GLSL}
       const vec3 SUN = vec3(${SUN_DIR.toArray().map(f).join(', ')});
@@ -156,6 +160,7 @@ export function undergrowthMaterial(
           vLit.x /= max(dot(normalize(vec3(-groundLean.x, 1.0, -groundLean.y)), SUN), 0.3);
         #endif
         vLit.y = more.g;
+        vFire = fireGlow(world, vec3(0.0));
         vec4 mvPosition = viewMatrix * vec4(world, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <logdepthbuf_vertex>
@@ -173,6 +178,7 @@ export function undergrowthMaterial(
       varying vec3 vLit;
       flat varying vec4 vTone;
       flat varying vec3 vBase;
+      varying vec3 vFire;
       const vec3 SUN = vec3(${SUN_DIR.toArray().map(f).join(', ')});
       const float SOFTER = 0.6; // trochę mniejsza mipmapa: pojedyncze źdźbła migotały przy najmniejszym ruchu
       ${CUTOUT_GLSL}
@@ -226,7 +232,7 @@ export function undergrowthMaterial(
           #endif
           float sky = own * (0.8 + 0.3 * n.y);
         #endif
-        vec3 light = color * (ambientColor * sky * vLit.y + sunColor * sun * vLit.x);
+        vec3 light = color * (ambientColor * sky * vLit.y + sunColor * sun * vLit.x + vFire * own);
         light += 0.05 * dot(ambientColor, vec3(0.3333)) * vLit.y * own; // odbicie nieba, jak na gruncie
         gl_FragColor = vec4(light, a);
         #include <fog_fragment>

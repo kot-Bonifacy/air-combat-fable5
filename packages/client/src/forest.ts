@@ -71,6 +71,8 @@ const FLOATS_PER_INSTANCE = 8;
 export interface Forest {
   /** Cienie na gruncie (forest-shadow.ts) — czyta je shader terenu. */
   readonly shadow: { value: Texture };
+  /** Światło i cienie na gruncie, dla nakładek leżących poza shaderem wyspy. */
+  readonly site: PlantSite;
   /** Wołane po narysowaniu nowych cieni na gruncie. */
   onShadow: () => void;
   /** Wołać co klatkę po ustawieniu kamery. */
@@ -471,6 +473,7 @@ export function createForest(
 
   const forest: Forest = {
     shadow: shadow.uniform,
+    site,
     onShadow: () => {},
     setQuality,
     useGroundLight(baked) {

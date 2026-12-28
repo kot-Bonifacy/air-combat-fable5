@@ -28,6 +28,35 @@ export function blastFrame(name: BlastName, life: number): number {
   return first + Math.min(1, Math.max(0, life)) ** (1 / pace) * (count - 1);
 }
 
+/** Piksele na bok klatki w pomniejszonym obrazie, z którego mierzy się `frameBounds`. */
+export const BOUNDS_PX = 64;
+
+/**
+ * Niepusty prostokąt każdej klatki (lewo, dół, prawo, góra; części boku pola, v w górę), z miejscem na ruch do następnej klatki.
+ * Obrazek przycięty do niego kosztuje kartę tyle, ile widać. `alpha` = krycie atlasu z `BOUNDS_PX` pikselami na klatkę, od góry.
+ */
+export function frameBounds(alpha: Uint8Array): Float32Array {
+  const { cols, rows } = BLAST_GRID;
+  const px = BOUNDS_PX;
+  const out = new Float32Array(cols * rows * 4);
+  for (let frame = 0; frame < cols * rows; frame++) {
+    const [x0, y0] = [(frame % cols) * px, Math.floor(frame / cols) * px];
+    let [left, bottom, right, top] = [px, px, 0, 0];
+    for (let y = 0; y < px; y++)
+      for (let x = 0; x < px; x++) {
+        if (alpha[(y0 + y) * cols * px + x0 + x]! <= SPARE_255) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x + 1);
+        bottom = Math.min(bottom, px - 1 - y);
+        top = Math.max(top, px - y);
+      }
+    const spare = 3;
+    const inside = (v: number): number => Math.min(1, Math.max(0, v / px));
+    out.set([inside(left - spare), inside(bottom - spare), inside(right + spare), inside(top + spare)], frame * 4);
+  }
+  return out;
+}
+
 export interface BlastTextures {
   /** Światło z prawej, od kamery i z góry; alfa = krycie. */
   a: Texture;
@@ -57,6 +86,7 @@ export const BLAST_GLSL = /* glsl */ `
     // ta sama mipmapa mimo skoku współrzędnych na brzegach pola
     vec2 dx = dFdx(uv) / vec2(${BLAST_GRID.cols.toFixed(1)}, ${BLAST_GRID.rows.toFixed(1)}), dy = dFdy(uv) / vec2(${BLAST_GRID.cols.toFixed(1)}, ${BLAST_GRID.rows.toFixed(1)});
     vec4 a = mix(textureGrad(uBlastA, from, dx, dy), textureGrad(uBlastA, to, dx, dy), k);
+    if (a.a * 255.0 <= ${SPARE_255.toFixed(1)} + 0.3) return Blast(0.0, 0.0, vec3(0.0), vec3(0.0)); // pusty róg pola
     vec4 b = mix(textureGrad(uBlastB, from, dx, dy), textureGrad(uBlastB, to, dx, dy), k);
     vec2 extra = max(vec2(a.a, b.a) * 255.0 - ${SPARE_255.toFixed(1)}, 0.0) / ${(255 - SPARE_255).toFixed(1)};
     return Blast(extra.x, extra.y, a.rgb * a.rgb, b.rgb * b.rgb);

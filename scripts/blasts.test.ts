@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BLAST_GRID, BLAST_MOTION_MAX, blastFrame, type BlastName, BLASTS, SPARE_255 } from '../packages/client/src/blast-frames';
+import { BOUNDS_PX, frameBounds, BLAST_GRID, BLAST_MOTION_MAX, blastFrame, type BlastName, BLASTS, SPARE_255 } from '../packages/client/src/blast-frames';
 import { readGlb, root } from './read-glb';
 
 // Kontrakt plików z blasts.py, debris.py i crater.py (grafika v3, W12).
@@ -42,6 +42,15 @@ describe('klatki wybuchów', () => {
     }
     expect(next).toBe(BLAST_GRID.cols * BLAST_GRID.rows);
   });
+});
+
+it('prostokąt klatki obejmuje wszystko, co na niej widać, i nic ponadto', () => {
+  const alpha = new Uint8Array(BLAST_GRID.cols * BLAST_GRID.rows * BOUNDS_PX ** 2).fill(SPARE_255);
+  const width = BLAST_GRID.cols * BOUNDS_PX;
+  // klatka 17 (drugi wiersz, druga kolumna): plama od 10 do 20 w poziomie, od 40 do 50 od góry
+  for (let y = 40; y < 50; y++) for (let x = 10; x < 20; x++) alpha[(BOUNDS_PX + y) * width + BOUNDS_PX + x] = 90;
+  const [left, bottom, right, top] = frameBounds(alpha).subarray(17 * 4, 18 * 4);
+  expect([left, bottom, right, top].map((v) => v! * BOUNDS_PX)).toEqual([7, 11, 23, 27]);
 });
 
 describe.each(['spitfire', 'bf109', 'zero'])('odłamki: %s', (plane) => {

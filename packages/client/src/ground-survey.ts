@@ -22,8 +22,10 @@ import { type DrawnTerrain, drawnTerrainHeightM } from './wreck-pose';
 // Mapa gruntu wokół kamery widziana z góry (docs/grafika-v3-rtx.md, etap W11): shader wyspy zapisuje w niej barwę, światło i to, co
 // w danym miejscu leży. Czyta ją trawa, więc rośnie dokładnie tam, gdzie widać łąkę, i ma jej barwę.
 
-/** Najwięcej miejsc, w których nic nie rośnie (budynki poza lotniskiem i stanowiska AA). */
-export const MAX_CLEARINGS = 16;
+/** Najwięcej miejsc, w których nic nie rośnie: budynki poza lotniskiem i stanowiska AA, a po nich ślady po rozbiciach. */
+export const MAX_HOUSES = 16;
+export const MAX_BURNS = 12;
+export const MAX_CLEARINGS = MAX_HOUSES + MAX_BURNS;
 /** Mapę rysuje się od nowa, gdy kamera odejdzie tyle [m] od jej środka; o tyle (i jedno oczko) jest większa niż zasięg trawy. */
 const RECENTER_M = 24;
 /** Piksel mapy [m]; oczko gruntu musi mieć ich całkowitą liczbę, inaczej po przesunięciu mapy kępy zmieniałyby barwę i miejsce. */

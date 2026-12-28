@@ -22,8 +22,10 @@ import {
 import { AmbientOcclusion, OCCLUSION_GLSL } from './ambient-occlusion';
 import { Bloom } from './bloom';
 import { installPlaneMark } from './frame-alpha';
+import { frameDepth } from './frame-depth';
 import { FullScreenPass } from './full-screen-pass';
 import type { QualityPreset } from './graphics-quality';
+import { dropHotAir, HeatHaze } from './heat-haze';
 import { SUN_DIR } from './island-light';
 import { LENS_DROPS_GLSL } from './lens-drops';
 import { MOTION_BLUR_GLSL, shutterTurn } from './motion-blur';
@@ -79,12 +81,15 @@ export function createRenderPipeline(renderer: WebGLRenderer, preset: PipelinePr
   let bloom: Bloom | null = null;
   let occlusion: AmbientOcclusion | null = null;
   let rays: SunRays | null = null;
+  let haze: HeatHaze | null = null;
   let canBlur = false;
   const size = new Vector2();
 
   const uFrame: IUniform<Texture | null> = { value: null };
   const uBloom: IUniform<Texture | null> = { value: null };
   const uOpen: IUniform<Texture | null> = { value: null };
+  const uHaze: IUniform<Texture | null> = { value: null };
+  const uHazy: IUniform<boolean> = { value: false };
   const uRays: IUniform<Texture | null> = { value: null };
   const uRayStrength: IUniform<number> = { value: 0 };
   /** Kierunek do słońca w układzie kamery. */
@@ -108,6 +113,8 @@ export function createRenderPipeline(renderer: WebGLRenderer, preset: PipelinePr
         uniform sampler2D uBloom;
       #endif
       #ifdef DEPTH_EFFECTS
+        uniform sampler2D uHaze;
+        uniform bool uHazy;
         ${sceneDepthGlsl(renderer)}
         ${MOTION_BLUR_GLSL}
         ${OCCLUSION_GLSL}
@@ -123,6 +130,15 @@ export function createRenderPipeline(renderer: WebGLRenderer, preset: PipelinePr
           rim = drop.z;
           pixel = ivec2(at * vec2(textureSize(uFrame, 0)));
         }
+        #ifdef DEPTH_EFFECTS
+          if (uHazy) {
+            vec2 hot = texture(uHaze, vUv).rg;
+            if (dot(hot, hot) > 1e-9) {
+              at = clamp(at + hot * vec2(uView.y / uView.x, 1.0), 0.0, 0.9999);
+              pixel = ivec2(at * vec2(textureSize(uFrame, 0)));
+            }
+          }
+        #endif
         vec4 frame = clamp(texelFetch(uFrame, pixel, 0), 0.0, 1000.0);
         vec3 light = frame.rgb;
         #ifdef DEPTH_EFFECTS
@@ -141,17 +157,18 @@ export function createRenderPipeline(renderer: WebGLRenderer, preset: PipelinePr
         outColor = vec4(graded(c) + (dither() - 0.5) / 255.0, 1.0);
       }
     `,
-    { uFrame, uBloom, uOpen, uRays, uRayStrength, uSunDir, uView, uTurn, uMoving, uWet, uDropTime, ...depth },
+    { uFrame, uBloom, uOpen, uHaze, uHazy, uRays, uRayStrength, uSunDir, uView, uTurn, uMoving, uWet, uDropTime, ...depth },
   );
   const flare = new SunFlare(renderer.capabilities.reversedDepthBuffer ? 0 : 1);
 
   const setPreset = (next: PipelinePreset): void => {
-    for (const old of [target, bloom, occlusion, rays]) old?.dispose();
+    for (const old of [target, bloom, occlusion, rays, haze]) old?.dispose();
     target = createTarget(next.hdr);
     bloom = next.bloom ? new Bloom() : null;
     const fine = next.depthEffects > 1;
     occlusion = next.depthEffects ? new AmbientOcclusion(renderer, fine) : null;
     rays = next.depthEffects ? new SunRays(renderer, fine) : null;
+    haze = next.depthEffects ? new HeatHaze(renderer, depth) : null;
     uRays.value = rays?.texture ?? null;
     uRayStrength.value = 0;
     canBlur = next.motionBlur;
@@ -187,6 +204,9 @@ export function createRenderPipeline(renderer: WebGLRenderer, preset: PipelinePr
     setDepth(depth, depthTexture, camera);
     if (occlusion) uOpen.value = occlusion.render(renderer, depthTexture, camera);
     if (rays) uRayStrength.value = rays.render(renderer, frame, depthTexture, camera);
+    uHaze.value = haze?.render(renderer, camera) ?? null;
+    uHazy.value = uHaze.value !== null;
+    dropHotAir();
     if (bloom) uBloom.value = bloom.render(renderer, frame);
     uFrame.value = frame;
     output.render(renderer, null);
@@ -200,8 +220,9 @@ export function createRenderPipeline(renderer: WebGLRenderer, preset: PipelinePr
     render(scene, camera) {
       renderer.getDrawingBufferSize(size);
       if (target.width !== size.x || target.height !== size.y)
-        for (const buffer of [target, bloom, occlusion, rays]) buffer?.setSize(size.x, size.y);
+        for (const buffer of [target, bloom, occlusion, rays, haze]) buffer?.setSize(size.x, size.y);
       trackCamera(camera);
+      frameDepth.begin();
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
       finish(camera);

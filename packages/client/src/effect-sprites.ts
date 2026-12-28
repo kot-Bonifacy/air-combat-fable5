@@ -19,22 +19,15 @@ import { hideBehind } from './frame-alpha';
 import { fogUniforms } from './sky-shader';
 import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
-// Wybuchy, dym, ogień i plusk (docs/grafika-v2-blender.md, etap G5): sprite'y z atlasu wyrenderowanego w Blenderze
-// (tools/blender/effects.py), wszystkie w jednym draw callu. Barwa atlasu jest ekranowa i wymnożona przez krycie,
+// Drobne obrazki strzelania (docs/grafika-v2-blender.md, etap G7): dym z luf, iskry, kurz i bryzgi z atlasu wyrenderowanego w
+// Blenderze (tools/blender/gunfire.py), wszystkie w jednym draw callu. Wybuchy i smugi dymu rysuje effects.ts. Barwa atlasu jest ekranowa i wymnożona przez krycie,
 // więc ogień i dym mieszają się tym samym równaniem i wystarczy jedno sortowanie od tyłu. Na światło zamienia ją shader.
 // Math.random jest tu OK: to czysty efekt wizualny, nie symulacja.
 
 const ATLAS_GRID = 8;
 
-/**
- * Klatki atlasu: [pierwsza, liczba]. `fire` to wycinek wybuchu, w którym widać sam płomień. Od `spark` w dół klatki
- * leżą w osobnym atlasie strzelania (`gunfire`), więc rzuca się je do puli, która go dostała.
- */
+/** Klatki atlasu: [pierwsza, liczba]. */
 export const EFFECT_CLIPS = {
-  explosion: [0, 32],
-  fire: [3, 8],
-  smoke: [32, 16],
-  splash: [48, 16],
   spark: [16, 8],
   burst: [24, 16],
   dirt: [40, 8],
@@ -196,8 +189,8 @@ export class EffectSprites {
   }
 }
 
-export function loadEffectAtlas(name: 'effects' | 'gunfire'): Texture {
-  const t = new TextureLoader().load(`/textures/fx/${name}-v1.webp`);
+export function loadGunfireAtlas(): Texture {
+  const t = new TextureLoader().load('/textures/fx/gunfire-v1.webp');
   t.minFilter = LinearMipmapLinearFilter;
   t.anisotropy = 1;
   return t; // bez przestrzeni barw: atlas jest już ekranowy

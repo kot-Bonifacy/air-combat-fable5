@@ -29,6 +29,7 @@ import type { CloudLight } from './clouds';
 import { type CloudVolumes, FIELD_AT_GLSL, FIELD_Y, GAP_MAX_M, GAP_SLACK_M, LIGHT_SHARE } from './cloud-field';
 import { CLOUDS_PASS_GLSL, veil } from './cloud-veil';
 import { CLEAR_M, CLOUD_SIGMA_GLSL, FIELD_M, GROUND_FADE_M, NOISE_M, NOISE_PX, NOISE_SMALL } from './cloud-volume';
+import { frameDepth } from './frame-depth';
 import { FullScreenPass, passTarget } from './full-screen-pass';
 import { createDepthUniforms, depthOfGlsl, sceneDepthGlsl, setDepth } from './scene-depth';
 import { AIR_GLSL, CLOUD_INSIDE, skyUniforms } from './sky-shader';
@@ -380,7 +381,7 @@ export class CloudMarch {
       for (const t of [this.depth, this.fresh, ...this.history]) t.setSize(w, h);
       this.known = false;
     }
-    resolveDepth(renderer, target);
+    frameDepth.ensure(renderer, camera);
     setDepth(this.scene, target.depthTexture as DepthTexture, camera);
 
     const { elements } = camera.projectionMatrix;
@@ -435,14 +436,4 @@ function driftStep(now: Vector3, before: Vector3): Vector3 {
   step.x -= FIELD_M * Math.round(step.x / FIELD_M);
   step.z -= FIELD_M * Math.round(step.z / FIELD_M);
   return step;
-}
-
-/** Kopiuje głębię z bufora MSAA do `depthTexture` w środku klatki; three robi to dopiero po ostatnim obiekcie. */
-function resolveDepth(renderer: WebGLRenderer, target: WebGLRenderTarget): void {
-  const gl = renderer.getContext() as WebGL2RenderingContext;
-  const own = renderer.properties.get(target) as { __webglFramebuffer: WebGLFramebuffer; __webglMultisampledFramebuffer: WebGLFramebuffer };
-  renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, own.__webglMultisampledFramebuffer);
-  renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, own.__webglFramebuffer);
-  gl.blitFramebuffer(0, 0, target.width, target.height, 0, 0, target.width, target.height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-  renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
 }

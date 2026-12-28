@@ -1,5 +1,9 @@
-import { SPARE_255 } from './blast-frames';
 import { DoubleSide, type MeshStandardMaterial, MeshStandardMaterial as Standard, type Texture } from 'three';
+import { SPARE_255 } from './blast-frames';
+import { FOREST_SHADOW_HALF_M } from './forest-layout';
+import { DECAL_PULL, groundLighting } from './ground-objects';
+import { RELIEF_HALF_M } from './island-relief';
+import type { PlantSite } from './plant-material';
 
 // Odłamki samolotów (tools/blender/debris.py) i ślady po rozbiciu (tools/blender/crater.py); docs/grafika-v3-rtx.md, etap W12.
 
@@ -26,16 +30,37 @@ export function debrisMaterial(paint: MeshStandardMaterial): MeshStandardMateria
   return material;
 }
 
-/** `ember` 0..1 = ile żaru zostało w spaleniźnie. */
-export function craterMaterial(color: Texture, detail: Texture, ember: { value: number }): MeshStandardMaterial {
-  const material = new Standard({ map: color, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+/** Ziemia z pliku jest cieplejsza niż grunt wyspy, a na wyspie jest szarobrązowa. */
+const EARTH_TONE = 'vec3(0.85, 1.0, 1.08)';
+/** Odbicie nieba, jak na gruncie: tone mapping tyle odejmuje, więc bez niego spalenizna w cieniu byłaby czarną dziurą. */
+const SHEEN = 0.022;
+
+/** `ember` 0..1 = ile żaru zostało w spaleniźnie; `site` = cień góry i drzew na gruncie (bez niego pełne słońce). */
+export function craterMaterial(color: Texture, detail: Texture, ember: { value: number }, site?: PlantSite): MeshStandardMaterial {
+  const material = new Standard({ map: color, transparent: true, depthWrite: false });
   material.name = 'crater';
   material.onBeforeCompile = (shader) => {
+    groundLighting(shader, DECAL_PULL);
+    if (site) {
+      Object.assign(shader.uniforms, site);
+      shader.fragmentShader = `uniform sampler2D uLight, uForest;\n${shader.fragmentShader}`.replace(
+        '#include <lights_fragment_begin>',
+        `#include <lights_fragment_begin>
+        {
+          vec2 place = (cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz).xz;
+          vec2 baked = texture2D(uLight, place / ${(2 * RELIEF_HALF_M).toFixed(1)} + 0.5).ra;
+          float seen = baked.x * (1.0 - 0.9 * texture2D(uForest, place / ${(2 * FOREST_SHADOW_HALF_M).toFixed(1)} + 0.5).r);
+          reflectedLight.directDiffuse *= seen;
+          reflectedLight.directSpecular *= seen;
+        }`,
+      );
+    }
     shader.uniforms.uDetail = { value: detail };
     shader.uniforms.uEmber = ember;
     shader.fragmentShader = `uniform sampler2D uDetail;\nuniform float uEmber;\n${shader.fragmentShader}`
       .replace('#include <roughnessmap_fragment>', 'vec4 detail = texture2D(uDetail, vMapUv);\nfloat roughnessFactor = detail.b;')
-      .replace('#include <alphatest_fragment>', `diffuseColor.a = max(0.0, diffuseColor.a * 255.0 - ${SPARE_255.toFixed(1)}) / ${(255 - SPARE_255).toFixed(1)};`)
+      .replace('#include <alphatest_fragment>', `diffuseColor.rgb *= ${EARTH_TONE};
+        diffuseColor.a = max(0.0, diffuseColor.a * 255.0 - ${SPARE_255.toFixed(1)}) / ${(255 - SPARE_255).toFixed(1)};`)
       // normalna względem gruntu, z głębią, której siatka nie ma: rysowanego terenu nie da się wgłębić
       .replace(
         '#include <normal_fragment_maps>',
@@ -46,9 +71,9 @@ export function craterMaterial(color: Texture, detail: Texture, ember: { value: 
       .replace(
         '#include <emissivemap_fragment>',
         `float glow = max(0.0, detail.a * 255.0 - ${SPARE_255.toFixed(1)}) / ${(255 - SPARE_255).toFixed(1)} * uEmber;
-        totalEmissiveRadiance += vec3(3.0, 0.55, 0.06) * glow * glow;`,
+        totalEmissiveRadiance += vec3(3.0, 0.55, 0.06) * glow * glow + ${SHEEN.toFixed(3)};`,
       );
   };
-  material.customProgramCacheKey = () => 'crater';
+  material.customProgramCacheKey = () => `crater-${String(site !== undefined)}`;
   return material;
 }

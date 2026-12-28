@@ -442,6 +442,28 @@ const SHOTS = {
   z200cale: { ...VIEW, noseYawDeg: 120, bankDeg: 50, cam: [-127, 40, -149], look: [0, 0, 0], contrast: true },
   wrak: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [8, 5, 9], look: [0, 0.5, 0] },
   wraktyl: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [-7, 4.5, -10], look: [0, 0.5, -1] },
+  // W13: ten sam dym z pościgu (kamera 60 m za palącym się samolotem), z góry i pod słońce, stary słup dymu, krater z bliska i z daleka
+  dymzatylu: { ...VIEW, cam: [3, 5, -60], look: [0, 0, 0], levels: [3, 1, 1, 2, 0, 0], effects: 'dym' },
+  dymszary: { ...VIEW, cam: [1.5, 3, -90], look: [0, 0, 0], levels: [2, 0, 0, 0, 0, 0], effects: 'szary', contrast: true },
+  // samolot za smugą i za wybuchem: kontrast ma być taki sam na każdym poziomie grafiki
+  zadymem: { ...VIEW, cam: [0, 0, -90], look: [0, 0, 0], effects: 'zaslona', contrast: true },
+  zaszarym: { ...VIEW, cam: [0, 0, -90], look: [0, 0, 0], effects: 'zaslonaszara', contrast: true },
+  zawybuchem: { ...VIEW, cam: [0, 0, -90], look: [0, 0, 0], effects: 'zaslonaogien', atS: 1.6, contrast: true },
+  // tak widać to w zwykłej walce: kilkaset metrów nad ziemią i kilkaset metrów od samolotu
+  walkawybuch: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [420, 480, 620], look: [0, 40, 0], effects: 'wybuch', atS: 0.6 },
+  walkaslup: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [420, 480, 620], look: [0, 60, 0], effects: 'wybuch', atS: 40 },
+  walkadym: { ...VIEW, cam: [-260, 60, -420], look: [0, 0, -140], levels: [3, 1, 1, 2, 0, 0], effects: 'dym' },
+  walkarozpad: { ...VIEW, cam: [60, 30, -330], look: [0, 0, 0], levels: [3, 0, 1, 3, 1, 0], effects: 'powietrze', atS: 0.35 },
+  walkaplusk: { ...VIEW, plane: [900, 2, -4600], cam: [300, 420, 480], look: [0, 10, 0], effects: 'plusk', atS: 1.3 },
+  // światło ognia: palący się samolot tuż nad wodą i rozbicie widziane z góry
+  ogienwoda: { ...VIEW, plane: [900, 6, -4600], cam: [16, 5, 14], look: [-2, -1, -8], levels: [3, 1, 1, 2, 0, 0], effects: 'dym' },
+  ogienziemia: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [30, 42, 48], look: [0, 0, 0], effects: 'wybuch', atS: 0.25 },
+  dymgora: { ...VIEW, cam: [-50, 70, -160], look: [0, 0, -110], levels: [3, 1, 1, 2, 0, 0], effects: 'dym' },
+  dymslonce: { ...VIEW, noseYawDeg: 120, cam: [-46, -10, -70], look: [0, 0, -60], levels: [3, 1, 1, 2, 0, 0], effects: 'dym' },
+  slup: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [50, 20, 90], look: [0, 22, 0], effects: 'wybuch', atS: 14 },
+  krater: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [14, 11, 17], look: [0, 0, 0], effects: 'wybuch', atS: 14, steep: 0.6 },
+  bruzdastok: { ...VIEW, wreck: true, ground: [700, -900], levels: [3, 2, 2, 2, 1, 2], cam: [9, 12, 16], look: [0, 0, 0], effects: 'wybuch', atS: 14 },
+  bruzda: { ...VIEW, wreck: true, levels: [3, 2, 2, 2, 1, 2], cam: [14, 11, 17], look: [0, 0, 0], effects: 'wybuch', atS: 14 },
   dym: { ...VIEW, cam: [16, 5, 14], look: [-2, 1, -26], levels: [3, 1, 1, 2, 0, 0], effects: 'dym' },
   para: { ...VIEW, bankDeg: 60, cam: [3.4, 4.5, -15.6], look: [-3, 0, 20], effects: 'para' },
   // stromy stok góry
@@ -754,28 +776,58 @@ async function applyShot(page, shot) {
       gfx.camera.updateMatrixWorld();
     });
     const still = (n) => Array.from({ length: Math.round(n * 60) }, () => () => {});
-    const { explosions, sprites, vapor, gunfire } = gfx.effects();
+    const { explosions, sprites, debris, marks, vapor, gunfire } = gfx.effects();
+    if (s.effects) await debris.prepare(s.type);
     const zero = new V();
+    // smuga w poprzek widoku, 45 m przed samolotem; nad nim ma `ageS` sekund
+    const across = async (tier, ageS) => {
+      const smoke = await import('/src/smoke.ts');
+      const from = new smoke.SmokeEmitter();
+      return Array.from({ length: Math.round(ageS * 60) + 60 }, (_, i) => () => from.update(sprites, tier ? smoke[tier] : smoke.livingSmokeTier(1, 2), rot([(i - 60) * 1.9, -2.5 * ageS ** 0.5, -45]), 1 / 60));
+    };
     const scenes = {
-      wybuch: () => [() => explosions.spawn(plane, 1), ...still(s.atS)],
-      powietrze: () => [() => explosions.spawn(plane, 0.4), ...still(s.atS)],
+      wybuch: async () => {
+        const { SmokeEmitter, GROUND_FIRE_TIER, GROUND_FLAME_TIER } = await import('/src/smoke.ts');
+        const [smoke, flame] = [new SmokeEmitter(), new SmokeEmitter()];
+        const engine = rot([0, 0.6, 2]);
+        const burn = () => {
+          smoke.update(sprites, GROUND_FIRE_TIER, engine, 1 / 60);
+          flame.update(sprites, GROUND_FLAME_TIER, engine, 1 / 60);
+        };
+        const start = () => {
+          explosions.crash(plane, s.type, rot([0, -20, 60]).sub(plane));
+          marks.put(-1, plane, gfx.localMesh().quaternion.clone().multiply(new gfx.camera.quaternion.constructor(s.steep ?? 0, 0, 0, 1).normalize()));
+          burn();
+        };
+        return [start, ...Array.from({ length: Math.round(s.atS * 60) }, () => burn)];
+      },
+      // samolot leci dalej 115 m/s, więc wybuch i odłamki zostają za nim
+      powietrze: () => [() => explosions.burst(plane, s.type, rot([0, 0, 0]).sub(plane)), ...still(s.atS)],
       plusk: () => [() => explosions.splash(plane.clone().setY(0)), ...still(s.atS)],
       seria: () => [
         () => {
-          for (let i = 0; i < 8; i++) explosions.spawn(rot([(i % 4) * 26 - 39, (i >> 2) * 14 - 4, 45 + i * 9]), 1, zero);
+          for (let i = 0; i < 8; i++) explosions.crash(rot([(i % 4) * 26 - 39, (i >> 2) * 14 - 4, 45 + i * 9]), s.type);
         },
         ...still(s.atS),
       ],
       dym: async () => {
         const { SmokeEmitter, WRECK_TIER, FIRE_TIER, zoneSmokeTier } = await import('/src/smoke.ts');
         const from = [new SmokeEmitter(), new SmokeEmitter(), new SmokeEmitter()];
-        return Array.from({ length: 200 }, (_, i) => () => {
-          const back = -(199 - i) * 1.9; // 114 m/s
-          from[0].update(sprites, WRECK_TIER, rot([0, 0, back - 3]), 1 / 60);
+        return Array.from({ length: 400 }, (_, i) => () => {
+          const back = -(399 - i) * 1.9; // 114 m/s
+          from[0].update(sprites, WRECK_TIER, rot([0, 0.1, back + 2.1]), 1 / 60);
           from[1].update(sprites, FIRE_TIER, rot([0, 0.1, back + 2.1]), 1 / 60);
           from[2].update(sprites, zoneSmokeTier(2), rot([4.6, -0.1, back - 0.2]), 1 / 60);
         });
       },
+      szary: async () => {
+        const { SmokeEmitter, livingSmokeTier } = await import('/src/smoke.ts');
+        const from = new SmokeEmitter();
+        return Array.from({ length: 240 }, (_, i) => () => from.update(sprites, livingSmokeTier(1, 2), rot([0, 0, -3 - (239 - i) * 1.9]), 1 / 60));
+      },
+      zaslona: () => across('WRECK_TIER', 2.6),
+      zaslonaszara: () => across(null, 0.8),
+      zaslonaogien: () => [() => explosions.burst(rot([0, 0, -45]), s.type, zero), ...still(s.atS)],
       ogien: () => {
         const [seconds, planes] = s.burst;
         const frames = Math.round(seconds * 60);
@@ -849,7 +901,19 @@ async function applyShot(page, shot) {
         }),
     };
     await new Promise((r) => setTimeout(r, 60)); // kamera ujęcia już stoi: od niej zależy sortowanie i wstęgi
-    gfx.stageEffects(s.effects ? await scenes[s.effects]() : null);
+    const steps = s.effects ? await scenes[s.effects]() : null;
+    // stałe ziarno: ten sam układ kłębów w każdym przebiegu
+    const { random } = Math;
+    let seed = 12345;
+    Math.random = () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    };
+    try {
+      gfx.stageEffects(steps);
+    } finally {
+      Math.random = random;
+    }
   }, shot, GROUND);
   await sleep(300);
 }
@@ -973,7 +1037,7 @@ const measureMs = (page, shot) =>
     sea.visible = true;
     const effects = [];
     gfx.scene.traverse((o) => {
-      if (/^(effect_sprites|debris|wing_vapor)$/.test(o.name) && o.visible) effects.push(o);
+      if (/^(effects|effect_sprites|debris|ground_mark|wing_vapor)$/.test(o.name) && o.visible) effects.push(o);
     });
     for (const o of effects) o.visible = false;
     const noEffects = effects.length ? median() : all;

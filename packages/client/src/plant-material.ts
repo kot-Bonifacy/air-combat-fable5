@@ -1,5 +1,6 @@
 import { type Color, DoubleSide, FrontSide, ShaderMaterial, type Texture, Vector3 } from 'three';
 import { CLOUD_SHADOW_GLSL, cloudShadow } from './cloud-shadow';
+import { FIRE_LIGHT_GLSL, fireUniforms } from './fire-light';
 import { FOREST_SHADOW_HALF_M, LEVEL_BLEND, TREE_NAMES } from './forest-layout';
 import { SUN_DIR } from './island-light';
 import { RELIEF_HALF_M } from './island-relief';
@@ -43,6 +44,7 @@ export type LevelRange = { value: { x: number; y: number } };
 const siteUniforms = (light: PlantLight, site: PlantSite): Record<string, { value: unknown }> => ({
   ...fogUniforms(),
   ...cloudShadow.uniforms,
+  ...fireUniforms,
   ...windUniforms,
   ...site,
   ambientColor: { value: light.ambient },
@@ -58,7 +60,9 @@ const SITE_VERTEX_GLSL = /* glsl */ `
   varying vec3 vSite; // słońce, niebo, blask odbity
   varying vec3 vTint;
   flat varying vec2 vShare;
+  varying vec3 vFire; // światło ognia
   ${CLOUD_SHADOW_GLSL}
+  ${FIRE_LIGHT_GLSL}
   const vec2 SUN_LEAN = vec2(${f(SUN_DIR.x / SUN_DIR.y)}, ${f(SUN_DIR.z / SUN_DIR.y)});
   vec3 turn(vec3 v) { return vec3(v.x * iLook.x + v.z * iLook.y, v.y, v.z * iLook.x - v.x * iLook.y); }
   /** Udział dalszego poziomu przy progu, jak \`farShare\` w forest-layout.ts. */
@@ -80,6 +84,7 @@ const SITE_VERTEX_GLSL = /* glsl */ `
     float crowd = textureLod(uForest, (iPlace.xz + SUN_LEAN * 5.0) / ${f(2 * FOREST_SHADOW_HALF_M)} + 0.5, wide).g;
     float deep = crowd * (1.0 - smoothstep(0.15, 0.95, h / max(tall, 14.0)));
     float foot = tall > 6.0 ? smoothstep(-0.5, 5.0, h) : 1.0;
+    vFire = 0.6 * fireGlow(vec3(iPlace.x, iPlace.y + h, iPlace.z), vec3(0.0));
     vSite.x = baked.r * (1.0 - 0.75 * deep) * cloudSun(vec3(iPlace.x, iPlace.y + h, iPlace.z));
     vSite.y = baked.a * (1.0 - 0.4 * deep) * mix(0.6, 1.0, foot);
     vSite.z = 1.0 + 0.35 * (1.0 - baked.r); // w cieniu góry dochodzi światło odbite od zboczy, jak na gruncie
@@ -91,6 +96,7 @@ const SITE_VERTEX_GLSL = /* glsl */ `
 
 const FRAGMENT_COMMON_GLSL = /* glsl */ `
   uniform vec3 ambientColor, sunColor;
+  varying vec3 vFire;
   varying vec3 vSite;
   varying vec3 vTint;
   flat varying vec2 vShare;
@@ -249,7 +255,7 @@ export function plantMaterial(
           float sun = max(dot(n, SUN), 0.0);
           vec3 sky = ambientColor * (0.8 + 0.3 * n.y) * d.a;
         #endif
-        gl_FragColor = vec4(t.rgb * vTint * (sky * vSite.y * vSite.z + sunColor * sun * vSite.x) + sheen(), a);
+        gl_FragColor = vec4(t.rgb * vTint * (sky * vSite.y * vSite.z + sunColor * sun * vSite.x + vFire) + sheen(), a);
         #include <fog_fragment>
       }
     `,

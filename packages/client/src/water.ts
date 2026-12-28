@@ -9,6 +9,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { CLOUD_SHADOW_GLSL, cloudShadow } from './cloud-shadow';
+import { FIRE_LIGHT_GLSL, fireUniforms, MAX_FIRE_LIGHTS } from './fire-light';
 import { SHORE_DEPTH_M, SHORE_MAP_HALF_M, SHORE_REACH_M } from './shore-map';
 import { fogUniforms, SKY_GLSL } from './sky-shader';
 import { FOAM_LIGHT, SURF_GLSL } from './surf';
@@ -145,6 +146,7 @@ export function createOceanWater(shore: Texture, sunLight: Color, renderer: WebG
     uniforms: {
       ...fogUniforms(),
       ...cloudShadow.uniforms,
+      ...fireUniforms,
       uFoam: { value: foamMap },
       uShore: { value: shore },
       uCameraPos,
@@ -204,6 +206,7 @@ export function createOceanWater(shore: Texture, sunLight: Color, renderer: WebG
       ${SKY_GLSL}
       ${SURF_GLSL}
       ${CLOUD_SHADOW_GLSL}
+      ${FIRE_LIGHT_GLSL}
 
       void main() {
         #include <logdepthbuf_fragment>
@@ -313,6 +316,18 @@ export function createOceanWater(shore: Texture, sunLight: Color, renderer: WebG
         col += sunny * sunColor * PI * ${f(GLINT_GAIN)} * sunFresnel * glints / (4.0 * max(cosV, 0.12) * pow(H.y, 4.0));
 
         col = mix(col, foamColor * (0.4 + 0.6 * sunny), foam);
+        if (uFireState.x > 0.0) {
+          // ogień oświetla wodę i pianę, a jego odbicie rozciąga się ku patrzącemu
+          col += fireGlow(vWorldPos, N) * (0.12 + 0.7 * foam);
+          for (int i = 0; i < ${String(MAX_FIRE_LIGHTS)}; i++) {
+            if (float(i) >= uFireState.x) break;
+            vec3 to = uFires[i].xyz - vWorldPos;
+            float away = length(to), spread = uFires[i].w / away + 1.6 * sigma;
+            float off = length(cross(vec3(R.x, up, R.z) / length(vec3(R.x, up, R.z)), to / away));
+            float share = min(uFires[i].w / away, 1.0) / spread;
+            col += uFireLight[i] * fresnel * share * share * exp(-off * off / (spread * spread));
+          }
+        }
         // tuż nad wodą całe dalekie morze mieści się w kilku pikselach: przymglone, żeby horyzont nie był kreską
         if (V.y < 0.03) col = mix(col, skyAt(-V), 0.8 * exp(-V.y * 170.0));
         gl_FragColor = vec4(col, 1.0);

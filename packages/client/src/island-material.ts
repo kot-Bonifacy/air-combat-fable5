@@ -5,6 +5,7 @@ import { GROUND_MATERIALS, type GroundTextures, NOISE_CELLS, noiseTexture } from
 import { MAX_CLEARINGS, NODES_GLSL } from './ground-survey';
 import { SUN_DIR } from './island-light';
 import { RELIEF_HALF_M, SHORE_PLANTS_BELOW_M } from './island-relief';
+import { FIRE_LIGHT_GLSL, fireUniforms } from './fire-light';
 import { fogUniforms, SKY_GLSL } from './sky-shader';
 import { SHORE_REACH_M } from './shore-map';
 import { FOAM_LIGHT, SURF_GLSL } from './surf';
@@ -51,6 +52,7 @@ const FRAGMENT = /* glsl */ `
   ${SKY_GLSL}
   ${SURF_GLSL}
   ${CLOUD_SHADOW_GLSL}
+  ${FIRE_LIGHT_GLSL}
 
   const vec3 SUN = vec3(${SUN_DIR.toArray().map(f).join(', ')});
   const int MATERIALS = ${String(GROUND_MATERIALS.length)};
@@ -350,6 +352,7 @@ const FRAGMENT = /* glsl */ `
       return;
     #endif
     vec3 light = albedo * (ambientColor * sky + sunColor * sun * facing);
+    if (uFireState.x > 0.0) light += albedo * fireGlow(p, n);
     // każda powierzchnia odbija ok. 4 % nieba, a tone mapping tyle odejmuje: bez tego ciemne skały w cieniu są granatowe
     light += ${f(SKY_SHEEN)} * dot(ambientColor, vec3(0.3333)) * sky;
     #ifdef BUMPS
@@ -408,6 +411,7 @@ export function createIslandMaterial(
     uniforms: {
       ...fogUniforms(),
       ...cloudShadow.uniforms,
+      ...fireUniforms,
       uColor,
       uBumps,
       uNormal,

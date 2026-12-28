@@ -1,5 +1,6 @@
 import {
   BoxGeometry,
+  type BufferGeometry,
   ConeGeometry,
   DataTexture,
   Group,
@@ -31,6 +32,7 @@ import {
 import { markPlane } from './frame-alpha';
 import { type GearScenes, prepareGearScenes } from './gear-rig';
 import { type DamageKit, WING_SIDES, type WingSide } from './plane-damage';
+import { debrisMaterial } from './wreckage-material';
 
 // Rejestr modeli 3D per typ samolotu. Wszystkie pochodzą z pipeline'u Blendera (docs/grafika-v2-blender.md, G2a–c):
 // gotowe osie, skala, nazwy węzłów i LOD-y, więc loader niczego nie koryguje ani nie zgaduje.
@@ -40,6 +42,8 @@ interface ModelSpec {
   url: string;
   /** Maska (.webp) i siatki (.glb) uszkodzeń z tools/blender/damage.py, bez rozszerzenia. */
   damageUrl: string;
+  /** Odłamki poszycia z tools/blender/debris.py. */
+  debrisUrl: string;
   /** Podwozie: materiał, wnęki i postawa z tools/blender/gear.py (`-v1`), ruchome części z gear_parts.py (`-parts-v1`). */
   gearUrl: string;
   /**
@@ -54,6 +58,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   spitfire: {
     url: '/models/spitfire/spitfire-v2.glb',
     damageUrl: '/models/spitfire/spitfire-damage-v1',
+    debrisUrl: '/models/spitfire/spitfire-debris-v1.glb',
     gearUrl: '/models/spitfire/spitfire-gear',
     visualMuzzlesM: [
       [2.15, -0.34, 2.636],
@@ -70,6 +75,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   bf109: {
     url: '/models/bf109/bf109-v2.glb',
     damageUrl: '/models/bf109/bf109-damage-v1',
+    debrisUrl: '/models/bf109/bf109-debris-v1.glb',
     gearUrl: '/models/bf109/bf109-gear',
     visualMuzzlesM: [
       [0.205, 0.638, 2.85],
@@ -82,6 +88,7 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   zero: {
     url: '/models/zero/zero-v2.glb',
     damageUrl: '/models/zero/zero-damage-v1',
+    debrisUrl: '/models/zero/zero-debris-v1.glb',
     gearUrl: '/models/zero/zero-gear',
     visualMuzzlesM: [
       [0.2, 0.33, 4.02],
@@ -294,6 +301,21 @@ async function loadPlaneModel(group: Group, placeholder: Group, refs: ModelRefs,
   const stance = model.gear?.base.getObjectByName('stance');
   stance?.updateMatrix();
   refs.stance = stance?.matrix ?? null;
+}
+
+/** Kawałki rozbitego samolotu: siatki wyśrodkowane na sobie i wspólny materiał w jego malowaniu. */
+export interface DebrisKit {
+  pieces: BufferGeometry[];
+  material: MeshStandardMaterial;
+}
+/** Null, gdy czegoś nie da się wczytać: wybuch jest wtedy bez odłamków. */
+export async function loadDebrisKit(type: PlaneType): Promise<DebrisKit | null> {
+  const { debrisUrl } = MODEL_SPECS[type];
+  const [plane, file] = await Promise.all([loadPlane(type), orNull(debrisUrl, makeGltfLoader().loadAsync(debrisUrl))]);
+  const skin = plane?.scene.children.find((o) => o.name.startsWith('airframe'));
+  if (!file || !(skin instanceof Mesh) || !(skin.material instanceof MeshStandardMaterial)) return null;
+  const pieces = file.scene.children.filter((o) => o instanceof Mesh).map((o) => o.geometry as BufferGeometry);
+  return { pieces, material: debrisMaterial(skin.material) };
 }
 
 /** Wyloty luf modelu dla oka (błysk, smugacze), w kolejności luf z JSON samolotu. */

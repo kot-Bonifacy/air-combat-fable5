@@ -31,11 +31,13 @@ import { createIslandMaterial } from './island-material';
 import { IslandMesh } from './island-mesh';
 import { loadRelief } from './island-relief';
 import { lensWetness } from './lens-drops';
-import type { PlantLight } from './plant-material';
+import type { PlantLight, PlantSite } from './plant-material';
 import { createPlaneShadow } from './plane-shadow';
 import { createShoreMap, loadSeaRocks } from './shore-map';
 import { installFog, mist, MIST_GLSL, SKY_GLSL, skyUniforms } from './sky-shader';
 import { loadFoam } from './surf';
+import type { Clearing } from './ground-survey';
+import { installFireLight } from './fire-light';
 import { DITHER_GLSL } from './tone-mapping';
 import { createUndergrowth } from './undergrowth';
 import { createOceanWater, OCEAN_COLOR } from './water';
@@ -182,6 +184,10 @@ export interface World {
   cloudCoverAt(point: Vector3): number;
   /** [0..1] ile kropel jest na obiektywie: przybywa ich w chmurze, a poza nią schną. */
   readonly wetness: number;
+  /** Cień góry i drzew na gruncie, dla nakładek na grunt. */
+  readonly site: PlantSite;
+  /** Miejsca wypalone przez rozbite samoloty: nie rośnie tam trawa. */
+  setBurns(burns: readonly Clearing[]): void;
   /** Cienie chmur; w menu wyłączone, bo stanowisko ma światło wypieczone na stałe. */
   setCloudShadows(on: boolean): void;
   /** Przelicza wszystkie fale bez czekania na zegar (pomiar kosztu w `tools/gfx-shots.mjs`). */
@@ -191,6 +197,7 @@ export interface World {
 export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: QualityPreset, renderer: WebGLRenderer): World {
   installFog();
   installCloudShadow();
+  installFireLight();
   cloudShadow.setMirror(preset.waterDetail);
   scene.fog = new Fog(0); // sam włącznik: barwę i zasięg ma `installFog`
 
@@ -338,6 +345,8 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     get wetness() {
       return wetness;
     },
+    site: forest.site,
+    setBurns: undergrowth.setBurns,
     setCloudShadows: cloudShadow.setShade,
     recomputeWaves: water.recompute,
   };

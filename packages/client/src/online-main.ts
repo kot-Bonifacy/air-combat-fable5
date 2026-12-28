@@ -70,7 +70,11 @@ import { ResultsScreen } from './menu/results-screen';
 import { Scoreboard, type StandingExtra } from './menu/score-table';
 import { EnemyMarker } from './enemy-marker';
 import { Debris } from './debris';
-import { EffectSprites, loadEffectAtlas } from './effect-sprites';
+import { loadGunfireAtlas } from './effect-sprites';
+import { Effects } from './effects';
+import { fireLights, MAX_FIRE_LIGHTS } from './fire-light';
+import { GroundMarks } from './ground-marks';
+import { addHotAir } from './heat-haze';
 import { Explosions } from './explosion';
 import { OrbitCamera } from './orbit-camera';
 import { Fullscreen } from './fullscreen';
@@ -97,15 +101,15 @@ import type { NetConditionsPanel } from './net/net-conditions-panel';
 import { assignColorSlots, RosterOverlay, type RosterRow } from './roster-overlay';
 import { ZoneBar, type ZoneBarState } from './zone-bar';
 import {
-  emitPuff,
   SmokeEmitter,
   WRECK_TIER,
   GROUND_FIRE_TIER,
   FIRE_TIER,
   livingSmokeTier,
   zoneSmokeTier,
-  type SmokeTier,
+  GROUND_FLAME_TIER,
 } from './smoke';
+import type { TrailLook } from './smoke-trail';
 import { createPlaneMesh, type PlaneModel } from './plane-mesh';
 import { WING_SIDES } from './plane-damage';
 import { type DrawnTerrain, drawnTerrainHeightM, wreckPose } from './wreck-pose';
@@ -200,7 +204,6 @@ const FFA_COLORS = [0xff3b30, 0xff8c1a, 0xff4fd8, 0x32d0ff, 0xa56bff, 0x9cf01e, 
 /** Numer koloru w `FFA_COLORS` per przeciwnik. */
 const ffaColorById = new Map<number, number>();
 const SMOKE_BACK_OFFSET_M = 3; // punkt emisji dymu cofnięty ZA ogon (nie ze środka kadłuba)
-const AIR_KILL_FLASH_SCALE = 0.4; // mały błysk przy zestrzeleniu w locie (duży wybuch dopiero o ziemię)
 // Tonięcie wraku na wodzie (życzenie usera 2026-06-23): wrak osiada na tafli, po krótkim holdzie
 // zanurza się pod wodę i znika — zamiast unoszenia się/natychmiastowego zniknięcia. Całość ~1,5 s.
 const WATER_SINK_HOLD_S = 0.6; // wrak leży na tafli, zanim zacznie tonąć
@@ -375,7 +378,7 @@ const menuScene = createMenuScene(scene, camera, renderer, pipeline, (x, z) => d
 const emplacements = buildEmplacements(scene, terrain);
 const emplacementDestroyed: boolean[] = emplacements.map(() => false);
 const emplacementGuns: (GunVoice | null)[] = emplacements.map(() => null);
-const emplacementSmokeAccum: number[] = emplacements.map(() => 0);
+const emplacementSmoke = emplacements.map(() => new SmokeEmitter());
 const scratchEmplacementSmoke = new Vector3();
 
 // Dźwięk (faza 21): listener na kamerze (3D pozycyjne obcych z grafu sceny). Sample ładujemy od razu
@@ -913,7 +916,7 @@ if (import.meta.env.DEV) {
       models: () => PlaneModel[];
       emplacements: readonly EmplacementView[];
       aaVolley: (index: number, dir: Vector3) => void;
-      effects: () => { explosions: Explosions; sprites: EffectSprites; vapor: WingVapor; gunfire: Gunfire };
+      effects: () => { explosions: Explosions; sprites: Effects; debris: Debris; marks: GroundMarks; vapor: WingVapor; gunfire: Gunfire };
       landing: () => LandingFx;
       /** Czyści efekty i odgrywa kroki po 1/60 s, po czym zatrzymuje ich czas; null = znów gra. */
       stageEffects: (steps: (() => void)[] | null) => void;
@@ -1064,16 +1067,13 @@ if (import.meta.env.DEV) {
       models: () => [...meshes.values()],
       emplacements,
       aaVolley: (index, dir) => spawnAaVolley(index, 1, 6, dir),
-      effects: () => ({ explosions, sprites: effectSprites, vapor: wingVapor, gunfire }),
+      effects: () => ({ explosions, sprites: effects, debris, marks: groundMarks, vapor: wingVapor, gunfire }),
       landing: () => landingOf(net?.localPlayerId ?? -1),
       recomputeWaves: world.recomputeWaves,
       setQuality: setGraphicsQuality,
       stageEffects: (steps) => {
         gfxEffectsStaged = steps !== null;
-        effectSprites.clear();
-        debris.clear();
-        wingVapor.clear();
-        gunfire.clear();
+        clearEffects();
         for (const step of steps ?? []) {
           step();
           updateEffects(1 / 60);
@@ -1114,16 +1114,32 @@ let localAmmoFrac = 1;
 let localAmmoSecondaryFrac = 1;
 
 // --- wizualia walki (faza 14, parytet z SP) ---
-/** Żywe kłęby naraz: 7 wraków z pełną smugą (3,2 s co 24 ms) i kilka wybuchów. */
-const MAX_EFFECT_SPRITES = 1100;
-const effectSprites = new EffectSprites(scene, loadEffectAtlas('effects'), MAX_EFFECT_SPRITES);
+/** Odcinki smug i obrazki naraz: dziesięć wraków z pełną smugą (6,5 s co 0,1 s), płomienie, odłamki i kilka wybuchów. */
+const MAX_EFFECTS = 1600;
+const effects = new Effects(scene, renderer, MAX_EFFECTS, QUALITY_PRESETS[graphicsQuality].depthEffects);
+/** Atlas i shader dla bieżącego poziomu, gotowe przed pierwszym wybuchem. */
+const loadBlasts = (): void => {
+  effects.setDetail(QUALITY_PRESETS[graphicsQuality].depthEffects);
+  fireLights.limit = graphicsQuality === 'low' ? 2 : MAX_FIRE_LIGHTS;
+  void pipeline.compileAsync(effects.object, camera, scene);
+  effects.load(graphicsQuality === 'ultra').catch((err: unknown) => {
+    console.warn('[effects] wybuchy niewczytane.', err);
+  });
+};
+loadBlasts();
+const groundMarks = new GroundMarks(scene, terrain, world.site, (bare) => {
+  world.setBurns(bare);
+});
+groundMarks.load().catch((err: unknown) => {
+  console.warn('[ground] kratery niewczytane.', err);
+});
 const debris = new Debris(
   scene,
   drawnSurfaceM,
   (x, z) => terrain.heightAt(x, z) <= SEA_LEVEL_M,
-  (at) => explosions.splash(at, 0.3),
+  (at, size) => explosions.splash(at, size),
 );
-const explosions: Explosions = new Explosions(effectSprites, debris);
+const explosions: Explosions = new Explosions(effects, debris);
 explosions.density = QUALITY_PRESETS[graphicsQuality].effectDensity;
 const wingVapor = new WingVapor(scene, MAX_PLAYERS_PER_ROOM * 2);
 const loadFactorById = new Map<number, LoadFactorEstimate>();
@@ -1133,7 +1149,7 @@ for (let i = 0; i < terrain.gridN ** 2; i++)
 const surfaceUnderBullet = { heightM: 0, water: true };
 const gunfire = new Gunfire(
   scene,
-  loadEffectAtlas('gunfire'),
+  loadGunfireAtlas(),
   (x, z) => {
     const groundM = drawnTerrainHeightM(terrain, x, z);
     surfaceUnderBullet.water = groundM <= SEA_LEVEL_M;
@@ -1178,6 +1194,11 @@ const lifeById = new Map<number, LifePhase>();
 const ENGINE_ZONE = ZONE_ROLES.indexOf('engine');
 const WING_L_ZONE = ZONE_ROLES.indexOf('wingL');
 const WING_R_ZONE = ZONE_ROLES.indexOf('wingR');
+
+/** Kiedy [s] gasną płomienie na leżącym wraku; dymi dalej do końca meczu. */
+const WRECK_FLAMES_S = 40;
+/** Powietrze grzane wydechem: długość słupa [m], promień [m] i siła względem ognia. */
+const EXHAUST = { lengthM: 7, radiusM: 1.2, strength: 0.5 } as const;
 
 /**
  * Źródła dymu i ognia per encja: `body` = smuga za kadłubem, `fire` = języki ognia u silnika,
@@ -1241,10 +1262,13 @@ const shadowPlane = new Vector4();
  * przy resecie meczu; pojedynczy respawn (gdyby kiedyś wrócił) przywraca materiały (render loop).
  */
 const burningWreckIds = new Set<number>();
+/** Ile sekund wrak leży na lądzie. */
+const wreckAgeS = new Map<number, number>();
 /** Ułożenie wraku na gruncie (położenie i obrót); encje bez wpisu leżą tak, jak uderzyły. */
 const wreckPoseById = new Map<number, { position: Vector3; quaternion: Quaternion }>();
 world.onGroundMoved = () => {
   for (const [id, { position, quaternion }] of wreckPoseById) wreckPoseById.set(id, wreckPose(terrain, position, quaternion));
+  groundMarks.settle();
 };
 /**
  * Encje rozbite o WODĘ — wrak osiada na tafli, po chwili tonie i znika (życzenie usera 2026-06-23).
@@ -1280,6 +1304,7 @@ function ensureMesh(id: number, type: PlaneType): PlaneModel {
     const gen = modelGen;
     modelsTotal++;
     loading.setModels(modelsReady, modelsTotal);
+    void debris.prepare(type);
     void m.ready.then(() => {
       if (gen !== modelGen) return;
       modelsReady++;
@@ -1360,7 +1385,6 @@ function resetGameState(): void {
   for (let i = 0; i < emplacements.length; i++) {
     emplacements[i]!.setDestroyed(false);
     emplacementDestroyed[i] = false;
-    emplacementSmokeAccum[i] = 0;
   }
   localDeathCause = null; // nowy mecz — zapomnij przyczynę śmierci z poprzedniego
   localDeathModule = null;
@@ -1388,8 +1412,9 @@ function resetGameState(): void {
 
 function clearEffects(): void {
   gunfire.clear();
-  effectSprites.clear();
+  effects.clear();
   debris.clear();
+  groundMarks.clear();
   wingVapor.clear();
 }
 
@@ -1559,8 +1584,6 @@ function setEmplacementDestroyed(index: number, destroyed: boolean): void {
   if (destroyed) {
     emplacementGuns[index]?.dispose();
     emplacementGuns[index] = null;
-  } else {
-    emplacementSmokeAccum[index] = 0;
   }
 }
 
@@ -1570,14 +1593,8 @@ function updateEmplacements(frameDtS: number): void {
     const emplacement = emplacements[i]!;
     emplacement.update(frameDtS);
     emplacementGuns[i]?.update(frameDtS, emplacement.pivot);
-    if (!emplacementDestroyed[i]) continue;
-    let acc = (emplacementSmokeAccum[i] ?? 0) + frameDtS;
-    while (acc >= GROUND_FIRE_TIER.intervalS) {
-      acc -= GROUND_FIRE_TIER.intervalS;
-      scratchEmplacementSmoke.copy(emplacement.object.position).y += 1.6; // dym znad szczątków
-      emitPuff(effectSprites, scratchEmplacementSmoke, GROUND_FIRE_TIER.profile);
-    }
-    emplacementSmokeAccum[i] = acc;
+    scratchEmplacementSmoke.copy(emplacement.object.position).y += 1.2; // dym znad szczątków
+    emplacementSmoke[i]!.update(effects, emplacementDestroyed[i] ? GROUND_FIRE_TIER : null, scratchEmplacementSmoke, frameDtS);
   }
 }
 
@@ -1630,7 +1647,7 @@ function onKill(killerId: number, victimId: number, cause: KillCause, localId: n
   // ścieżka — tutaj BEZ błysku, by nie dublować.
   const victimMesh = meshes.get(victimId);
   if (victimMesh && cause !== 'ground') {
-    explosions.spawn(victimMesh.object.position, AIR_KILL_FLASH_SCALE, velocityOf(victimId));
+    explosions.burst(victimMesh.object.position, planeTypeOf(victimId), velocityOf(victimId));
   }
 }
 
@@ -1645,7 +1662,8 @@ function handleSurfaceImpact(id: number, m: PlaneModel): void {
   const p = m.object.position;
   if (terrain.heightAt(p.x, p.z) > SEA_LEVEL_M) {
     p.y = drawnSurfaceM(p.x, p.z); // kolizja nie zna rzeźby, więc uderzenie bywa kilka metrów pod rysowanym gruntem
-    explosions.spawn(p, 1); // krótki ognisty wybuch przy zderzeniu
+    explosions.crash(p, planeTypeOf(id), velocityOf(id));
+    groundMarks.put(id, p, m.object.quaternion); // przed `layWreck`, bo ten kładzie samolot płasko
     if (!quietStep) audio.playAt('explosion', p, 1); // huk rozbicia (pozycyjny — tłumiony odległością)
     layWreck(id, m);
   } else {
@@ -1658,6 +1676,7 @@ function handleSurfaceImpact(id: number, m: PlaneModel): void {
 /** Złamany, spalony wrak leży na gruncie i dymi do końca meczu. */
 function layWreck(id: number, m: PlaneModel): void {
   if (m.showWreck()) wreckPoseById.set(id, wreckPose(terrain, m.object.position, m.object.quaternion));
+  wreckAgeS.set(id, 0);
   burningWreckIds.add(id); // render trzyma mesh widoczny; pętla dymu emituje GROUND_FIRE_TIER
   m.object.visible = true;
 }
@@ -1794,6 +1813,7 @@ function setGraphicsQuality(quality: GraphicsQuality): void {
   world.setQuality(QUALITY_PRESETS[quality]);
   pipeline.setPreset(QUALITY_PRESETS[quality]);
   explosions.density = QUALITY_PRESETS[quality].effectDensity;
+  loadBlasts();
   resize();
 }
 
@@ -3111,8 +3131,9 @@ function worldAnchor(bodyAnchor: Vector3, mesh: { position: Vector3; quaternion:
 
 // --- render wizualiów świata (faza 14 + uszkodzenia 22 cz.4): wybuchy, dym/ogień, strzelanie ---
 function updateEffects(dtS: number): void {
-  debris.update(dtS, effectSprites, QUALITY_PRESETS[graphicsQuality].effectDensity);
-  effectSprites.update(dtS, camera);
+  debris.update(dtS, effects);
+  effects.update(dtS, camera);
+  groundMarks.update(dtS);
   gunfire.step(dtS, camera.position);
   gunfire.update(dtS, camera, app.clientHeight);
   wingVapor.update(dtS, camera);
@@ -3136,28 +3157,36 @@ function updateWorldVisuals(frameDtS: number): void {
     const parked = life === 'alive' && velocityOf(id).length() < DAMAGE_SMOKE_MIN_SPEED_MS;
 
     // smuga kadłuba (cofnięta za ogon — mesh już zinterpolowany)
-    let bodyTier: SmokeTier | null = null;
+    let bodyTier: TrailLook | null = null;
     if (life === 'dying') bodyTier = WRECK_TIER;
     else if (life === 'alive') {
       const engineLevel = dmg?.onFire ? 3 : (dmg?.levels[ENGINE_ZONE] ?? 0); // pożar → czarny dym
       bodyTier = parked ? null : livingSmokeTier(healthFracById.get(id) ?? 1, engineLevel);
-    } else if (burningWreckIds.has(id)) bodyTier = GROUND_FIRE_TIER;
-    // wrak leży: dym idzie z silnika, a nie zza ogona
-    getForward(m.object.quaternion, scratchSmokeDir).multiplyScalar(life === 'dead' ? 1.5 : -SMOKE_BACK_OFFSET_M);
-    scratchSmokePos.copy(m.object.position).add(scratchSmokeDir);
-    from.body.update(effectSprites, bodyTier, scratchSmokePos, frameDtS, density);
+    } else if (burningWreckIds.has(id)) {
+      bodyTier = GROUND_FIRE_TIER;
+      wreckAgeS.set(id, (wreckAgeS.get(id) ?? 0) + frameDtS);
+    }
+    const anchors = zoneAnchorsOf(planeTypeById.get(id) ?? DEFAULT_PLANE_TYPE);
+    if (life === 'dying' || life === 'dead' || dmg?.onFire) {
+      worldAnchor(anchors.engine, m.object); // pali się silnik, więc stamtąd idzie dym
+      scratchSmokePos.copy(scratchAnchor);
+    } else {
+      getForward(m.object.quaternion, scratchSmokeDir).multiplyScalar(-SMOKE_BACK_OFFSET_M);
+      scratchSmokePos.copy(m.object.position).add(scratchSmokeDir);
+    }
+    from.body.update(effects, bodyTier, scratchSmokePos, frameDtS);
 
     // ogień u silnika + dym z końcówek skrzydeł — z DOKŁADNYCH kotwic stref (ten sam JSON co serwer)
-    const anchors = zoneAnchorsOf(planeTypeById.get(id) ?? DEFAULT_PLANE_TYPE);
-    const emitAt = (source: SmokeEmitter, tier: SmokeTier | null, anchor: Vector3): void => {
+    const emitAt = (source: SmokeEmitter, tier: TrailLook | null, anchor: Vector3): void => {
       worldAnchor(anchor, m.object);
-      source.update(effectSprites, tier, scratchAnchor, frameDtS, density);
+      source.update(effects, tier, scratchAnchor, frameDtS);
     };
-    emitAt(from.fire, dmg?.onFire ? FIRE_TIER : null, anchors.engine);
+    const burningOnGround = burningWreckIds.has(id) && (wreckAgeS.get(id) ?? 0) < WRECK_FLAMES_S;
+    emitAt(from.fire, dmg?.onFire || life === 'dying' ? FIRE_TIER : burningOnGround ? GROUND_FLAME_TIER : null, anchors.engine);
     emitAt(from.wingL, dmg && !parked ? zoneSmokeTier(dmg.levels[WING_L_ZONE] ?? 0) : null, anchors.wingL);
     emitAt(from.wingR, dmg && !parked ? zoneSmokeTier(dmg.levels[WING_R_ZONE] ?? 0) : null, anchors.wingR);
 
-    if (life === 'alive') landingOf(id).emit(effectSprites, m, velocityOf(id), frameDtS, density);
+    if (life === 'alive') landingOf(id).emit(effects, m, velocityOf(id), frameDtS, density);
 
     // para z końcówek skrzydeł przy dużym przeciążeniu
     const velocity = velocityOf(id);
@@ -3172,6 +3201,16 @@ function updateWorldVisuals(frameDtS: number): void {
       }
   }
   updateEffects(frameDtS);
+}
+
+/** Gorące powietrze za wydechami pracujących silników. */
+function heatExhausts(): void {
+  for (const [id, m] of meshes) {
+    if (!m.object.visible || lifeById.get(id) !== 'alive') continue;
+    worldAnchor(zoneAnchorsOf(planeTypeOf(id)).engine, m.object);
+    getForward(m.object.quaternion, scratchSmokeDir).multiplyScalar(-EXHAUST.lengthM).add(scratchAnchor);
+    addHotAir(scratchAnchor, scratchSmokeDir, EXHAUST.radiusM, EXHAUST.strength, camera.position);
+  }
 }
 
 // --- nakładki HUD (faza 14): markery+spotting, celownik/nos, alert granicy, szarzenie, roster ---
@@ -3532,6 +3571,7 @@ function updatePlanes(frameDtS: number): void {
       // (gdyby wrócił respawn) świeże życie zdejmuje zwęglenie/tonięcie — przywróć barwy i widoczność
       m.hideWreck();
       wreckPoseById.delete(id);
+      groundMarks.remove(id);
       burningWreckIds.delete(id);
       sinkingWrecks.delete(id);
     }
@@ -3687,7 +3727,7 @@ renderer.setAnimationLoop(() => {
   }
   const viewedId = replay?.viewedId ?? live?.viewedId ?? (isSpectating() ? currentSpectateId() : null) ?? net?.localPlayerId ?? -1;
   const viewedPos = meshes.get(viewedId)?.object.position ?? menuScene.planePosition;
-  world.update(camera, viewedPos, effectSprites.center);
+  world.update(camera, viewedPos, effects.center);
   for (const [id, m] of meshes) {
     const strength = m.object.visible && lifeById.get(id) !== 'dead' ? shadowGround(terrain, m.object.position, shadowPlane) : 0;
     m.setGroundShadow(shadowPlane, strength);
@@ -3710,6 +3750,7 @@ renderer.setAnimationLoop(() => {
   // przy lunecie obraz ma być ostry, bo wtedy się celuje
   pipeline.motionBlur = motionBlur && phase !== 'lobby' && camera.fov === BASE_FOV;
   pipeline.wetness = phase === 'lobby' ? 0 : world.wetness;
+  if (phase !== 'lobby') heatExhausts();
   pipeline.render(scene, camera);
 });
 

@@ -17,7 +17,7 @@ import { emplacementBasePositions } from '@air-combat/shared';
 import { loadCover, loadGltf, loadPicture, REFRESH } from './forest';
 import { coverAt, type GroundCover, viewCone } from './forest-layout';
 import type { QualityPreset } from './graphics-quality';
-import { type Clearing, GroundSurvey, MAX_CLEARINGS } from './ground-survey';
+import { type Clearing, GroundSurvey, MAX_BURNS, MAX_CLEARINGS, MAX_HOUSES } from './ground-survey';
 import type { IslandMaterial } from './island-material';
 import { RELIEF_HALF_M, SHORE_PLANTS_BELOW_M } from './island-relief';
 import type { PlantLight } from './plant-material';
@@ -55,6 +55,8 @@ export interface Undergrowth {
   setQuality(preset: Pick<QualityPreset, 'undergrowth'>): void;
   /** Zmienił się wygląd, cienie albo (`moved`) kształt gruntu. */
   groundChanged(moved?: boolean): void;
+  /** Miejsca wypalone przez rozbite samoloty. */
+  setBurns(burns: readonly Clearing[]): void;
 }
 
 /** Siatka jednego kwadratu: kępy jedna za drugą, od najdalej widocznych, każda o tej samej liczbie trójkątów lub mniejszej. */
@@ -136,7 +138,7 @@ async function loadClearings(terrain: DrawnTerrain): Promise<Clearing[]> {
     placed: { on: string; x: number; z: number; half: [number, number] }[];
   };
   const houses = placed.filter((p) => p.on === 'skirt').map(({ x, z, half }) => ({ x, z, r: Math.hypot(...half) + skirtM }));
-  return [...guns, ...houses].slice(0, MAX_CLEARINGS);
+  return [...guns, ...houses].slice(0, MAX_HOUSES);
 }
 
 interface PatchList {
@@ -379,5 +381,13 @@ export function createUndergrowth(
     if (grown.meshes.some(({ mesh }) => mesh.visible)) grown.survey.update(camera.position);
   }
 
-  return { setQuality, groundChanged, update };
+  function setBurns(burns: readonly Clearing[]): void {
+    for (let i = 0; i < MAX_BURNS; i++) {
+      const burn = burns[i];
+      clearings.value[MAX_HOUSES + i]!.set(burn?.x ?? 0, burn?.z ?? 0, burn?.r ?? -10, 0);
+    }
+    grown?.survey.invalidate();
+  }
+
+  return { setQuality, groundChanged, setBurns, update };
 }

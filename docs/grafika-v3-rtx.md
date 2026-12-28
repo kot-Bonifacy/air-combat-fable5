@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W12 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W13–W17 ⏳, następny: W13.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W13 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W14–W17 ⏳, następny: W14.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -26,6 +26,8 @@ prawie cała jej moc jest niewykorzystana.
 | D5 | Technika | Zostajemy przy WebGL2 i `three` 0.184. Przeglądarka nie daje dostępu do sprzętowego ray tracingu ani DLSS, a przejście na WebGPU oznaczałoby przepisanie wszystkich własnych shaderów |
 | D6 | Uczciwość | Poziom grafiki nie może dawać przewagi: chmury i dym zasłaniają samolot tak samo na każdym, a mgła nie chowa go wcześniej niż dziś |
 | D7 | Z poprzednich projektów | Oznaczenia Bf 109 bez zmian, Zero w malowaniu z 1940 r., śnieg na szczycie zostaje, zrzuty do akceptacji poza repo |
+| D8 | Skąd się patrzy | **User (2026-12-28):** gra toczy się głównie w powietrzu, na kilkuset metrach. Najważniejsze jest to, co widać z tej wysokości i z odległości walki; szczegóły widoczne tylko tuż nad ziemią są drugorzędne |
+| D9 | Limity klatki | **User (2026-12-28):** limity były za surowe. Na jego monitorze 4K wystarcza 100 Hz, czyli 10 ms na klatkę |
 
 ## 3. Punkt wyjścia (zmierzony 2026-12-27, commit `12b8737`)
 
@@ -60,7 +62,7 @@ Morze (G9) i samoloty z bliska (G2) wyglądają dobrze: tych etapów nie zaczyna
 | ------ | ------------------ | ------------- | --------------- | --------------------------- |
 | niska | Radeon z procesora (`--igpu`) | 1080p | 16,7 ms w `gestwina` (dziś ok. 11) | 3 MB |
 | średnia | RTX 5070 Ti | 1440p | 1,5 ms | 8 MB |
-| wysoka | RTX 5070 Ti | 1440p | 3 ms | 25 MB |
+| wysoka | RTX 5070 Ti | 1440p / 4K | 5 ms / 10 ms (D9; do W12 było 3 ms w 1440p) | 25 MB |
 | **ultra** | RTX 5070 Ti | 1440p / 4K | **5 ms / 10 ms** | 300 MB, dociągane tylko na tym poziomie |
 
 - Limity są przyjęte w planie; W1 je sprawdził i zostają bez zmian („Wynik W1”). „Wysoka” ma zapas, bo starsze karty RTX są kilka razy wolniejsze.
@@ -106,7 +108,8 @@ Podział kosztu „ultra” w 4K (szacunek, do sprawdzenia w etapach): chmury 3 
    nowy numer w nazwie przy każdej zmianie pliku, wpis w `assets/LICENSES.md` w tym samym commicie, a assety CC-BY także w `menu/credits.ts`.
 7. **Drogie rzeczy włącza preset** (`graphics-quality.ts`). Assety „ultra” pobierają się dopiero po wybraniu tego poziomu, a zmiana poziomu działa bez przeładowania strony.
 8. **Oba tryby głębi:** odwrócony i logarytmiczny (`--query "depth=log"`). Efekt czytający głębię musi działać w obu albo wyłączyć się w logarytmicznym.
-9. **Wróg ma być widoczny.** Każdy etap światła, chmur i mgły porównuje `z300`, `z300las` i `z200` z poprzednim stanem.
+9. **Oceniać z wysokości walki (D8).** Każdy etap ma ujęcia z kilkuset metrów nad ziemią i od samolotu (`walka*`, `poscig`, `z300`) i to one decydują, na co idzie czas pracy i karty. Ujęcia z ziemi służą do szukania błędów.
+10. **Wróg ma być widoczny.** Każdy etap światła, chmur i mgły porównuje `z300`, `z300las` i `z200` z poprzednim stanem.
 
 **Koniec każdego etapu:** zrzuty przed i po, pomiar §4 dla wszystkich poziomów, `typecheck`, testy, `lint` i `build` zielone, wynik wpisany pod etapem,
 status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
@@ -132,7 +135,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | W11 | Trawa i podszyt | ✔ | W5, W10 | ✅ |
 | **Efekty** | | | | |
 | W12 | Ogień, dym i odłamki | ✔ | W1 | ✅ |
-| W13 | Efekty w grze | — | W3, W12 | ⏳ |
+| W13 | Efekty w grze | — | W3, W12 | ✅ |
 | **Samoloty** | | | | |
 | W14 | Ruchome stery i Spitfire | ✔ | — | ⏳ |
 | W15 | Bf 109 | ✔ | W14 | ⏳ |
@@ -850,6 +853,52 @@ Decyzje i pułapki:
 
 **Pułapki:** błysk własnych luf nie może oślepiać: poświata z W3 zasłoniłaby cel w pościgu. Sprawdzić `ogien` i `ogienofiara`.
 
+#### Wynik W13 (2026-12-28)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Ogień świeci i rozjaśnia otoczenie | ✅ do ośmiu ogni naraz („niska”: dwa) oświetla grunt, wodę, drzewa, trawę, samoloty i dym |
+| Dym w słońcu, smuga jako ciągła wstęga | ✅ smuga jest bryłą: ciągła z boku, z góry i wtedy, gdy leci się dokładnie za nią |
+| Miękkie przejście na gruncie i samolocie | ✅ według głębi, na każdym poziomie i w obu trybach głębi |
+| Drgające powietrze | ✅ za wydechem i nad ogniem („wysoka” i „ultra”) |
+| Odłamki, ślady, pióropusze | ✅ kawałki poszycia w barwach samolotu zostają na ziemi, krater albo wypalona bruzda bez trawy, płomienie na wraku przez 40 s, słup wody 58 m |
+| Czytelność z wysokości walki (D8) | ✅ słup dymu nad wrakiem ma ok. 200 m, wybuchy są ok. 1,5 raza większe niż w pierwszej wersji tego etapu |
+| Dym zasłania cel tak samo na każdym poziomie | ✅ kontrast samolotu za smugą różni się między poziomami o najwyżej 8 % (dotąd „niska” miała połowę kłębów) |
+| Błysk własnych luf nie oślepia | ✅ `ogien` i `ogienofiara` bez zmian |
+| `wybuchy8` na „niskiej” ≤ 16,7 ms | ❌ 18,7 ms; patrz niżej |
+| Akceptacja zrzutów | ⏳ user |
+
+Czas klatki [ms], w nawiasie przed etapem:
+
+| Ujęcie | niska, Radeon 1080p | średnia 1440p | wysoka 4K | ultra 4K |
+| ------ | ------------------- | ------------- | --------- | -------- |
+| `wybuch06` | 15,6 (12,7) | 1,2 (1,2) | 3,8 (3,7) | 5,5 (5,3) |
+| `dym` | 12,3 (10,4) | 1,0 (0,8) | 2,4 (2,2) | 2,7 (2,3) |
+| `wybuchy8` | 18,7 (12,2) | 1,2 (0,9) | 3,0 (2,7) | 3,4 (3,1) |
+| `walkawybuch` / `walkaslup` / `walkadym` | 15,1 / 14,5 / 13,5 | – / – / 1,0 | – / – / 2,7 | – / – / 3,1 |
+
+`wybuchy8` to osiem rozbić o ziemię w jednej chwili, zawieszonych w powietrzu 45–110 m przed kamerą. W grze to się nie zdarza, a limity user uznał za zbyt surowe (D9), więc efekty
+nie zostały dla tego ujęcia zmniejszone. W najgęstszym lesie „niska” ma ok. 15,7 ms (o 0,2–0,7 ms więcej, bo rośliny liczą światło ognia).
+
+Pliki: `effects.ts` (wszystko w jednym draw callu, sortowane razem), `effects-material.ts` (shader), `smoke-trail.ts` i `smoke.ts` (smugi i ich poziomy), `smoke-noise.ts`, `explosion.ts`, `debris.ts`,
+`ground-marks.ts`, `fire-light.ts`, `frame-depth.ts`, `heat-haze.ts`. Usunięte: `effects-v1.webp` i `effects.py`; `effect-sprites.ts` rysuje już tylko drobiazgi strzelania.
+Nowe ujęcia: `walka*`, `dymzatylu`, `dymgora`, `dymslonce`, `slup`, `krater`, `bruzda`, `bruzdastok`, `ogienwoda`, `ogienziemia`, `zadymem`, `zaszarym`, `zawybuchem`. Losowość efektów ma w `gfx-shots` stałe ziarno,
+więc zrzuty „przed” i „po” pokrywają się.
+
+Zasady dla następnych etapów:
+- **Własny shader oświetlony słońcem ma wołać też `fireGlow`** i mieć `...fireUniforms` (`fire-light.ts`); materiały `three` mają to same.
+- **Shader, który czyta głębię w trakcie klatki, woła `frameDepth.ensure` w `onBeforeRender`** i bierze `...frameDepth.uniforms`. Głębię kopiuje pierwszy, kto poprosi.
+- Liczba dymów i ognia nie może zależeć od poziomu grafiki (pilnuje `effects.test.ts`); zależeć mogą odłamki, kurz przy ziemi i dokładność shadera.
+- Po zmianie modelu samolotu w W14–W16 odłamki wczytują się z `<samolot>-debris-v1.glb` i biorą materiał poszycia z modelu, więc UV muszą zostać wspólne.
+
+Decyzje i pułapki:
+- **Smuga to rura cięta płaszczyznami wspólnymi dla sąsiednich odcinków.** Każdy piksel sumuje gęstość między nimi, więc nie ma szwów ani podwójnego dymu, bez względu na kierunek patrzenia.
+- Punkty gęstsze niż promień smugi sprawiają, że płaszczyzny się przecinają i słup dymu pęka w trójkąty; stąd rzadkie punkty słupa i kierunek liczony z pięciu punktów.
+- **Wzór strzępów musi płynąć z gazem, a smuga grubieje**, więc stary dym przechodzi na drugi, większy wzór. Jeden dawał z daleka prążki.
+- Patrząc wzdłuż smugi, zbiera się jej kilkaset metrów; gęstość jest wtedy mniejsza (`END_ON`), inaczej lekko dymiący cel znikałby ścigającemu z oczu.
+- Zamiana dwóch klatek animacji na jedną nic nie dała na Radeonie. Pomogło przycięcie obrazków do niepustej części klatki (`frameBounds`).
+- Ślad na ziemi nie leży w shaderze wyspy, więc cień góry i drzew bierze z `world.site`; bez tego świecił w lesie na pomarańczowo.
+
 ### W14 — Ruchome stery i Spitfire
 
 **Cel:** jeden samolot od początku do końca, łącznie z kodem, żeby W15 i W16 były już tylko pracą w Blenderze.
@@ -861,6 +910,7 @@ Przeczytać: `spitfire.py`, `planekit.py`, `plane-lod.ts`, `gear-rig.ts`, `damag
 3. Atlas 4K dla „ultra” obok 2K dla reszty, w tym samym układzie UV. Drobniejsze nity, zacieki i przetarcia.
 4. `control-surfaces.ts`: własny samolot bierze wychylenia ze sterowania, obcy z ruchu odtworzonego ze snapshotów, tak jak `LoadFactorEstimate` dla smug pary. Wychylenia są wygładzone.
    Klapy pokazujemy tylko u własnego samolotu, bo snapshot ich nie niesie.
+   Zgodnie z D8 najpierw to, co widać z kamery pościgowej i z 50–300 m: wychylenia sterów i klap, sylwetka, blask na poszyciu. Nity i zacieki 4K dopiero potem.
 5. Menu: stery w spoczynku. Wrak: wychylenie zastyga. Powtórka: jak obcy samolot.
 
 **Odbiór:** położenie luf, stref i bryły bez zmian (test); lotki poruszają się we właściwą stronę przy A i D, stery przy W, S, Q, E; uszkodzenia, podwozie i wrak działają; user akceptuje zrzuty.
@@ -907,6 +957,8 @@ node tools/gfx-shots.mjs --out <katalog> --quality high --bots 7 --ms --shots os
 node tools/gfx-shots.mjs --rosliny --out <katalog> --size 1920x1080
 # wybuchy, odłamki i krater z bliska (strona blasts.html)
 node tools/gfx-shots.mjs --wybuchy --out <katalog> --size 1920x1080 --quality ultra
+# efekty tak, jak widać je w walce: z kilkuset metrów
+node tools/gfx-shots.mjs --out <katalog> --planes spitfire --quality high --size 1920x1080 --shots walkawybuch,walkaslup,walkadym,walkarozpad,walkaplusk
 ```
 
 - 21 ujęć ze zrzutami i pomiarem trwało na RTX 5070 Ti 22 s. Komplet „przed” zrobić na początku etapu, zanim zmieni się kod.

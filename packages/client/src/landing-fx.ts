@@ -1,40 +1,50 @@
 import { Vector3 } from 'three';
 import type { Terrain } from '@air-combat/shared';
-import { type EffectSprites, screenColor } from './effect-sprites';
+import type { Effects } from './effects';
 import { followGear } from './gear-rig';
 import type { PlaneModel } from './plane-mesh';
-import { emitPuff, SmokeEmitter, type SmokeProfile, type SmokeTier } from './smoke';
+import { emitPuff, type PuffLook, SmokeEmitter } from './smoke';
+import type { Albedo, TrailLook } from './smoke-trail';
 import { drawnTerrainHeightM } from './wreck-pose';
 
 // Lądowanie i ruch po ziemi od strony obrazu (docs/lotnisko.md, N3), po jednym na samolot: tempo podwozia, koła na RYSOWANYM
 // gruncie i kurz spod kół. Dźwięk bierze stąd zdarzenia. O niczym tu nie rozstrzygamy, robi to fizyka i snapshot.
 
-const SAND = screenColor(0xd8c7a2);
-const SAND_THIN = screenColor(0xeee4cd);
+const SAND: Albedo = [0.62, 0.5, 0.33];
+const SAND_THIN: Albedo = [0.72, 0.62, 0.45];
 
-/** Kłąb spod koła: zostaje nad pasem i szybko rzednie, bo kamera leci tuż za samolotem. */
-const ROLL_DUST: SmokeProfile = {
-  clip: 'smoke',
-  lifetimeS: 1.8,
-  spawnRadiusM: 0.12,
-  riseSpeedMs: 0.7,
-  spreadSpeedMs: 0.5,
-  sizeStartM: 0.9,
-  sizeEndM: 4.2,
-  opacity: 0.7,
-  colorStart: SAND,
-  colorEnd: SAND_THIN,
-  carry: 0.25,
+/** Smuga spod koła: zostaje nad pasem i szybko rzednie, bo kamera leci tuż za samolotem. */
+const ROLL_DUST: TrailLook = {
+  lifetimeS: 2,
+  radiusStartM: 0.3,
+  radiusEndM: 1.7,
+  density: 0.8,
+  thinning: 1.2,
+  albedoStart: SAND,
+  albedoEnd: SAND_THIN,
+  riseMs: 0.7,
+  wanderMs: 0.4,
+  carry: 0,
+  stepS: 0.09,
+  fire: 0,
+  fireS: 1,
 };
-const TOUCHDOWN_DUST: SmokeProfile = {
-  ...ROLL_DUST,
-  lifetimeS: 2.2,
+const TOUCHDOWN_DUST: PuffLook = {
+  blast: {
+    clip: 'smoke',
+    lifetimeS: 2.2,
+    sizeStartM: 1.6,
+    sizeEndM: 6,
+    opacity: 0.6,
+    fade: 1,
+    albedoStart: SAND,
+    albedoEnd: SAND_THIN,
+    fire: 0,
+    dragPerS: 1.2,
+  },
   spawnRadiusM: 0.35,
-  riseSpeedMs: 1.5,
-  spreadSpeedMs: 1.6,
-  sizeStartM: 1.2,
-  sizeEndM: 5.5,
-  opacity: 0.85,
+  riseMs: 1.5,
+  spreadMs: 1.6,
   carry: 0.35,
 };
 const TOUCHDOWN_PUFFS = 9;
@@ -43,16 +53,13 @@ const TOUCHDOWN_PUFFS = 9;
 const DUST_FROM_MS = 4;
 const DUST_FULL_MS = 35;
 const DUST_LEVELS = 6;
-const DUST_TIERS: readonly SmokeTier[] = Array.from({ length: DUST_LEVELS }, (_, i) => {
+const DUST_TIERS: readonly TrailLook[] = Array.from({ length: DUST_LEVELS }, (_, i) => {
   const k = (i + 1) / DUST_LEVELS;
-  return {
-    profile: { ...ROLL_DUST, opacity: ROLL_DUST.opacity * k, sizeEndM: 1.4 + (ROLL_DUST.sizeEndM - 1.4) * k },
-    intervalS: 0.075 - 0.047 * k,
-  };
+  return { ...ROLL_DUST, density: ROLL_DUST.density * k, radiusEndM: 0.5 + (ROLL_DUST.radiusEndM - 0.5) * k };
 });
 
 /** Kurz przy tej prędkości toczenia; null = za wolno. */
-export function rollDustTier(speedMs: number): SmokeTier | null {
+export function rollDustTier(speedMs: number): TrailLook | null {
   if (speedMs < DUST_FROM_MS) return null;
   const k = Math.min(1, (speedMs - DUST_FROM_MS) / (DUST_FULL_MS - DUST_FROM_MS));
   return DUST_TIERS[Math.min(DUST_LEVELS - 1, Math.floor(k * DUST_LEVELS))]!;
@@ -125,17 +132,17 @@ export class LandingFx {
     model.object.position.y += this.fitM;
   }
 
-  /** Kurz spod kół; `density` jak przy dymie. */
-  emit(sprites: EffectSprites, model: PlaneModel, velocity: Vector3, dtS: number, density: number): void {
+  /** Kurz spod kół; `density` = mnożnik liczby kłębów przy przyziemieniu. */
+  emit(effects: Effects, model: PlaneModel, velocity: Vector3, dtS: number, density: number): void {
     const { wheels, object } = model;
     if (!wheels) return;
     const tier = rollDustTier(this.rollMs);
     wheels.forEach((w, i) => {
       wheel.copy(w).applyQuaternion(object.quaternion).add(object.position);
       wheel.y += 0.15;
-      this.dust[i]?.update(sprites, tier, wheel, dtS, density);
+      this.dust[i]?.update(effects, tier, wheel, dtS);
       for (let k = 0; k < Math.round(TOUCHDOWN_PUFFS * this.touchdown * density); k++)
-        emitPuff(sprites, wheel, TOUCHDOWN_DUST, velocity);
+        emitPuff(effects, wheel, TOUCHDOWN_DUST, velocity);
     });
   }
 }
