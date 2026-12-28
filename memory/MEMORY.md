@@ -34,6 +34,7 @@
 - [Fizyka v3, L2 — ciąg, WEP, wysokość](project_fizyka_v3_l2_decisions.md) — uszkodzenia a limit ciągu, koniec `powerCurve` = wysokość krytyczna, 10 ziaren pojedynków to za mało, porównanie wersji przez worktree z aliasem
 - [Fizyka v3, L1 — zgodność klient–serwer](project_fizyka_v3_l1_decisions.md) — nowy akumulator = wpis w `HiddenPilotState`, zwał bez RNG, strona zwału a czas zawrotu (przed L4), nowe życie po snapshocie, IAS na spawnie
 - [Fizyka v3, L0 — testy błędów](project_fizyka_v3_l0_decisions.md) — losowy kierunek zwału a ziarna, test celności botów niczego nie odróżnia, 10 min lotu asem nie wykrywa rozbić, jeden plik testu na parę pojedynków
+- [Grafika v3 W10 — decyzje](project_grafika_v3_w10_decisions.md) — skąd bierze się koszt lasu, kiedy pomiar na RTX wychodzi podwójny, odczyt spoza tablicy, migotanie gałązek
 - [Grafika v3 W9 — drzewa, krzewy i głazy](project_grafika_v3_w9_decisions.md) — odczyt gałązek ze skanu po UV, stały próg wycięcia zamiast krycia MSAA, awaria Blendera po usunięciu obiektu, przeciek chmur zza góry
 - [Grafika v3 W8 — cienie chmur](project_grafika_v3_w8_decisions.md) — uniform wspólny dla materiałów three (`shared`), mgłę w chmurze stroić testem, brzeg odbicia iskrzy, cienie docierają na wyspę po 8 min
 - [Grafika v3 W7 — chmury wolumetryczne](project_grafika_v3_w7_decisions.md) — krycie i miejsce znikania wroga dobierać testem na promieniach, głębia obrazka równa we wszystkich rogach, limit kroków ucina chmury prostą kreską

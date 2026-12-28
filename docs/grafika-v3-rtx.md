@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W9 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W10–W17 ⏳, następny: W10.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W10 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W11–W17 ⏳, następny: W11.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -128,7 +128,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | W8 | Cienie chmur i dopracowanie | — | W5, W7 | ✅ |
 | **Las** | | | | |
 | W9 | Nowe drzewa, krzewy i głazy | ✔ | — | ✅ |
-| W10 | Las w grze | — | W5, W9 | ⏳ |
+| W10 | Las w grze | — | W5, W9 | ✅ |
 | W11 | Trawa i podszyt | ✔ | W5, W10 | ⏳ |
 | **Efekty** | | | | |
 | W12 | Ogień, dym i odłamki | ✔ | W1 | ⏳ |
@@ -683,6 +683,52 @@ Decyzje i pułapki:
 **Odbiór:** `lasblisko`, `las`, `las800`, `gestwina` zaakceptowane; `--lod` nie gorszy niż w G1; najgęstsze miejsce wyznaczone na nowo i w budżecie §4; posadzenie lasu ≤ 100 ms.
 
 **Pułapki:** nie sadzić na lotnisku, w porcie i przy stanowiskach AA. Drzewa nie mają kolizji, więc nie zagęszczać ich na trasie podejścia do lądowania.
+
+#### Wynik W10 (2026-12-28)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Akceptacja zrzutów (`lasblisko`, `las`, `las800`, `gestwina`, nowe `korony`, `skraj`, `glazy`) | ⏳ user |
+| `--lod` nie gorszy niż w G1 | ✅ „wysoka”: na progach 30, 80 i 320 m powierzchnia drzew różni się o 6, 4 i 1 %, a barwa o najwyżej 3; w G1 było 5 i 7 % |
+| Najgęstsze miejsce wyznaczone na nowo i w budżecie §4 | ✅ tabela niżej; każda gęstość lasu ma je gdzie indziej, stąd trzy ujęcia `gestwina*` |
+| Posadzenie lasu ≤ 100 ms | ✅ w przeglądarce 10, 21, 45 i 96 ms (od „niskiej” do „ultra”), razem z krzewami i głazami |
+| Wolne lotnisko, podejście, port i stanowiska AA | ✅ test |
+| Widoczność wroga (§5 pkt 9) | 🟡 `z300las` 23,5 → 21,6, bo samolot wypada teraz na tle zagajnika, a nie łąki; `z300` 61,7 i `z200cale` 62,9, bez spadku |
+| Migotanie | 🟡 `las` 1,3 → 3,2 ‰, `las800` 1,5 → 1,8 ‰, nowa `gestwina` (las na ponad pół kadru) 8,2 ‰. To drobne gałązki, a nie przenikanie poziomów: bez niego wychodzi tyle samo |
+| Zmiana poziomu w meczu, szybkie przełączanie, utrata kontekstu, tryb logarytmiczny | ✅ w przeglądarce |
+
+Czas klatki [ms], Spitfire i 7 botów. „Przed” to stan po W9; stare `gestwina` było innym miejscem, więc nie ma go w tabeli:
+
+| Ujęcie | Radeon 1080p, niska | RTX 1440p, średnia | RTX 1440p, wysoka | RTX 1440p, ultra | RTX 4K, ultra |
+| ------ | ------------------- | ------------------ | ----------------- | ---------------- | ------------- |
+| najgęstsze miejsce | **15,1** (limit 16,7) | **1,30** (1,5) | **2,89** (3) | **4,70** (5) | **7,16** (10) |
+| to samo miejsce bez lasu | 9,2 | 0,86 | 1,39 | 1,45 | 2,70 |
+| `poscig` | 11,3 → 11,3 | 0,89 → 0,90 | 1,39 → 1,41 | 1,76 | — |
+| `las800` | — | 0,98 → 0,98 | 1,77 → 1,64 | — | 3,21 → 3,58 |
+| `lasblisko` | — | — | — | — | 3,01 → 5,96 |
+| `menu` | 13,4 → 13,0 | — | — | — | — |
+
+Sam las kosztuje na „ultra” w 4K do 4,5 ms, trzy razy więcej, niż zakładał podział z §4; całość mieści się w limicie, ale W11 ma na trawę mniej miejsca.
+Dobór roślin zajmuje procesorowi 0,2 ms co 8 m lotu. Pamięć karty: „wysoka” +110 MB, „ultra” w 4K +200 MB. Pobieranie lasu: „niska” 1,8 MB (było 0,9), „średnia” 4,2, „wysoka” i „ultra” 5,2.
+
+Co powstało: `forest-layout.ts` (rozmieszczenie i progi, tabela `PLANT_DETAIL`), `forest.ts` (pliki i dobór do rysowania), `plant-material.ts` (shadery), `forest-shadow.ts` (cienie), `wind.ts`,
+`island-cover-v1.bin` (skała i piarg co 12 m), a w presetach `plantDetail`. Próbna strona `flora.html` używa teraz shaderów z gry. Usunięte: `trees-v1*`, `trees.py`, `assets-src/trees/`.
+
+Dla W11:
+- Wiatr: `WIND_GLSL` i `windUniforms` z `wind.ts`; `gustAt(miejsce)` daje podmuch, który idzie przez las, więc trawa ma go brać stamtąd.
+- Gdzie jest cień i jak gęsty las, mówi jedna mapa (`forest.shadow`): R cień słońca, G korony nad gruntem.
+- Gdzie jest skała i piarg, procesor czyta z `island-cover-v1.bin`, a karta z masek wyspy.
+
+Decyzje i pułapki:
+- **Przenikanie poziomów nie ma stanu:** udział dalszego poziomu wynika z odległości (`farShare`, to samo w shaderze i w teście), a piksele dzieli szum ekranowy. Skok kamery niczego więc nie psuje.
+- **Obrazki wszystkich drzew leżą w stałym buforze** i same znikają, gdy drzewo jest blisko. Bliskie poziomy mają bufory z roślinami ze stożka widzenia, dobierane co 8 m lotu albo 6° obrotu.
+- **O koszcie decyduje liczba nakładających się kart, a nie shader:** przy pustym shaderze klatka była prawie tak samo długa. Pomogło skrócenie progów i odcięcie roślin poza kadrem, a prostsze cieniowanie tylko na Radeonie.
+- **„Niska” ma własne uproszczenia** (`PLAIN`, brak `DEEP`): bez mapy szczegółów, wycinanie bez krycia próbek, klatkę obrazka wybiera wierzchołek. Razem 4,5 ms.
+- Płat obrazka obejmuje samo drzewo, a nie całą klatkę atlasu, w większości pustą. Wierzchołki mają 24 bajty zamiast 48, współrzędne jako ułamek 36 m (`PACKED_RANGE_M`, pilnuje test).
+- **Cienie rysuje karta raz po posadzeniu:** obrazek drzewa widziany od słońca, zrzucony na pochyłość stoku. Mapa 2048² („niska”), 4096² albo 8192² („ultra”, 0,8 m na piksel).
+- Zagajniki są gęstsze i większe niż w G1 (52 m² na drzewo zamiast 130, do 800 drzew), bo nowe korony są rzadsze.
+- **Po zmianie masek w `island-relief.ts` las zmienia miejsce**, bo omija skałę, a wtedy ujęcia `gestwina*` trzeba wyznaczyć od nowa. Samą mapę skał robi w 20 s `node --import tsx tools/island-relief.ts` bez katalogu.
+- **Pomiary na RTX psuje otwarta karta przeglądarki z grą z `npm run dev`**: odświeża się po każdej zmianie kodu, a jej rysowanie podwaja czasy. Przed pomiarem sprawdzić `nvidia-smi`.
 
 ### W11 — Trawa i podszyt
 

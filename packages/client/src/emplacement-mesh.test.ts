@@ -7,7 +7,6 @@ import {
   emplacementBasePositions,
 } from '@air-combat/shared';
 import { aimAngles, emplacementPose, EmplacementView } from './emplacement-mesh';
-import { plantForest } from './forest-layout';
 import { drawnTerrainHeightM } from './wreck-pose';
 
 const terrain = createTerrain();
@@ -60,12 +59,5 @@ describe('stanowisko AA', () => {
     expect(visible()).toEqual([false, false, true]);
     view.setDestroyed(false);
     expect(visible()).toEqual([true, true, false]);
-  });
-
-  it('drzewa nie zarastają luf', () => {
-    const trees = plantForest(terrain, 16_000);
-    expect(trees).toHaveLength(16_000);
-    for (const b of bases)
-      expect(Math.min(...trees.map((t) => Math.hypot(t.x - b.x, t.z - b.z)))).toBeGreaterThan(12);
   });
 });

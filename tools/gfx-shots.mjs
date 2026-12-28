@@ -422,7 +422,10 @@ const SHOTS = {
   // z 800 m i z lotu tuż nad koronami
   las800: { plane: [900, 420, -4600], noseYawDeg: 0, forest: [800, 260] },
   lasblisko: { plane: [900, 420, -4600], noseYawDeg: 0, forest: [62, 22] },
-  // najwięcej drzew blisko kamery na całej wyspie (preset wysoki), 40 m nad gruntem
+  // W10: przelot między koronami, skraj zagajnika z krzewami, największy głaz na wyspie
+  korony: { ...VIEW, forest: [26, 16] },
+  skraj: { ...VIEW, world: true, aboveGroundM: 7, cam: [-1330, 0, -2560], look: [-1700, 0, -2350] },
+  glazy: { ...VIEW, boulder: [13, 5] },
   // --- G5: `levels` = poziomy stref (silnik, kabina, zbiornik, skrzydło L, P, ogon), `wreck` = wrak na gruncie,
   // `effects` = scena z EFFECTS zatrzymana w wybranej chwili
   lekkie: { ...VIEW, cam: [-7, 6, -6.5], look: [-0.6, 0, 0], levels: [1, 1, 1, 1, 1, 1] },
@@ -447,14 +450,11 @@ const SHOTS = {
   // to samo ujęcie bez wybuchów, do porównania czasu klatki
   wybuchy0: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [0, 0, 60] },
   wybuchy8: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [0, 0, 60], effects: 'seria', atS: 0.7 },
-  gestwina: {
-    plane: [900, 420, -4600],
-    noseYawDeg: 0,
-    world: true,
-    aboveGroundM: 40,
-    cam: [2755, 0, 201],
-    look: [1967, 0, -415],
-  },
+  // W10: najcięższe kadry lasu na całej wyspie, 40 m nad gruntem: „niska”, „wysoka” i „ultra” mają je w innych miejscach,
+  // bo wyższy poziom ma więcej zagajników
+  gestwinaniska: { ...VIEW, world: true, aboveGroundM: 40, cam: [300, 0, -2820], look: [-200, 0, -1954] },
+  gestwina: { ...VIEW, world: true, aboveGroundM: 40, cam: [-1560, 0, -2520], look: [-2060, 0, -1654] },
+  gestwinaultra: { ...VIEW, world: true, aboveGroundM: 40, cam: [780, 0, -2460], look: [1646, 0, -1960] },
   // --- G4: światło wyspy, brzeg i chmury (słońce stoi nad +X+Z)
   wyspaslonce: { ...VIEW, world: true, cam: [3900, 700, 4300], look: [0, 300, 0] },
   wyspabok: { ...VIEW, world: true, cam: [-4300, 700, 2200], look: [0, 300, 0] },
@@ -627,8 +627,8 @@ async function applyShot(page, shot) {
       gun.aim(new V(...s.aa[1]).normalize());
       gun.setDestroyed(s.aa[2] ?? false);
     }
-    let cam = gun ? new V(...s.cam).add(gun.pivot) : s.world ? new V(...s.cam) : s.forest ? null : rot(s.cam);
-    let look = gun ? new V(...s.look).add(gun.pivot) : s.world ? new V(...s.look) : s.forest ? null : rot(s.look);
+    let cam = gun ? new V(...s.cam).add(gun.pivot) : s.world ? new V(...s.cam) : s.forest || s.boulder ? null : rot(s.cam);
+    let look = gun ? new V(...s.look).add(gun.pivot) : s.world ? new V(...s.look) : s.forest || s.boulder ? null : rot(s.look);
     if (s.aboveGroundM) {
       cam.y = gfx.groundHeightM(cam.x, cam.z) + s.aboveGroundM;
       look.y = cam.y - 100;
@@ -666,6 +666,14 @@ async function applyShot(page, shot) {
       cam.y = Math.max(cam.y, 60);
       look = lone.at.clone();
       look.y -= 0.25 * s.behindCloud;
+    }
+    if (s.boulder) {
+      const { SUN_DIR } = await import('/src/island-light.ts');
+      const b = gfx.scene.getObjectByName('forest_impostor').userData.boulder;
+      look = new V(b.x, b.y + 1, b.z);
+      const [dist, up] = s.boulder;
+      cam = look.clone().add(new V(SUN_DIR.x - 0.5 * SUN_DIR.z, 0, SUN_DIR.z + 0.5 * SUN_DIR.x).normalize().multiplyScalar(dist));
+      cam.y = gfx.groundHeightM(cam.x, cam.z) + up;
     }
     if (s.forest) {
       // środek gęstego zagajnika; z pozycji od strony morza (na zewnątrz wyspy)
@@ -1242,23 +1250,20 @@ const measureLines = (page) =>
  */
 async function measureTreeLod(page) {
   const result = {};
-  for (const [distM, near, far] of [
-    [220, 0, 1],
-    [900, 1, 2],
-  ]) {
+  const limits = await page.evaluate(() => window.__acDebug.gfx.scene.getObjectByName('forest_impostor').userData.limits);
+  const names = ['bliski', 'sredni', 'daleki', 'obrazek'];
+  for (const [i, distM] of limits.entries()) {
+    if (distM <= 0) continue; // tego poziomu nie ma w bieżącym presecie
+    const [near, far] = [names[i], names[i + 1]];
     await applyShot(page, { ...SHOTS.las, forest: [distM, distM * 0.3] });
     const rows = {};
     for (const lod of [near, far]) {
-      rows[`LOD${lod}`] = await page.evaluate(async (level) => {
+      rows[lod] = await page.evaluate(async (level) => {
         const { gfx } = window.__acDebug;
-        const { TREE_LOD_DISTANCES_M: limits } = await import('/src/forest-layout.ts');
-        window.__acLimits ??= [...limits];
-        [limits[0], limits[1]] = [
-          [1e9, 1e9],
-          [0, 1e9],
-          [0, 0],
-        ][level];
-        await new Promise((r) => setTimeout(r, 1200)); // las przelicza poziomy co 0,5 s
+        gfx.scene.getObjectByName('forest_impostor').userData.setLimits(
+          { bliski: [1e9, 1e9, 1e9], sredni: [0, 1e9, 1e9], daleki: [0, 0, 1e9], obrazek: [0, 0, 0] }[level],
+        );
+        await new Promise((r) => setTimeout(r, 400));
         const { scene, camera, renderer, pipeline } = gfx;
         const gl = renderer.getContext();
         const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
@@ -1287,14 +1292,11 @@ async function measureTreeLod(page) {
         }
         return { piksele: px, barwa: sum.map((v) => Math.round(v / Math.max(px, 1))) };
       }, lod);
-      if (!args['no-images']) await screenshot(page, `lod-${distM}m-LOD${lod}.jpg`);
+      if (!args['no-images']) await screenshot(page, `lod-${distM}m-${lod}.jpg`);
     }
     result[`${distM} m`] = rows;
   }
-  await page.evaluate(async () => {
-    const { TREE_LOD_DISTANCES_M: limits } = await import('/src/forest-layout.ts');
-    [limits[0], limits[1]] = window.__acLimits;
-  });
+  await page.evaluate(() => window.__acDebug.gfx.scene.getObjectByName('forest_impostor').userData.setLimits(null));
   return result;
 }
 

@@ -1,7 +1,8 @@
 import { readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { TREE_NAMES } from '../packages/client/src/forest-layout';
+import { PLANT_NAMES, TREE_NAMES } from '../packages/client/src/forest-layout';
+import { PACKED_RANGE_M } from '../packages/client/src/plant-material';
 import { readGlb, root } from './read-glb';
 
 // Kontrakt plików z tools/blender/flora.py i boulders.py (grafika v3, W9): nazwy węzłów, budżety trójkątów, dane do wiatru.
@@ -88,8 +89,26 @@ it.each(stones)('%s: w budżecie i częściowo zakopany', (name, limit) => {
   expect(max![1]).toBeGreaterThan(0.3);
 });
 
+it('każdy wierzchołek mieści się w zakresie, w którym gra zapisuje współrzędne', () => {
+  const files: Record<string, File[]> = { tree: [near, rest], bush: [bushes], boulder: [boulders] };
+  for (const name of PLANT_NAMES)
+    for (const file of files[/^(bush|boulder)/.exec(name)?.[1] ?? 'tree']!)
+      for (const level of LEVELS.filter((l) => file.glb.nodes.some((n) => n.name === `${name}_${l}`))) {
+        const { min, max } = boxOf(file, `${name}_${level}`);
+        for (const v of [...min!, ...max!]) expect(Math.abs(v)).toBeLessThan(PACKED_RANGE_M);
+      }
+});
+
+it('modele i tekstury inne niż tekstury zależne od poziomu ważą poniżej 20 MB', () => {
+  const sizeOf = (path: string): number =>
+    readdirSync(path, { recursive: true, withFileTypes: true })
+      .filter((f) => f.isFile() && !f.name.endsWith('.avif')) // limity tamtych są wyżej i w island-relief.test.ts
+      .reduce((sum, f) => sum + statSync(resolve(f.parentPath, f.name)).size, 0);
+  expect(sizeOf(resolve(root, 'assets/models')) + sizeOf(resolve(root, 'assets/textures'))).toBeLessThan(20_000_000);
+});
+
 it('wszystkie pliki ważą najwyżej 8 MB, a „niska” pobiera z nich poniżej 2 MB', () => {
-  const files = readdirSync(dir).filter((f) => f.includes('-v2'));
+  const files = readdirSync(dir);
   const size = (list: string[]): number => list.reduce((sum, f) => sum + statSync(resolve(dir, f)).size, 0);
   expect(files).toHaveLength(14);
   expect(size(files)).toBeLessThan(8_000_000);

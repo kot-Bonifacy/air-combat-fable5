@@ -1,5 +1,6 @@
 // Rzeźba wyspy (docs/grafika-v3-rtx.md, etap W4): liczby dla `tools/blender/island_relief.py`, który sam to uruchamia:
 //   node --import tsx tools/island-relief.ts <katalog>
+// Bez katalogu kończy po ok. 20 s i zapisuje tylko `island-cover-v1.bin`, z którego las wie, gdzie jest skała, a gdzie piarg.
 //
 // Kształt do kolizji zostaje; tu powstaje to, co na nim widać. Kolejność: gładka powierzchnia przez węzły gry → żebra
 // bazaltu → erozja wodna i osypywanie (siatka 8 m, potem 4 m) → języki lawy → drobna rzeźba co 1 m (tylko w mapie
@@ -9,6 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+import { deflateSync } from 'node:zlib';
 import { createNoise2D } from 'simplex-noise';
 import { islandLightKey, SUN_DIR } from '../packages/client/src/island-light';
 import {
@@ -652,8 +654,25 @@ function heightOffsets(terrain: Terrain, height: Float32Array, away: Float32Arra
 
 // --- całość -------------------------------------------------------------------------------------------------------
 
-async function main(out: string): Promise<void> {
-  mkdirSync(out, { recursive: true });
+/** Skrót masek dla rozmieszczenia lasu (`GroundCover` w forest-layout.ts): średnie z pola 12 × 12 m wokół węzła rzeźby. */
+function saveCover(masks: Uint8Array): void {
+  const k = RELIEF_STEP_M / STEP;
+  const cover = Uint8Array.from({ length: RELIEF_NODES ** 2 }, (_, p) => {
+    const [ix, iz] = [(p % RELIEF_NODES) * k, Math.floor(p / RELIEF_NODES) * k];
+    let [bare, scree, n] = [0, 0, 0];
+    for (let j = Math.max(0, iz - 1); j <= Math.min(N - 1, iz + 1); j++)
+      for (let i = Math.max(0, ix - 1); i <= Math.min(N - 1, ix + 1); i++, n++) {
+        const at = (j * N + i) * 4;
+        bare += Math.max(masks[at]!, masks[at + 2]!);
+        scree += masks[at + 1]!;
+      }
+    return (Math.round((15 * bare) / n / 255) << 4) | Math.round((15 * scree) / n / 255);
+  });
+  writeFileSync(resolve(import.meta.dirname, '../assets/textures/terrain/island-cover-v1.bin'), deflateSync(cover, { level: 9 }));
+}
+
+async function main(out: string | undefined): Promise<void> {
+  if (out) mkdirSync(out, { recursive: true });
   const t0 = performance.now();
   const say = (what: string): void => console.log(`INFO ${((performance.now() - t0) / 1000).toFixed(1)} s: ${what}`);
   const terrain = createTerrain();
@@ -807,6 +826,8 @@ async function main(out: string): Promise<void> {
   const softMasks = [rock, scree, volcanic, wet].map((m) => blur(m, N, 1));
   for (let p = 0; p < N * N; p++) for (let c = 0; c < 4; c++) masks[p * 4 + c] = Math.round(255 * softMasks[c]![p]!);
   say('maski');
+  saveCover(masks);
+  if (!out) return;
 
   const u8 = (length: number): Uint8Array => new Uint8Array(new SharedArrayBuffer(length));
   const job = {
@@ -861,9 +882,7 @@ async function main(out: string): Promise<void> {
 }
 
 if (isMainThread) {
-  const out = process.argv[2];
-  if (!out) throw new Error('podaj katalog wyjściowy');
-  await main(out);
+  await main(process.argv[2]);
 } else {
   runJob(workerData as Job);
   parentPort!.postMessage('gotowe');

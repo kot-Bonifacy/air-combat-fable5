@@ -17,7 +17,7 @@ import { atmosphere, tinted } from './atmosphere';
 import { CIRRUS_GLSL, cirrusTexture } from './cirrus';
 import { cloudShadow, installCloudShadow } from './cloud-shadow';
 import { createCloudField } from './clouds';
-import { createForest, type ForestLight } from './forest';
+import { createForest } from './forest';
 import type { QualityPreset } from './graphics-quality';
 import {
   disposeGround,
@@ -31,6 +31,7 @@ import { createIslandMaterial } from './island-material';
 import { IslandMesh } from './island-mesh';
 import { loadRelief } from './island-relief';
 import { lensWetness } from './lens-drops';
+import type { PlantLight } from './plant-material';
 import { createPlaneShadow } from './plane-shadow';
 import { createShoreMap, loadSeaRocks } from './shore-map';
 import { installFog, mist, MIST_GLSL, SKY_GLSL, skyUniforms } from './sky-shader';
@@ -201,15 +202,16 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
   const planeShadow = createPlaneShadow(sunLight, SUN_DIR, preset.shadowMapPx);
 
   // teren i las liczą światło we własnych shaderach z tych samych wartości
-  const light: ForestLight = {
+  const light: PlantLight = {
     ambient: GROUND_AMBIENT,
     sun: SUN_LIGHT,
     sunDir: SUN_DIR,
   };
-  const forest = createForest(scene, terrain, light, preset.treeCount);
   const foam = loadFoam();
   const shore = createShoreMap(terrain);
   let textures = plainGround(terrain);
+  const forest = createForest(scene, terrain, light, preset, renderer);
+  forest.useGroundLight(textures.light);
   const ground = createIslandMaterial(light, forest.shadow, textures, { foam, shore: shore.texture });
   const island = new IslandMesh(ground.material, DRAW_ORDER.ground);
   island.build(terrain);
@@ -227,6 +229,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       const old = textures;
       textures = { ...textures, ...loaded };
       ground.use(textures);
+      forest.useGroundLight(textures.light);
       disposeGround(Object.fromEntries(Object.keys(loaded).map((k) => [k, old[k as keyof GroundTextures]])));
     };
     try {
@@ -305,6 +308,8 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     reload: () => {
       textures = plainGround(terrain); // poprzednie przepadły razem z kontekstem
       ground.use(textures);
+      forest.useGroundLight(textures.light);
+      forest.reload();
       void loadTextures();
       clouds.reload();
     },
@@ -318,7 +323,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       water.setDetail(next.waterDetail);
       cloudShadow.setMirror(next.waterDetail);
       clouds.setDetail(next.clouds);
-      forest.setTreeCount(next.treeCount);
+      forest.setQuality(next);
       planeShadow.setMapSize(next.shadowMapPx);
     },
     cloudCoverAt: (point) => clouds.coverAt(point),

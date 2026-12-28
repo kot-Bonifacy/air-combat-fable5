@@ -38,7 +38,7 @@ const CLOUD_CLUSTERS = 26;
 const PUFFS_PER_CLUSTER = 5;
 const CLOUD_LOW_ALT_M = 720; // tuż nad pułapem spawnu (800 m) — w gąszczu walki
 const CLOUD_HIGH_ALT_M = 1_500;
-const CLOUD_WIND = new Vector3(11, 0, 6); // ~12 m/s
+export const CLOUD_WIND = new Vector3(11, 0, 6); // ~12 m/s
 
 export interface CloudPuff {
   position: Vector3;

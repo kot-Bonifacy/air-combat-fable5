@@ -99,7 +99,7 @@ na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mi
 kolizje bez zmian (poziom 0). Na RTX 5070 Ti tafla zajmuje ok. 0,1 ms, a liczenie fal najwyżej 0,3 ms; na słabej grafice nie mierzono. Pogodę ustawiają stałe w `water-spectrum.ts`.
 ⏳ user: akceptacja zrzutów, ocena w locie i fps na laptopie.
 
-**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W10.** Obraz w HDR, atmosfera, rzeźba wyspy,
+**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W11.** Obraz w HDR, atmosfera, rzeźba wyspy,
 chmury wolumetryczne, las, efekty, ruchome stery. Nowy poziom „ultra”, domyślna zostaje „wysoka”. Zmienia się tylko klient; kształt wyspy do kolizji (`terrain.ts`)
 i `SUN_DIR` bez zmian (decyzja usera: wielkość wyspy mniej więcej zachowana).
 
@@ -142,6 +142,11 @@ odbijają się w wodzie i szybach (od „średniej”), a wysoko na niebie są p
 **W9 (drzewa, krzewy i głazy, 2026-12-28, 1699 testów zielonych, BEZ zmiany protokołu — v12, nowe pliki w grze jeszcze nieużywane):** siedem drzew z prawdziwych gałązek stojących tam, gdzie w skanie, trzy krzewy
 i cztery bazaltowe głazy, każde w trzech poziomach, a dalekie drzewa także jako obrazki z głębią (`tools/blender/flora.py`, `boulders.py`, razem 5,9 MB). Dane do wiatru są w barwach wierzchołków. Podgląd: `flora.html` w `npm run dev`
 albo `gfx-shots.mjs --rosliny`. W grze zmieniła się jedna rzecz: chmura zza góry nie prześwituje już przy brzegu bliskiego drzewa i samolotu (`cloud-march.ts`, wdrożyć z frontem W1–W8). ⏳ user: akceptacja zrzutów.
+
+**W10 (las w grze, 2026-12-28, 1689 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W9):** drzewa z W9 rosną na wyspie: 5, 12, 25 albo 50 tys. według poziomu, od „wysokiej” z krzewami, od „średniej”
+z głazami (`forest-layout.ts`, `forest.ts`, `plant-material.ts`). Liście przepuszczają słońce, dół lasu jest ciemny, korony kołyszą się na wietrze (`wind.ts`), poziomy szczegółów przenikają się płynnie, a ukośne cienie na gruncie
+mają kształt drzew (`forest-shadow.ts`). Las omija skałę, lawę i podejście do lotniska. **Po zmianie masek wyspy puścić `node --import tsx tools/island-relief.ts` i wyznaczyć na nowo ujęcia `gestwina*`.**
+W najgęstszym miejscu „niska” na Radeonie z procesora 15,1 ms, „ultra” w 4K 7,2 ms. ⏳ user: akceptacja zrzutów, ocena w locie (przenikanie poziomów, migotanie drobnych gałązek).
 
 **Menu v2 (`docs/menu-v2.md`, etapy M1–M8), M1 (podwozie Spitfire'a, 2026-12-25, 1079 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane,
 nic do wdrożenia):** `spitfire-gear-v1.glb` ze skryptu `tools/blender/gear.py`: golenie, osłony i ugięte koła, otwarte wnęki zakrywające namalowane klapy

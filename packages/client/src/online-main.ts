@@ -111,7 +111,6 @@ import { WING_SIDES } from './plane-damage';
 import { type DrawnTerrain, drawnTerrainHeightM, wreckPose } from './wreck-pose';
 import { LoadFactorEstimate, vaporStrength, WingVapor } from './wing-vapor';
 import { DamageHud, criticalZoneLabel } from './damage-hud';
-import { plantForest } from './forest-layout';
 import { fixReversedDepthSort } from './depth-sort';
 import {
   loadGraphicsQuality,
@@ -1052,7 +1051,7 @@ if (import.meta.env.DEV) {
       localMesh: () => meshes.get(net?.localPlayerId ?? -1)?.object ?? null,
       groundHeightM: drawnSurfaceM,
       wreckPose: (at, turn) => wreckPose(terrain, at, turn),
-      grove: () => plantForest(terrain, 1)[0] ?? { x: 0, z: 0 },
+      grove: () => scene.getObjectByName('forest_impostor')?.userData.grove as { x: number; z: number },
       direct: (fn) => {
         gfxDirector = fn;
       },

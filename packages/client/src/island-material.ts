@@ -145,7 +145,8 @@ const FRAGMENT = /* glsl */ `
     vec3 n = normalize(vec3(lean.x, sqrt(max(0.02, 1.0 - dot(lean, lean))), lean.y));
     vec2 baked = texture(uLight, at).ra; // słońce z cieniem góry, odsłonięcie nieba
     // cień lasu gasi słońce, a pod koronami jest też mniej nieba
-    float shade = texture(uForest, p.xz / ${f(2 * FOREST_SHADOW_HALF_M)} + 0.5).r;
+    vec2 forest = texture(uForest, p.xz / ${f(2 * FOREST_SHADOW_HALF_M)} + 0.5).rg;
+    float shade = forest.r;
     vec4 mid = noise(p.xz, 72.0), fine = noise(p.xz, 15.0);
     #ifdef ROAM
       vec4 broad = noise(p.xz, 240.0);
@@ -321,7 +322,7 @@ const FRAGMENT = /* glsl */ `
     float sun = baked.x * (1.0 - 0.9 * shade) * clouds;
     // w cieniu góry dochodzi światło odbite od jasnych zboczy i morza; jaśniejsza jest ta strona nieba, po której stoi słońce
     float bounce = 1.0 + 0.35 * (1.0 - baked.x);
-    float sky = baked.y * bounce * (1.0 - 0.45 * shade) * (0.82 + 0.18 * n.y + 0.22 * dot(n, vec3(SUN.x, 0.0, SUN.z)));
+    float sky = baked.y * bounce * (1.0 - 0.5 * forest.g) * (0.82 + 0.18 * n.y + 0.22 * dot(n, vec3(SUN.x, 0.0, SUN.z)));
     vec3 light = albedo * (ambientColor * sky + sunColor * sun * facing);
     // każda powierzchnia odbija ok. 4 % nieba, a tone mapping tyle odejmuje: bez tego ciemne skały w cieniu są granatowe
     light += ${f(SKY_SHEEN)} * dot(ambientColor, vec3(0.3333)) * sky;
@@ -363,7 +364,7 @@ export interface IslandMaterial {
 
 export function createIslandMaterial(
   light: { ambient: Color; sun: Color },
-  forestShadow: Texture,
+  forestShadow: { value: Texture },
   textures: GroundTextures,
   waves: { foam: Texture; shore: Texture },
 ): IslandMaterial {
@@ -384,7 +385,7 @@ export function createIslandMaterial(
       uNormal,
       uMasks,
       uLight,
-      uForest: { value: forestShadow },
+      uForest: forestShadow,
       uNoise: { value: noiseTexture() },
       uFoam: { value: waves.foam },
       uShore: { value: waves.shore },

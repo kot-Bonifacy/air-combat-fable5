@@ -4,7 +4,7 @@ import { inflateSync } from 'node:zlib';
 import { DoubleSide, type Mesh, MeshBasicMaterial, Quaternion, Raycaster, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { IslandMesh } from '../packages/client/src/island-mesh';
-import { plantForest } from '../packages/client/src/forest-layout';
+import { plantIsland } from '../packages/client/src/forest-layout';
 import { type DrawnTerrain, drawnTerrainHeightM, wreckPose } from '../packages/client/src/wreck-pose';
 import { createTerrain } from '../packages/shared/src/world/terrain';
 
@@ -50,6 +50,8 @@ describe.each([null, 48, 24, 12])('siatka wyspy co %s m', (stepM) => {
   });
 });
 
+const cover = new Uint8Array(bytes.length); // bez skał: liczy się tylko wysokość
+
 describe('to, co stoi na gruncie, po zmianie poziomu grafiki', () => {
   const at = (stepM: number): DrawnTerrain => ({ ...terrain, relief: { bytes, stepM } });
 
@@ -64,7 +66,7 @@ describe('to, co stoi na gruncie, po zmianie poziomu grafiki', () => {
   });
 
   it('las rośnie w tych samych miejscach, a pnie stoją na rysowanym gruncie', () => {
-    const [coarse, fine] = [plantForest(at(48), 800), plantForest(at(12), 800)];
+    const [coarse, fine] = [plantIsland(at(48), cover, 800).trees, plantIsland(at(12), cover, 800).trees];
     expect(fine.map((t) => [t.x, t.z])).toEqual(coarse.map((t) => [t.x, t.z]));
     for (const t of fine) expect(t.y).toBe(drawnTerrainHeightM(at(12), t.x, t.z));
   });

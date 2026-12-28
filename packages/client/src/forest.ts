@@ -1,478 +1,505 @@
 import {
-  type BufferGeometry,
-  Color,
-  DataTexture,
-  DoubleSide,
+  BufferAttribute,
+  BufferGeometry,
   DynamicDrawUsage,
-  Frustum,
   InstancedBufferGeometry,
   InstancedInterleavedBuffer,
   InterleavedBufferAttribute,
-  Matrix4,
   Mesh,
-  MeshStandardMaterial,
+  NoColorSpace,
   type PerspectiveCamera,
-  LinearFilter,
   PlaneGeometry,
-  RedFormat,
+  RepeatWrapping,
   type Scene,
-  ShaderMaterial,
-  Sphere,
+  type ShaderMaterial,
   SRGBColorSpace,
   type Texture,
   TextureLoader,
+  Vector2,
   Vector3,
-  WebGLCoordinateSystem,
+  type WebGLRenderer,
 } from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { CLOUD_SHADOW_GLSL, cloudShadow } from './cloud-shadow';
+import { type GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
-  FOREST_SHADOW_PX,
-  paintForestShadow,
-  plantForest,
+  BOULDER_NAMES,
+  BUSH_NAMES,
+  type GroundCover,
+  type LevelLimits,
+  levelSpan,
+  PLANT_DETAIL,
+  PLANT_NAMES,
+  type Plant,
+  plantHeightM,
+  plantIsland,
   type Tile,
   tileForest,
-  type Tree,
   TREE_NAMES,
-  treeLod,
 } from './forest-layout';
-import { sunVisibility } from './island-light';
-import { fogUniforms } from './sky-shader';
+import { ForestShadow, type ShadowCaster } from './forest-shadow';
+import type { QualityPreset } from './graphics-quality';
+import { SUN_DIR } from './island-light';
+import { RELIEF_NODES } from './island-relief';
+import { impostorMaterial, PACKED_RANGE_M, plantMaterial, type PlantLight, type PlantSite, type TreeFrames } from './plant-material';
+import { windUniforms } from './wind';
 import { type DrawnTerrain, drawnTerrainHeightM } from './wreck-pose';
 
-// Las (docs/grafika-v2-blender.md, etap G1). Modele i atlas impostorów buduje tools/blender/trees.py.
-// Rysowanie: po jednym meshu na (drzewo × LOD0/LOD1) i jeden wspólny na wszystkie impostory, czyli najwyżej 15
-// draw calli bez względu na liczbę drzew. Bufory instancji zawierają tylko drzewa z kafli w kadrze.
+// Las na wyspie (docs/grafika-v3-rtx.md, etap W10): drzewa, krzewy i głazy. Modele i atlasy budują tools/blender/flora.py i boulders.py.
+// Bliskie rośliny to po jednym meshu na model i poziom szczegółów, a w ich buforach są tylko te z kafli w kadrze. Obrazki
+// wszystkich drzew leżą w jednym stałym buforze: czy drzewo jest dość daleko, sprawdza sam shader.
 
-const MODEL_URL = '/models/trees/trees-v1.glb';
-const IMPOSTOR_URL = '/models/trees/trees-v1-impostor.webp';
-const IMPOSTOR_NORMAL_URL = '/models/trees/trees-v1-impostor-normal.webp';
+const DIR = '/models/trees/';
+const LEVELS = ['near', 'mid', 'far'] as const;
+export type PlantLevel = (typeof LEVELS)[number];
 
-/** Układ atlasu impostorów — te same liczby co w tools/blender/trees.py. */
-const FRAME_COLS = 16;
-const FRAME_AZIMUTHS = 8;
-const FRAME_ELEVATIONS_DEG = [5, 35, 70] as const;
-const FRAMES_PER_TREE = FRAME_AZIMUTHS * FRAME_ELEVATIONS_DEG.length;
-const FRAME_ROWS = Math.ceil((TREE_NAMES.length * FRAMES_PER_TREE) / FRAME_COLS);
-
-/** Co ile sekund przelicza się poziomy szczegółów. */
-const LOD_INTERVAL_S = 0.5;
-/** Skok kamery [m], po którym przeliczamy od razu (respawn, zmiana obserwowanego pilota). */
-const CAMERA_JUMP_M = 60;
+/** Od najbliższych, ale wszystko przed gruntem (`DRAW_ORDER` w world.ts). */
+const DRAW_ORDER = { near: 0.1, mid: 0.2, far: 0.3, impostor: 0.4 } as const;
 /** Zapas sfery kafla na wysokość i koronę największego drzewa [m]. */
 const TILE_MARGIN_M = 42;
-/** Pień wchodzi w grunt [m], żeby na stoku nie wisiał od strony doliny. */
-const SINK_M = 0.6;
-/** Punkt drzewa nad gruntem [m], dla którego sprawdzamy, czy widzi słońce. */
-const SUN_PROBE_M = 8;
-const FLOATS_PER_INSTANCE = 9;
-
-export interface ForestLight {
-  ambient: Color;
-  sun: Color;
-  sunDir: Vector3;
-}
+/**
+ * Co tyle metrów lotu i stopni obrotu kamery dobierają się na nowo rośliny do rysowania; o tyle szersze są zakresy poziomów i stożek
+ * widzenia. Większy zapas to rzadsza praca procesora, ale więcej trójkątów poza kadrem.
+ */
+const REFRESH = { m: 8, rad: (6 * Math.PI) / 180 } as const;
+/** Promień kuli wokół podstawy, w której mieści się całe drzewo [m]. */
+const PLANT_REACH_M = 40;
+/** Na jakim odcinku [m] mierzymy pochylenie gruntu w stronę, w którą pada cień. */
+const RISE_M = { tree: 28, small: 3 } as const;
+const FLOATS_PER_INSTANCE = 8;
 
 export interface Forest {
-  /** Cienie drzew na gruncie (kanał R) — czyta je shader terenu. */
-  readonly shadow: DataTexture;
+  /** Cienie na gruncie (forest-shadow.ts) — czyta je shader terenu. */
+  readonly shadow: { value: Texture };
   /** Wołać co klatkę po ustawieniu kamery. */
   update(camera: PerspectiveCamera, elapsedS: number): void;
-  /** Zmiana presetu: sadzi podaną liczbę drzew. */
-  setTreeCount(count: number): void;
-  /** Stawia drzewa na gruncie, którego kształt się zmienił. */
+  /** Zmiana presetu; stary las stoi do czasu wczytania plików nowego. */
+  setQuality(preset: ForestPreset): void;
+  /** Stawia rośliny na gruncie, którego kształt się zmienił. */
   settle(): void;
+  /** Światło wypieczone na gruncie: drzewa stoją w cieniu tej samej góry. */
+  useGroundLight(light: Texture): void;
+  /** Po utracie kontekstu WebGL: mapa cieni nie ma kopii w pamięci. */
+  reload(): void;
 }
 
-/** Bufor instancji jednego mesha: (x, y, z, skala), (cos, sin obrotu, jasność, numer drzewa) i słońce ponad górą. */
-interface Batch {
-  mesh: Mesh;
-  geometry: InstancedBufferGeometry;
+export type ForestPreset = Pick<QualityPreset, 'treeCount' | 'plantDetail'>;
+
+// --- pliki -------------------------------------------------------------------------------------------------
+
+export interface PlantFiles {
+  geometry(name: string, level: PlantLevel): BufferGeometry;
+  leaves: { map: Texture; detail: Texture };
+  stone: { map: Texture; detail: Texture } | null;
+  cards: { map: Texture; shape: Texture };
+  frames: TreeFrames;
+  /** Wysokość każdego modelu [m], w kolejności `PLANT_NAMES`. */
+  tall: readonly number[];
+}
+
+const models = new Map<string, Promise<GLTF>>();
+function model(file: string): Promise<GLTF> {
+  let loaded = models.get(file);
+  if (!loaded) {
+    const draco = new DRACOLoader().setDecoderPath('/draco/');
+    loaded = new GLTFLoader().setDRACOLoader(draco).loadAsync(`${DIR}${file}.glb`);
+    loaded.catch(() => models.delete(file)).finally(() => draco.dispose());
+    models.set(file, loaded);
+  }
+  return loaded;
+}
+
+const pictures = new Map<string, Promise<Texture>>();
+function picture(file: string, color: boolean, atlas: boolean, anisotropy: number): Promise<Texture> {
+  let loaded = pictures.get(file);
+  if (!loaded) {
+    loaded = new TextureLoader().loadAsync(`${DIR}${file}.avif`).then((t) => {
+      t.colorSpace = color ? SRGBColorSpace : NoColorSpace;
+      t.anisotropy = anisotropy;
+      if (atlas) {
+        t.flipY = false; // glTF liczy V od góry obrazu
+        t.wrapS = t.wrapT = RepeatWrapping; // kora powtarza się wzdłuż pnia
+      }
+      return t;
+    });
+    loaded.catch(() => pictures.delete(file));
+    pictures.set(file, loaded);
+  }
+  return loaded;
+}
+
+/** Pliki potrzebne na danym poziomie; bliskie modele, krzewy i głazy pobierają się tylko tam, gdzie je widać. */
+export async function loadPlants(plantDetail: QualityPreset['plantDetail']): Promise<PlantFiles> {
+  const detail = PLANT_DETAIL[plantDetail];
+  const size = `${String(detail.atlas)}k`;
+  const sharp = detail.atlas > 1 ? 8 : 1; // odczyty pod małym kątem na zintegrowanej karcie dużo kosztują
+  const files = ['trees-v2'];
+  if (detail.trees[0] > 0) files.push('trees-near-v2');
+  if (detail.bushesPerTree > 0) files.push('bushes-v2');
+  if (detail.boulders > 0) files.push('boulders-v2');
+  const [gltf, map, leafDetail, stone, stoneDetail, card, shape] = await Promise.all([
+    Promise.all(files.map(model)),
+    picture(`flora-v2-color-${size}`, true, true, sharp),
+    picture(`flora-v2-detail-${size}`, false, true, sharp),
+    detail.boulders > 0 ? picture(`boulders-v2-color-${size}`, true, true, sharp) : null,
+    detail.boulders > 0 ? picture(`boulders-v2-detail-${size}`, false, true, sharp) : null,
+    picture('trees-v2-impostor', true, false, 1),
+    picture('trees-v2-impostor-shape', false, false, 1),
+  ]);
+  const nodes = new Map<string, Mesh>();
+  for (const { scene } of gltf)
+    scene.traverse((o) => {
+      if (o instanceof Mesh) nodes.set(o.name, o);
+    });
+  const node = (name: string): Mesh => {
+    const mesh = nodes.get(name);
+    if (!mesh) throw new Error(`brak modelu ${name} w ${files.join(', ')}`);
+    return mesh;
+  };
+  return {
+    geometry: (name, level) => packed(node(`${name}_${level}`).geometry),
+    leaves: { map, detail: leafDetail },
+    stone: stone && stoneDetail && { map: stone, detail: stoneDetail },
+    cards: { map: card, shape },
+    // obrazki zrobiono z bliskich drzew, ale „niska” ich nie pobiera; klatka średniego różni się o najwyżej 2 %
+    frames: TREE_NAMES.map((name) => {
+      const { geometry, userData } = node(`${name}_${nodes.has(`${name}_near`) ? 'near' : 'mid'}`);
+      const at = geometry.getAttribute('position');
+      let radiusM = 0;
+      for (let i = 0; i < at.count; i++) radiusM = Math.max(radiusM, Math.hypot(at.getX(i), at.getZ(i)));
+      return { ...(userData as { frameM: number; heightM: number }), radiusM };
+    }),
+    tall: PLANT_NAMES.map((name) => (nodes.get(`${name}_mid`)?.userData as { heightM?: number } | undefined)?.heightM ?? 1),
+  };
+}
+
+/** Wczytane kiedyś atlasy innej wielkości nie są już potrzebne na karcie; obrazy zostają w pamięci na powrót do tamtego poziomu. */
+function dropOtherAtlases(files: PlantFiles): void {
+  const used = new Set([files.leaves.map, files.leaves.detail, files.stone?.map, files.stone?.detail, files.cards.map, files.cards.shape]);
+  for (const loaded of pictures.values())
+    loaded.then(
+      (t) => {
+        if (!used.has(t)) t.dispose();
+      },
+      () => {},
+    );
+}
+
+async function loadCover(): Promise<GroundCover> {
+  try {
+    const response = await fetch('/textures/terrain/island-cover-v1.bin');
+    if (!response.ok || !response.body) throw new Error(`HTTP ${String(response.status)}`);
+    const unpacked = response.body.pipeThrough(new DecompressionStream('deflate'));
+    return new Uint8Array(await new Response(unpacked).arrayBuffer());
+  } catch (err) {
+    console.warn('[forest] mapa skał niewczytana, drzewa mogą rosnąć na lawie.', err);
+    return new Uint8Array(RELIEF_NODES ** 2);
+  }
+}
+
+// --- rysowanie ----------------------------------------------------------------------------------------------
+
+const packedGeometry = new WeakMap<BufferGeometry, BufferGeometry>();
+
+/** Wierzchołki o połowę mniejsze (24 zamiast 48 bajtów): zintegrowana karta czyta je z tej samej pamięci co procesor. */
+function packed(source: BufferGeometry): BufferGeometry {
+  let geometry = packedGeometry.get(source);
+  if (geometry) return geometry;
+  geometry = new BufferGeometry();
+  geometry.index = source.index;
+  geometry.setAttribute('uv', source.getAttribute('uv'));
+  const pack = (name: string, out: Int16Array | Int8Array | Uint8Array, scale: number): void => {
+    const from = source.getAttribute(name);
+    for (let i = 0; i < from.count; i++)
+      for (let k = 0; k < from.itemSize; k++) out[i * 4 + k] = Math.round(from.getComponent(i, k) * scale);
+    geometry!.setAttribute(name, new BufferAttribute(out, 4, true));
+  };
+  const n = source.getAttribute('position').count * 4;
+  pack('position', new Int16Array(n), 32767 / PACKED_RANGE_M);
+  pack('normal', new Int8Array(n), 127);
+  if (source.hasAttribute('color')) pack('color', new Uint8Array(n), 255);
+  packedGeometry.set(source, geometry);
+  return geometry;
+}
+
+/** Bufor instancji jednego mesha: (x, y, z, skala), (cos, sin obrotu, jasność, numer modelu). */
+export interface PlantBatch {
+  mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
   data: Float32Array;
   buffer: InstancedInterleavedBuffer;
   count: number;
 }
 
-const FRAGMENT_LIGHT = /* glsl */ `
-  uniform vec3 ambientColor, sunColor, sunDir;
-  varying vec2 vSun; // 0 = drzewo w cieniu: góry, chmury
-  vec3 lit(vec3 albedo, vec3 n, vec3 toCamera) {
-    float d = dot(n, sunDir);
-    // liście przepuszczają światło: łagodne przejście w cień i poświata pod słońce
-    float sun = max(d * 0.8 + 0.2, 0.0) + 0.25 * pow(max(-dot(toCamera, sunDir), 0.0), 3.0);
-    vec3 sky = ambientColor * (0.75 + 0.35 * n.y) * (1.35 - 0.35 * vSun.x); // odbite światło w cieniu, jak na gruncie
-    return albedo * (sky + sunColor * sun * vSun.x * vSun.y);
-  }
-`;
-
-/** Wycinanie po alfie: próg rośnie w dół mipmap (średnia alfa maleje i korony by znikały), brzeg wygładza MSAA. */
-const FRAGMENT_CUTOUT = /* glsl */ `
-  float cutout(float alpha, vec2 texel) {
-    vec2 dx = dFdx(texel), dy = dFdy(texel);
-    float mip = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
-    alpha *= 1.0 + mip * 0.22;
-    return clamp((alpha - 0.4) / max(fwidth(alpha), 0.0001) + 0.5, 0.0, 1.0);
-  }
-`;
-
-function lightUniforms(light: ForestLight): Record<string, { value: unknown }> {
-  return {
-    ...fogUniforms(),
-    ...cloudShadow.uniforms,
-    ambientColor: { value: light.ambient },
-    sunColor: { value: light.sun },
-    sunDir: { value: light.sunDir },
-  };
-}
-
-function treeMaterial(map: Texture, light: ForestLight): ShaderMaterial {
-  const { width, height } = map.image as { width: number; height: number };
-  return new ShaderMaterial({
-    fog: true,
-    side: DoubleSide,
-    forceSinglePass: true,
-    alphaToCoverage: true,
-    vertexColors: true,
-    uniforms: {
-      ...lightUniforms(light),
-      uMap: { value: map },
-      uTexels: { value: [width, height] },
-    },
-    vertexShader: /* glsl */ `
-      #include <common>
-      #include <fog_pars_vertex>
-      #include <logdepthbuf_pars_vertex>
-      attribute vec4 iPlace, iLook;
-      attribute float iSun;
-      varying vec2 vSun;
-      ${CLOUD_SHADOW_GLSL}
-      varying vec2 vUv;
-      varying vec3 vN, vTint, vToCamera;
-      vec3 turn(vec3 v) { return vec3(v.x * iLook.x + v.z * iLook.y, v.y, v.z * iLook.x - v.x * iLook.y); }
-      void main() {
-        vec3 world = turn(position) * iPlace.w + iPlace.xyz;
-        vUv = uv;
-        vSun = vec2(iSun, cloudSun(iPlace.xyz));
-        vN = turn(normal);
-        vTint = color.rgb * iLook.z;
-        vToCamera = cameraPosition - world;
-        vec4 mvPosition = viewMatrix * vec4(world, 1.0);
-        gl_Position = projectionMatrix * mvPosition;
-        #include <logdepthbuf_vertex>
-        #include <fog_vertex>
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      #include <common>
-      #include <fog_pars_fragment>
-      #include <logdepthbuf_pars_fragment>
-      uniform sampler2D uMap;
-      uniform vec2 uTexels;
-      varying vec2 vUv;
-      varying vec3 vN, vTint, vToCamera;
-      ${FRAGMENT_LIGHT}
-      ${FRAGMENT_CUTOUT}
-      void main() {
-        vec4 t = texture2D(uMap, vUv);
-        float a = cutout(t.a, vUv * uTexels);
-        if (a <= 0.0) discard;
-        #include <logdepthbuf_fragment>
-        gl_FragColor = vec4(lit(t.rgb * vTint, normalize(vN), normalize(vToCamera)), a);
-        #include <fog_fragment>
-      }
-    `,
-  });
-}
-
-function impostorMaterial(
-  map: Texture,
-  normals: Texture,
-  frames: { frameM: number; heightM: number }[],
-  light: ForestLight,
-): ShaderMaterial {
-  const { width, height } = map.image as { width: number; height: number };
-  const n = String(frames.length);
-  return new ShaderMaterial({
-    fog: true,
-    alphaToCoverage: true,
-    uniforms: {
-      ...lightUniforms(light),
-      uMap: { value: map },
-      uNormals: { value: normals },
-      uTexels: { value: [width, height] },
-      /** Bok klatki i wysokość drzewa [m]. */
-      uFrames: { value: frames.flatMap((f) => [f.frameM, f.heightM]) },
-    },
-    vertexShader: /* glsl */ `
-      #include <common>
-      #include <fog_pars_vertex>
-      #include <logdepthbuf_pars_vertex>
-      attribute vec4 iPlace, iLook;
-      attribute float iSun;
-      varying vec2 vSun;
-      ${CLOUD_SHADOW_GLSL}
-      uniform vec2 uFrames[${n}];
-      varying vec2 vUv;
-      varying vec3 vToCamera;
-      varying vec3 vTint;
-      varying vec2 vTurn;
-      void main() {
-        vec2 frame = uFrames[int(iLook.w + 0.5)];
-        vec3 center = iPlace.xyz + vec3(0.0, frame.y * 0.5 * iPlace.w, 0.0);
-        vec3 d = normalize(cameraPosition - center);
-        // kierunek kamery w układzie drzewa wybiera klatkę atlasu
-        vec3 local = vec3(d.x * iLook.x - d.z * iLook.y, d.y, d.z * iLook.x + d.x * iLook.y);
-        float az = mod(floor(atan(local.x, local.z) / PI2 * ${FRAME_AZIMUTHS.toFixed(1)} + 0.5), ${FRAME_AZIMUTHS.toFixed(1)});
-        float elev = degrees(asin(clamp(d.y, -1.0, 1.0)));
-        float row = step(${((FRAME_ELEVATIONS_DEG[0] + FRAME_ELEVATIONS_DEG[1]) / 2).toFixed(1)}, elev)
-                  + step(${((FRAME_ELEVATIONS_DEG[1] + FRAME_ELEVATIONS_DEG[2]) / 2).toFixed(1)}, elev);
-        float index = iLook.w * ${FRAMES_PER_TREE.toFixed(1)} + row * ${FRAME_AZIMUTHS.toFixed(1)} + az;
-        vec2 cell = vec2(mod(index, ${FRAME_COLS.toFixed(1)}), floor(index / ${FRAME_COLS.toFixed(1)}));
-        vUv = (cell + vec2(uv.x, 1.0 - uv.y)) / vec2(${FRAME_COLS.toFixed(1)}, ${FRAME_ROWS.toFixed(1)});
-        vUv.y = 1.0 - vUv.y;
-        // płaszczyzna zawsze przodem do kamery
-        vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), d) + vec3(1e-5, 0.0, 0.0));
-        vec3 up = cross(d, right);
-        vec3 world = center + (right * position.x + up * position.y) * frame.x * iPlace.w;
-        vToCamera = d;
-        vTint = vec3(iLook.z);
-        vTurn = iLook.xy;
-        vSun = vec2(iSun, cloudSun(iPlace.xyz));
-        vec4 mvPosition = viewMatrix * vec4(world, 1.0);
-        gl_Position = projectionMatrix * mvPosition;
-        #include <logdepthbuf_vertex>
-        #include <fog_vertex>
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      #include <common>
-      #include <fog_pars_fragment>
-      #include <logdepthbuf_pars_fragment>
-      uniform sampler2D uMap, uNormals;
-      uniform vec2 uTexels;
-      varying vec2 vUv;
-      varying vec3 vToCamera;
-      varying vec3 vTint;
-      varying vec2 vTurn;
-      ${FRAGMENT_LIGHT}
-      ${FRAGMENT_CUTOUT}
-      void main() {
-        vec4 t = texture2D(uMap, vUv);
-        float a = cutout(t.a, vUv * uTexels);
-        if (a <= 0.0) discard;
-        #include <logdepthbuf_fragment>
-        vec3 v = texture2D(uNormals, vUv).rgb * 2.0 - 1.0;
-        vec3 n = normalize(vec3(v.x * vTurn.x + v.z * vTurn.y, v.y, v.z * vTurn.x - v.x * vTurn.y));
-        gl_FragColor = vec4(lit(t.rgb * vTint, n, vToCamera), a);
-        #include <fog_fragment>
-      }
-    `,
-  });
-}
-
-function makeBatch(name: string, source: BufferGeometry, material: ShaderMaterial): Batch {
+export function makeBatch(name: string, source: BufferGeometry, material: ShaderMaterial, capacity: number): PlantBatch {
   const geometry = new InstancedBufferGeometry();
   geometry.index = source.index;
   for (const key of ['position', 'normal', 'uv', 'color']) {
     const attribute = source.getAttribute(key) as (typeof source.attributes)[string] | undefined;
     if (attribute) geometry.setAttribute(key, attribute);
   }
+  const data = new Float32Array(Math.max(capacity, 1) * FLOATS_PER_INSTANCE);
+  const buffer = new InstancedInterleavedBuffer(data, FLOATS_PER_INSTANCE);
+  buffer.setUsage(DynamicDrawUsage);
+  geometry.setAttribute('iPlace', new InterleavedBufferAttribute(buffer, 4, 0));
+  geometry.setAttribute('iLook', new InterleavedBufferAttribute(buffer, 4, 4));
+  geometry.instanceCount = 0;
   const mesh = new Mesh(geometry, material);
   mesh.name = name;
   mesh.frustumCulled = false; // robią to kafle w `update`
   mesh.matrixAutoUpdate = false;
-  mesh.visible = false;
-  return { mesh, geometry, count: 0, ...instanceBuffer(1) };
+  return { mesh, data, buffer, count: 0 };
 }
 
-function instanceBuffer(capacity: number): Pick<Batch, 'data' | 'buffer'> {
-  const data = new Float32Array(Math.max(capacity, 1) * FLOATS_PER_INSTANCE);
-  const buffer = new InstancedInterleavedBuffer(data, FLOATS_PER_INSTANCE);
-  buffer.setUsage(DynamicDrawUsage);
-  return { data, buffer };
+export function writePlant(data: Float32Array, index: number, t: Plant): void {
+  data.set([t.x, t.y, t.z, t.scale, Math.cos(t.rotY), Math.sin(t.rotY), t.tint, t.kind], index * FLOATS_PER_INSTANCE);
 }
 
-function resizeBatch(batch: Batch, capacity: number): void {
-  batch.geometry.dispose(); // zwalnia stare bufory na karcie
-  Object.assign(batch, instanceBuffer(capacity));
-  batch.geometry.setAttribute('iPlace', new InterleavedBufferAttribute(batch.buffer, 4, 0));
-  batch.geometry.setAttribute('iLook', new InterleavedBufferAttribute(batch.buffer, 4, 4));
-  batch.geometry.setAttribute('iSun', new InterleavedBufferAttribute(batch.buffer, 1, 8));
+export function commitBatch(batch: PlantBatch): void {
+  batch.mesh.geometry.instanceCount = batch.count;
+  batch.buffer.clearUpdateRanges();
+  batch.buffer.addUpdateRange(0, batch.count * FLOATS_PER_INSTANCE);
+  batch.buffer.needsUpdate = true;
 }
 
-/** Zwraca [LOD0…, LOD1…, impostory]: indeks = lod · liczba gatunków + gatunek, ostatni = impostory. */
-async function loadBatches(light: ForestLight): Promise<Batch[]> {
-  const draco = new DRACOLoader();
-  draco.setDecoderPath('/draco/');
-  const loader = new GLTFLoader();
-  loader.setDRACOLoader(draco);
-  const textures = new TextureLoader();
-  const [gltf, map, normals] = await Promise.all([
-    loader.loadAsync(MODEL_URL),
-    textures.loadAsync(IMPOSTOR_URL),
-    textures.loadAsync(IMPOSTOR_NORMAL_URL),
-  ]);
-  draco.dispose();
-  map.colorSpace = SRGBColorSpace;
-
-  const node = (name: string): Mesh => {
-    const o = gltf.scene.getObjectByName(name);
-    if (!(o instanceof Mesh)) throw new Error(`brak drzewa ${name} w ${MODEL_URL}`);
-    return o;
-  };
-  const source = node('fir_a_lod0').material;
-  if (!(source instanceof MeshStandardMaterial) || !source.map)
-    throw new Error(`brak atlasu w ${MODEL_URL}`);
-  const material = treeMaterial(source.map, light);
-  const batches: Batch[] = [];
-  for (const lod of [0, 1])
-    for (const name of TREE_NAMES) {
-      const id = `${name}_lod${String(lod)}`;
-      batches.push(makeBatch(`forest_${id}`, node(id).geometry, material));
-    }
-  const frames = TREE_NAMES.map(
-    (name) => node(`${name}_lod0`).userData as { frameM: number; heightM: number },
-  );
-  batches.push(
-    makeBatch(
-      'forest_impostor',
-      new PlaneGeometry(1, 1),
-      impostorMaterial(map, normals, frames, light),
-    ),
-  );
-  return batches;
+/** Rośliny o wspólnych progach: drzewa albo krzewy z głazami. */
+interface Crop {
+  plants: Plant[];
+  tiles: Tile[];
+  /** Gotowe wiersze buforów instancji w kolejności `plants`. */
+  rows: Float32Array;
+  limits: LevelLimits;
+  /** Uniformy zakresu trzech poziomów. */
+  ranges: Vector2[];
+  /** [poziom][numer modelu]; brak = tego poziomu nie ma. */
+  batches: (PlantBatch | undefined)[][];
 }
 
-/**
- * Las na scenie: drzewa pojawiają się po wczytaniu modeli, a przy błędzie wczytania świat zostaje bez drzew.
- * `treeCount` pochodzi z presetu jakości.
- */
+/** Posadzony las jednego poziomu grafiki. */
+interface Grown {
+  files: PlantFiles;
+  shadowPx: number;
+  crops: [trees: Crop, small: Crop];
+  impostors: PlantBatch;
+  impostorRange: Vector2;
+  materials: ShaderMaterial[];
+}
+
 export function createForest(
   scene: Scene,
   terrain: DrawnTerrain,
-  light: ForestLight,
-  treeCount: number,
+  light: PlantLight,
+  preset: ForestPreset,
+  renderer: WebGLRenderer,
 ): Forest {
-  let trees: Tree[] = [];
-  let tiles: Tile[] = [];
-  let lods = new Uint8Array(0);
-  let sun = new Float32Array(0);
-  let inView: boolean[] = [];
-  let batches: Batch[] = []; // puste do wczytania modeli
+  const shadow = new ForestShadow(renderer);
+  const site: PlantSite = { uForest: shadow.uniform, uLight: { value: shadow.uniform.value } };
+  const cover = loadCover();
+  let grown: Grown | null = null; // null do wczytania plików
+  let shadowStale = false;
   let dirty = true;
-  let nextLodS = 0;
+  /** Świeżo posadzony las raz rysuje wszystkie materiały, także puste: shadery kompilują się pod ekranem wczytywania, a nie w locie. */
+  let warmUp = false;
+  let request = 0;
 
-  const shadowPx = new Uint8Array(FOREST_SHADOW_PX * FOREST_SHADOW_PX);
-  const shadow = new DataTexture(shadowPx, FOREST_SHADOW_PX, FOREST_SHADOW_PX, RedFormat);
-  shadow.minFilter = shadow.magFilter = LinearFilter;
+  const view = { eye: new Vector3(Infinity, 0, 0), ahead: new Vector3(), halfAngle: 0 };
+  const ahead = new Vector3();
 
-  const lodCamera = new Vector3(Infinity, 0, 0);
-  const frustum = new Frustum();
-  const viewProjection = new Matrix4();
-  const sphere = new Sphere();
+  /** Odległości, od których do których rysuje się każdy poziom i obrazki. */
+  const spread = (crop: Crop, limits: LevelLimits): void => {
+    crop.limits = limits;
+    crop.ranges.forEach((range, level) => range.set(level === 0 ? 0 : limits[(level - 1) as 0 | 1], limits[level as 0 | 1 | 2]));
+  };
 
-  const resize = (): void => {
-    if (batches.length === 0) return;
-    const perKind = TREE_NAMES.map((_, kind) => trees.filter((t) => t.kind === kind).length);
-    batches.forEach((batch, i) => {
-      resizeBatch(batch, perKind[i % TREE_NAMES.length]!);
+  const crop = (plants: Plant[], limits: LevelLimits, build: (level: number, kind: number, range: Vector2, count: number) => PlantBatch | undefined): Crop => {
+    const tiles = tileForest(plants, TILE_MARGIN_M);
+    const rows = new Float32Array(plants.length * FLOATS_PER_INSTANCE);
+    const perKind = PLANT_NAMES.map(() => 0);
+    plants.forEach((t, i) => {
+      writePlant(rows, i, t);
+      perKind[t.kind]!++;
     });
-    resizeBatch(batches.at(-1)!, trees.length);
+    const ranges = LEVELS.map(() => new Vector2());
+    const batches = LEVELS.map((_, level) =>
+      PLANT_NAMES.map((_name, kind) => (limits[level]! > 0 && perKind[kind]! > 0 ? build(level, kind, ranges[level]!, perKind[kind]!) : undefined)),
+    );
+    const made: Crop = { plants, tiles, rows, limits, ranges, batches };
+    spread(made, limits);
+    return made;
   };
 
-  const setTreeCount = (count: number): void => {
-    trees = plantForest(terrain, count);
-    tiles = tileForest(trees, TILE_MARGIN_M);
-    lods = new Uint8Array(trees.length).fill(2);
-    sun = Float32Array.from(trees, (t) => sunVisibility(terrain, t.x, t.y + SUN_PROBE_M, t.z));
-    inView = tiles.map(() => false);
-    paintForestShadow(trees, light.sunDir.x, light.sunDir.z, shadowPx);
-    shadow.needsUpdate = true;
-    lodCamera.set(Infinity, 0, 0);
-    dirty = true;
-    resize();
-  };
-  setTreeCount(treeCount);
-
-  loadBatches(light).then(
-    (loaded) => {
-      batches = loaded;
-      resize();
-      dirty = true;
-      for (const b of loaded) scene.add(b.mesh);
-    },
-    (err: unknown) => {
-      console.warn('[forest] las nie wczytany.', err);
-    },
-  );
-
-  const fill = (): void => {
-    const impostors = batches.length - 1;
-    for (const b of batches) b.count = 0;
-    tiles.forEach((tile, i) => {
-      if (!inView[i]) return;
-      for (let k = tile.start; k < tile.end; k++) {
-        const t = trees[k]!;
-        const lod = lods[k]!;
-        const b = batches[lod === 2 ? impostors : lod * TREE_NAMES.length + t.kind]!;
-        const o = b.count++ * FLOATS_PER_INSTANCE;
-        b.data[o] = t.x;
-        b.data[o + 1] = t.y - SINK_M;
-        b.data[o + 2] = t.z;
-        b.data[o + 3] = t.scale;
-        b.data[o + 4] = Math.cos(t.rotY);
-        b.data[o + 5] = Math.sin(t.rotY);
-        b.data[o + 6] = t.tint;
-        b.data[o + 7] = t.kind;
-        b.data[o + 8] = sun[k]!;
+  const plant = (files: PlantFiles, rocks: GroundCover, { treeCount, plantDetail }: ForestPreset): Grown => {
+    const detail = PLANT_DETAIL[plantDetail];
+    const { trees, bushes, boulders } = plantIsland(terrain, rocks, treeCount, detail);
+    const grove = trees[0];
+    const materials: ShaderMaterial[] = [];
+    const materialOf = new Map<string, ShaderMaterial>();
+    const build = (level: number, kind: number, range: Vector2, count: number): PlantBatch => {
+      const name = PLANT_NAMES[kind]!;
+      const stony = (BOULDER_NAMES as readonly string[]).includes(name);
+      const family = stony ? 'boulder' : (BUSH_NAMES as readonly string[]).includes(name) ? 'bush' : 'tree';
+      const key = `${family} ${String(level)}`;
+      let material = materialOf.get(key);
+      if (!material) {
+        material = plantMaterial(stony ? files.stone! : files.leaves, light, site, { value: range }, files.tall, {
+          leaves: !stony,
+          fine: level < 2 && plantDetail > 0,
+          plain: level === 2 && plantDetail === 0,
+        });
+        materialOf.set(key, material);
+        materials.push(material);
       }
-    });
-    for (const b of batches) {
-      b.mesh.visible = b.count > 0;
-      b.geometry.instanceCount = b.count;
-      b.buffer.clearUpdateRanges();
-      b.buffer.addUpdateRange(0, b.count * FLOATS_PER_INSTANCE);
-      b.buffer.needsUpdate = true;
+      const levelName = LEVELS[level]!;
+      const batch = makeBatch(`forest_${name}_${levelName}`, files.geometry(name, levelName), material, count);
+      batch.mesh.renderOrder = DRAW_ORDER[levelName];
+      return batch;
+    };
+    const crops: Grown['crops'] = [crop(trees, detail.trees, build), crop([...bushes, ...boulders], detail.small, build)];
+
+    const impostorRange = new Vector2(detail.trees[2], 1e9);
+    const cards = impostorMaterial(files.cards, files.frames, light, site, { value: impostorRange }, plantDetail > 0);
+    materials.push(cards);
+    const impostors = makeBatch('forest_impostor', new PlaneGeometry(1, 1), cards, trees.length);
+    impostors.mesh.renderOrder = DRAW_ORDER.impostor;
+    impostors.data.set(crops[0].rows);
+    impostors.count = trees.length;
+    commitBatch(impostors);
+    // dla tools/gfx-shots.mjs: środek zagajnika i największy głaz do ujęć oraz własne progi do porównania poziomów
+    impostors.mesh.userData = {
+      grove,
+      limits: detail.trees,
+      boulder: boulders.reduce<Plant | undefined>((big, b) => (big && big.scale >= b.scale ? big : b), undefined),
+      setLimits: (limits: LevelLimits | null) => {
+        spread(crops[0], limits ?? detail.trees);
+        impostorRange.x = crops[0].limits[2];
+        dirty = true;
+      },
+    };
+    return { files, shadowPx: detail.shadowPx, crops, impostors, impostorRange, materials };
+  };
+
+  const meshesOf = ({ crops, impostors }: Grown): Mesh[] => [
+    impostors.mesh,
+    ...crops.flatMap((c) => c.batches.flat().flatMap((b) => (b ? [b.mesh] : []))),
+  ];
+
+  const setQuality = (next: ForestPreset): void => {
+    const own = ++request;
+    Promise.all([loadPlants(next.plantDetail), cover]).then(
+      ([files, rocks]) => {
+        if (own !== request) return; // w międzyczasie wybrano inny poziom
+        if (grown) {
+          for (const mesh of meshesOf(grown)) {
+            scene.remove(mesh);
+            mesh.geometry.dispose();
+          }
+          for (const material of grown.materials) material.dispose();
+        }
+        grown = plant(files, rocks, next);
+        dropOtherAtlases(files);
+        for (const mesh of meshesOf(grown)) scene.add(mesh);
+        dirty = shadowStale = warmUp = true;
+      },
+      (err: unknown) => {
+        console.warn('[forest] las nie wczytany.', err);
+      },
+    );
+  };
+  setQuality(preset);
+
+  const paintShadow = ({ crops, files, shadowPx }: Grown): void => {
+    const [ax, az] = [-SUN_DIR.x, -SUN_DIR.z].map((v) => v / Math.hypot(SUN_DIR.x, SUN_DIR.z)) as [number, number];
+    const [trees, small] = crops.map(({ plants, rows }, i): ShadowCaster => {
+      const step = i === 0 ? RISE_M.tree : RISE_M.small;
+      const buffer = new InstancedInterleavedBuffer(rows, FLOATS_PER_INSTANCE);
+      return {
+        place: new InterleavedBufferAttribute(buffer, 4, 0),
+        look: new InterleavedBufferAttribute(buffer, 4, 4),
+        rise: Float32Array.from(plants, (t) => (drawnTerrainHeightM(terrain, t.x + ax * step, t.z + az * step) - t.y) / step),
+      };
+    }) as [ShadowCaster, ShadowCaster];
+    shadow.paint(shadowPx, trees, small, files.cards.map, files.frames);
+  };
+
+  const fill = ({ plants, tiles, rows, limits, batches }: Crop): void => {
+    const { eye, ahead: { x: ax, y: ay, z: az } } = view;
+    const cone = Math.min(Math.PI / 2, view.halfAngle + REFRESH.rad);
+    const [cos, sin] = [Math.cos(cone), Math.sin(cone)];
+    /** Czy kula o środku (dx, dy, dz) od kamery wchodzi w stożek widzenia. */
+    const seen = (dx: number, dy: number, dz: number, away: number, radius: number): boolean => {
+      const along = dx * ax + dy * ay + dz * az;
+      return away < radius || Math.sqrt(Math.max(0, away * away - along * along)) * cos - along * sin < radius;
+    };
+    const spans = LEVELS.map((_, level) => levelSpan(limits, level as 0 | 1 | 2, REFRESH.m));
+    const reach = limits[2] > 0 ? spans[2]![1] : 0;
+    for (const row of batches) for (const b of row) if (b) b.count = 0;
+    // od najbliższego kafla: gęste korony z przodu zasłaniają dalsze, zanim karta zacznie je cieniować
+    const near: { tile: Tile; away: number }[] = [];
+    for (const tile of tiles) {
+      const [tx, ty, tz] = [tile.x - eye.x, tile.y - eye.y, tile.z - eye.z];
+      const away = Math.sqrt(tx * tx + ty * ty + tz * tz);
+      if (away - tile.radius <= reach && seen(tx, ty, tz, away, tile.radius)) near.push({ tile, away });
     }
+    near.sort((a, b) => a.away - b.away);
+    for (const { tile } of near) {
+      for (let k = tile.start; k < tile.end; k++) {
+        const t = plants[k]!;
+        const [dx, dy, dz] = [t.x - eye.x, t.y - eye.y, t.z - eye.z];
+        const away = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (away > reach || !seen(dx, dy, dz, away, PLANT_REACH_M)) continue;
+        for (let level = 0; level < 3; level++) {
+          const span = spans[level];
+          if (!span || away <= span[0] || away >= span[1]) continue;
+          const b = batches[level]![t.kind]!;
+          let o = b.count++ * FLOATS_PER_INSTANCE;
+          for (let f = k * FLOATS_PER_INSTANCE, end = f + FLOATS_PER_INSTANCE; f < end; f++) b.data[o++] = rows[f]!;
+        }
+      }
+    }
+    for (const row of batches)
+      for (const b of row) {
+        if (!b) continue;
+        b.mesh.visible = b.count > 0 || warmUp;
+        if (b.count > 0 || b.mesh.geometry.instanceCount > 0) commitBatch(b);
+      }
   };
 
   return {
-    shadow,
-    setTreeCount,
+    shadow: shadow.uniform,
+    setQuality,
+    useGroundLight(baked) {
+      site.uLight.value = baked;
+    },
     settle() {
-      for (const t of trees) t.y = drawnTerrainHeightM(terrain, t.x, t.z); // kilka metrów mieści się w zapasie sfer kafli
-      dirty = true;
+      if (!grown) return;
+      for (const { plants, rows } of grown.crops)
+        plants.forEach((t, i) => {
+          rows[i * FLOATS_PER_INSTANCE + 1] = t.y = plantHeightM(terrain, t); // kilka metrów mieści się w zapasie sfer kafli
+        });
+      grown.impostors.data.set(grown.crops[0].rows);
+      commitBatch(grown.impostors);
+      dirty = shadowStale = true;
+    },
+    reload() {
+      shadowStale = true;
     },
     update(camera, elapsedS) {
-      if (batches.length === 0) return;
-      const eye = camera.position;
-      if (elapsedS >= nextLodS || eye.distanceToSquared(lodCamera) > CAMERA_JUMP_M ** 2) {
-        nextLodS = elapsedS + LOD_INTERVAL_S;
-        lodCamera.copy(eye);
-        trees.forEach((t, k) => {
-          const lod = treeLod(Math.hypot(t.x - eye.x, t.y - eye.y, t.z - eye.z), lods[k]!);
-          if (lod !== lods[k]) {
-            lods[k] = lod;
-            dirty = true;
-          }
-        });
+      windUniforms.uWindTime.value = elapsedS;
+      if (!grown) return;
+      if (shadowStale) {
+        shadowStale = false;
+        paintShadow(grown);
       }
-      camera.updateMatrixWorld();
-      viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(viewProjection, WebGLCoordinateSystem, camera.reversedDepth);
-      tiles.forEach((tile, i) => {
-        sphere.center.set(tile.x, tile.y, tile.z);
-        sphere.radius = tile.radius;
-        const visible = frustum.intersectsSphere(sphere);
-        if (visible !== inView[i]) {
-          inView[i] = visible;
-          dirty = true;
-        }
-      });
+      camera.getWorldDirection(ahead);
+      // od osi do rogu kadru
+      const halfAngle = Math.atan(Math.tan((camera.fov * Math.PI) / 360) * Math.hypot(1, camera.aspect));
+      if (camera.position.distanceToSquared(view.eye) > REFRESH.m ** 2 || ahead.dot(view.ahead) < Math.cos(REFRESH.rad) || halfAngle > view.halfAngle)
+        dirty = true;
       if (!dirty) return;
-      dirty = false;
-      fill();
+      dirty = warmUp; // po rozgrzewce puste meshe chowają się w następnej klatce
+      view.eye.copy(camera.position);
+      view.ahead.copy(ahead);
+      view.halfAngle = halfAngle;
+      for (const c of grown.crops) fill(c);
+      warmUp = false;
     },
   };
 }

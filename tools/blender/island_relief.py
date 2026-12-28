@@ -6,6 +6,8 @@ Kształt liczy `tools/island-relief.ts` z terenu gry (ok. 35 s): erozja, żebra 
 powstaje odsłonięcie nieba (Cycles), kontrola cieni i pliki w `assets/textures/terrain/`. Górny wiersz obrazów = najmniejsze z.
   island-height-v1.bin            różnica wysokości względem trójkątów 48 m, 721 × 721 bajtów co 12 m, skompresowane (deflate);
                                   odczyt: `reliefFromByte` w `packages/client/src/island-relief.ts`
+  island-cover-v1.bin             co leży na gruncie, dla rozmieszczenia lasu: ta sama siatka, starsze 4 bity = skała, lawa i żużel, młodsze = piarg
+                                  (poniżej 60 m n.p.m. rośliny); zapisuje go `tools/island-relief.ts`
   island-normal-<2k|4k|8k>-v2     normalna świata: szarość = x, alfa = z (0,5 = zero), y = √(1 − x² − z²)
   island-masks-v2                 R = lita skała, G = piarg (poniżej 60 m n.p.m. rośliny na piasku), B = lawa i żużel, alfa = wilgoć w żlebach i między wydmami (0,02..1);
                                   B razem z R to zakrzepła lawa, samo B to sypki czerwony żużel
