@@ -8,6 +8,7 @@
 //        [--query "depth=log"] [--shots poscig,wyspa] [--no-images] [--linie] [--lod]
 //        [--migotanie]  (‰ pikseli kadru, które skaczą przy obrocie kamery o ułamek piksela)
 //        [--rosliny]  (zamiast gry strona flora.html: drzewa, krzewy i głazy z bliska; `--shots` wybiera ujęcia)
+//        [--wybuchy]  (strona blasts.html: wybuchy, odłamki i krater z bliska; ujęcia `film-*` dają 25 klatek na sekundę do katalogu)
 //        [--przelot]  (400 km/h przez kadr: kępy, które wyskakują przez samo dobieranie, i czas dobierania)
 //        [--trawa]  (średnia barwa miejsc, które zmienia trawa: z trawą i bez niej)
 //        [--smugi]  (chmury z brył uśredniają klatki: ‰ pikseli innych w ruchu niż w bezruchu)
@@ -42,6 +43,7 @@ const { values: args } = parseArgs({
     lod: { type: 'boolean', default: false },
     igpu: { type: 'boolean', default: false },
     rosliny: { type: 'boolean', default: false },
+    wybuchy: { type: 'boolean', default: false },
     size: { type: 'string', default: '1600x900' },
     dpr: { type: 'string', default: '1' },
     query: { type: 'string', default: '' },
@@ -1436,7 +1438,30 @@ try {
       await screenshot(page, `${name}.jpg`);
     }
   }
-  const wanted = args.rosliny ? [] : args.shots?.split(',') ?? [...Object.keys(MENU_SHOTS), ...Object.keys(SHOTS)];
+  if (args.wybuchy) {
+    await page.send('Page.navigate', { url: `http://localhost:${CLIENT_PORT}/blasts.html` });
+    await until('strona z wybuchami', () => page.evaluate(() => !!window.__blasts?.ready()), 40_000);
+    for (const name of args.shots?.split(',') ?? (await page.evaluate(() => window.__blasts.names))) {
+      await page.evaluate((n) => {
+        window.__blasts.show(n);
+        return new Promise((r) => setTimeout(r, 400));
+      }, name);
+      if (!name.startsWith('film-')) {
+        await screenshot(page, `${name}.jpg`);
+        continue;
+      }
+      mkdirSync(join(outDir, name), { recursive: true });
+      for (let i = 0; i < 125; i++) {
+        await page.evaluate((t) => {
+          window.__blasts.freeze(t);
+          return new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+        }, i / 25);
+        await screenshot(page, join(name, `${String(i + 1).padStart(4, '0')}.jpg`));
+      }
+      await page.evaluate(() => window.__blasts.freeze(null));
+    }
+  }
+  const wanted = args.rosliny || args.wybuchy ? [] : args.shots?.split(',') ?? [...Object.keys(MENU_SHOTS), ...Object.keys(SHOTS)];
   const [menuNames, names] = [MENU_SHOTS, SHOTS].map((set) => wanted.filter((n) => n in set));
   const menuRows = {};
   if (menuNames.length) {
@@ -1503,7 +1528,7 @@ try {
     report.migotaniePikseliNaKlatke = await measureShore(page);
     console.log('migotanie brzegu [px/klatkę]:', JSON.stringify(report.migotaniePikseliNaKlatke));
   }
-  if (!args.rosliny) {
+  if (!args.rosliny && !args.wybuchy) {
     report.gpu ??= await gpuName(page);
     report.buforPx ??= await bufferSize(page);
   }

@@ -27,7 +27,7 @@ interface GlbJson {
       indices: number;
       attributes: Record<string, number>;
       extensions: {
-        KHR_draco_mesh_compression: { bufferView: number; attributes: { POSITION: number; COLOR_0?: number } };
+        KHR_draco_mesh_compression: { bufferView: number; attributes: { POSITION: number; COLOR_0?: number; TEXCOORD_0?: number } };
       };
     }[];
   }[];
@@ -109,6 +109,11 @@ export function readGlb(file: string) {
       const color = decoder.GetAttributeByUniqueId(packed, ext.attributes.COLOR_0);
       decoder.GetAttributeDataArrayForAllPoints(packed, color, draco.DT_FLOAT32, points * 16, ptr);
       geometry.setAttribute('color', new BufferAttribute(draco.HEAPF32.slice(ptr / 4, ptr / 4 + points * 4), 4));
+    }
+    if (ext.attributes.TEXCOORD_0 !== undefined) {
+      const uv = decoder.GetAttributeByUniqueId(packed, ext.attributes.TEXCOORD_0);
+      decoder.GetAttributeDataArrayForAllPoints(packed, uv, draco.DT_FLOAT32, points * 8, ptr);
+      geometry.setAttribute('uv', new BufferAttribute(draco.HEAPF32.slice(ptr / 4, ptr / 4 + points * 2), 2));
     }
     decoder.GetTrianglesUInt32Array(packed, faces * 12, ptr);
     const index = draco.HEAPU32.slice(ptr / 4, ptr / 4 + faces * 3);

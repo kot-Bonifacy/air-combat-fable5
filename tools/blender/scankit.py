@@ -321,6 +321,10 @@ def halve_covered(px):
     return np.concatenate([s[..., :3] / s[..., 3:4], halve(px[..., 3:4])], -1)
 
 
+# Krycie efektów zaczyna się tyle nad zerem, bo WebP gubi barwę pod zerową alfą. AVIF jej nie gubi (sprawdzone w Chrome), ale zasada jest wspólna.
+SPARE = 2 / 255
+
+
 def save_avif(path, px, quality):
     """`px`: wiersz 0 = GÓRA obrazu, wartości 0..1 gotowe do zapisu (barwa już w sRGB)."""
     buf = oiio.ImageBuf(np.ascontiguousarray(np.clip(px, 0, 1).astype(np.float32)))

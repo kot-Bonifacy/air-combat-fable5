@@ -99,7 +99,7 @@ na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mi
 kolizje bez zmian (poziom 0). Na RTX 5070 Ti tafla zajmuje ok. 0,1 ms, a liczenie fal najwyżej 0,3 ms; na słabej grafice nie mierzono. Pogodę ustawiają stałe w `water-spectrum.ts`.
 ⏳ user: akceptacja zrzutów, ocena w locie i fps na laptopie.
 
-**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W12.** Obraz w HDR, atmosfera, rzeźba wyspy,
+**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W13.** Obraz w HDR, atmosfera, rzeźba wyspy,
 chmury wolumetryczne, las, efekty, ruchome stery. Nowy poziom „ultra”, domyślna zostaje „wysoka”. Zmienia się tylko klient; kształt wyspy do kolizji (`terrain.ts`)
 i `SUN_DIR` bez zmian (decyzja usera: wielkość wyspy mniej więcej zachowana).
 
@@ -152,6 +152,11 @@ W najgęstszym miejscu „niska” na Radeonie z procesora 15,1 ms, „ultra” 
 do 150 m, a na „ultra” do 300 m (`undergrowth.ts`, `undergrowth-material.ts`, atlas z `tools/blender/undergrowth.py`). Miejsce, barwę i światło bierze trawa z mapy, którą rysuje shader gruntu (`ground-survey.ts`).
 **Po zmianie wyglądu, cieni albo kształtu gruntu wołać `undergrowth.groundChanged`.** „Ultra” w 4K do 0,87 ms drożej, „niska” i „średnia” bez kosztu; „wysoka” w najgęstszym lesie ma już 3,0 ms z 3 dozwolonych.
 ⏳ user: akceptacja zrzutów, przelot nisko nad łąką (czy trawa nie wyskakuje i nie migocze).
+
+**W12 (ogień, dym i odłamki, 2026-12-28, 1726 testów zielonych, BEZ zmiany protokołu — v12, w grze jeszcze nieużywane, nic do wdrożenia):** pliki, z których W13 zrobi nowe efekty: wybuch, uderzenie w ziemię i w wodę, rozpad
+w powietrzu i dym (`tools/blender/blasts.py`) jako dane, a nie gotowe barwy: krycie, światło z sześciu stron, temperatura i ruch między klatkami (`blast-frames.ts`). Do tego dziesięć odłamków na samolot wyciętych z jego poszycia
+(`debris.py`; **po zmianie modelu samolotu puścić go od nowa**) oraz krater i spalenizna (`crater.py`, materiały w `wreckage-material.ts`). Podgląd: `blasts.html` w `npm run dev` albo `gfx-shots.mjs --wybuchy`.
+⏳ user: akceptacja podglądu animacji.
 
 **Menu v2 (`docs/menu-v2.md`, etapy M1–M8), M1 (podwozie Spitfire'a, 2026-12-25, 1079 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane,
 nic do wdrożenia):** `spitfire-gear-v1.glb` ze skryptu `tools/blender/gear.py`: golenie, osłony i ugięte koła, otwarte wnęki zakrywające namalowane klapy

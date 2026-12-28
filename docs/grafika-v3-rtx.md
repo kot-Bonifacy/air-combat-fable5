@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W11 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W12–W17 ⏳, następny: W12.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W12 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W13–W17 ⏳, następny: W13.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -131,7 +131,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | W10 | Las w grze | — | W5, W9 | ✅ |
 | W11 | Trawa i podszyt | ✔ | W5, W10 | ✅ |
 | **Efekty** | | | | |
-| W12 | Ogień, dym i odłamki | ✔ | W1 | ⏳ |
+| W12 | Ogień, dym i odłamki | ✔ | W1 | ✅ |
 | W13 | Efekty w grze | — | W3, W12 | ⏳ |
 | **Samoloty** | | | | |
 | W14 | Ruchome stery i Spitfire | ✔ | — | ⏳ |
@@ -791,6 +791,52 @@ Przeczytać: `effects.py`, `fxkit.py`, `gunfire.py`, `damage.py`, „Wynik G5”
 
 **Odbiór:** podgląd animacji zaakceptowany; pliki ≤ 8 MB; krycie zaczyna się od 2/255 jak w G5.
 
+#### Wynik W12 (2026-12-28)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Symulacje w większej rozdzielczości | ✅ siatka 160³ (G5: 64³), klatki 512 px (G5: 256): wybuch benzyny, uderzenie w ziemię, w wodę, rozpad w powietrzu i kłąb dymu, razem 160 klatek |
+| Osobne dane zamiast gotowej barwy | ✅ krycie, światło z sześciu stron, temperatura i ruch między klatkami; barwę dymu i ognia dobiera gra |
+| Animacja nie skacze | ✅ z mapą ruchu sąsiednie klatki różnią się o 53–67 % mniej niż przy zwykłym przenikaniu |
+| Odłamki | ✅ dziesięć kawałków na samolot, wyciętych z jego poszycia, z prawdziwym malowaniem; najwyżej 2,3 tys. trójkątów i 48 KB |
+| Krater i wypalona plama | ✅ dwa ślady 24 × 24 m z żarem, 0,3 MB |
+| Pliki ≤ 8 MB | ✅ 2,8 MB; osobno dla „ultra” 5,5 MB |
+| Krycie zaczyna się od 2/255 | ✅ |
+| Akceptacja podglądu animacji | ⏳ user |
+
+Gra jeszcze z tych plików nie korzysta, więc nie ma czego wdrażać, a czasu klatki nie mierzono.
+
+| Plik | Zawartość |
+| ---- | --------- |
+| `textures/fx/blasts-v1-a-2k.avif`, `-a-4k` | światło z prawej, od kamery i z góry (pierwiastek), alfa = krycie; „4k” ma pola 512 px i jest tylko dla „ultra” |
+| `textures/fx/blasts-v1-b-2k.avif`, `-b-4k` | światło z lewej, zza kłębu i z dołu, alfa = temperatura |
+| `textures/fx/blasts-v1-motion.png` | przesunięcie do następnej klatki |
+| `models/<samolot>/<samolot>-debris-v1.glb` | `wing_a`, `wing_b`, `side`, `spine`, `cowl`, `tip`, `tail`, `fin`, `blade`, `ribs` |
+| `models/ground/crater-v1.glb`, `-color.avif`, `-detail.avif` | `crater` (uderzenie nosem) i `scorch` (bruzda i spalenizna pod wrakiem) |
+
+Podgląd w świetle gry: `npm run dev` i `http://localhost:5173/blasts.html` (strzałki zmieniają ujęcie, spacja zatrzymuje, M wyłącza mapę ruchu) albo
+`gfx-shots.mjs --wybuchy`; ujęcia `film-*` zapisują 25 klatek na sekundę. Strona nie wchodzi do wersji produkcyjnej.
+
+Jak powstają: `blasts.py` (symulacje, render, `pack`; razem ok. 25 min, części niezależne, `--missing` dokańcza przerwany render), `debris.py` (3 s na samolot), `crater.py` (20 s).
+
+Dla W13:
+- **Gotowe do użycia:** `blast-frames.ts` (tabela klatek, tempo i GLSL: `blastSample`, `sixWay`, `blastFire`) oraz `wreckage-material.ts` (materiał odłamków i krateru). Przykład użycia jest w `blasts-preview.ts`,
+  razem z rozmiarami, czasem trwania i barwami, od których dobrze zacząć.
+- Światło zależy od słońca w układzie kłębu, więc obrócony obrazek musi obrócić też kierunek słońca (`vSunSide` w podglądzie).
+- **Wybuch na ziemi i słup wody mają prostą dolną krawędź.** Trzeba je lekko zanurzyć i zmiękczyć według głębi (pkt 3 w W13).
+- Cienki ogień na tle jasnego nieba lekko różowieje; do poprawienia razem z HDR (pkt 1).
+- Płomienia do palącego się silnika i wraku osobno nie ma: tak jak dotąd można wziąć pierwsze klatki `fireball`.
+- Blacha odłamków ma jedną warstwę i rysuje się z obu stron. Każdy kawałek to jeden draw call, a wszystkie z jednego samolotu dzielą materiał, więc mieszczą się w `BatchedMesh`.
+- Do wierzchołków krateru gra dodaje wysokość rysowanego terenu (`mark` w podglądzie).
+- `effects-v1.webp` i `effects.py` można wtedy usunąć (odejdzie 1,4 MB pobierania).
+
+Decyzje i pułapki:
+- **Woda, ziemia i smugi za odłamkami to cząstki na torach balistycznych dodane do gazu.** Sam gaz dawał bańki i gładkie „macki”.
+- **Jeden atlas dla wszystkich efektów**, żeby nadal mieściły się w jednym draw callu i sortowały razem.
+- Jeden odczyt mapy ruchu wystarcza dla obu klatek, bo opisuje chwilę w połowie między nimi.
+- Odłamki są z modelu gry (`<samolot>-v2.glb`), więc **po zmianie modelu w W14–W16 puścić też `debris.py`**.
+- Funkcje rozdzierania blachy z `damage.py` są teraz w `tornkit.py`; pliki uszkodzeń wychodzą takie same co do bajtu.
+
 ### W13 — Efekty w grze
 
 1. Ogień świeci w HDR i razem z poświatą z W3 rozjaśnia dym, samolot, grunt i wodę wokół.
@@ -819,7 +865,7 @@ Przeczytać: `spitfire.py`, `planekit.py`, `plane-lod.ts`, `gear-rig.ts`, `damag
 
 **Odbiór:** położenie luf, stref i bryły bez zmian (test); lotki poruszają się we właściwą stronę przy A i D, stery przy W, S, Q, E; uszkodzenia, podwozie i wrak działają; user akceptuje zrzuty.
 
-**Pułapki:** nowy numer pliku modelu oznacza ponowne puszczenie `damage.py` i `gear_parts.py`. Limity z `plane-models.test.ts` (3 MB, 6 draw calli) trzeba podnieść świadomie, osobno dla 2K i 4K.
+**Pułapki:** nowy numer pliku modelu oznacza ponowne puszczenie `damage.py`, `debris.py` i `gear_parts.py`. Limity z `plane-models.test.ts` (3 MB, 6 draw calli) trzeba podnieść świadomie, osobno dla 2K i 4K.
 Tekstury źródłowe Spitfire'a mają najwyżej 2K, więc zysk z 4K dają linie i nity rysowane przez skrypt.
 
 ### W15 — Bf 109
@@ -859,6 +905,8 @@ node tools/gfx-shots.mjs --out <katalog> --quality low --size 1920x1080 --igpu -
 node tools/gfx-shots.mjs --out <katalog> --quality high --bots 7 --ms --shots osiemlot,gestwina
 # drzewa, krzewy i głazy z bliska (strona flora.html zamiast gry)
 node tools/gfx-shots.mjs --rosliny --out <katalog> --size 1920x1080
+# wybuchy, odłamki i krater z bliska (strona blasts.html)
+node tools/gfx-shots.mjs --wybuchy --out <katalog> --size 1920x1080 --quality ultra
 ```
 
 - 21 ujęć ze zrzutami i pomiarem trwało na RTX 5070 Ti 22 s. Komplet „przed” zrobić na początku etapu, zanim zmieni się kod.

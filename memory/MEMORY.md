@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Grafika v3 W12 — decyzje](project_grafika_v3_w12_decisions.md) — rzeczy wyrzucone liczyć jako cząstki, wiele małych źródeł ognia, trwałe dane Cycles tylko w obrębie klatki, dwa rendery naraz
 - [Grafika v3 W11 — decyzje](project_grafika_v3_w11_decisions.md) — trawa czyta mapę gruntu z shadera wyspy, zero w `smoothstep`, odbicie odwraca ścianki, wyciek widać po kilku przełączeniach
 - [Grafika v3 W3 — decyzje](project_grafika_v3_w3_decisions.md) — alfa bufora HDR jako maska (hideBehind, markPlane), promienie oceniać za drzewami, środek krzywej kontrastu 0,23
 - [Grafika v3 W2 — decyzje](project_grafika_v3_w2_decisions.md) — niebo z modelu powietrza liczone na procesorze, kontrast mierzyć barwą, pas mgły brał się z krańca siatki morza, pomiary 4K robić dwa razy
