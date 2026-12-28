@@ -43,19 +43,24 @@ GAME_FROM_SOURCE = {
 
 
 # Numery plików w grze. Nowy model to nowe UV, więc `damage.py` i `debris.py` trzeba wtedy puścić od nowa (nowy numer zestawu).
-MODEL_FILE = {"spitfire": "spitfire-v3", "bf109": "bf109-v2", "zero": "zero-v2"}
-KIT_VERSION = {"spitfire": "v2", "bf109": "v1", "zero": "v1"}
+MODEL_FILE = {"spitfire": "spitfire-v3", "bf109": "bf109-v3", "zero": "zero-v2"}
+KIT_VERSION = {"spitfire": "v2", "bf109": "v2", "zero": "v1"}
 
 # Ruchome części (W14): numer w atrybucie ścian `move` i część samolotu, do której należą w spoczynku.
-# Ster wysokości to jeden węzeł, bo obie połówki siedzą na wspólnym wale.
-AILERON, ELEVATOR, RUDDER, FLAP = 1, 2, 3, 4
+# Ster wysokości to jeden węzeł, bo obie połówki siedzą na wspólnym wale. `flap_*_outer` to kawałek klapy za podziałem skrzydła
+# (odpada z końcówką), a `slat_*` to sloty Bf 109.
+AILERON, ELEVATOR, RUDDER, FLAP, SLAT = 1, 2, 3, 4, 5
 MOVABLE = {
     "aileron_L": (AILERON, 1, "wing_L_outer"),
     "aileron_R": (AILERON, -1, "wing_R_outer"),
     "elevator": (ELEVATOR, 0, "airframe"),
     "rudder": (RUDDER, 0, "airframe"),
+    "flap_L_outer": (FLAP, 1, "wing_L_outer"),
+    "flap_R_outer": (FLAP, -1, "wing_R_outer"),
     "flap_L": (FLAP, 1, "airframe"),
     "flap_R": (FLAP, -1, "airframe"),
+    "slat_L": (SLAT, 1, "wing_L_outer"),
+    "slat_R": (SLAT, -1, "wing_R_outer"),
 }
 
 
@@ -187,12 +192,9 @@ def sheet(name, grid, outward, material):
     return o
 
 
-def hinge_nose(name, control, a, b, up, material, n=8, k=6):
-    """Zaokrąglony nosek steru wokół zawiasu a→b: w spoczynku siedzi w skrzydle, po wychyleniu wypełnia szczelinę.
-
-    `up` = kierunek w poprzek grubości steru. Promień bierze się z grubości steru przy zawiasie, tuż pod poszyciem.
-    """
-    hit = surface(control)
+def hinge_rings(name, o, a, b, up, n, k, fill, probe):
+    """Półokręgi wzdłuż zawiasu a→b, po jednym na przekrój; `fill` = promień jako część grubości `o` mierzonej `probe` m przed zawiasem."""
+    hit = surface(o)
     a, b, up = np.array(a, float), np.array(b, float), np.array(up, float)
     axis = (b - a) / np.linalg.norm(b - a)
     fwd = np.array((0, 0, 1.0)) - axis * axis[2]
@@ -202,12 +204,36 @@ def hinge_nose(name, control, a, b, up, material, n=8, k=6):
     rings = []
     for t in np.linspace(0, 1, n):
         c = a + (b - a) * t
-        q = c - fwd * 0.004
+        q = c + fwd * probe
         far = [(np.array(h) - c) @ up if (h := hit(q + d * up * 0.3, -d * up)) else d * 0.004 for d in (1, -1)]
-        c, r = c + up * sum(far) / 2, 0.48 * (far[0] - far[1])  # środek grubości bywa o centymetr obok prostego zawiasu
+        c, r = c + up * sum(far) / 2, fill * (far[0] - far[1])  # środek grubości bywa o centymetr obok prostego zawiasu
         rings.append([c + r * (up * np.sin(w) + fwd * np.cos(w)) for w in np.linspace(-np.pi / 2, np.pi / 2, k + 1)])
     print("INFO nosek", name, "promień", [round(float(np.linalg.norm(r[0] - r[-1]) / 2), 3) for r in rings])
-    return loft(name, rings, material)
+    return rings
+
+
+def hinge_nose(name, control, a, b, up, material, n=8, k=6):
+    """Zaokrąglony nosek steru wokół zawiasu a→b: w spoczynku siedzi w skrzydle, po wychyleniu wypełnia szczelinę.
+
+    `up` = kierunek w poprzek grubości steru. Promień bierze się z grubości steru przy zawiasie, tuż pod poszyciem.
+    """
+    return loft(name, hinge_rings(name, control, a, b, up, n, k, 0.48, -0.004), material)
+
+
+def hinge_cove(name, fixed, a, b, up, material, n=8, k=6, probe=0.02, extend=0.0):
+    """Nieruchoma wklęsła wnęka, w której obraca się nosek z `hinge_nose`: zamyka od tyłu otwarte skrzydło lub statecznik `fixed`.
+
+    `extend` = o ile [m] wnęka sięga poza końce zawiasu; oba jej końce są zaślepione.
+    """
+    a, b = np.array(a, float), np.array(b, float)
+    along = (b - a) / np.linalg.norm(b - a)
+    a, b = a - along * extend, b + along * extend
+    shift = np.array((0, 0, probe))  # brzeg wnęki leży na poszyciu tuż przed szczeliną
+    rings = [np.array(r) + shift for r in hinge_rings(name, fixed, a, b, up, n, k, 0.499, probe)]
+    ends = [sheet(name, [r, np.repeat((r[:1] + r[-1:]) / 2, len(r), 0)], d, material) for r, d in ((rings[0], along), (rings[-1], -along))]
+    for o in ends:
+        weld(o)  # wachlarz zbiega się w jednym punkcie
+    return join([sheet(name, rings, (0, 0, -1), material), *ends], name)
 
 
 def hinge_frame(a, b):
@@ -482,12 +508,15 @@ def smooth_patches(o, angle_deg=32):
     return lab
 
 
-def seen_from_outside(o, faces, rays=40):
-    """Które ze ścian `faces` widać z zewnątrz: co najmniej dwa promienie z ich środka uciekają od samolotu."""
+def seen_from_outside(o, faces, rays=40, blocker=None):
+    """Które ze ścian `faces` widać z zewnątrz: co najmniej dwa promienie z ich środka uciekają od samolotu.
+
+    `blocker` = siatka, która zasłania, gdy `o` jest tylko kawałkiem samolotu.
+    """
     bm = bmesh.new()
     bm.from_mesh(o.data)
     bm.faces.ensure_lookup_table()
-    tree = BVHTree.FromBMesh(bm)
+    tree = BVHTree.FromObject(blocker, bpy.context.evaluated_depsgraph_get()) if blocker else BVHTree.FromBMesh(bm)
     dirs = np.random.default_rng(0).normal(size=(rays, 3))
     dirs = [Vector(d).normalized() for d in dirs]
     out = np.zeros(len(faces), bool)
@@ -1280,7 +1309,7 @@ def export_glb(objs, path):
         export_image_quality=88,
         export_draco_mesh_compression_enable=True,
         export_draco_mesh_compression_level=6,
-        export_draco_position_quantization=14,
+        export_draco_position_quantization=16,
         export_draco_normal_quantization=10,
         export_draco_texcoord_quantization=13,
     )
@@ -1330,9 +1359,10 @@ def export_plane(
         frames = {f"{name}_lod{lod}": hinge_frame(*ab) for name, ab in (hinges or {}).items() if lod < 2}
         frames |= {f"prop_{name}_lod{lod}": prop_frame for name in ("blades", "spinner")}
         groups = {
-            f"{name}_lod{lod}": lambda part, c, move, k=MOVABLE[name][0], s=MOVABLE[name][1]: (move == k) & (c[:, 0] * s >= 0)
-            for name in (hinges or {})
-            if lod < 2
+            f"{name}_lod{lod}": lambda part, c, move, k=MOVABLE[name][0], s=MOVABLE[name][1], beyond=cut_x if name.endswith("_outer") else 0: (move == k)
+            & (c[:, 0] * s >= beyond)
+            for name in MOVABLE  # kolejność z MOVABLE: `flap_*_outer` przed resztą klapy
+            if lod < 2 and name in (hinges or {})
         } | {
             f"prop_blades_lod{lod}": lambda part, c, move: part == blade,
             f"prop_spinner_lod{lod}": lambda part, c, move: part == spinner,

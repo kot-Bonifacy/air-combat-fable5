@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W14 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W15–W17 ⏳, następny: W15.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W15 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W16–W17 ⏳, następny: W16.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -138,7 +138,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | W13 | Efekty w grze | — | W3, W12 | ✅ |
 | **Samoloty** | | | | |
 | W14 | Ruchome stery i Spitfire | ✔ | — | ✅ |
-| W15 | Bf 109 | ✔ | W14 | ⏳ |
+| W15 | Bf 109 | ✔ | W14 | ✅ |
 | W16 | Zero | ✔ | W14 | ⏳ |
 | W17 | Odbicia, strojenie i domknięcie | — | wszystkie | ⏳ |
 
@@ -947,13 +947,14 @@ Podwozie zostaje w `spitfire-gear-parts-v1.glb`: `gear_parts.py` daje na nowym m
 
 Co zrobić w W15 i W16:
 1. W skrypcie samolotu oznaczyć ściany przez `pk.set_move(…, AILERON | ELEVATOR | RUDDER | FLAP)`, dodać noski (`pk.hinge_nose`) i podać `hinges` do `pk.export_plane`. Zawias biegnie od prawej do lewej (+X), a w sterze kierunku od dołu do góry; od tego zależy strona wychylenia.
-   Bf 109 i Zero mają stery zlane ze skrzydłem, więc trzeba je najpierw wyciąć, tak jak klapę w `cut_flap`.
+   Bf 109 miał lotki i stery jako osobne bryły (W15). Jeśli Zero ma je zlane ze skrzydłem, trzeba je najpierw wyciąć, tak jak klapę w `cut_flap` w `bf109.py`.
+   Szczeliny od strony skrzydła zamyka `pk.hinge_cove`.
 2. Podział skrzydła (`WING_CUT_X` i `cut` w `damage.py`) przesunąć tuż przed lotkę, inaczej połowa lotki zostanie przy kadłubie.
 3. Podbić `MODEL_FILE` i `KIT_VERSION` w `planekit.py`, puścić `damage.py`, `debris.py` i `gear_parts.py`.
 4. W `MODEL_SPECS` (`plane-mesh.ts`) wpisać nowe pliki, `throws` i `fineUrl`; w `plane-models.test.ts` `file`, `kit` i `controls`. Reszta testów bierze ścieżki z `planeFiles`.
 
 Decyzje i pułapki:
-- **Lotki i stery były w źródle osobnymi bryłami**, a skrzydło miało pod nimi zamknięte wnęki; wycinać trzeba było tylko klapy, wzdłuż obrysu narysowanego w teksturze.
+- **Lotki i stery Spitfire'a były w źródle osobnymi bryłami**, a skrzydło miało pod nimi zamknięte wnęki; wycinać trzeba było tylko klapy, wzdłuż obrysu narysowanego w teksturze.
 - Wypieczony cień jest liczony w spoczynku, więc wnękę klapy i noski zaczerniłby całkiem; skrypt daje im własną jasność.
 - Atlas 4K to mapy robocze sprzed zmniejszenia, więc nie wydłuża wypieku. AVIF z jakością ok. 60 zacierał nity; jest 76–84.
 - 4K wchodzi do tych samych obiektów `Texture` (`dispose`, nowe `source`), dzięki czemu dostają je naraz samoloty, menu i odłamki. Spóźnione pobieranie po zejściu z „ultra” musi zostać odrzucone (`plane-atlas.test.ts`).
@@ -965,6 +966,43 @@ Jak W14, bez punktów 4 i 5. Dodatkowo sloty na krawędzi natarcia, które wysuw
 Przeczytać: `bf109.py`, wynik W14, „Wynik G2a”.
 
 **Odbiór:** jak W14; oznaczenia bez zmian (D7).
+
+#### Wynik W15 (2026-12-28)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Stery na zawiasach | ✅ lotki, stery i klapy na LOD0 i LOD1; w prawdziwym locie D, A, S, W, E, Q ruszają właściwym sterem we właściwą stronę |
+| Sloty | ✅ wysuwają się same powyżej 70 % największej nośności, u siebie i u obcych; w prostym locie i przy szybkim ciągnięciu są schowane |
+| Szczeliny zamknięte | ✅ noski na sterach, wnęki w skrzydłach i stateczniku, pod slotem stały nosek skrzydła |
+| Uszkodzenia, podwozie, wrak | ✅ z końcówką odpadają lotka, slot i kawałek klapy za podziałem; podwozie bez zmian (te same zawiasy) |
+| Położenie luf, stref i bryły | ✅ ±2 cm, oznaczenia zachowane w 100 % |
+| Atlas 4K dla „ultra” | ✅ 2,7 MB |
+| Widoczność z 300 m | ✅ nad morzem bez zmian, na tle lasu −4 % |
+| Migotanie linii | 16 m 7,9 ‰ (było 7,8), 100 m 36 (33), 200 m 63 (57), 300 m 74 (78): w rozrzucie pomiaru |
+| Akceptacja zrzutów | ⏳ user |
+
+Czas klatki [ms], w nawiasie przed etapem:
+
+| Ujęcie | niska, Radeon 1080p | ultra 4K |
+| ------ | ------------------- | -------- |
+| `poscig` | 11,7 (11,8) | 2,9 (2,9) |
+| `osiemlot`, 8 samolotów | 14,8 (14,7) | 3,1 (3,2) |
+| `gestwinaultra` | – | 7,0 (7,1) |
+
+„Średniej” i „wysokiej” nie mierzono, tak jak w W14. Bf 109 ma 16 draw calli zamiast 6 i 34,4 / 7,5 / 1,4 tys. trójkątów, plik 1,4 MB. Testów 1757.
+
+Pliki: `bf109-v3.glb`, `bf109-v3-color|orm|normal-4k.avif`, `bf109-damage-v2.*`, `bf109-debris-v2.glb`; `slatOpening` w `control-surfaces.ts`. Nowe ujęcia `sloty` i `slotyprzod`,
+a `--stery` robi na końcu pętlę bez gazu i podaje `slotyWPetli`.
+
+Decyzje i pułapki:
+- **Slot to obrót wokół osi 28 cm pod skrzydłem**, a nie przesunięcie: 16° daje ok. 8 cm w przód i w dół, i wystarcza ten sam `ControlRig`. Progi (70 i 85 % nośności) i łuk są przyjęte na oko.
+- **Pełne wychylenia są przyjęte** (lotki 23/11°, ster wysokości 30/28°, kierunku 28°, klapy 42°): pewnych danych dla wersji E nie udało się znaleźć, wartości lotek podaje tylko wpis na forum.
+- Klapa sięga 47 cm za podział skrzydła, a slot zaczyna się zaraz za nim, więc podziału nie dało się przesunąć. Dalszy kawałek klapy ma własny węzeł `flap_*_outer`.
+- **Lotki i stery były jednak w źródle osobnymi bryłami** (punkt 1 w „Wyniku W14” mówił inaczej). Zero trzeba sprawdzić tak samo, zanim zacznie się ciąć.
+- Skrzydło jest pod lotkami otwarte, więc doszła `pk.hinge_cove`: nieruchoma wnęka z zaślepionymi końcami, liczona z grubości skrzydła, a nie steru.
+- **Stateczniki poziome siedzą w siatce skrzydeł**: pierwsza klapa zabrała ze sobą ich kawałek, co widać dopiero po wychyleniu. Pilnuje tego test (część steru najwyżej 1 m od zawiasu).
+- Długie trójkąty źródła trzeba ciąć na całej długości; ograniczenie cięcia do okolicy slotu zostawiało strzępy.
+- Ukryte noski i wnęki podwajały zestaw uszkodzeń, więc `damage.py` je wyrzuca. Spitfire dostanie to przy następnej przebudowie.
 
 ### W16 — Zero
 

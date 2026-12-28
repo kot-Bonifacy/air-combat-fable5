@@ -5,6 +5,7 @@ import {
   dynamicPressurePa,
   effectiveFlapIndex,
   getRight,
+  getUp,
   GRAVITY_MS2,
   maxRollRateRadS,
   maxYawRateRadS,
@@ -18,16 +19,17 @@ import {
   tasToIasMs,
 } from '@air-combat/shared';
 
-// Ruchome lotki, stery i klapy (docs/grafika-v3-rtx.md, W14). Tylko obraz: na lot nie mają wpływu. Własny samolot bierze wychylenia
+// Ruchome lotki, stery, klapy i sloty (docs/grafika-v3-rtx.md, W14 i W15). Tylko obraz: na lot nie mają wpływu. Własny samolot bierze wychylenia
 // ze sterowania, obcy z ruchu odtworzonego ze snapshotów. Węzły steru mają początek na zawiasie i lokalną oś X wzdłuż niego;
 // dodatni obrót podnosi krawędź spływu, a w sterze kierunku przesuwa ją w prawo (tools/blender/planekit.py, `hinge_frame`).
 
-/** Wychylenia −1..1; dodatnie = przechył w prawo, nos w górę, nos w prawo. Klapy 0..1. */
+/** Wychylenia −1..1; dodatnie = przechył w prawo, nos w górę, nos w prawo. Klapy i sloty 0..1. */
 export interface Deflections {
   aileron: number;
   elevator: number;
   rudder: number;
   flaps: number;
+  slats: number;
 }
 
 /** Pełne wychylenia [°]. */
@@ -38,9 +40,11 @@ export interface ControlThrows {
   elevatorDown: number;
   rudder: number;
   flaps: number;
+  /** Sloty na krawędzi natarcia (tylko Bf 109): obrót wokół osi pod skrzydłem, czyli wysunięcie w przód i w dół. */
+  slats?: number;
 }
 
-export const neutralControls = (): Deflections => ({ aileron: 0, elevator: 0, rudder: 0, flaps: 0 });
+export const neutralControls = (): Deflections => ({ aileron: 0, elevator: 0, rudder: 0, flaps: 0, slats: 0 });
 
 const DEG = Math.PI / 180;
 const AXIS_X = new Vector3(1, 0, 0);
@@ -55,9 +59,10 @@ const ANGLES: readonly (readonly [prefix: string, angle: (d: Deflections, t: Con
   ['elevator', (d, t) => d.elevator * (d.elevator > 0 ? t.elevatorUp : t.elevatorDown)],
   ['rudder', (d, t) => d.rudder * t.rudder],
   ['flap_', (d, t) => -d.flaps * t.flaps],
+  ['slat_', (d, t) => d.slats * (t.slats ?? 0)],
 ];
 /** Nazwy węzłów sterów w pliku modelu. */
-export const CONTROL_NODE = /^(aileron_[LR]|elevator|rudder|flap_[LR])_lod/;
+export const CONTROL_NODE = /^(aileron_[LR]|elevator|rudder|flap_[LR](_outer)?|slat_[LR])_lod/;
 
 /** Węzły sterów jednego samolotu ze wszystkich poziomów szczegółów. */
 export class ControlRig {
@@ -92,9 +97,19 @@ const MAX_TURN_RADS = 9;
 /** Wolniej niż tyle [m/s] z ruchu nie da się odczytać sterów. */
 const MIN_SPEED_MS = 25;
 
+/** Część największej nośności, przy której sloty zaczynają się wysuwać i przy której są wysunięte: same, siłą opływu. */
+const SLATS_FROM = 0.7;
+const SLATS_FULL = 0.85;
+
+function slatOpening(loadG: number, availableG: number, tasMs: number): number {
+  if (tasMs < MIN_SPEED_MS) return 0;
+  return Math.min(1, Math.max(0, (loadG / availableG - SLATS_FROM) / (SLATS_FULL - SLATS_FROM)));
+}
+
 const target = neutralControls();
 const delta = new Quaternion();
 const right = new Vector3();
+const up = new Vector3();
 
 /** Wychylenia sterów jednego samolotu, wygładzone w czasie. */
 export class ControlSurfaces {
@@ -105,6 +120,9 @@ export class ControlSurfaces {
   /** Własny samolot: z tego, czego żądają drążek, pedały albo instruktor myszy; na ziemi wprost z klawiszy. */
   fromPilot(dtS: number, sim: SimPlane, plane: PlaneConfig, demands: PilotDemands, command: PilotCommand): Deflections {
     const { state } = sim;
+    const tasMs = state.velocity.length();
+    const availableG = nAvailG(dynamicPressurePa(airDensityKgM3(state.position.y), tasMs), plane);
+    target.slats = slatOpening(state.loadFactor, availableG, tasMs);
     if (state.onGround) {
       target.aileron = command.rollRight;
       target.elevator = command.pitchUp;
@@ -112,9 +130,8 @@ export class ControlSurfaces {
     } else {
       const maxRoll = maxRollRateRadS(state.iasMs, plane);
       const maxYaw = maxYawRateRadS(state, plane);
-      const qPa = dynamicPressurePa(airDensityKgM3(state.position.y), state.velocity.length());
       target.aileron = maxRoll > 0 ? clamp1(demands.rollRateRadS / maxRoll) * aileronStiffnessFrac(state.iasMs, plane) : 0;
-      target.elevator = clamp1((demands.nDemandG - nDemandForPitchRate(state, 0)) / Math.max(1, nAvailG(qPa, plane)));
+      target.elevator = clamp1((demands.nDemandG - nDemandForPitchRate(state, 0)) / Math.max(1, availableG));
       target.rudder = maxYaw > 0 ? clamp1(demands.yawRateRadS / maxYaw) * pitchAuthorityFrac(state.iasMs, plane) : 0;
     }
     const steps = plane.flaps.positions.length - 1;
@@ -124,7 +141,7 @@ export class ControlSurfaces {
 
   /** Obcy samolot i powtórka: takie wychylenia, jakich wymaga ruch na ekranie. Klap snapshot nie niesie. */
   fromMotion(dtS: number, orientation: Quaternion, velocity: Vector3, altitudeM: number, plane: PlaneConfig): Deflections {
-    target.aileron = target.elevator = target.rudder = target.flaps = 0;
+    target.aileron = target.elevator = target.rudder = target.flaps = target.slats = 0;
     const tasMs = velocity.length();
     if (this.seen && dtS > 0) {
       delta.copy(this.last).invert().multiply(orientation);
@@ -135,10 +152,12 @@ export class ControlSurfaces {
         const iasMs = tasToIasMs(tasMs, rhoKgM3);
         const maxRoll = maxRollRateRadS(iasMs, plane);
         const pullG = (pitchUp * tasMs) / GRAVITY_MS2;
+        const availableG = nAvailG(dynamicPressurePa(rhoKgM3, tasMs), plane);
         // w skoordynowanym zakręcie nos idzie w bok bez steru kierunku
         const pedalRadS = yawRight + (GRAVITY_MS2 * getRight(orientation, right).y) / tasMs;
         target.aileron = maxRoll > 0 ? clamp1(rollRight / maxRoll) * aileronStiffnessFrac(iasMs, plane) : 0;
-        target.elevator = clamp1(pullG / Math.max(1, nAvailG(dynamicPressurePa(rhoKgM3, tasMs), plane)));
+        target.elevator = clamp1(pullG / Math.max(1, availableG));
+        target.slats = slatOpening(pullG + getUp(orientation, up).y, availableG, tasMs);
         target.rudder = clamp1(pedalRadS / (plane.instructor.maxYawRateDegS * DEG));
       }
     }
@@ -153,6 +172,7 @@ export class ControlSurfaces {
     now.aileron += (target.aileron - now.aileron) * k;
     now.elevator += (target.elevator - now.elevator) * k;
     now.rudder += (target.rudder - now.rudder) * k;
+    now.slats += (target.slats - now.slats) * -Math.expm1(-dtS / MOTION_TAU_S);
     const step = dtS / FLAP_TIME_S;
     now.flaps += Math.min(step, Math.max(-step, target.flaps - now.flaps));
     return now;

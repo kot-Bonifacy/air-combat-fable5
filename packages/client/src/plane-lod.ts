@@ -86,7 +86,7 @@ export type WingTips = Record<WingSide, Vector3>;
 
 const AXIS_Z = new Vector3(0, 0, 1);
 /** Poszycie z maską uszkodzeń; łopaty śmigła i szyby jej nie mają. */
-const PAINTED = /^(airframe|prop_spinner|wing_|aileron_|elevator|rudder|flap_)/;
+const PAINTED = /^(airframe|prop_spinner|wing_|aileron_|elevator|rudder|flap_|slat_)/;
 
 /**
  * Składa samolot z wczytanego pliku: `scene` jest tylko czytana (wspólna dla wszystkich samolotów tego
@@ -207,8 +207,9 @@ function buildDamage(scene: Object3D, kit: DamageKit, root: Group, lod: LOD, sha
   const outer = { L: [] as Object3D[], R: [] as Object3D[] };
   const stubs = {} as Record<WingSide, Group>;
   for (const side of WING_SIDES) {
-    // lotka siedzi w końcówce skrzydła, więc odpada razem z nią
-    outer[side] = [...skin, ...shadow.children].filter((m) => m.name.includes(`wing_${side}_outer`) || m.name.startsWith(`aileron_${side}`));
+    // lotka, slot i kawałek klapy za podziałem siedzą w końcówce skrzydła, więc odpadają razem z nią
+    const parts = [`wing_${side}_outer`, `aileron_${side}`, `flap_${side}_outer`, `slat_${side}`];
+    outer[side] = [...skin, ...shadow.children].filter((m) => parts.some((p) => m.name.includes(p)));
     stubs[side] = damageParts(kit, paint, `stub_${side}`);
     stubs[side].visible = false;
     root.add(stubs[side]);

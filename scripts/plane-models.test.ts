@@ -26,6 +26,8 @@ const PARTS = [
   'wing_R_outer',
 ] as const;
 const CONTROLS = ['aileron_L', 'aileron_R', 'elevator', 'rudder', 'flap_L', 'flap_R'] as const;
+/** Tylko Bf 109: klapa sięga za podział skrzydła, a na krawędzi natarcia są sloty. */
+const EXTRA_CONTROLS = ['flap_L_outer', 'flap_R_outer', 'slat_L', 'slat_R'] as const;
 
 // Położenie wobec fizyki: skrajne punkty modelu sprzed przeróbki [m] w układzie gry.
 const PLANES = [
@@ -43,12 +45,12 @@ const PLANES = [
   },
   {
     type: 'bf109',
-    file: 'bf109/bf109-v2.glb',
-    kit: 'v1',
-    controls: [],
+    file: 'bf109/bf109-v3.glb',
+    kit: 'v2',
+    controls: [...CONTROLS, 'flap_L_outer', 'flap_R_outer', 'slat_L', 'slat_R'],
     guns: ['mg17_L', 'mg17_R', 'mgff_L', 'mgff_R'],
     halfSpan: 4.964,
-    tailZ: -4.296, // ster kierunku
+    tailZ: -4.353, // naroże pudełka steru kierunku pochylonego o 3,5°; sam ster kończy się jak dawniej na −4,296
     topY: 1.364, // maszt anteny
     canopyY: 0.908,
     noseZ: 4.341,
@@ -102,7 +104,7 @@ describe.each(PLANES)('$file', (plane) => {
   };
 
   it('stery mają własne węzły na dwóch bliższych poziomach, z osią X na zawiasie', () => {
-    for (const name of CONTROLS)
+    for (const name of [...CONTROLS, ...EXTRA_CONTROLS])
       for (const level of LOD_DISTANCES_M.keys()) {
         const wanted = level < 2 && (plane.controls as readonly string[]).includes(name);
         const found = glb.nodes.find((n) => n.name === `${name}_lod${String(level)}`);
@@ -112,10 +114,16 @@ describe.each(PLANES)('$file', (plane) => {
         const axis = new Vector3(1, 0, 0).applyQuaternion(new Quaternion(...(found.rotation ?? [0, 0, 0, 1])));
         // oś w lewo (w sterze kierunku w górę): od niej zależy strona wychylenia
         expect(name === 'rudder' ? axis.y : axis.x).toBeGreaterThan(0.95);
-        // ster leży za swoim zawiasem; do przodu wystaje najwyżej nosek i odciążenie rogowe
         const { min, max } = bounds(found.name);
+        expect(Math.max(...[min[2], max[2]].map((z) => Math.abs(z ?? NaN)))).toBeLessThan(1); // nie zabiera kawałka innej części
+        if (name.startsWith('slat')) {
+          // slot leży nad swoją osią, więc obrót nosem w dół wysuwa go w przód
+          expect(min[1]).toBeGreaterThan(0.05);
+          continue;
+        }
+        // ster leży za swoim zawiasem; do przodu wystaje najwyżej nosek i odciążenie rogowe
         expect(Math.abs(min[2] ?? NaN)).toBeGreaterThan(1.1 * Math.abs(max[2] ?? NaN));
-        expect(max[2]).toBeLessThan(0.28);
+        expect(max[2]).toBeLessThan(0.33);
       }
   });
 

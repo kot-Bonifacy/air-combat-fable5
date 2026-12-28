@@ -62,7 +62,15 @@ for o in src.values():
     if o.data.uv_layers:
         o.data.uv_layers[0].name = "atlas"
     pk.freeze_normals(o)
+had_controls = any(f"{c}_lod0" in src for c in pk.MOVABLE)
 pk.merge_controls(src)
+if had_controls:  # noski i wnęki sterów są tu zawsze zamknięte, a podwajałyby siatkę skrzydeł
+    solid = pk.join([pk.duplicate(o, "solid") for n, o in src.items() if n.endswith("_lod0") and not n.startswith(("glass", "prop"))], "solid")
+    for w in ("wing_L_outer_lod0", "wing_R_outer_lod0"):
+        seen = pk.seen_from_outside(src[w], range(len(src[w].data.polygons)), 60, solid)
+        print("INFO", w, "ściany schowane w spoczynku:", int((~seen).sum()), "z", len(seen))
+        pk.delete_faces(src[w], np.flatnonzero(~seen).tolist())
+    bpy.data.objects.remove(solid)
 PAINT_SRC = src["airframe_lod0"].data.materials[0]
 
 

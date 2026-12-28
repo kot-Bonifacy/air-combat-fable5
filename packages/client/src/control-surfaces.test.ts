@@ -15,16 +15,16 @@ import { ControlRig, ControlSurfaces, neutralControls } from './control-surfaces
 
 const plane = planeConfigOf('spitfire');
 const terrain = createTerrain();
-const THROWS = { aileronUp: 26, aileronDown: 19, elevatorUp: 28, elevatorDown: 23, rudder: 28, flaps: 85 };
+const THROWS = { aileronUp: 26, aileronDown: 19, elevatorUp: 28, elevatorDown: 23, rudder: 28, flaps: 85, slats: 16 };
 const HANDS_OFF: PilotCommand = {
   throttle: 0.8, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, gear: false, aimX: 0, aimY: 0, aimZ: 1,
 };
 
 /** Lot z klawiatury: te same stery odczytane z żądań pilota i z samego ruchu, jak u obcego samolotu. */
-function fly(command: Partial<PilotCommand>, seconds: number) {
+function fly(command: Partial<PilotCommand>, seconds: number, speedMs = 100) {
   const sim = createSimPlane();
   sim.state.position.set(5000, 1500, 5000);
-  sim.state.velocity.set(0, 0, 100);
+  sim.state.velocity.set(0, 0, speedMs);
   sim.state.throttle = 0.8;
   const [instructor, demands] = [new Instructor(), createPilotDemands()];
   const [own, foreign] = [new ControlSurfaces(), new ControlSurfaces()];
@@ -65,6 +65,12 @@ describe('wychylenia sterów', () => {
     expect(foreign.flaps).toBe(0);
   });
 
+  it('sloty wysuwają się tylko przy dużym kącie natarcia; tak samo u siebie i u obcego samolotu', () => {
+    for (const d of Object.values(fly({}, 1))) expect(d.slats).toBeLessThan(0.01);
+    for (const d of Object.values(fly({ rollRight: 1 }, 0.6))) expect(d.slats).toBeLessThan(0.01);
+    for (const d of Object.values(fly({ pitchUp: 1 }, 1, 85))) expect(d.slats).toBeGreaterThan(0.6);
+  });
+
   it('przeskok obrazu nie szarpie sterami', () => {
     const c = new ControlSurfaces();
     const v = new Vector3(0, 0, 100);
@@ -96,6 +102,8 @@ describe('ControlRig', () => {
     expect(pose('elevator', { elevator: -1 }).y).toBeLessThan(-0.3);
     expect(pose('rudder', { rudder: 1 }).x).toBeLessThan(-0.4);
     expect(pose('flap_R', { flaps: 1 }).y).toBeLessThan(-0.99);
+    // slot kręci się wokół osi pod skrzydłem, więc nos w dół oznacza wysunięcie w przód
+    expect(pose('slat_L', { slats: 1 }).y).toBeGreaterThan(0.25);
   });
 
   it('wraca dokładnie do spoczynku, a bez wychyleń dla typu nic nie rusza', () => {

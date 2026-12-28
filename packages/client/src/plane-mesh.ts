@@ -82,10 +82,12 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   },
   // Bf 109 E-3 (bryła: Jankenstein) — buduje go tools/blender/bf109.py z assets-src/bf109.
   bf109: {
-    url: '/models/bf109/bf109-v2.glb',
-    damageUrl: '/models/bf109/bf109-damage-v1',
-    debrisUrl: '/models/bf109/bf109-debris-v1.glb',
+    url: '/models/bf109/bf109-v3.glb',
+    damageUrl: '/models/bf109/bf109-damage-v2',
+    debrisUrl: '/models/bf109/bf109-debris-v2.glb',
     gearUrl: '/models/bf109/bf109-gear',
+    fineUrl: '/models/bf109/bf109-v3',
+    throws: { aileronUp: 23, aileronDown: 11, elevatorUp: 30, elevatorDown: 28, rudder: 28, flaps: 42, slats: 16 },
     visualMuzzlesM: [
       [0.205, 0.638, 2.85],
       [-0.205, 0.638, 2.85],

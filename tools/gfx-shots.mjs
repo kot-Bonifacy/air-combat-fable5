@@ -616,11 +616,11 @@ const SHOTS = {
   // wszystkie samoloty meczu przed kamerą (puścić z `--bots 7`); z `--ms` także czas bez podwozia i bez cienia na gruncie
   osiemlot: { ...VIEW, cam: [0, 3, -18], look: [0, 0, 60], gear: 1, formation: [22, 7] },
   osiempas: { ...VIEW, noseYawDeg: 86, airfield: [-200, 0], gear: 1, cam: [0, 4.5, -18], look: [0, 0, 60], formation: [13, 0] },
-  // --- W14: `controls` = wychylenia [lotki, ster wysokości, kierunku] −1..1 (prawo, w górę, prawo) i klapy 0..1.
+  // --- W14: `controls` = wychylenia [lotki, ster wysokości, kierunku] −1..1 (prawo, w górę, prawo), klapy i sloty 0..1.
   // Najpierw kamera pościgowa i odległości walki, potem z bliska
   sterypoziom: { ...VIEW, noseYawDeg: -12, cam: [0, 4.5, -16], look: [0, 0, 60] },
   sterywprawo: { ...VIEW, noseYawDeg: -12, cam: [0, 4.5, -16], look: [0, 0, 60], controls: [1, 0, 0] },
-  steryciagnie: { ...VIEW, noseYawDeg: -12, bankDeg: 60, cam: [0, 4.5, -16], look: [0, 0, 60], controls: [0, 1, 0] },
+  steryciagnie: { ...VIEW, noseYawDeg: -12, bankDeg: 60, cam: [0, 4.5, -16], look: [0, 0, 60], controls: [0, 1, 0, 0, 1] },
   sterykierunek: { ...VIEW, noseYawDeg: -12, cam: [0, 4.5, -16], look: [0, 0, 60], controls: [0, 0, 1] },
   steryklapy: { ...VIEW, noseYawDeg: -12, cam: [0, 4.5, -16], look: [0, 0, 60], controls: [0, 0, 0, 1] },
   steryz50: { ...VIEW, noseYawDeg: -12, bankDeg: 30, cam: [6, 14, -48], look: [0, 0, 0], controls: [1, 0.6, 0.4] },
@@ -629,6 +629,9 @@ const SHOTS = {
   lotka: { ...VIEW, noseYawDeg: -12, cam: [4.6, 1.2, -1.6], look: [3.7, -0.15, 0.9], controls: [1, 0, 0] },
   ogon: { ...VIEW, noseYawDeg: -12, cam: [1.9, 1.9, -6.2], look: [0.1, 0.6, -3.7], controls: [0, 1, 1] },
   klapyspod: { ...VIEW, noseYawDeg: -12, cam: [3.4, -2.6, -4.2], look: [1.4, -0.4, 0.6], controls: [0, 0, 0, 1] },
+  // --- W15: sloty Bf 109 z bliska i z kamery pościgowej w ciasnym zakręcie
+  sloty: { ...VIEW, noseYawDeg: -12, cam: [6.2, 1.7, 5.4], look: [3.4, -0.1, 1.6], controls: [0, 0.6, 0, 0, 1] },
+  slotyprzod: { ...VIEW, noseYawDeg: 150, cam: [5, 1.8, 9], look: [0, 0, 0], controls: [0, 0.8, 0, 1, 1] },
   horyzont: {
     plane: [900, 420, -4600],
     noseYawDeg: 0,
@@ -765,8 +768,8 @@ async function applyShot(page, shot) {
         mesh.rotateZ(((s.bankDeg ?? 0) * Math.PI) / 180);
         model.setDamage(s.levels ?? null);
         model.setGear(s.gear ?? 0);
-        const [aileron = 0, elevator = 0, rudder = 0, flaps = 0] = s.controls ?? [];
-        model.setControls({ aileron, elevator, rudder, flaps });
+        const [aileron = 0, elevator = 0, rudder = 0, flaps = 0, slats = 0] = s.controls ?? [];
+        model.setControls({ aileron, elevator, rudder, flaps, slats });
         if (s.formation) {
           const [gap, rise] = s.formation;
           gfx.models().filter((m) => m !== model).forEach((m, i) => {
@@ -1002,7 +1005,7 @@ function measureContrast(page, inCloud = false) {
 }
 
 /**
- * Stery w prawdziwym locie. `wlasne` = wychylenie po 0,5 s trzymania klawisza (lotki, wysokość, kierunek; −1..1), `boty` = największe
+ * Stery w prawdziwym locie. `wlasne` = wychylenie po 0,5 s trzymania klawisza (lotki, wysokość, kierunek −1..1, sloty 0..1), `boty` = największe
  * wychylenia i `drganie` = średnia zmiana steru w klatce, gdy ruch zmienia kierunek co klatkę (0 = gładko).
  */
 async function measureControls(page, plane) {
@@ -1021,14 +1024,23 @@ async function measureControls(page, plane) {
     await page.evaluate((s) => window.__acDebug.overrideInput({ steps: [{ tS: 0, throttle: 0.8, ...s }], durationS: 0.7 }), step);
     await sleep(500);
     const now = await page.evaluate(() => window.__acDebug.gfx.controls().find((c) => c.own).now);
-    wlasne[key] = [now.aileron, now.elevator, now.rudder].map((v) => Number(v.toFixed(2)));
+    wlasne[key] = [now.aileron, now.elevator, now.rudder, now.slats].map((v) => Number(v.toFixed(2)));
     if (!args['no-images']) await screenshot(page, `lot-${key}-${plane}.jpg`);
     await sleep(900); // stery wracają, instruktor wyrównuje
+  }
+  // pętla bez gazu: samolot zwalnia do granicy nośności, więc sloty Bf 109 muszą się wysunąć
+  await page.evaluate(() => window.__acDebug.overrideInput({ steps: [{ tS: 0, throttle: 0, pitchUp: 1 }], durationS: 6 }));
+  wlasne.slotyWPetli = 0;
+  for (let i = 0; i < 24; i++) {
+    await sleep(250);
+    const slats = await page.evaluate(() => window.__acDebug.gfx.controls().find((c) => c.own)?.now.slats ?? 0);
+    if (slats > 0.9 && wlasne.slotyWPetli <= 0.9 && !args['no-images']) await screenshot(page, `lot-sloty-${plane}.jpg`);
+    wlasne.slotyWPetli = Math.max(wlasne.slotyWPetli, Number(slats.toFixed(2)));
   }
   await sleep(4000);
   const boty = await page.evaluate(() => {
     const out = {};
-    for (const k of ['aileron', 'elevator', 'rudder']) {
+    for (const k of ['aileron', 'elevator', 'rudder', 'slats']) {
       const rows = window.__controls.map((f) => f.filter((c) => !c.own).map((c) => c.now[k]));
       let [most, shake, n] = [0, 0, 0];
       for (let i = 0; i < rows.length; i++)
