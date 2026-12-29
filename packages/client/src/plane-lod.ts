@@ -1,9 +1,6 @@
 import {
-  AddEquation,
   Box3,
   type BufferGeometry,
-  CustomBlending,
-  FrontSide,
   Group,
   LOD,
   Material,
@@ -11,8 +8,6 @@ import {
   MeshStandardMaterial,
   Matrix4,
   type Object3D,
-  OneFactor,
-  OneMinusSrcAlphaFactor,
   Vector3,
   type Vector4,
 } from 'three';
@@ -30,7 +25,8 @@ import {
 import { GEAR_LEVELS, GearRig, type GearScenes } from './gear-rig';
 import { CONTROL_NODE, ControlRig, type ControlThrows, type Deflections } from './control-surfaces';
 import { groundShadowMaterial } from './ground-shadow';
-import { hideBehind, markPlane } from './frame-alpha';
+import { markPlane } from './frame-alpha';
+import { prepareGlass } from './plane-glass';
 import { setCoverLikeScreen } from './tone-mapping';
 
 // Samoloty z pipeline'u Blendera (docs/grafika-v2-blender.md, §5): GLB w metrach i w naszym body frame,
@@ -318,16 +314,7 @@ export function prepareLodScene(scene: Object3D): void {
       if (tex) tex.anisotropy = TEXTURE_ANISOTROPY;
     }
     if (m.name === 'glass') {
-      // Odbicia dodają się w całości, a tło gaśnie o `opacity` — zwykłe mieszanie alfą zgasiłoby odbicia
-      // razem ze szkłem. Przy takim mieszaniu mgła dodałaby swoją barwę, więc szyba jej nie dostaje.
-      m.side = FrontSide;
-      m.blending = CustomBlending;
-      m.blendEquation = AddEquation;
-      m.blendSrc = OneFactor;
-      m.blendDst = OneMinusSrcAlphaFactor;
-      m.depthWrite = false;
-      m.fog = false;
-      hideBehind(m);
+      prepareGlass(m);
     } else if (m.name === 'prop_disc') {
       m.depthWrite = false;
       m.forceSinglePass = true;

@@ -52,10 +52,10 @@ export interface PlantDetail {
 
 /** Według `plantDetail` z presetu. „Niska” ma średni poziom tylko tuż przy kamerze, bo to trzy razy więcej trójkątów niż w G1. */
 export const PLANT_DETAIL: readonly [PlantDetail, PlantDetail, PlantDetail, PlantDetail] = [
-  { trees: [0, 25, 130], small: [0, 0, 0], bushesPerTree: 0, boulders: 0, atlas: 1, shadowPx: 2048 },
+  { trees: [0, 25, 110], small: [0, 0, 0], bushesPerTree: 0, boulders: 0, atlas: 1, shadowPx: 2048 },
   { trees: [0, 25, 160], small: [0, 50, 350], bushesPerTree: 0, boulders: 2_000, atlas: 2, shadowPx: 4096 },
   { trees: [30, 80, 320], small: [30, 90, 400], bushesPerTree: 0.25, boulders: 4_000, atlas: 2, shadowPx: 4096 },
-  { trees: [55, 130, 500], small: [40, 110, 500], bushesPerTree: 0.25, boulders: 8_000, atlas: 2, shadowPx: 8192 },
+  { trees: [45, 110, 450], small: [35, 95, 450], bushesPerTree: 0.25, boulders: 8_000, atlas: 2, shadowPx: 8192 },
 ];
 
 /** Na tym ułamku odległości przed progiem i za nim oba poziomy przenikają się piksel po pikselu. */

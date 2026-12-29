@@ -48,6 +48,9 @@ export interface MenuScene {
   readonly camera: MenuCamera;
 }
 
+/** Wyrównuje odcień: wypieczony piasek stanowiska jest żółtszy niż wydmy z rzeźby wyspy (docs/grafika-v3-rtx.md, W5). */
+const SAND_TINT = [0.985, 1.01, 1.2] as const;
+
 /** Samolot z podwoziem, ustawiony w świecie. */
 interface ParkedPlane {
   object: Group;
@@ -74,6 +77,7 @@ function prepareLayer(mesh: Mesh, renderOrder: number): void {
 async function loadApron(): Promise<Group> {
   const apron = await loadGroundScene(APRON_URL);
   prepareLayer(meshOf(apron, 'apron'), LAYER_ORDER.apron);
+  (meshOf(apron, 'apron').material as MeshLambertMaterial).color.setRGB(...SAND_TINT);
   prepareLayer(meshOf(apron, 'apron_marks'), LAYER_ORDER.apron_marks);
   for (const type of PLANE_TYPES) {
     const shadow = meshOf(apron, `${type}_shadow`);

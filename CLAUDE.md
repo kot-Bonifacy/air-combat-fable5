@@ -99,7 +99,7 @@ na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mi
 kolizje bez zmian (poziom 0). Na RTX 5070 Ti tafla zajmuje ok. 0,1 ms, a liczenie fal najwyżej 0,3 ms; na słabej grafice nie mierzono. Pogodę ustawiają stałe w `water-spectrum.ts`.
 ⏳ user: akceptacja zrzutów, ocena w locie i fps na laptopie.
 
-**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W17.** Obraz w HDR, atmosfera, rzeźba wyspy,
+**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, wszystkie etapy zrobione 2026-12-29.** Obraz w HDR, atmosfera, rzeźba wyspy,
 chmury wolumetryczne, las, efekty, ruchome stery. Nowy poziom „ultra”, domyślna zostaje „wysoka”. Zmienia się tylko klient; kształt wyspy do kolizji (`terrain.ts`)
 i `SUN_DIR` bez zmian (decyzja usera: wielkość wyspy mniej więcej zachowana).
 
@@ -175,6 +175,11 @@ blisko granicy nośności, u siebie i u obcych (`slatOpening` w `control-surface
 **W16 (Zero, 2026-12-29, 1757 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W15):** Zero ma ruchome lotki, stery i klapy jak Spitfire, a „ultra” dostaje atlas 4K, więc wszystkie trzy samoloty
 są gotowe. Stery są wycięte z jednolitej skorupy źródła (`split_controls` w `zero.py`), a skrzydło urywa się teraz tuż przed lotką. Malowanie, lufy, strefy i podwozie bez zmian, koszt w granicach szumu na obu kartach.
 ⏳ user: akceptacja zrzutów, ocena sterów w locie i klap przy lądowaniu.
+
+**W17 (odbicia, strojenie i domknięcie, 2026-12-29, 1762 testy zielone, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W16; to był ostatni etap grafiki v3):** od „wysokiej” lakier i szyby samolotów odbijają prawdziwą wyspę,
+morze i chmury (`surroundings.ts`, jedna ściana kostki na klatkę, 0,15 ms), a na owiewce pod słońce widać rysy (`plane-glass.ts`). Światło rozproszone zostaje z mapy nieba, żeby wróg był tak samo widoczny na każdym poziomie.
+**Obiekt w odbiciach oznacza `showInReflections`, a materiał, który ma je pokazywać, `reflectSurroundings`.** Pierwsze wejście do menu trwa na „wysokiej” 7,5 zamiast 13 s, bo shadery kompilują się naraz (`pipeline.warmUp`). „Ultra” i „niska” mają bliższe progi drzew,
+bo „ultra” przekraczała limit w `gestwina`. Budżety spełnione oprócz dwóch: osiem wybuchów naraz na Radeonie z procesora (18,3 ms) i pobieranie „średniej” (o 2,7 MB za dużo). ⏳ user: akceptacja zrzutów i ocena całej v3 w locie (§10).
 
 **Decyzje usera (2026-12-28):** gra toczy się głównie na kilkuset metrach, więc **najważniejszy jest widok z tej wysokości, a szczegóły widoczne tylko tuż nad ziemią są drugorzędne**; na monitorze 4K wystarcza 100 Hz (10 ms na klatkę).
 

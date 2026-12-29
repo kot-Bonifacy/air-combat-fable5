@@ -913,6 +913,8 @@ if (import.meta.env.DEV) {
       menu: MenuScene;
       /** Otwiera ekran menu z wybranym samolotem. */
       menuUi: (screen: MenuScreen, plane: PlaneType) => void;
+      /** Z meczu wprost do menu głównego. */
+      leave: () => void;
       localModel: () => PlaneModel | null;
       models: () => PlaneModel[];
       /** Wychylenia sterów w tej klatce; `own` = własny samolot. */
@@ -925,6 +927,8 @@ if (import.meta.env.DEV) {
       stageEffects: (steps: (() => void)[] | null) => void;
       /** Fale morza od nowa, do pomiaru ich kosztu. */
       recomputeWaves: () => void;
+      /** Następna ściana odbić, do pomiaru jej kosztu. */
+      redrawReflections: () => void;
       /** Zmiana poziomu w trakcie meczu, bez zapisywania. */
       setQuality: (quality: GraphicsQuality) => void;
     };
@@ -1066,6 +1070,9 @@ if (import.meta.env.DEV) {
         savePlane(plane);
         menu.open(screen);
       },
+      leave: () => {
+        leaveToMenu('main');
+      },
       localModel: () => meshes.get(net?.localPlayerId ?? -1) ?? null,
       models: () => [...meshes.values()],
       controls: () => [...controlsById].map(([id, c]) => ({ own: id === net?.localPlayerId, now: { ...c.now } })),
@@ -1074,6 +1081,7 @@ if (import.meta.env.DEV) {
       effects: () => ({ explosions, sprites: effects, debris, marks: groundMarks, vapor: wingVapor, gunfire }),
       landing: () => landingOf(net?.localPlayerId ?? -1),
       recomputeWaves: world.recomputeWaves,
+      redrawReflections: world.redrawReflections,
       setQuality: setGraphicsQuality,
       stageEffects: (steps) => {
         gfxEffectsStaged = steps !== null;
@@ -3500,6 +3508,11 @@ const PING_REFRESH_S = 1;
 let displayedPingMs = 0;
 /** Menu z samolotem poszło już na ekran pod grafiką tytułową. */
 let menuPainted = false;
+/**
+ * Shadery: czekają na wczytanie sceny, kompilują się, gotowe. Do tego czasu pod grafiką tytułową nic się nie rysuje. Na „niskiej” kompilują się
+ * po staremu: zysk to tylko 1 s, a po wspólnej kompilacji menu na Radeonie z procesora rysowało się zwykle o 1,2 ms dłużej.
+ */
+let shaders: 'waiting' | 'compiling' | 'ready' = graphicsQuality === 'low' ? 'ready' : 'waiting';
 /** Najdłużej tyle [ms] od wczytania strony grafika czeka na samolot; potem menu pokazuje się bez niego. */
 const MENU_LOADING_MAX_MS = 12_000;
 let pingRefreshAccumS = PING_REFRESH_S; // pierwsza klatka od razu ustawia świeżą wartość
@@ -3736,8 +3749,21 @@ renderer.setAnimationLoop(() => {
     if (loading.visible && menu.visible) {
       // grafika tytułowa znika, gdy samolot stoi na lotnisku pod gotową górą i był już raz narysowany
       if (menuPainted) loading.hide();
-      menuPainted = (menuScene.settled && world.groundReady) || now > MENU_LOADING_MAX_MS;
+      menuPainted = (shaders === 'ready' && menuScene.settled && world.groundReady) || now > MENU_LOADING_MAX_MS;
     }
+  }
+
+  if (shaders !== 'ready') {
+    const late = now > MENU_LOADING_MAX_MS;
+    if (!loading.visible || late) shaders = 'ready';
+    else if (shaders === 'waiting' && world.groundReady && world.cloudsReady && (menuScene.settled || phase !== 'lobby')) {
+      shaders = 'compiling';
+      const done = (): void => {
+        shaders = 'ready';
+      };
+      pipeline.warmUp(scene, camera).then(done, done);
+    }
+    if (shaders !== 'ready') return;
   }
 
   if (import.meta.env.DEV) {

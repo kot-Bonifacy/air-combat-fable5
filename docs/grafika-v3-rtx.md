@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W16 ✅ (2026-12-29, zrzuty czekają na akceptację usera), W17 ⏳, następny: W17.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W17 ✅ (2026-12-29); to był ostatni etap. Czeka akceptacja zrzutów i ocena usera w locie (§10).** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -93,6 +93,7 @@ Podział kosztu „ultra” w 4K (szacunek, do sprawdzenia w etapach): chmury 3 
 | Trawa, krzewy, głazy | — | głazy | tak | gęsto i dalej |
 | Ruchome stery | tak | tak | tak | tak |
 | Tekstury samolotów | 2K | 2K | 2K | 4K |
+| Wyspa, morze i chmury odbite w samolotach | niebo | niebo i chmury | tak | ostrzejsze |
 
 ## 5. Zasady wspólne
 
@@ -140,7 +141,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | W14 | Ruchome stery i Spitfire | ✔ | — | ✅ |
 | W15 | Bf 109 | ✔ | W14 | ✅ |
 | W16 | Zero | ✔ | W14 | ✅ |
-| W17 | Odbicia, strojenie i domknięcie | — | wszystkie | ⏳ |
+| W17 | Odbicia, strojenie i domknięcie | — | wszystkie | ✅ |
 
 Kolejność polecana: **W1 → W17 po kolei.** Po W1 grupy Światło, Las i Samoloty można zamieniać miejscami w granicach kolumny „Zależy od”.
 Grę da się wdrożyć po każdym etapie oprócz W4, W9 i W12 (same pliki, jeszcze nieużywane).
@@ -1056,6 +1057,63 @@ Decyzje i pułapki:
 
 **Odbiór:** budżety z §4 spełnione i wpisane; user akceptuje całość w locie.
 
+#### Wynik W17 (2026-12-29)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Lakier i szyby odbijają wyspę, morze i chmury | ✅ „wysoka” i „ultra”; kostka odbić narysowana jako tło różni się od prawdziwego widoku o 3–11 na 255, obrócona o 90° zwykle o 15–70 (nowe `--odbicia`) |
+| Rysy i odblask na owiewce | ✅ na każdym poziomie: łuki drobnych rys wokół odblasku słońca, widoczne z kilku metrów |
+| Scena menu | ✅ 7 ujęć × 3 samoloty; piasek stanowiska był żółtszy od wydm, wystarczyło przybarwienie (`SAND_TINT`), bez ponownego wypieku |
+| Budżet klatki §4 | 🟡 spełniony wszędzie oprócz `wybuchy8` na „niskiej”: 18,3 ms przy limicie 16,7, tyle samo co przed etapem. To sztuczny test ośmiu rozbić w jednej chwili, a mniej dymu na słabszej karcie dawałoby przewagę (D6) |
+| Budżet pobierania §4 (ponad 17,1 MB sprzed v3) | „niska” +2,9 z 3 MB, „średnia” +10,7 z 8 🟡, „wysoka” +23,5 z 25, „ultra” +66 z 300 |
+| Pamięć karty na „ultra” | ✅ 4,4 GB w 4K z 10 samolotami (limit 10); „wysoka” 1,6 GB w 1440p |
+| Długa gra bez narastania pamięci | ✅ 10 minut walki 8 samolotów na „ultra” (nowy mecz w połowie): od 3. minuty stale 3,75 GB na karcie i 112–113 MB sterty; 4 mecze ze zmianą poziomu bez przyrostu |
+| Czas do menu, pierwsze wejście | ✅ „wysoka” 13,2 → 7,5 s, „ultra” 13,5 → 9 s, „niska” bez zmian (ok. 6,7 s); przed v3 było 2 s |
+| Widoczność wroga (`z300`, `z300las`, `z200cale`, trzy samoloty) | ✅ różnica najwyżej 1,3 % |
+| Zmiana poziomu, utrata kontekstu, tryb logarytmiczny | ✅ w przeglądarce |
+| Akceptacja zrzutów, ocena w locie | ⏳ user |
+
+Czas klatki [ms] z 10 samolotami (5 na 5), przed etapem → po. Do „po” trzeba doliczyć ścianę odbić (0,15 na RTX, zero na „niskiej” i „średniej”) i jak dotąd fale (0,26 na RTX, 0,6 na Radeonie):
+
+| Ujęcie | niska, Radeon 1080p | średnia 1440p | wysoka 1440p | wysoka 4K | ultra 1440p | ultra 4K |
+| ------ | ------------------- | ------------- | ------------ | --------- | ----------- | -------- |
+| limit | 16,7 | 1,5 | 5 | 10 | 5 | 10 |
+| `poscig` | 11,9 → 11,6 | 0,91 → 0,94 | 1,45 → 1,41 | 2,51 → 2,44 | 1,76 → 1,71 | 2,94 → 2,86 |
+| `osiemlot` | 14,3 → 14,5 | 1,03 → 1,02 | 1,54 → 1,44 | 2,55 → 2,48 | 1,71 → 1,60 | 2,88 → 2,76 |
+| `wchmurze` | 10,9 → 11,0 | 0,92 → 0,92 | 1,49 → 1,45 | 2,81 → 2,76 | 1,81 → 1,77 | 3,39 → 3,31 |
+| `wybuchy8` | **18,2 → 18,3** | 1,21 → 1,20 | 1,66 → 1,59 | 3,38 → 2,95 | 1,95 → 1,85 | 3,52 → 3,35 |
+| `gestwina` | 9,3 → 9,3 | 1,34 → 1,32 | 3,09 → 3,09 | 5,41 → 5,06 | **5,36 → 4,64** | 7,61 → 7,07 |
+| `gestwinaultra` | 9,2 → 9,2 | 0,90 → 0,94 | 1,94 → 1,84 | 3,40 → 3,38 | 4,90 → 4,20 | 7,10 → 6,65 |
+| `gestwinaniska` | 16,0 → 15,8 | 1,36 → 1,33 | 3,13 → 2,83 | 4,80 → 4,80 | 4,59 → 4,38 | 7,20 → 6,71 |
+| `menu` | 13,8 → 13,0 | – | 1,55 → 1,49 | – | – | 3,26 → 3,24 |
+
+Cały projekt na ujęciach z §3 (RTX, 1080p, jeden bot), commit `12b8737` → W17:
+
+| Ujęcie | przed v3, wysoka | teraz, wysoka | teraz, ultra |
+| ------ | ---------------- | ------------- | ------------ |
+| `poscig` | 0,39 | 1,00 | 1,26 |
+| `gorablisko` | 0,34 | 1,01 | 1,26 |
+| `lasblisko` | 0,41 | 1,45 | 2,95 |
+| `las` | 0,47 | 1,44 | 2,72 |
+| `wchmurze` | 0,39 | 0,99 | 1,24 |
+| `chmury` | 0,25 | 0,70 | 0,76 |
+| `chmurygora` | 0,35 | 1,01 | 1,27 |
+| `wybuch06` | 0,42 | 1,63 | 2,59 |
+| `zestrzelenie` | 0,36 | 0,96 | 1,11 |
+
+Co powstało: `surroundings.ts` (kostka odbić), `plane-glass.ts` (szyba), `pipeline.warmUp`, w presetach `surroundingsPx`, a w `gfx-shots.mjs` ujęcia `odbicia*`, `lustro*`, `rysy*` oraz `--odbicia`, `--wczytywanie`, `--pamiec` i `--minuty`.
+
+Decyzje i pułapki:
+- **Kostka zmienia tylko odbicie, a światło rozproszone zostaje z mapy nieba.** Prawdziwe otoczenie przyciemniłoby spody samolotów nad morzem, a wróg byłby na „ultra” inaczej widoczny niż na „niskiej” (D6).
+- Co klatkę rysuje się jedna ściana z sześciu i wtapia w 35 % w poprzednią; po skoku o ponad 150 m wszystkie naraz. W odbiciach są wyspa, morze, niebo i chmury z mapy cieni; drzew, budynków i innych samolotów nie ma.
+- **Nowy obiekt w odbiciach oznacza się `showInReflections`, a materiał, który ma odbijać otoczenie, `reflectSurroundings`** (po ustawieniu `onBeforeCompile`). Jego shader nie może zależeć od położenia głównej kamery inaczej niż przez `cameraPosition`.
+- **Kamera pomocnicza musi widzieć słońce**, choć nic go tam nie potrzebuje: liczba świateł sceny wybiera wersję każdego shadera, więc bez niego karta kompilowała wyspę i morze po raz drugi.
+- **Przy pierwszym wejściu 10,6 z 13 s zajmowała kompilacja shaderów jeden po drugim**, a grafika tytułowa znikała dopiero dzięki limitowi 12 s. Teraz gra czeka na wczytanie sceny, zleca wszystkie shadery naraz (`warmUp`) i dopiero wtedy rysuje. Nowy `FullScreenPass` dołącza do tego sam.
+- **„Ultra” przekraczała limit w `gestwina`** (5,36 ms), czego W10 nie pokazało, bo mierzyło tam tylko `gestwinaultra`. Progi drzew spadły z 55/130/500 na 45/110/450 m; na nowych progach powierzchnia drzew różni się o 1–3 % (`--lod`). Każdy poziom mierzyć na wszystkich trzech `gestwina*`.
+- **Na „niskiej” rozgrzewki nie ma.** Skracała start tylko o 1 s, a po niej menu na Radeonie rysowało się zwykle o 1,2 ms dłużej, choć shadery były te same; wygląda to na sprawę sterownika, przyczyny nie ustalono.
+- „Niska” ma daleki próg drzew 110 zamiast 130 m, co dało ok. 0,4 ms w najgęstszym miejscu. Bliskiego (25 m) skrócić się nie da: podmiana byłaby widoczna, pilnuje test.
+- Wygładzanie krawędzi 2× zamiast 4× dało na Radeonie 0,7–1,8 ms, za mało, żeby psuć obraz „niskiej”.
+
 ---
 
 ## 7. Pomiary i zrzuty
@@ -1101,8 +1159,8 @@ wpływające na lot, WebGPU, nowe fale i woda od zera.
 
 ## 10. Definicja ukończenia
 
-- [ ] W1–W17 zamknięte, zrzuty każdego etapu zaakceptowane przez usera
-- [ ] Budżety z §4 zmierzone na RTX 5070 Ti i Radeonie z procesora
-- [ ] Bez zmian w `packages/server`, protokole, `REPLAY_VERSION` i wynikach botów
-- [ ] `assets/LICENSES.md` i ekran „Autorzy” aktualne
+- [ ] W1–W17 zamknięte ✅, zrzuty każdego etapu zaakceptowane przez usera
+- [x] Budżety z §4 zmierzone na RTX 5070 Ti i Radeonie z procesora (wyjątki: „Wynik W17”)
+- [x] Bez zmian w `packages/server`, protokole, `REPLAY_VERSION` i wynikach botów
+- [x] `assets/LICENSES.md` i ekran „Autorzy” aktualne
 - [ ] Ocena usera w locie: walka nad wyspą, przelot przez chmurę, lądowanie, oglądanie powtórki

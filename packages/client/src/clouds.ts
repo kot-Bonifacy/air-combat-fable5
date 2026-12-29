@@ -146,6 +146,8 @@ export interface CloudField {
    */
   update(dtS: number, camera: PerspectiveCamera, effectsAt: Vector3 | null): void;
   coverAt(point: Vector3): number;
+  /** Bryły są wczytane albo nie są potrzebne. */
+  readonly ready: boolean;
   /** [0..1] jak głęboko kamera tkwiła w chmurze przy ostatnim `update`. */
   readonly inside: number;
   setDetail(detail: CloudDetail): void;
@@ -227,6 +229,7 @@ export function createCloudField(scene: Scene, terrain: Terrain, light: CloudLig
   let files: Promise<CloudFiles> | null = null;
   let volumes: CloudVolumes | null = null;
   let march: CloudMarch | null = null;
+  let ready = true;
   /** Ruch kłębów od złożenia pola brył. */
   const drift = new Vector3();
   const uInside = { value: 0 };
@@ -249,8 +252,13 @@ export function createCloudField(scene: Scene, terrain: Terrain, light: CloudLig
   };
   /** Do czasu złożenia brył (i gdy plików nie ma) rysują się obrazki. */
   const show = (): void => {
-    build().catch((err: unknown) => {
+    ready = false;
+    const done = (): void => {
+      ready = true;
+    };
+    build().then(done, (err: unknown) => {
       files = null;
+      done();
       console.warn('[clouds] bryły chmur niewczytane, zostają obrazki.', err);
     });
   };
@@ -301,6 +309,9 @@ export function createCloudField(scene: Scene, terrain: Terrain, light: CloudLig
       fill(near, order.slice(cut));
     },
     coverAt: (point) => cloudCover(puffs, point),
+    get ready() {
+      return ready;
+    },
     get inside() {
       return uInside.value;
     },

@@ -11,6 +11,7 @@ import {
   Vector3,
 } from 'three';
 import { markPlane } from './frame-alpha';
+import { reflectSurroundings } from './surroundings';
 import { nearestZoneToPoint, ZONE_COUNT, ZONE_ROLES, zoneRoleIndex, type HitZone } from '@air-combat/shared';
 
 // Uszkodzenia na poszyciu (docs/grafika-v2-blender.md, etap G5). Maska z tools/blender/damage.py leży w atlasie modelu,
@@ -118,6 +119,7 @@ export function damageMaterial(
         }`,
       );
   };
+  reflectSurroundings(m);
   m.customProgramCacheKey = () => 'plane-damage';
   return m;
 }

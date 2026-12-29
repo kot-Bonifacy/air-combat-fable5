@@ -61,6 +61,11 @@ export interface RenderPipeline {
    * czyli inne niż te, których użyje klatka.
    */
   compileAsync(object: Object3D, camera: PerspectiveCamera, scene: Scene): Promise<void>;
+  /**
+   * Kompiluje naraz shadery całej sceny i obróbki obrazu. Przy pierwszym wejściu do gry pierwsza klatka czekałaby na nie
+   * po kolei ponad 10 s, bo karta kompiluje równolegle tylko to, co dostanie razem.
+   */
+  warmUp(scene: Scene, camera: PerspectiveCamera): Promise<void>;
 }
 
 /** `hdr` = 16 bitów na kanał; bez niego 32 bity na piksel, tyle co zwykły ekran (wtedy `world.ts` odszumia niebo). */
@@ -247,6 +252,9 @@ export function createRenderPipeline(renderer: WebGLRenderer, preset: PipelinePr
       const compiled = renderer.compileAsync(object, camera, scene);
       renderer.setRenderTarget(before); // wersję shaderów three wybiera od razu, czeka tylko na kartę
       await compiled;
+    },
+    async warmUp(everything, camera) {
+      await Promise.all([this.compileAsync(everything, camera, everything), ...FullScreenPass.compileUnused(renderer, target, output)]);
     },
   };
 }

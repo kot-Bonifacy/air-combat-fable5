@@ -38,6 +38,7 @@ import { installFog, mist, MIST_GLSL, SKY_GLSL, skyUniforms } from './sky-shader
 import { loadFoam } from './surf';
 import type { Clearing } from './ground-survey';
 import { installFireLight } from './fire-light';
+import { installSurroundings, showInReflections, Surroundings } from './surroundings';
 import { DITHER_GLSL } from './tone-mapping';
 import { createUndergrowth } from './undergrowth';
 import { createOceanWater, OCEAN_COLOR } from './water';
@@ -84,12 +85,12 @@ const DRAW_ORDER = { ground: 1, sea: 2, sky: 3 } as const;
 const SUN_DISC_RAD = 0.0095;
 const SUN_DISC_LIGHT = 14;
 
-function createSkyDome(): Mesh<SphereGeometry, ShaderMaterial> {
+function createSkyDome(cirrus: Texture): Mesh<SphereGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
     fog: false,
-    uniforms: { ...skyUniforms(), uCirrus: { value: cirrusTexture() }, uMist: { value: mist } },
+    uniforms: { ...skyUniforms(), uCirrus: { value: cirrus }, uMist: { value: mist } },
     vertexShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_vertex>
@@ -178,6 +179,8 @@ export interface World {
   onGroundMoved: () => void;
   /** Tekstury gruntu są wczytane (albo wiadomo, że się nie da); wcześniej wyspa ma barwy zastępcze. */
   groundReady: boolean;
+  /** To samo dla brył chmur; obrazki są gotowe od razu. */
+  readonly cloudsReady: boolean;
   /** Po utracie kontekstu WebGL: tekstury gruntu i pole chmur trzeba wczytać jeszcze raz, bo nie mają kopii w pamięci. */
   reload(): void;
   /** [0..1] jak bardzo punkt świata jest spowity chmurą — do przygaszania znacznika HUD. */
@@ -192,11 +195,14 @@ export interface World {
   setCloudShadows(on: boolean): void;
   /** Przelicza wszystkie fale bez czekania na zegar (pomiar kosztu w `tools/gfx-shots.mjs`). */
   recomputeWaves(): void;
+  /** Rysuje następną ścianę odbić, jak w każdej klatce (pomiar kosztu). */
+  redrawReflections(): void;
 }
 
 export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: QualityPreset, renderer: WebGLRenderer): World {
   installFog();
   installCloudShadow();
+  installSurroundings();
   installFireLight();
   cloudShadow.setMirror(preset.waterDetail);
   scene.fog = new Fog(0); // sam włącznik: barwę i zasięg ma `installFog`
@@ -222,7 +228,11 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
   forest.useGroundLight(textures.light);
   const ground = createIslandMaterial(light, forest.shadow, textures, { foam, shore: shore.texture });
   const island = new IslandMesh(ground.material, DRAW_ORDER.ground);
-  island.build(terrain);
+  const buildIsland = (): void => {
+    island.build(terrain);
+    showInReflections(island.object);
+  };
+  buildIsland();
   scene.add(island.object);
   const undergrowth = createUndergrowth(scene, terrain, light, ground, preset, renderer);
   forest.onShadow = undergrowth.groundChanged;
@@ -254,7 +264,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
   const reshape = (): void => {
     if (!terrain.relief || terrain.relief.stepM === preset.terrainStepM) return;
     terrain.relief = { ...terrain.relief, stepM: preset.terrainStepM };
-    island.build(terrain);
+    buildIsland();
     forest.settle();
     undergrowth.groundChanged(true);
     world.onGroundMoved();
@@ -279,7 +289,8 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     console.warn('[water] lista skał niewczytana, nie ma przy nich piany.', err);
   });
 
-  const sky = createSkyDome();
+  const cirrus = cirrusTexture();
+  const sky = createSkyDome(cirrus);
   const setCompactBuffer = (on: boolean): void => {
     sky.material.defines = on ? { COMPACT_BUFFER: '' } : {};
     sky.material.needsUpdate = true;
@@ -294,6 +305,10 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     sunDir: SUN_DIR,
   }, renderer);
   clouds.setDetail(preset.clouds);
+
+  showInReflections(water.mesh);
+  const surroundings = new Surroundings(renderer, scene, sunLight, cirrus, SKY_RADIUS_M, CAMERA_FAR_M);
+  surroundings.setSize(preset.surroundingsPx);
 
   let lastT = performance.now();
   let elapsedS = 0;
@@ -315,9 +330,14 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       forest.update(camera, elapsedS);
       undergrowth.update(camera);
       planeShadow.follow(viewedPlanePos);
+      water.mesh.updateMatrixWorld();
+      surroundings.update(viewedPlanePos, clouds.inside);
     },
     onGroundMoved: () => {},
     groundReady: false,
+    get cloudsReady() {
+      return clouds.ready;
+    },
     reload: () => {
       textures = plainGround(terrain); // poprzednie przepadły razem z kontekstem
       ground.use(textures);
@@ -326,6 +346,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       undergrowth.groundChanged();
       void loadTextures();
       clouds.reload();
+      surroundings.reset();
     },
     setQuality: (next) => {
       const sameTextures = next.groundTextures === preset.groundTextures && next.groundBumps === preset.groundBumps;
@@ -340,6 +361,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       forest.setQuality(next);
       undergrowth.setQuality(next);
       planeShadow.setMapSize(next.shadowMapPx);
+      surroundings.setSize(next.surroundingsPx);
     },
     cloudCoverAt: (point) => clouds.coverAt(point),
     get wetness() {
@@ -349,6 +371,9 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     setBurns: undergrowth.setBurns,
     setCloudShadows: cloudShadow.setShade,
     recomputeWaves: water.recompute,
+    redrawReflections: () => {
+      surroundings.redraw();
+    },
   };
   return world;
 }

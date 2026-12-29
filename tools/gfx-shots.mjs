@@ -12,6 +12,10 @@
 //        [--przelot]  (400 km/h przez kadr: kępy, które wyskakują przez samo dobieranie, i czas dobierania)
 //        [--trawa]  (średnia barwa miejsc, które zmienia trawa: z trawą i bez niej)
 //        [--stery]  (prawdziwy lot: klawisze D, A, S, W, E, Q po kolei, wychylenia własnych sterów i praca sterów botów)
+//        [--odbicia]  (kostka odbić narysowana jako tło i porównana z prawdziwym widokiem w sześć stron)
+//        [--wczytywanie]  (czas do menu i do meczu z pustą pamięcią podręczną, pobrane MB według rodzaju)
+//        [--pamiec 10]  (tyle meczów po kolei z lotem, dymem i zmianą poziomu: pamięć karty, siatki, tekstury i sterta JS)
+//        [--minuty 10]  (prawdziwa walka botów przez tyle minut, te same liczniki co minutę)
 //        [--smugi]  (chmury z brył uśredniają klatki: ‰ pikseli innych w ruchu niż w bezruchu)
 //
 // Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
@@ -39,9 +43,13 @@ const { values: args } = parseArgs({
     linie: { type: 'boolean', default: false },
     migotanie: { type: 'boolean', default: false },
     smugi: { type: 'boolean', default: false },
+    odbicia: { type: 'boolean', default: false },
     trawa: { type: 'boolean', default: false },
     stery: { type: 'boolean', default: false },
     przelot: { type: 'boolean', default: false },
+    wczytywanie: { type: 'boolean', default: false },
+    pamiec: { type: 'string', default: '0' },
+    minuty: { type: 'string', default: '0' },
     lod: { type: 'boolean', default: false },
     igpu: { type: 'boolean', default: false },
     rosliny: { type: 'boolean', default: false },
@@ -629,6 +637,17 @@ const SHOTS = {
   lotka: { ...VIEW, noseYawDeg: -12, cam: [4.6, 1.2, -1.6], look: [3.7, -0.15, 0.9], controls: [1, 0, 0] },
   ogon: { ...VIEW, noseYawDeg: -12, cam: [1.9, 1.9, -6.2], look: [0.1, 0.6, -3.7], controls: [0, 1, 1] },
   klapyspod: { ...VIEW, noseYawDeg: -12, cam: [3.4, -2.6, -4.2], look: [1.4, -0.4, 0.6], controls: [0, 0, 0, 1] },
+  // --- W17: odbicia w lakierze i szybach, rysy pod słońce
+  odbiciaplaza: { ...VIEW, plane: [500, 60, -3650], noseYawDeg: 75, cam: [-4.2, 1.6, 4.6], look: [0, 0.4, 0.4], fov: 40 },
+  odbicialas: { ...VIEW, plane: [-1700, 330, -2100], noseYawDeg: 30, bankDeg: 25, cam: [4.4, 1.2, 4.4], look: [0, 0.3, 0.4], fov: 40 },
+  odbiciagora: { ...VIEW, plane: [-1500, 420, -700], noseYawDeg: 0, cam: [3.6, 1.8, 3.4], look: [0, 0.5, 0.4], fov: 40 },
+  odbiciaprzechyl: { ...VIEW, noseYawDeg: -60, bankDeg: 75, cam: [5, 3, -6], look: [0, 0.3, 0] },
+  // samolot jak z chromu: widać wprost, co i gdzie się odbija
+  lustro: { ...VIEW, plane: [500, 60, -3650], noseYawDeg: 75, cam: [-7, 3, 7], look: [0, 0, 0], chrome: true },
+  lustrospod: { ...VIEW, plane: [500, 60, -3650], noseYawDeg: 75, cam: [5, -5, 7], look: [0, 0, 0], chrome: true },
+  lustrogora: { ...VIEW, plane: [-1500, 420, -700], noseYawDeg: 0, cam: [-7, 3, 6], look: [0, 0, 0], chrome: true },
+  rysy: { ...VIEW, noseYawDeg: -60, cam: [-1.3, 2.3, 0.3], look: [0.1, 0.75, 0.3], fov: 45 },
+  rysydaleko: { ...VIEW, noseYawDeg: -60, cam: [-10, 11.5, 0], look: [0, 0.6, 0], fov: 30 },
   // --- W15: sloty Bf 109 z bliska i z kamery pościgowej w ciasnym zakręcie
   sloty: { ...VIEW, noseYawDeg: -12, cam: [6.2, 1.7, 5.4], look: [3.4, -0.1, 1.6], controls: [0, 0.6, 0, 0, 1] },
   slotyprzod: { ...VIEW, noseYawDeg: 150, cam: [5, 1.8, 9], look: [0, 0, 0], controls: [0, 0.8, 0, 1, 1] },
@@ -667,6 +686,15 @@ async function applyShot(page, shot) {
       plane.set(x, gfx.groundHeightM(x, z) + (s.agl ?? wheelContactHeightM(planeConfigOf(s.type), (nose * Math.PI) / 180)), z);
       s.pitchDeg = -nose;
     }
+    gfx.localMesh().traverse((o) => {
+      const m = o.material;
+      if (!m?.defines || !('SURROUNDINGS' in m.defines) || m.transparent) return;
+      const own = (m.userData.own ??= { metalness: m.metalness, roughness: m.roughness, map: m.map, metalnessMap: m.metalnessMap, normalMap: m.normalMap });
+      if (!s.chrome && m.metalnessMap === own.metalnessMap) return;
+      Object.assign(m, s.chrome ? { metalness: 1, roughness: 0.02, metalnessMap: null, normalMap: null } : own);
+      m.color.setScalar(s.chrome ? 3 : 1);
+      m.needsUpdate = true;
+    });
     if (s.wreck) model.showWreck();
     else model.hideWreck();
     const yaw = (s.noseYawDeg * Math.PI) / 180;
@@ -1105,6 +1133,7 @@ const measureMs = (page, shot) =>
     const all = median();
     const post = median(() => gfx.pipeline.finish(gfx.camera));
     const waves = median(gfx.recomputeWaves); // wszystkie skale fal naraz; gra liczy w klatce najwyżej dwie z trzech
+    const mirror = median(gfx.redrawReflections); // jedna ściana odbić; gra rysuje jedną w klatce
     const sea = gfx.scene.getObjectByName('ocean');
     sea.visible = false;
     const noSea = median();
@@ -1150,7 +1179,7 @@ const measureMs = (page, shot) =>
       for (const o of shadows) o.visible = true;
       Object.assign(parts, { samoloty: models.length, msCalosc: a, msBezCienia: noShadow, msBezPodwozia: b[0], msZPodwoziem: gearAgain });
     }
-    return { ...parts, ms: all, msObrobka: post, msFale: waves, msBezMorza: noSea, msBezEfektow: noEffects, msBezObiektow: noGround, msBezTrawy: noGrass, msBezLasu: noForest, msBezLasuIChmur: noClouds };
+    return { ...parts, ms: all, msObrobka: post, msFale: waves, msOdbicia: mirror, msBezMorza: noSea, msBezEfektow: noEffects, msBezObiektow: noGround, msBezTrawy: noGrass, msBezLasu: noForest, msBezLasuIChmur: noClouds };
   }, shot);
 
 /**
@@ -1312,6 +1341,56 @@ const measureFlight = (page) =>
     for (const o of clouds) o.visible = true;
     pipeline.motionBlur = motionBlur;
     return { najwiecejPikseli: worst, msDobierania: Number((sum / frames).toFixed(3)), msNajdluzsze: Number(slowest.toFixed(2)) };
+  });
+
+/**
+ * Czy odbicia mają dobrze ustawione ściany: ten sam widok z samolotu w sześć stron, raz prawdziwy (bez samolotów i lasu, którego w odbiciach nie ma),
+ * raz z samej kostki. Średnia różnica barwy [0–255], a w nawiasie ta sama różnica dla kostki obróconej o 90°.
+ */
+const measureReflections = (page) =>
+  page.evaluate(() => {
+    const { gfx } = window.__acDebug;
+    const { scene, camera, renderer, pipeline } = gfx;
+    let cube = null;
+    gfx.localMesh().traverse((o) => (cube ??= renderer.properties.get(o.material ?? {}).uniforms?.uSurroundings?.value));
+    for (let i = 0; i < 40; i++) gfx.redrawReflections();
+    const gl = renderer.getContext();
+    const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+    const grab = () => {
+      camera.updateMatrixWorld();
+      pipeline.render(scene, camera);
+      const b = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b);
+      return b;
+    };
+    const still = { p: camera.position.clone(), q: camera.quaternion.clone() };
+    camera.position.copy(gfx.localMesh().position);
+    const world = scene.children.filter((o) => ['island', 'ocean'].includes(o.name) || o.renderOrder === 3 || o.isLight);
+    const hidden = scene.children.filter((o) => o.visible && !world.includes(o));
+    for (const o of hidden) o.visible = false;
+    const V = still.p.constructor;
+    const out = {};
+    for (const [name, dir] of Object.entries({ px: [1, -0.1, 0.2], nx: [-1, -0.1, 0.2], pz: [0.2, -0.1, 1], nz: [0.2, -0.1, -1], dol: [0.3, -1, 0.2], gora: [0.3, 1, 0.2] })) {
+      camera.lookAt(new V(...dir).add(camera.position));
+      const real = grab();
+      for (const o of world) o.visible = false;
+      scene.background = cube;
+      const diff = [0, Math.PI / 2].map((turn) => {
+        scene.backgroundRotation.set(0, turn, 0);
+        const seen = grab();
+        let sum = 0;
+        for (let i = 0; i < real.length; i += 4) sum += Math.abs(real[i] - seen[i]) + Math.abs(real[i + 1] - seen[i + 1]) + Math.abs(real[i + 2] - seen[i + 2]);
+        return Number((sum / (0.75 * real.length)).toFixed(1));
+      });
+      scene.background = null;
+      scene.backgroundRotation.set(0, 0, 0);
+      for (const o of world) o.visible = true;
+      out[name] = `${diff[0]} (${diff[1]})`;
+    }
+    for (const o of hidden) o.visible = true;
+    camera.position.copy(still.p);
+    camera.quaternion.copy(still.q);
+    return out;
   });
 
 /** Średnia barwa (0–255) pikseli zmienionych przez trawę, z nią i bez niej: różnica jasności zdradzałaby, gdzie trawa się kończy. */
@@ -1546,6 +1625,120 @@ async function measureTreeLod(page) {
   return result;
 }
 
+/**
+ * Wczytywanie z pustą pamięcią podręczną: sekundy do menu z samolotem i do meczu, potem MB pobrane do chwili, gdy sieć ucichnie.
+ * Serwer deweloperski podaje skrypty osobno i bez kompresji, więc liczą się tylko pliki z `assets/`.
+ */
+async function measureLoading(page, plane, bots) {
+  await page.send('Network.enable');
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: 'performance.setResourceTimingBufferSize(5000)' });
+  await page.send('Network.clearBrowserCache');
+  const t0 = Date.now();
+  const seconds = () => Number(((Date.now() - t0) / 1000).toFixed(1));
+  await openLobby(page);
+  const menuS = seconds();
+  await openRoom(page, plane, bots);
+  const t1 = Date.now();
+  await clickItem(page, 'primary');
+  await until('mecz', () => page.evaluate(() => !!window.__acDebug.gfx.localMesh() && document.getElementById('loading').classList.contains('hidden')), 60_000);
+  const matchS = Number(((Date.now() - t1) / 1000).toFixed(1));
+  const files = () =>
+    page.evaluate(() =>
+      performance.getEntriesByType('resource').map((e) => [new window.URL(e.name).pathname, e.encodedBodySize, e.responseEnd]).filter(([path]) => /^\/(models|textures|audio|hud|fonts|draco|art)\//.test(path)));
+  let known = -1;
+  await until('cisza w sieci', async () => {
+    const n = (await files()).length;
+    const quiet = n === known;
+    known = n;
+    if (!quiet) await sleep(2000);
+    return quiet;
+  }, 90_000);
+  const all = await files();
+  const byKind = {};
+  for (const [path, size] of new Map(all.map((f) => [f[0], f])).values()) byKind[path.split('/').slice(1, 3).join('/')] = (byKind[path.split('/').slice(1, 3).join('/')] ?? 0) + size;
+  const mb = (v) => Number((v / 1e6).toFixed(1));
+  return {
+    doMenuS: menuS,
+    doMeczuS: matchS,
+    ostatniPlikS: Number((Math.max(...all.map((f) => f[2])) / 1000).toFixed(1)),
+    pobraneMB: mb(Object.values(byKind).reduce((a, b) => a + b, 0)),
+    wedlugRodzaju: Object.fromEntries(Object.entries(byKind).map(([k, v]) => [k, mb(v)]).filter(([, v]) => v > 0)),
+  };
+}
+
+const memoryNow = (page) =>
+  page.evaluate(() => {
+    const { memory, programs } = window.__acDebug.gfx.renderer.info;
+    return { kartaMB: window.__gpuMemoryMB(), siatki: memory.geometries, tekstury: memory.textures, shadery: programs.length, stertaMB: Math.round(performance.memory.usedJSHeapSize / 2 ** 20) };
+  });
+
+/** Walka botów na żywo; gdy mecz się skończy, zaczyna się następny. */
+async function measureLongMatch(page, plane, bots, minutes) {
+  const rows = [];
+  await openLobby(page);
+  for (let minute = 0; minute <= minutes; minute++) {
+    const over = await page.evaluate(() => !window.__acDebug.gfx.localMesh() || !!document.querySelector('.menu.show [data-item="toRoom"], .results.show'));
+    if (over || minute % 5 === 0) {
+      if (minute) {
+        await page.evaluate(() => window.__acDebug.gfx.leave());
+        await sleep(500);
+      }
+      await openRoom(page, plane, bots);
+      await clickItem(page, 'primary');
+      await until('mecz', () => page.evaluate(() => !!window.__acDebug.gfx.localMesh() && document.getElementById('loading').classList.contains('hidden')), 60_000);
+      await sleep(5000);
+    }
+    await page.send('HeapProfiler.collectGarbage');
+    rows.push(await memoryNow(page));
+    console.log('minuta', minute, JSON.stringify(rows.at(-1)));
+    if (minute < minutes) await sleep(60_000);
+  }
+  return rows;
+}
+
+/**
+ * Długa gra w skrócie: w każdym obiegu powrót do menu, nowy mecz, przeloty nad całą wyspą, wybuchy, dym i zmiana poziomu grafiki.
+ * Nic z tego nie może rosnąć z obiegu na obieg.
+ */
+async function measureMemory(page, plane, bots, rounds) {
+  const rows = [];
+  await openLobby(page);
+  for (let i = 0; i < rounds; i++) {
+    await openRoom(page, plane, bots);
+    await clickItem(page, 'primary');
+    await until('mecz', () => page.evaluate(() => !!window.__acDebug.gfx.localMesh() && document.getElementById('loading').classList.contains('hidden')), 60_000);
+    for (const name of ['gestwina', 'laka', 'wybuchy8', 'walkadym', 'gestwinaultra', 'wchmurze']) {
+      await applyShot(page, { ...SHOTS[name], type: plane });
+      await sleep(200);
+    }
+    const level = await page.evaluate(() => localStorage.getItem('air-combat:quality') ?? 'high');
+    for (const q of [level === 'low' ? 'high' : 'low', level]) {
+      await page.evaluate((v) => window.__acDebug.gfx.setQuality(v), q);
+      await sleep(1500);
+    }
+    await page.evaluate(() => {
+      const { gfx } = window.__acDebug;
+      gfx.direct(null);
+      gfx.stageEffects(null);
+    });
+    // tekstury „ultra” dociągają się po zmianie poziomu
+    let before = -1;
+    await until('koniec wczytywania', async () => {
+      const now = await page.evaluate(() => window.__gpuMemoryMB());
+      const steady = now === before;
+      before = now;
+      if (!steady) await sleep(2000);
+      return steady;
+    }, 60_000);
+    await page.send('HeapProfiler.collectGarbage');
+    rows.push(await memoryNow(page));
+    console.log('obieg', i + 1, JSON.stringify(rows.at(-1)));
+    await page.evaluate(() => window.__acDebug.gfx.leave());
+    await until('menu', () => page.evaluate(() => !!document.querySelector('.menu.show [data-item="multiplayer"]')));
+  }
+  return rows;
+}
+
 const gpuName = (page) =>
   page.evaluate(() => {
     const gl = window.__acDebug.gfx.renderer.getContext();
@@ -1599,6 +1792,14 @@ try {
       await page.evaluate(() => window.__blasts.freeze(null));
     }
   }
+  if (args.wczytywanie) {
+    report.wczytywanie = await measureLoading(page, args.planes.split(',')[0], Number(args.bots));
+    console.log('wczytywanie:', JSON.stringify(report.wczytywanie));
+    const noisy = await page.evaluate(() => window.__acDebug.gfx.renderer.info.programs.map((p) => [p.name || p.type || p.cacheKey.slice(0, 40), p.cacheKey.match(/plane-[a-z]+/)?.[0], p.diagnostics?.programLog?.trim().slice(0, 80)]).filter((p) => p[2]));
+    report.ostrzezeniaShaderow = noisy;
+  }
+  if (Number(args.pamiec)) report.pamiec = await measureMemory(page, args.planes.split(',')[0], Number(args.bots), Number(args.pamiec));
+  if (Number(args.minuty)) report.dlugiMecz = await measureLongMatch(page, args.planes.split(',')[0], Number(args.bots), Number(args.minuty));
   const wanted = args.rosliny || args.wybuchy ? [] : args.shots?.split(',') ?? [...Object.keys(MENU_SHOTS), ...Object.keys(SHOTS)];
   const [menuNames, names] = [MENU_SHOTS, SHOTS].map((set) => wanted.filter((n) => n in set));
   const menuRows = {};
@@ -1639,6 +1840,7 @@ try {
       if (args.migotanie) row.migotaniePromile = await measureShimmer(page);
       if (args.przelot) row.przelot = await measureFlight(page);
       if (args.trawa) row.trawa = await measureGrass(page);
+      if (args.odbicia) row.odbicia = await measureReflections(page);
       if (args.smugi) row.smugiPromile = await measureGhosts(page);
       if (shot.horizon) row.horyzont = await measureHorizon(page);
       if (shot.contrast) row.kontrast = await measureContrast(page, shot.inCloud !== undefined);
