@@ -97,10 +97,12 @@ const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
   },
   // A6M2 Zero (bryła: Savinien B.) — buduje go tools/blender/zero.py z assets-src/zero.
   zero: {
-    url: '/models/zero/zero-v2.glb',
-    damageUrl: '/models/zero/zero-damage-v1',
-    debrisUrl: '/models/zero/zero-debris-v1.glb',
+    url: '/models/zero/zero-v3.glb',
+    damageUrl: '/models/zero/zero-damage-v2',
+    debrisUrl: '/models/zero/zero-debris-v2.glb',
     gearUrl: '/models/zero/zero-gear',
+    fineUrl: '/models/zero/zero-v3',
+    throws: { aileronUp: 25, aileronDown: 18, elevatorUp: 30, elevatorDown: 22, rudder: 30, flaps: 60 },
     visualMuzzlesM: [
       [0.2, 0.33, 4.02],
       [-0.2, 0.33, 4.02],

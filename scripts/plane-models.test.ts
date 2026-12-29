@@ -57,9 +57,9 @@ const PLANES = [
   },
   {
     type: 'zero',
-    file: 'zero/zero-v2.glb',
-    kit: 'v1',
-    controls: [],
+    file: 'zero/zero-v3.glb',
+    kit: 'v2',
+    controls: CONTROLS,
     guns: ['mg97_L', 'mg97_R', 'mg99_L', 'mg99_R'],
     halfSpan: 6.001,
     tailZ: -4.993, // stożek ogonowy

@@ -40,7 +40,7 @@ args = ap.parse_args(sys.argv[sys.argv.index("--") + 1 :])
 SPEC = {
     "bf109": dict(json="bf109-e", cut=2.6, brk=-1.75, belly=-0.62),
     "spitfire": dict(json="spitfire-mk2", cut=2.8, brk=-1.8, belly=-0.62),
-    "zero": dict(json="a6m2-zero", cut=3.2, brk=-1.9, belly=-0.72),
+    "zero": dict(json="a6m2-zero", cut=2.59, brk=-1.9, belly=-0.72),
 }[args.plane]
 MODEL = os.path.join(ROOT, "assets", "models", args.plane, pk.MODEL_FILE[args.plane] + ".glb")
 OUT = args.out or os.path.dirname(MODEL)

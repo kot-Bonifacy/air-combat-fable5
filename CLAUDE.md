@@ -99,7 +99,7 @@ na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mi
 kolizje bez zmian (poziom 0). Na RTX 5070 Ti tafla zajmuje ok. 0,1 ms, a liczenie fal najwyżej 0,3 ms; na słabej grafice nie mierzono. Pogodę ustawiają stałe w `water-spectrum.ts`.
 ⏳ user: akceptacja zrzutów, ocena w locie i fps na laptopie.
 
-**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W16.** Obraz w HDR, atmosfera, rzeźba wyspy,
+**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, następny etap: W17.** Obraz w HDR, atmosfera, rzeźba wyspy,
 chmury wolumetryczne, las, efekty, ruchome stery. Nowy poziom „ultra”, domyślna zostaje „wysoka”. Zmienia się tylko klient; kształt wyspy do kolizji (`terrain.ts`)
 i `SUN_DIR` bez zmian (decyzja usera: wielkość wyspy mniej więcej zachowana).
 
@@ -171,6 +171,10 @@ ze sterowania, obce z ruchu ze snapshotów (klap u obcych nie widać). Lotka odp
 **W15 (Bf 109, 2026-12-28, 1757 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W14):** Bf 109 ma ruchome lotki, stery i klapy jak Spitfire, a do tego sloty na krawędzi natarcia, które wysuwają się same
 blisko granicy nośności, u siebie i u obcych (`slatOpening` w `control-surfaces.ts`; tylko obraz). „Ultra” dostaje atlas 4K. Oznaczenia, lufy, strefy i podwozie bez zmian, koszt w granicach szumu na obu kartach. Wskazówki dla Zero: „Wynik W15”.
 ⏳ user: akceptacja zrzutów, sloty w ciasnym wirażu i przy lądowaniu.
+
+**W16 (Zero, 2026-12-29, 1757 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W15):** Zero ma ruchome lotki, stery i klapy jak Spitfire, a „ultra” dostaje atlas 4K, więc wszystkie trzy samoloty
+są gotowe. Stery są wycięte z jednolitej skorupy źródła (`split_controls` w `zero.py`), a skrzydło urywa się teraz tuż przed lotką. Malowanie, lufy, strefy i podwozie bez zmian, koszt w granicach szumu na obu kartach.
+⏳ user: akceptacja zrzutów, ocena sterów w locie i klap przy lądowaniu.
 
 **Decyzje usera (2026-12-28):** gra toczy się głównie na kilkuset metrach, więc **najważniejszy jest widok z tej wysokości, a szczegóły widoczne tylko tuż nad ziemią są drugorzędne**; na monitorze 4K wystarcza 100 Hz (10 ms na klatkę).
 

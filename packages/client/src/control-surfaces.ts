@@ -19,7 +19,7 @@ import {
   tasToIasMs,
 } from '@air-combat/shared';
 
-// Ruchome lotki, stery, klapy i sloty (docs/grafika-v3-rtx.md, W14 i W15). Tylko obraz: na lot nie mają wpływu. Własny samolot bierze wychylenia
+// Ruchome lotki, stery, klapy i sloty (docs/grafika-v3-rtx.md, W14–W16). Tylko obraz: na lot nie mają wpływu. Własny samolot bierze wychylenia
 // ze sterowania, obcy z ruchu odtworzonego ze snapshotów. Węzły steru mają początek na zawiasie i lokalną oś X wzdłuż niego;
 // dodatni obrót podnosi krawędź spływu, a w sterze kierunku przesuwa ją w prawo (tools/blender/planekit.py, `hinge_frame`).
 

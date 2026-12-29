@@ -43,8 +43,8 @@ GAME_FROM_SOURCE = {
 
 
 # Numery plików w grze. Nowy model to nowe UV, więc `damage.py` i `debris.py` trzeba wtedy puścić od nowa (nowy numer zestawu).
-MODEL_FILE = {"spitfire": "spitfire-v3", "bf109": "bf109-v3", "zero": "zero-v2"}
-KIT_VERSION = {"spitfire": "v2", "bf109": "v2", "zero": "v1"}
+MODEL_FILE = {"spitfire": "spitfire-v3", "bf109": "bf109-v3", "zero": "zero-v3"}
+KIT_VERSION = {"spitfire": "v2", "bf109": "v2", "zero": "v2"}
 
 # Ruchome części (W14): numer w atrybucie ścian `move` i część samolotu, do której należą w spoczynku.
 # Ster wysokości to jeden węzeł, bo obie połówki siedzą na wspólnym wale. `flap_*_outer` to kawałek klapy za podziałem skrzydła
@@ -212,12 +212,12 @@ def hinge_rings(name, o, a, b, up, n, k, fill, probe):
     return rings
 
 
-def hinge_nose(name, control, a, b, up, material, n=8, k=6):
+def hinge_nose(name, control, a, b, up, material, n=8, k=6, fill=0.48):
     """Zaokrąglony nosek steru wokół zawiasu a→b: w spoczynku siedzi w skrzydle, po wychyleniu wypełnia szczelinę.
 
-    `up` = kierunek w poprzek grubości steru. Promień bierze się z grubości steru przy zawiasie, tuż pod poszyciem.
+    `up` = kierunek w poprzek grubości steru. Promień to część `fill` grubości steru przy zawiasie (0,5 = równo z poszyciem).
     """
-    return loft(name, hinge_rings(name, control, a, b, up, n, k, 0.48, -0.004), material)
+    return loft(name, hinge_rings(name, control, a, b, up, n, k, fill, -0.004), material)
 
 
 def hinge_cove(name, fixed, a, b, up, material, n=8, k=6, probe=0.02, extend=0.0):
@@ -248,6 +248,92 @@ def hinge_frame(a, b):
     m = Matrix((x, z.cross(x), z)).transposed().to_4x4()
     m.translation = (a + b) / 2
     return AXES @ m @ AXES.inverted()
+
+
+def nudge(o, dz):
+    """Odsuwa część wzdłuż kadłuba [m]."""
+    o.data.transform(Matrix.Translation(blend((0, 0, dz))))
+
+
+def bisect_box(o, lo, hi, co, no, facing=None):
+    """Tnie płaszczyzną ściany, których pudełko zachodzi na `lo`…`hi` (układ gry): także długie trójkąty z daleka.
+
+    `facing` = tylko ściany zwrócone w tę stronę.
+    """
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    lo, hi = np.array(lo, float), np.array(hi, float)
+
+    def near(f):
+        p = np.array([game(v.co) for v in f.verts])
+        return (p.max(0) > lo).all() and (p.min(0) < hi).all()
+
+    faces = [f for f in bm.faces if near(f) and (facing is None or f.normal.dot(blend(facing)) > 0.2)]
+    # słowniki zamiast zbiorów: ta sama kolejność przy każdym uruchomieniu
+    geom = faces + list(dict.fromkeys(e for f in faces for e in f.edges)) + list(dict.fromkeys(v for f in faces for v in f.verts))
+    bmesh.ops.bisect_plane(bm, geom=geom, plane_co=blend(co), plane_no=blend(no))
+    bm.to_mesh(o.data)
+    bm.free()
+
+
+def rib(s, x, zs, hit, facing, plain):
+    """Pionowa ścianka przekroju skrzydła w `x`, zwrócona w stronę `facing` (±1 = od kadłuba / do kadłuba)."""
+    pairs = [(hit((s * x, 1, z), (0, -1, 0)), hit((s * x, -2, z), (0, 1, 0))) for z in zs]
+    rows = [[(s * x, a[1] - 0.0008, z), (s * x, b[1] + 0.0008, z)] for z, (a, b) in zip(zs, pairs) if a and b]
+    return sheet("rib", rows, (s * facing, 0, 0), plain)
+
+
+def split_flap(wing, s, flap_x, flap_z, plain):
+    """Klapa krokodylowa: płat spodu skrzydła na zawiasie, jego wewnętrzna strona i wnęka nad nim. Zwraca (klapa, części, zawias).
+
+    `s` = strona (1 lewa), `flap_x` = zasięg |x|, `flap_z(|x|)` = przednia krawędź klapy.
+    """
+    x0, x1 = flap_x
+    hinge_no = (-s * (flap_z(x1) - flap_z(x0)), 0, x1 - x0)
+    bm = bmesh.new()
+    bm.from_mesh(wing.data)
+    low = lambda f: game(f.normal)[1] < -0.2 and 0.4 < s * game(f.calc_center_median())[0] < 3.2 and -1 < game(f.calc_center_median())[2] < 1.5
+    for co, no in (((s * x0, 0, 0), (1, 0, 0)), ((s * x1, 0, 0), (1, 0, 0)), ((s * x0, 0, flap_z(x0)), hinge_no)):
+        faces = [f for f in bm.faces if low(f)]
+        geom = faces + list({e for f in faces for e in f.edges}) + list({v for f in faces for v in f.verts})
+        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=blend(co), plane_no=blend(no))
+    bm.to_mesh(wing.data)
+    bm.free()
+    hit = surface(wing)
+    c, n = face_centers(wing)
+    ax = s * c[:, 0]
+    inside = (n[:, 1] < 0) & (ax > x0) & (ax < x1) & (c[:, 2] < flap_z(ax)) & (c[:, 2] > -1)
+    skin = separate(wing, np.flatnonzero(inside).tolist(), "flap")
+    print("INFO klapa", s, "ścian", int(inside.sum()))
+
+    def edge(x):
+        """Krawędź spływu skrzydła."""
+        z = np.arange(0.1, 0.6, 0.002)
+        return next(q for q in z if hit((s * x, 1, q), (0, -1, 0))) + 0.001
+
+    skin_hit = surface(skin)
+    grid = lambda y, out: [[(s * x, y(s * x, z), z) for z in np.linspace(flap_z(x) - 0.002, edge(x), 6)] for x in np.linspace(x0 - out, x1 + out, 12)]
+
+    def at(x, z, k):
+        """Wysokość między spodem (k = 0) a wierzchem (k = 1), odsunięta od poszycia o najwyżej 8 mm."""
+        x = s * min(max(s * x, x0 + 0.003), x1 - 0.003)
+        top, low = hit((x, 1, z), (0, -1, 0)), skin_hit((x, -2, z), (0, 1, 0))
+        if top is None or low is None:
+            near = skin_hit((x, -2, z + 0.004), (0, 1, 0))
+            return near[1] if near else None
+        gap = min(0.008, 0.4 * (top[1] - low[1]))
+        return low[1] + gap if k == 0 else top[1] - gap
+
+    inner = sheet("inner", grid(lambda x, z: at(x, z, 0), -0.002), (0, 1, 0), plain)
+    # wnęka zachodzi za brzeg otworu, żeby po otwarciu nie prześwitywało niebo
+    roof_pts, floor = (grid(lambda x, z, k=k: at(x, z, k), 0.004) for k in (1, 0))
+    roof = sheet("roof", roof_pts, (0, -1, 0), plain)
+    front = sheet("front", [[(*r[0][:2], r[0][2]), (r[0][0], f[0][1] - 0.012, r[0][2])] for r, f in zip(roof_pts, floor)], (0, 0, -1), plain)
+    sides = [sheet("side", [[a, b] for a, b in zip(roof_pts[i], floor[i])], (s * d, 0, 0), plain) for i, d in ((0, 1), (-1, -1))]
+    set_move(inner, FLAP)
+    set_move(skin, FLAP)
+    hinge = [(s * x, skin_hit((s * x, -2, flap_z(x) - 0.004), (0, 1, 0))[1], flap_z(x)) for x in (x0 + 0.01, x1 - 0.01)]
+    return skin, [inner, roof, front, *sides], hinge if s > 0 else hinge[::-1]
 
 
 def merge_controls(objs, lod=0):

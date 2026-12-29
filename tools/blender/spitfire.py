@@ -15,7 +15,6 @@ import argparse
 import os
 import sys
 
-import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix
@@ -79,58 +78,6 @@ BAY_GREEN = srgb(120, 128, 104)  # wnętrze płatowca: szarozielona farba RAF
 BLACK = srgb(24, 25, 27)
 
 
-def cut_flap(wing, s, plain):
-    """Klapa krokodylowa: płat spodu skrzydła na zawiasie, jego wewnętrzna strona i wnęka nad nim. Zwraca (klapa, części, zawias)."""
-    x0, x1 = FLAP_X
-    hinge_no = (-s * (FLAP_Z(x1) - FLAP_Z(x0)), 0, x1 - x0)
-    bm = bmesh.new()
-    bm.from_mesh(wing.data)
-    low = lambda f: game(f.normal)[1] < -0.2 and 0.4 < s * game(f.calc_center_median())[0] < 3.2 and game(f.calc_center_median())[2] < 1.5
-    for co, no in (((s * x0, 0, 0), (1, 0, 0)), ((s * x1, 0, 0), (1, 0, 0)), ((s * x0, 0, FLAP_Z(x0)), hinge_no)):
-        faces = [f for f in bm.faces if low(f)]
-        geom = faces + list({e for f in faces for e in f.edges}) + list({v for f in faces for v in f.verts})
-        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=blend(co), plane_no=blend(no))
-    bm.to_mesh(wing.data)
-    bm.free()
-    hit = pk.surface(wing)
-    c, n = pk.face_centers(wing)
-    ax = s * c[:, 0]
-    inside = (n[:, 1] < 0) & (ax > x0) & (ax < x1) & (c[:, 2] < FLAP_Z(ax))
-    skin = pk.separate(wing, np.flatnonzero(inside).tolist(), "flap")
-    print("INFO klapa", s, "ścian", int(inside.sum()))
-
-    def edge(x):
-        """Krawędź spływu skrzydła."""
-        z = np.arange(0.2, 0.6, 0.002)
-        return next(q for q in z if hit((s * x, 1, q), (0, -1, 0))) + 0.001
-
-    skin_hit = pk.surface(skin)
-    grid = lambda y, out: [[(s * x, y(s * x, z), z) for z in np.linspace(FLAP_Z(x) - 0.002, edge(x), 6)] for x in np.linspace(x0 - out, x1 + out, 12)]
-
-    def at(x, z, k):
-        """Wysokość między spodem (k = 0) a wierzchem (k = 1), odsunięta od poszycia o najwyżej 8 mm."""
-        x = s * min(max(s * x, x0 + 0.003), x1 - 0.003)
-        top, low = hit((x, 1, z), (0, -1, 0)), skin_hit((x, -2, z), (0, 1, 0))
-        if top is None or low is None:
-            near = skin_hit((x, -2, z + 0.004), (0, 1, 0))
-            return near[1] if near else None
-        gap = min(0.008, 0.4 * (top[1] - low[1]))
-        return low[1] + gap if k == 0 else top[1] - gap
-
-    inner = pk.sheet("inner", grid(lambda x, z: at(x, z, 0), -0.002), (0, 1, 0), plain)
-    # wnęka zachodzi za brzeg otworu, żeby po otwarciu nie prześwitywało niebo
-    roof_pts, floor = (grid(lambda x, z, k=k: at(x, z, k), 0.004) for k in (1, 0))
-    roof = pk.sheet("roof", roof_pts, (0, -1, 0), plain)
-    front = pk.sheet("front", [[(*r[0][:2], r[0][2]), (r[0][0], f[0][1] - 0.012, r[0][2])] for r, f in zip(roof_pts, floor)], (0, 0, -1), plain)
-    sides = [pk.sheet("side", [[a, b] for a, b in zip(roof_pts[i], floor[i])], (s * d, 0, 0), plain) for i, d in ((0, 1), (-1, -1))]
-    for o in (inner, roof, front, *sides):
-        pk.set_face_attrs(o, BAY, BAY_GREEN, 0.6)
-    pk.set_move(inner, FLAP)
-    pk.set_move(skin, FLAP)
-    hinge = [(s * x, skin_hit((s * x, -2, FLAP_Z(x) - 0.004), (0, 1, 0))[1], FLAP_Z(x)) for x in (x0 + 0.01, x1 - 0.01)]
-    return skin, [inner, roof, front, *sides], hinge if s > 0 else hinge[::-1]
-
-
 def build(src):
     img = lambda stem, kind: next(i.name for i in bpy.data.images if i.name.startswith(f"{stem}_{kind}"))
     for i in bpy.data.images:
@@ -180,7 +127,9 @@ def build(src):
     hinges, noses = {}, []
     side = {1: "L", -1: "R"}
     for s in side:
-        flap, inner, hinges[f"flap_{side[s]}"] = cut_flap(wing, s, plain)
+        flap, inner, hinges[f"flap_{side[s]}"] = pk.split_flap(wing, s, FLAP_X, FLAP_Z, plain)
+        for o in inner:
+            pk.set_face_attrs(o, BAY, BAY_GREEN, 0.6)
         plane.append(use_part(flap, WING))
         noses += inner
         hit = pk.surface(ail)

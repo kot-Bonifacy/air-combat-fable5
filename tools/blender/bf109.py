@@ -179,11 +179,6 @@ def air_scoop(hit, plain):
     return [o, lip, hole]
 
 
-def nudge(o, dz):
-    """Odsuwa część wzdłuż kadłuba [m]."""
-    o.data.transform(pk.Matrix.Translation(blend((0, 0, dz))))
-
-
 def bisect(o, where, co, no):
     """Tnie płaszczyzną ściany, dla których `where(środki, normalne)`."""
     faces = np.flatnonzero(where(*pk.face_centers(o)))
@@ -202,13 +197,6 @@ def chord_plane(s, c, x0, x1):
     return (s * x0, 0, CHORD(x0, c)), (-s * (CHORD(x1, c) - CHORD(x0, c)), 0, x1 - x0)
 
 
-def rib(s, x, zs, hit, facing, plain):
-    """Pionowa ścianka przekroju skrzydła w `x`, zwrócona w stronę `facing` (±1 = od kadłuba / do kadłuba)."""
-    pairs = [(hit((s * x, 1, z), (0, -1, 0)), hit((s * x, -2, z), (0, 1, 0))) for z in zs]
-    rows = [[(s * x, a[1] - 0.0008, z), (s * x, b[1] + 0.0008, z)] for z, (a, b) in zip(zs, pairs) if a and b]
-    return pk.sheet("rib", rows, (s * facing, 0, 0), plain)
-
-
 def cut_flap(wing, s, plain):
     """Klapa szczelinowa na całej grubości skrzydła. Zwraca (klapa, ruchome wnętrze, nieruchome wnętrze, zawias)."""
     x0, x1 = FLAP_X
@@ -222,8 +210,8 @@ def cut_flap(wing, s, plain):
     flap = pk.separate(wing, np.flatnonzero(back(c, n) & (ax > x0) & (ax < x1 + 0.06) & (c[:, 2] < CHORD(ax, FLAP_C))).tolist(), "flap")
     z = lambda x: CHORD(x, FLAP_C)
     zs = lambda x: np.linspace(TE(x) - 0.03, z(x), 24)
-    inner = [rib(s, x0 + 0.002, zs(x0), hit, -1, plain), rib(s, x1 - 0.002, zs(x1), hit, 1, plain)]
-    fixed = [rib(s, x0 - 0.001, zs(x0), hit, 1, plain)]
+    inner = [pk.rib(s, x0 + 0.002, zs(x0), hit, -1, plain), pk.rib(s, x1 - 0.002, zs(x1), hit, 1, plain)]
+    fixed = [pk.rib(s, x0 - 0.001, zs(x0), hit, 1, plain)]
     middle = lambda x: (s * x, (hit((s * x, 1, z(x)), (0, -1, 0))[1] + hit((s * x, -2, z(x)), (0, 1, 0))[1]) / 2, z(x))
     a, b = middle(x0 + 0.012), middle(x1 - 0.012)
     inner.append(pk.hinge_nose("flap", flap, a, b, (0, 1, 0), plain, n=12, k=8))
@@ -289,7 +277,7 @@ def movable(out, wing, body, plain):
     for m, objs in by_move.items():
         for o in objs:
             pk.set_move(o, m)
-            nudge(o, -APART)
+            pk.nudge(o, -APART)
     for s, side in ((1, "L"), (-1, "R")):
         ail = [o for o in by_move[AILERON] if game(o.data.vertices[0].co)[0] * s > 0]
         ail = pk.join([pk.duplicate(o, "probe") for o in ail], "probe")
@@ -313,7 +301,7 @@ def movable(out, wing, body, plain):
                 interior(o, BAY if move == SLAT else NOSE)
             pk.set_move(skin, move)
             for o in (skin, *inner):
-                nudge(o, APART if move == SLAT else -APART)
+                pk.nudge(o, APART if move == SLAT else -APART)
             new.append(skin)
             hinges |= {n % side: hinge for n in names}
     a, b = RUDDER_HINGE

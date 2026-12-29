@@ -1,6 +1,6 @@
 # Grafika v3: jakość dla kart RTX z serii 5000
 
-**Status: plan zaakceptowany 2026-12-27. W1–W15 ✅ (2026-12-28, zrzuty czekają na akceptację usera), W16–W17 ⏳, następny: W16.** Jeden etap = jedna sesja od `/clear`.
+**Status: plan zaakceptowany 2026-12-27. W1–W16 ✅ (2026-12-29, zrzuty czekają na akceptację usera), W17 ⏳, następny: W17.** Jeden etap = jedna sesja od `/clear`.
 Całość zmienia tylko klienta i assety: bez protokołu (zostaje v12), bez serwera, bez fizyki i botów. **Deploy samego frontu.**
 
 Sesję zaczyna się zdaniem: „Zrealizuj etap W1 z `docs/grafika-v3-rtx.md`”. Do przeczytania na start: §1–§6 tego pliku, opis swojego etapu
@@ -139,7 +139,7 @@ status u góry i w `CLAUDE.md`, plik w `memory/`, commit. Zrzuty akceptuje user.
 | **Samoloty** | | | | |
 | W14 | Ruchome stery i Spitfire | ✔ | — | ✅ |
 | W15 | Bf 109 | ✔ | W14 | ✅ |
-| W16 | Zero | ✔ | W14 | ⏳ |
+| W16 | Zero | ✔ | W14 | ✅ |
 | W17 | Odbicia, strojenie i domknięcie | — | wszystkie | ⏳ |
 
 Kolejność polecana: **W1 → W17 po kolei.** Po W1 grupy Światło, Las i Samoloty można zamieniać miejscami w granicach kolumny „Zależy od”.
@@ -1010,6 +1010,41 @@ Jak W15, bez slotów. Lotki Zera sięgają prawie do końcówki, a podział lini
 Przeczytać: `zero.py`, wynik W14, „Wynik G2b”.
 
 **Odbiór:** jak W14; malowanie z 1940 r. bez zmian (D7).
+
+#### Wynik W16 (2026-12-29)
+
+| Kryterium | Wynik |
+| --------- | ----- |
+| Stery na zawiasach | ✅ lotki, stery wysokości i kierunku, klapy na LOD0 i LOD1; w prawdziwym locie D, A, S, W, E, Q ruszają właściwym sterem we właściwą stronę |
+| Obce samoloty | ✅ wychylenia z ruchu, bez drgań (najwyżej 0,0002 na klatkę) |
+| Szczeliny zamknięte | ✅ noski na sterach, wnęki i ścianki po stronie skrzydła, statecznika i kadłuba; pod klapą wnęka z żebrami w niebieskozielonym lakierze |
+| Uszkodzenia, podwozie, wrak | ✅ lotka odpada z końcówką skrzydła; podwozie bez zmian (te same zawiasy) |
+| Położenie luf, stref i bryły | ✅ ±2 cm |
+| Malowanie z 1940 r. | ✅ bez zmian; numer „3-112” przechodzi przez zawias, więc przy wychyleniu steru kierunku rozdziela się na dwie części |
+| Atlas 4K dla „ultra” | ✅ 2,3 MB |
+| Widoczność z 300 m | ✅ nad morzem −1 %, na tle lasu −4 % |
+| Migotanie linii | 16 m 2,3 ‰ (było 2,1), 100 m 14 (14), 200 m 31 (29), 300 m 32 (49): w rozrzucie pomiaru |
+| Akceptacja zrzutów | ⏳ user |
+
+Czas klatki [ms], w nawiasie przed etapem:
+
+| Ujęcie | niska, Radeon 1080p | ultra 4K |
+| ------ | ------------------- | -------- |
+| `poscig` | 12,8 (12,6) | 2,9 (2,9) |
+| `osiemlot`, 8 samolotów | 14,8 (15,1) | 2,8 (2,8) |
+| `gestwinaultra` | – | 7,1 (7,2) |
+
+„Średniej” i „wysokiej” nie mierzono, tak jak w W14. Zero ma 12 draw calli zamiast 6 i 39,6 / 6,7 / 1,4 tys. trójkątów (limit LOD0 to 40), plik 1,5 MB. Testów 1757.
+
+Pliki: `zero-v3.glb`, `zero-v3-color|orm|normal-4k.avif`, `zero-damage-v2.*`, `zero-debris-v2.glb`. Do `planekit.py` przeszły wspólne `split_flap` (klapa krokodylowa, dotąd w `spitfire.py`),
+`rib` i `nudge` (z `bf109.py`), doszło `bisect_box`; geometria Spitfire'a i Bf 109 wychodzi z nich taka sama.
+
+Decyzje i pułapki:
+- **W źródle Zera nie było żadnych szczelin**: cały płatowiec to jedna skorupa, więc wszystkie stery są wycięte wzdłuż linii, które skrypt wcześniej tylko rysował.
+- **Zawias steru wysokości jest teraz prosty** (z = −3,69 m). Narysowana linia była skośna, a obie połówki siedzą na wspólnym wale, więc nie miałyby jak się obracać. Linia przesunęła się najwyżej o 5 cm, a nasada steru o 6 cm od kadłuba.
+- **Podział skrzydła przeszedł z 3,2 na 2,59 m**, między klapę a lotkę, żeby lotka odpadała w całości. Urwana końcówka jest więc o 0,6 m dłuższa niż dotąd; to tylko obraz.
+- **Pełne wychylenia są przyjęte** (lotki 25/18°, ster wysokości 30/22°, kierunku 30°, klapy 60°): źródła z liczbami dla A6M2 nie udało się znaleźć.
+- Lotki Zera przy ok. 340 km/h wychylają się do 70 %, a przy większej prędkości jeszcze mniej: to usztywnienie z fizyki, a nie błąd.
 
 ### W17 — Odbicia, strojenie i domknięcie
 

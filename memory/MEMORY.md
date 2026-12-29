@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Grafika v3 W16 — decyzje](project_grafika_v3_w16_decisions.md) — Zero: wszystkie stery wycięte z jednolitej skorupy, grubość nosków mierzona przed cięciem, prosty zawias steru wysokości, podział skrzydła 2,59 m, zbliżenia na różowym tle
 - [Grafika v3 W15 — Bf 109](project_grafika_v3_w15_decisions.md) — oglądać w pozach, wnęki od strony skrzydła, sloty jako obrót, co puścić równolegle
 - [Grafika v3 W14 — ruchome stery i Spitfire](project_grafika_v3_w14_decisions.md) — zawiasy i kierunki, noski w szczelinach, wspólny atlas 4K, jak mierzyć „przed” w kopii repo
 - [Grafika v3 W13 — efekty w grze](project_grafika_v3_w13_decisions.md) — dym jako ciągła bryła, światło ognia, odłamki, kratery; oceniać z wysokości walki, a nie z 50 m
