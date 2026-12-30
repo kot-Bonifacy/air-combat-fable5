@@ -117,7 +117,7 @@ def load_plane(name):
 
 planes = {name: load_plane(name) for name in PLANES}
 known = set(bpy.data.objects)
-bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, "ground", "ground-v2.glb"))
+bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, "ground", "ground-v3.glb"))
 field = bpy.data.objects["airfield"]  # hangary i ciężarówka rzucają cień na stanowisko
 field.data.transform(FRAME.inverted() @ field.matrix_world)
 field.parent, field.matrix_world = None, Matrix()

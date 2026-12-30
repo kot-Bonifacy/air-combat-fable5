@@ -7,7 +7,7 @@ import { GROUND_AMBIENT } from './world';
 // Obiekty na wyspie (docs/grafika-v2-blender.md, etap G6): lotnisko polowe, port, latarnia i skały. Same ozdoby, bez
 // kolizji. Plik buduje tools/blender/ground.py: jeden węzeł na miejsce, już ustawiony na rysowanym terenie.
 
-const MODEL_URL = '/models/ground/ground-v2.glb';
+const MODEL_URL = '/models/ground/ground-v3.glb';
 const TEXTURE_ANISOTROPY = 8;
 /** O tyle bliżej kamery (ułamek odległości) leży nakładka na grunt: wygrywa z terenem, a na ekranie stoi w miejscu. */
 export const DECAL_PULL = 0.002;

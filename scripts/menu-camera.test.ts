@@ -17,7 +17,7 @@ const terrain = createTerrain();
 const groundM = (x: number, z: number) => drawnTerrainHeightM(terrain, x, z);
 const models = resolve(root, 'assets/models');
 const apron = readGlb(resolve(models, 'ground/apron-v1.glb'));
-const field = readGlb(resolve(models, 'ground/ground-v2.glb'));
+const field = readGlb(resolve(models, 'ground/ground-v3.glb'));
 
 const place = (file: ReturnType<typeof readGlb>, node: string, at = file.matrix(node)): Vector3[] =>
   verticesOf(file.mesh(node)).map((v) => v.applyMatrix4(at));

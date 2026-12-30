@@ -13,6 +13,7 @@ import {
 } from 'three';
 import { DEFAULT_PLANE_TYPE, PLANE_TYPES, type PlaneType } from '@air-combat/shared';
 import { GROUND_BOUNCE, loadGroundScene, prepareDecal } from './ground-objects';
+import { loadHangarPlane } from './hangar-plane';
 import { MenuCamera, type MenuView } from './menu-camera';
 import { createPlaneMesh } from './plane-mesh';
 import type { RenderPipeline } from './render-pipeline';
@@ -126,6 +127,8 @@ export function createMenuScene(
   let settled = false;
   let onStand: ParkedPlane | null = null;
   let apron: Promise<Group> | null = null;
+  /** Zero w hangarze; wczytuje się raz, razem z pierwszym samolotem. */
+  let hangarPlane: Promise<void> | null = null;
   const parked = new Map<PlaneType, Promise<ParkedPlane | null>>();
 
   const parkedPlane = (type: PlaneType): Promise<ParkedPlane | null> => {
@@ -145,8 +148,22 @@ export function createMenuScene(
     return p;
   };
 
+  const fillHangar = async (): Promise<void> => {
+    const plane = await loadHangarPlane(groundM);
+    if (!plane) {
+      hangarPlane = null; // następny wybór spróbuje ponownie
+      return;
+    }
+    await pipeline.compileAsync(plane, camera, scene);
+    root.add(plane);
+  };
+
   const load = async (type: PlaneType): Promise<void> => {
-    const next = await parkedPlane(type);
+    hangarPlane ??= fillHangar().catch((err: unknown) => {
+      console.warn('[menu] hangar zostaje pusty.', err);
+      hangarPlane = null;
+    });
+    const [next] = await Promise.all([parkedPlane(type), hangarPlane]);
     if (!next || !apron) {
       settled = true;
       return;

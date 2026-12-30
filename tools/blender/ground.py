@@ -4,7 +4,7 @@ plaży, port w zatoce, latarnia na zachodnim cyplu i bazaltowe skały przy brzeg
     blender --background --python-exit-code 1 --python tools/blender/ground.py [-- --preview <katalog> [--views port,domy]]
 
 Heightmapę bierze wprost z kodu gry (`tools/export-island.ts`) i stawia obiekty na RYSOWANYCH trójkątach terenu.
-Wynik w `assets/models/ground/`: `ground-v2.glb` (jeden węzeł na miejsce, jeden materiał; węzły `*_decal` to nakładki
+Wynik w `assets/models/ground/`: `ground-v3.glb` (jeden węzeł na miejsce, jeden materiał; węzły `*_decal` to nakładki
 na grunt: pas startowy, ścieżki i cienie) oraz `ground.json` ze skrótem terenu i listą ustawionych obiektów, z których
 `scripts/ground-models.test.ts` sprawdza, że nic nie wisi i nie tonie. Z listy skał biorą się też bazaltowe półki pod nimi (`tools/island-relief.ts`) i piana wokół nich
 (`water.ts`). Po zmianie terenu puścić skrypt od nowa, a po nim `island_relief.py`.
@@ -610,7 +610,7 @@ for x, yaw in ((-190, 6), (-150, -4), (128, 5), (172, -7)):
     field.put("pen", x, -58, yaw + 180)
 for x, yaw in ((-190, 2), (-150, -9), (172, -3)):
     field.put("covered", x, -58.5, yaw + 180)
-field.put("covered", -57, -80, 186)
+rng.uniform()  # w hangarze stała tu makieta (w menu stoi tam teraz prawdziwe Zero); bez tego losowania przesunęłaby się reszta wyspy
 for x, y, yaw in ((-18, -66, 65), (52, -62, 100), (-132, -47, 160)):
     field.put("truck", x, y, yaw)
 field.put("tanker", -100, -62, 85)
@@ -892,7 +892,7 @@ for site, o in ((field, field_decal), (port, port_decal), (cape, cape_decal)):
 print("INFO razem", sum(gk.tri_count(o) for o in exported), "trójkątów,", len(exported), "draw calli")
 for o in models.values():
     o.hide_render = True
-gk.export(exported, os.path.join(OUT, "ground-v2.glb"))
+gk.export(exported, os.path.join(OUT, "ground-v3.glb"))
 with open(os.path.join(OUT, "ground.json"), "w", encoding="utf8", newline="\n") as f:
     rows = ",\n".join("    " + json.dumps(p) for p in placed)
     f.write('{\n  "key": "%s",\n  "skirtM": %s,\n  "placed": [\n%s\n  ]\n}\n' % (terrain.key, SKIRT, rows))

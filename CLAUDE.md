@@ -223,6 +223,8 @@ tabliczki na wkrętach, klawisze maszyny do pisania i pożółkłe kartki pod za
 **Ekran wczytywania (2026-12-30, 1771 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** sam żółty pasek postępu z podziałką (tablicę z ramą i napisami user odrzucił) przy wejściu do gry, starcie meczu, powtórce i zmianie jakości grafiki
 (dotąd gra stała wtedy bez słowa do 6 s). Ekran znika dopiero po narysowaniu pierwszej klatki, więc obraz nie zamarza po F5. **Zaczyna go `startLoading`, zdejmuje tylko `advanceLoading`; nowy krok dopisać do `LOAD_STEPS`**
 (`loading-progress.ts`). Poziom grafiki zmienia się 0,7 s po ostatnim naciśnięciu. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja wyglądu.
+**Zero w hangarze (2026-12-30, 1777 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** w hangarze za stanowiskiem z menu stoi model Zero z gry zamiast makiety pod plandeką (`hangar-plane.ts`),
+oświetlony tylko przez wrota. Widać go tylko w menu, w meczu hangar jest pusty. Lotnisko to teraz `ground-v3.glb`. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja zrzutów.
 
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,

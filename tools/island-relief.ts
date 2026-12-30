@@ -469,7 +469,7 @@ function groundedPoints(terrain: Terrain): [number, number][] {
       for (let b = 0; b <= steps[1]!; b++)
         points.push(place(lo[0] + ((hi[0] - lo[0]) * a) / steps[0]!, lo[1] + ((hi[1] - lo[1]) * b) / steps[1]!));
   };
-  for (const file of ['ground-v2.glb', 'apron-v1.glb']) {
+  for (const file of ['ground-v3.glb', 'apron-v1.glb']) {
     const bytes = readFileSync(join(dir, file));
     const glb = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString('utf8')) as GlbJson;
     for (const node of glb.nodes) {

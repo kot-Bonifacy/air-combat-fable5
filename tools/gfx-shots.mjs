@@ -336,7 +336,7 @@ async function startMatch(page, plane, bots) {
 
 /**
  * Ujęcia menu (docs/menu-v2.md, M5): `view` = ujęcie z menu-camera.ts, `turn` = obrót i pochylenie [°], `zoom` = ząbki
- * kółka, `ui` = ekran menu (MenuScreen) widoczny na zrzucie; bez niego sama scena.
+ * kółka, `cam`, `look` i `fov` = kamera i cel w świecie, `ui` = ekran menu (MenuScreen) widoczny na zrzucie; bez niego sama scena.
  */
 const MENU_SHOTS = {
   ekrantytul: { view: 'main', ui: 'title' },
@@ -354,6 +354,9 @@ const MENU_SHOTS = {
   menuminus: { view: 'main', turn: [360, 0] },
   menubok: { view: 'main', turn: [180, 4] },
   menugora: { view: 'main', turn: [150, 90], zoom: 20 },
+  // Zero w hangarze: kadr z menu przez teleobiektyw i kamera wprost przed wrotami
+  menuhangar: { view: 'main', look: [-4.5, 11, -3397], fov: 11 },
+  menuwrota: { view: 'main', cam: [3, 11.2, -3412], look: [-3.5, 10.8, -3394], fov: 35 },
 };
 
 /** Ustawia samolot i kamerę menu bez wolnego ruchu. */
@@ -372,6 +375,11 @@ async function applyMenuShot(page, plane, shot) {
     gfx.direct(() => {
       camera.snap(); // co klatkę, żeby stała w miejscu
       gfx.menu.update(0);
+      if (!s.look) return;
+      if (s.cam) gfx.camera.position.set(...s.cam);
+      gfx.camera.lookAt(...s.look);
+      gfx.camera.fov = s.fov;
+      gfx.camera.updateProjectionMatrix();
     });
   }, shot);
   await sleep(700); // las dobiera kafle co 0,5 s

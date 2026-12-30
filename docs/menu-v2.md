@@ -527,3 +527,17 @@ z podziałką w zagłębionym okienku (`index.html`, `loading-screen.ts`): przy 
 - Adresy obrazów są też w `index.html`; zgodności wersji z `menu.css` pilnuje `scripts/menu-textures.test.ts`.
 
 ⏳ user: akceptacja zrzutów.
+
+### Zero w hangarze (2026-12-30)
+
+Życzenie usera: w hangarze za stanowiskiem stała makieta samolotu pod plandeką (`covered` z G6), w menu zbyt wyraźna. Zastąpił ją model Zero z gry,
+na wysuniętym podwoziu, z nosem lekko wystającym za wrota (`hangar-plane.ts`).
+
+- **Stoi tylko w scenie menu.** W meczu ten hangar jest pusty; trzy makiety na stojankach z dala od menu zostały.
+- **Światło wpada tylko przez wrota**: mapa cienia obejmuje sam oglądany samolot, więc słońce przeszłoby przez dach. Kopie materiałów nie mają słońca,
+  a światło rozproszone i odbicia słabną w głąb hangaru. Jasność ustawiają `INSIDE` i `OPENING_M2`.
+- Lotnisko to teraz `ground-v3.glb`: nowa nazwa, bo przeglądarka trzyma modele 30 dni i pokazałaby makietę razem z samolotem.
+- Miejsca pilnuje `scripts/hangar-plane.test.ts` (hangar z `ground.json`, dach, wrota, koła na gruncie). Ujęcia: `menuhangar`, `menuwrota`.
+- Koszt: „niska” na Radeonie z procesora w 1080p 13,6 ms (przedtem 11,8–13,7), wejście do menu na „wysokiej” 8,1 s (przedtem 7–9).
+
+⏳ user: akceptacja zrzutów.
