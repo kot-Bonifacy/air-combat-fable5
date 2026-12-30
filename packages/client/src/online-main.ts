@@ -3355,6 +3355,7 @@ function updateHudOverlays(): void {
     if (m.object.position.distanceToSquared(viewPos) > spotSqM || mi >= markers.length) continue;
     const marker = markers[mi]!;
     mi++;
+    marker.setCaption(`${playerName(id)}\n${planeLabelOf(planeTypeOf(id))}`);
     marker.setFoe(factionById.get(id) !== localFaction);
     marker.update(m.object.position, viewPos, camera, w, h, showOffscreenArrows);
     // cel schowany w chmurze → znacznik przygasa (faza 20: taktyczne krycie się)

@@ -229,7 +229,7 @@ oświetlony tylko przez wrota. Widać go tylko w menu, w meczu hangar jest pusty
 z kim walczyć, jest od razu zaznaczona (`firstRoomItem`), a pod startem stoi podpowiedź. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja zrzutów.
 
 **HUD z epoki i Esc (2026-12-30, 1778 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** lista pilotów w locie to kartka z maszynopisem i pinezkami, a pasek strefy przyrząd na czarnej blasze (`hud.css`,
-`panel-v1.avif`). Swoi są zieloni, wszyscy wrogowie czerwoni, na liście i na niebie; osobnych kolorów pilotów już nie ma (decyzja usera). „Wróć” i „Opuść pokój” to wszędzie Esc, Backspace już nie wraca; w Firefoksie, gdzie Esc zamyka pełny ekran i do strony nie dociera, gra traktuje to jak naciśnięty Esc (`closedByEsc` w `fullscreen.ts`).
+`panel-v1.avif`). Swoi są zieloni, wszyscy wrogowie czerwoni, na liście i na niebie; osobnych kolorów pilotów już nie ma (decyzja usera). Znacznik samolotu nie leży na nim: nick, model i kropka są nad samolotem, odległość pod nim (`enemy-marker.ts`). „Wróć” i „Opuść pokój” to wszędzie Esc, Backspace już nie wraca; w Firefoksie, gdzie Esc zamyka pełny ekran i do strony nie dociera, gra traktuje to jak naciśnięty Esc (`closedByEsc` w `fullscreen.ts`).
 Szczegóły: `docs/menu-v2.md` §5 i §7. ⏳ user: akceptacja zrzutów, Esc na pełnym ekranie w Firefoksie.
 
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,

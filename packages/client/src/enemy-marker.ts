@@ -1,7 +1,8 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 
 // Znacznik samolotu w HUD (faza-06.md krok 5; faza 7: wielu + sojusznicy):
-// na ekranie ramka nad celem z dystansem; poza ekranem OPCJONALNA strzałka przy
+// na ekranie nick, model i kropka tuż nad samolotem, a odległość pod nim, żeby nic nie
+// zasłaniało jego manewrów (lotnisko ma kółko z napisem pod spodem); poza ekranem OPCJONALNA strzałka przy
 // krawędzi wskazująca kierunek. Czysty DOM — pozycjonowany co klatkę z projekcji
 // pozycji świata na ekran. Paleta foe/friend odróżnia wroga (czerwony) od
 // sojusznika (zielony).
@@ -12,6 +13,10 @@ import { PerspectiveCamera, Vector3 } from 'three';
 // jest false, znacznik poza ekranem nadal jest chowany (zachowanie sprzed pomocy).
 
 const MARGIN_PX = 48;
+/** Promień koła wokół środka samolotu, które zostaje wolne: mieści skrzydła w każdym przechyle. */
+const CLEAR_RADIUS_M = 6;
+/** Odstęp od tego koła: daleki samolot ma kilka pikseli, a znacznik nadal nie może go dotykać. */
+const CLEAR_MARGIN_PX = 6;
 const scratchCs = new Vector3();
 const scratchNdc = new Vector3();
 
@@ -26,10 +31,12 @@ export class EnemyMarker {
   private readonly el: HTMLElement;
   private readonly arrow: HTMLElement;
   private readonly label: HTMLElement;
+  /** Napis nad kropką; ma go tylko znacznik samolotu. */
+  private readonly nameEl: HTMLElement | null;
   private foe = true;
   /** Dowolny kolor (panel widza); null = paleta foe/friend. */
   private colorCss: string | null = null;
-  /** Napis nad odległością (znacznik lotniska); samoloty go nie mają. */
+  /** Nick i model nad kropką samolotu, a przy lotnisku napis nad odległością. */
   private caption = '';
 
   /** `edgeInset`: odstęp strzałki od krawędzi jako część szerokości i wysokości ekranu; bez niego stały margines. */
@@ -41,6 +48,8 @@ export class EnemyMarker {
     this.el.className = edgeInset ? 'hud-marker' : 'hud-marker is-plane'; // odstęp ma tylko znacznik lotniska
     this.arrow = document.createElement('i');
     this.label = document.createElement('div');
+    this.nameEl = edgeInset ? null : document.createElement('b');
+    if (this.nameEl) this.el.append(this.nameEl);
     this.el.append(this.arrow, this.label);
     parent.append(this.el);
     this.applyPalette();
@@ -63,7 +72,9 @@ export class EnemyMarker {
   }
 
   setCaption(text: string): void {
+    if (text === this.caption) return;
     this.caption = text;
+    if (this.nameEl) this.nameEl.textContent = text;
   }
 
   private applyPalette(): void {
@@ -74,6 +85,7 @@ export class EnemyMarker {
   private applyColor(arrow: string, label: string): void {
     this.arrow.style.color = arrow;
     this.label.style.color = label;
+    if (this.nameEl) this.nameEl.style.color = label;
   }
 
   hide(): void {
@@ -114,13 +126,17 @@ export class EnemyMarker {
     this.el.style.display = 'block';
     const distM = selfPos.distanceTo(enemyPos);
     const distance = distM < 1000 ? `${distM.toFixed(0)} m` : `${(distM / 1000).toFixed(1)} km`;
-    this.label.textContent = this.caption ? `${this.caption}\n${distance}` : distance;
+    this.label.textContent = this.caption && !this.nameEl ? `${this.caption}\n${distance}` : distance;
 
     if (onScreen) {
       const x = (scratchNdc.x * 0.5 + 0.5) * widthPx;
       const y = (-scratchNdc.y * 0.5 + 0.5) * heightPx;
       this.el.style.left = `${x.toFixed(0)}px`;
       this.el.style.top = `${y.toFixed(0)}px`;
+      if (this.nameEl) {
+        const pxPerM = (camera.projectionMatrix.elements[5]! * heightPx) / 2 / -scratchCs.z;
+        this.el.style.setProperty('--clear', `${(CLEAR_RADIUS_M * pxPerM + CLEAR_MARGIN_PX).toFixed(0)}px`);
+      }
       this.el.classList.remove('is-edge');
       this.arrow.style.transform = 'none';
       return;
@@ -147,6 +163,7 @@ export class EnemyMarker {
     const s = Math.min(sx, sy);
     this.el.style.left = `${(cx + pdx * s).toFixed(0)}px`;
     this.el.style.top = `${(cy + pdy * s).toFixed(0)}px`;
+    if (this.nameEl) this.el.style.setProperty('--clear', '10px'); // napisy tuż przy strzałce
     this.el.classList.add('is-edge');
     this.arrow.style.transform = `rotate(${Math.atan2(pdy, pdx).toFixed(3)}rad)`;
   }

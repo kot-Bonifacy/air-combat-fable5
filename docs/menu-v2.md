@@ -513,6 +513,8 @@ i wskaźniki w locie bez zmian. Zastępuje to zasadę „żadnych ramek i kart�
   a stracony skreślony czerwonym ołówkiem. Kartka zasłania róg nieba, ale znaczniki samolotów rysują się nad nią.
 - **Pasek strefy to przyrząd na czarnej blasze** (`panel-v1.avif`): okienka z czasem po bokach, w środku skala z podziałką co 30 s i wskazówką na zerze.
   Napisów na nim nie ma (życzenie usera): kto przejmuje strefę, mówi barwa wskazówki, żółta = sporna, kremowa = wolna.
+- **Znacznik nie leży na samolocie** (życzenie usera, 2026-12-30: kółko zasłaniało manewry): nad samolotem jest nick pilota, pod nickiem model i kropka, a pod samolotem odległość. Omijają koło
+  o promieniu 6 m wokół środka samolotu (`CLEAR_RADIUS_M` w `enemy-marker.ts`), więc nie skaczą przy przechyle. W panelu widza jest sam nick.
 - Odległości przy znacznikach samolotów mają mniejsze pismo (`.hud-marker.is-plane`), znacznik lotniska bez zmian.
 - Pasek odświeża DOM tylko wtedy, gdy zmieniają się liczby albo stan. Lista zestrzeleń zeszła niżej, pod przyrząd.
 - Sprawdzone od 1280×720 do 4K, w 5:4 i 21:9, po polsku i angielsku.

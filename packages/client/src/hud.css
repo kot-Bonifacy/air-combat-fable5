@@ -330,7 +330,33 @@
   border-radius: 50%;
   background: radial-gradient(circle, currentcolor 1.5px, transparent 2.5px);
 }
+/* samolot: element to sam punkt na ekranie, a napisy i kropka omijają go o --clear w górę i w dół */
+.hud-marker.is-plane > * {
+  position: absolute;
+  left: 0;
+  transform: translateX(-50%);
+}
+.hud-marker.is-plane b {
+  bottom: calc(var(--clear) + 5px);
+  font-weight: inherit;
+}
+.hud-marker.is-plane div {
+  top: var(--clear);
+}
+.hud-marker.is-plane:not(.is-edge) i {
+  bottom: var(--clear);
+  width: 5px;
+  height: 5px;
+  margin: 0 0 0 -2.5px;
+  border: 0;
+  background: currentcolor;
+  box-shadow: 0 0 2px rgb(0 0 0 / 0.8);
+}
 /* strzałka przy krawędzi ekranu */
+.hud-marker.is-plane.is-edge i {
+  top: -8px;
+  margin: 0 0 0 -8px;
+}
 .hud-marker.is-edge i {
   border: 0;
   border-radius: 0;
