@@ -89,6 +89,7 @@
   --img-red: url('/menu/plate-red-v1.avif');
   --img-grey: url('/menu/plate-grey-v1.avif');
   --img-slot: url('/menu/slot-v1.avif');
+  --img-panel: url('/menu/panel-v1.avif');
   --img-key: url('/menu/key-v1.avif');
   --img-clamp: url('/menu/clamp-v1.avif');
   --img-paper: url('/menu/paper-v1.avif');
@@ -118,8 +119,8 @@ background: linear-gradient(0deg, rgb(18 20 15 / 0.85), rgb(18 20 15 / 0.4) 5rem
   width: 1px;
   height: 1px;
   opacity: 0.01;
-  background: var(--img-dark), var(--img-yellow), var(--img-red), var(--img-grey), var(--img-slot), var(--img-key),
-    var(--img-clamp), var(--img-paper), var(--img-crayon), var(--img-worn);
+  background: var(--img-dark), var(--img-yellow), var(--img-red), var(--img-grey), var(--img-slot), var(--img-panel),
+    var(--img-key), var(--img-clamp), var(--img-paper), var(--img-crayon), var(--img-worn);
 }
 .menu[data-screen='message'] {
   background: rgb(18 20 15 / 0.94);

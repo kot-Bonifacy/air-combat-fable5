@@ -5,7 +5,7 @@ import { el, text } from './menu/menu-parts';
 import { sideLabelOf } from './menu/score-table';
 
 // Lista pilotów w locie (lewy górny róg): kto walczy, czym leci, ile ma zestrzeleń i asyst.
-// Kolor znacznika jest ten sam, co znacznika samolotu na niebie. Style: hud.css.
+// Kartka z maszynopisem, jak na nakolanniku pilota. Kolor znacznika jest ten sam, co znacznika samolotu na niebie. Style: hud.css.
 
 export interface RosterRow {
   id: number;
@@ -47,19 +47,6 @@ export function rosterGroups(rows: readonly RosterRow[], mode: MatchMode, localF
   return factions.map((faction) => group(sideLabelOf(faction, localFaction), rows.filter((r) => r.faction === faction)));
 }
 
-/** Każdemu pilotowi najniższy wolny numer koloru; kto już ma numer, zachowuje go, gdy inni dochodzą i odchodzą. */
-export function assignColorSlots(slots: Map<number, number>, ids: readonly number[]): void {
-  for (const id of slots.keys()) if (!ids.includes(id)) slots.delete(id);
-  const used = new Set(slots.values());
-  for (const id of ids) {
-    if (slots.has(id)) continue;
-    let slot = 0;
-    while (used.has(slot)) slot++;
-    used.add(slot);
-    slots.set(id, slot);
-  }
-}
-
 function headRow(group: RosterGroup, first: boolean): HTMLElement {
   const row = el('div', 'roster-row roster-head');
   const title = el('span', 'roster-title');
@@ -74,10 +61,10 @@ function pilotRow(row: RosterRow): HTMLElement {
   const root = el('div', 'roster-row');
   root.dataset['pilot'] = String(row.id);
   root.classList.toggle('is-own', row.isPlayer);
-  root.classList.toggle('is-viewed', row.isViewed);
+  root.classList.toggle('is-selected', row.isViewed); // kredka z .menu-paper
   root.classList.toggle('is-lost', row.isLost);
   const mark = el('i', 'roster-mark');
-  mark.style.background = row.colorCss;
+  mark.style.backgroundColor = row.colorCss;
   const pilot = el('span', 'roster-pilot');
   pilot.append(text('span', 'roster-nick', pilotNameOf(row.name, row.isBot)));
   if (row.isBot) pilot.append(text('span', 'roster-bot', t('roster.bot')));
@@ -92,7 +79,7 @@ function pilotRow(row: RosterRow): HTMLElement {
 }
 
 export class RosterOverlay {
-  private readonly root = el('div', 'roster');
+  private readonly root = el('div', 'menu-paper roster');
   /** Treść ostatnio narysowanej listy: `update` idzie co klatkę, a DOM zmienia się kilka razy na minutę. */
   private drawn = '';
   /** Kliknięty pilot; klikać można tylko w powtórce (`replay.css`). */

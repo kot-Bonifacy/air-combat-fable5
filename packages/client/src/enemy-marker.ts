@@ -4,7 +4,7 @@ import { PerspectiveCamera, Vector3 } from 'three';
 // na ekranie ramka nad celem z dystansem; poza ekranem OPCJONALNA strzałka przy
 // krawędzi wskazująca kierunek. Czysty DOM — pozycjonowany co klatkę z projekcji
 // pozycji świata na ekran. Paleta foe/friend odróżnia wroga (czerwony) od
-// sojusznika (zielony) — w trybie drużynowym oba kolory są na ekranie naraz.
+// sojusznika (zielony).
 // Strzałka off-screen była USUNIĘTA 2026-06-25 (zbyt ułatwiała lot w kierunku
 // wroga zamiast zmuszać do rozglądania się w swobodnej kamerze). Przywrócona
 // 2026-07-18 jako OPCJONALNA pomoc dla początkujących (parametr `showOffscreen`,
@@ -27,7 +27,7 @@ export class EnemyMarker {
   private readonly arrow: HTMLElement;
   private readonly label: HTMLElement;
   private foe = true;
-  /** Dowolny kolor (FFA: unikatowy per frakcja); null = paleta foe/friend (drużynowy). */
+  /** Dowolny kolor (panel widza); null = paleta foe/friend. */
   private colorCss: string | null = null;
   /** Napis nad odległością (znacznik lotniska); samoloty go nie mają. */
   private caption = '';
@@ -38,7 +38,7 @@ export class EnemyMarker {
     private readonly edgeInset?: { x: number; y: number },
   ) {
     this.el = document.createElement('div');
-    this.el.className = 'hud-marker';
+    this.el.className = edgeInset ? 'hud-marker' : 'hud-marker is-plane'; // odstęp ma tylko znacznik lotniska
     this.arrow = document.createElement('i');
     this.label = document.createElement('div');
     this.el.append(this.arrow, this.label);
@@ -50,11 +50,11 @@ export class EnemyMarker {
   setFoe(foe: boolean): void {
     if (foe === this.foe && this.colorCss === null) return;
     this.foe = foe;
-    this.colorCss = null; // wróć do palety foe/friend (slot mógł być wcześniej w FFA)
+    this.colorCss = null; // znacznik mógł wcześniej służyć w panelu widza
     this.applyPalette();
   }
 
-  /** Ustawia unikatowy kolor markera (FFA: per frakcja). Nadpisuje paletę foe/friend. */
+  /** Ustawia kolor markera zamiast palety foe/friend (obserwator: barwy drużyn). */
   setColorHex(hex: number): void {
     const css = `#${hex.toString(16).padStart(6, '0')}`;
     if (css === this.colorCss) return;

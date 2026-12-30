@@ -258,5 +258,5 @@ body.replaying .roster-row[data-pilot] {
   pointer-events: auto;
 }
 body.replaying .roster-row[data-pilot]:hover {
-  background: rgb(18 20 15 / 0.55);
+  background: rgb(43 35 24 / 0.16);
 }

@@ -124,7 +124,8 @@ wytrzymałość; uzbrojenie; dwa zdania opisu        Strzałki do samolotów poz
 - **Gra solo bez zmian serwera.** Klient wysyła jedną serią `createRoom`, `selectPlane`, `addBot` × n i `startMatch`: najwyżej 11 wiadomości przy
   limicie 20 na sekundę. Serwer przetwarza je po kolei, więc pokój praktycznie nie pojawia się na liście. Boty i sojusznicy razem: najwyżej 7.
 - **Pełny ekran a Esc.** `navigator.keyboard.lock(['Escape'])` (Chrome i Edge, tylko w pełnym ekranie) oddaje Esc grze. Firefox tego nie ma:
-  Esc wychodzi z pełnego ekranu, więc wyjście w trakcie lotu ma otwierać menu pauzy, a następne kliknięcie przywracać pełny ekran.
+  Esc wychodzi z pełnego ekranu, więc gra traktuje takie wyjście jak naciśnięty Esc (od 2026-12-30; `closedByEsc` w `fullscreen.ts`): wraca w menu, otwiera
+  pauzę w locie, zamyka powtórkę. Następne kliknięcie albo klawisz przywraca pełny ekran. Backspace już nie wraca (życzenie usera).
 - **Powrót do meczu po F5** omija ekran tytułowy. Pełny ekran wraca przy pierwszym kliknięciu, bo wcześniej przeglądarka go nie pozwoli włączyć.
 - **Nowa nazwa pliku przy każdej zmianie modelu** i wpis w `assets/LICENSES.md` w tym samym commicie, także dla krojów (OFL 1.1).
 
@@ -345,7 +346,7 @@ Decyzje i pułapki:
 | Kryterium | Wynik |
 | --------- | ----- |
 | Ocena stylu na zrzutach | ⏳ user |
-| Całe menu samą klawiaturą | ✅ strzałki lub WSAD, Enter, Esc, w Firefoksie Backspace; stare ekrany lobby nadal wymagają myszy (do M7) |
+| Całe menu samą klawiaturą | ✅ strzałki lub WSAD, Enter, Esc; stare ekrany lobby nadal wymagają myszy (do M7) |
 | PL i EN bez ucięć | ✅ 8 rozmiarów od 1024×768 do 3840×2160, sprawdzone skryptem, także 21:9 |
 | Chrome: Esc i przejęta mysz | ✅ Esc otwiera pauzę i nie zamyka pełnego ekranu; przytrzymany Esc zamyka go i zostawia pauzę; po F5 w meczu pełny ekran wraca z pierwszym kliknięciem |
 | Firefox: Esc i przejęta mysz | ✅ Esc zamyka pełny ekran i otwiera pauzę, kliknięcie „Wróć do gry” przywraca pełny ekran |
@@ -476,7 +477,7 @@ Na produkcję wchodzi całość po M8 albo wcześniej po M7; po M5 i M6 menu by�
 | ------ | --------- |
 | Zlane kółko ogonowe Zero | Osobny etap, w zapasie budowa od zera. |
 | Menu za drogie na słabej grafice | Dziś 12,1 ms na presecie niskim, zapas 4,6 ms. W razie przekroczenia tło menu w 30 fps, bo nic w nim nie jest szybkie. |
-| Firefox zawsze wychodzi z pełnego ekranu na Esc | Nie do obejścia. Wyjście otwiera menu pauzy, więc gracz nie traci kontroli nad sytuacją. |
+| Firefox zawsze wychodzi z pełnego ekranu na Esc | Nie do obejścia. Wyjście działa jak zwykły Esc (w locie otwiera pauzę), więc gracz nie traci kontroli nad sytuacją. |
 | Ktoś wejdzie do gry solo po kodzie | Kodu nikt nie zna, a okno na liście trwa ułamek sekundy. Prawdziwie prywatny pokój wymagałby zmiany serwera: backlog. |
 | Lista pokoi pokazuje tylko kody, bez nazwy gospodarza | `RoomSummary` jej nie niesie. Dodanie to mała zmiana serwera: backlog. |
 | Zagubiona funkcja starej poczekalni | Lista z M7 pkt 3 jako checklista odbioru. |
@@ -500,9 +501,21 @@ i wskaźniki w locie bez zmian. Zastępuje to zasadę „żadnych ramek i kart�
 - **Obrazy rozciągają się przez `border-image`**: końce tabliczek i rogi ramy trzymają proporcje, a nity powtarzają się po równo. Nowy przycisk
   potrzebuje tylko `--plate-h` i dopisania do listy selektorów.
 - **Na papierze `--paper` jest atramentem**, a barwy drużyn są ciemniejsze. Litery na blasze położonej na papierze mają `--cream`.
-- **HUD i pasek widza zostają przy League Gothic** (`--display`).
+- **Pasek widza i komunikaty w locie zostają przy League Gothic** (`--display`); lista pilotów i pasek strefy: niżej.
 - Koszt na Radeonie z procesora (1080p, niska): poniżej progu pomiaru, klatka menu 11,8–13,7 ms z menu i bez niego.
 - Sprawdzone po polsku i angielsku w 1280×720, 1600×900, 4K i 5:4, z pokojem na 10 pilotów i listą 24 powtórek.
+
+### Lista pilotów i pasek strefy w locie (2026-12-30)
+
+Życzenie usera: ta część HUD ma być w klimacie drugiej wojny światowej. Style w `hud.css`.
+
+- **Lista pilotów to kartka z maszynopisem** (klasa `menu-paper`): gracz i sojusznicy mają zielone pinezki, wrogowie czerwone (także w walce każdy z każdym), pilot, z którego samolotu patrzymy, jest zakreślony kredką,
+  a stracony skreślony czerwonym ołówkiem. Kartka zasłania róg nieba, ale znaczniki samolotów rysują się nad nią.
+- **Pasek strefy to przyrząd na czarnej blasze** (`panel-v1.avif`): okienka z czasem po bokach, w środku skala z podziałką co 30 s i wskazówką na zerze.
+  Napisów na nim nie ma (życzenie usera): kto przejmuje strefę, mówi barwa wskazówki, żółta = sporna, kremowa = wolna.
+- Odległości przy znacznikach samolotów mają mniejsze pismo (`.hud-marker.is-plane`), znacznik lotniska bez zmian.
+- Pasek odświeża DOM tylko wtedy, gdy zmieniają się liczby albo stan. Lista zestrzeleń zeszła niżej, pod przyrząd.
+- Sprawdzone od 1280×720 do 4K, w 5:4 i 21:9, po polsku i angielsku.
 
 ### Ekran wczytywania (2026-12-30)
 

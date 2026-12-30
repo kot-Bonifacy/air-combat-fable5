@@ -81,7 +81,6 @@ export class ReplayBar extends WatchBar {
       ArrowDown: () => controls.changeSpeed(-1),
       Home: () => controls.seek(0, true),
       Escape: () => controls.exit(),
-      Backspace: () => controls.exit(),
     });
     window.addEventListener(
       'keyup',

@@ -1,4 +1,3 @@
-import { escReachesGame } from '../fullscreen';
 import { onLangChange, t, type MessageKey } from '../i18n';
 import { menuKeyOf, moveSelection, stepVolume } from './menu-nav';
 import { arrow, button, el, text, type ActionLook, type Item, type ScreenKit } from './menu-parts';
@@ -300,7 +299,7 @@ export abstract class Panel implements Omit<ScreenKit, 'notice' | 'rebuild'> {
       const b = button('menu-hint', '', back.run);
       b.dataset['item'] = 'back';
       b.tabIndex = -1;
-      b.append(text('kbd', '', escReachesGame() ? 'Esc' : 'Backspace'), t(back.label));
+      b.append(text('kbd', '', 'Esc'), t(back.label));
       out.push(b);
     }
     return out;

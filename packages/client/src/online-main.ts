@@ -99,7 +99,7 @@ import { ReplayBar, type ReplayMark } from './replay/replay-bar';
 import { ReplaySession } from './replay/replay-session';
 import { LiveBar, type WatchState } from './replay/watch-bar';
 import type { NetConditionsPanel } from './net/net-conditions-panel';
-import { assignColorSlots, RosterOverlay, type RosterRow } from './roster-overlay';
+import { RosterOverlay, type RosterRow } from './roster-overlay';
 import { ZoneBar, type ZoneBarState } from './zone-bar';
 import {
   SmokeEmitter,
@@ -135,7 +135,7 @@ import './hud.css'; // po menu.css z menu-ui: korzysta z jego krojów i barw
 import type { MenuScreen } from './menu/menu-nav';
 import { isObserver, withPlayer, type RoomView } from './menu/room-view';
 import { soloBots } from './menu/solo-setup';
-import { difficultyLabelOf, pilotNameOf, teamLabelOf } from './labels';
+import { difficultyLabelOf, pilotNameOf } from './labels';
 import {
   loadFullscreen,
   loadMotionBlur,
@@ -193,18 +193,12 @@ const AUTO_RECONNECT_WINDOW_MS = 12_000;
 /** Odstęp kolejnych prób wznowienia w oknie [ms]. */
 const RECONNECT_RETRY_MS = 1_500;
 
-// Kolory (parytet z SP): gracz złoty; w FFA każdy inny pilot z palety FFA (unikatowo per id);
-// w trybie drużynowym (faza 18) sojusznik zielony, wróg czerwony — względem frakcji gracza.
-// JEDNO źródło dla markerów i rostera (entityColorHex zna tryb i frakcje z ostatnich standings).
-const PLAYER_COLOR = 0xffd24a;
+// Kolory pilotów (życzenie usera 2026-12-30): gracz i sojusznicy zieloni, wszyscy wrogowie czerwoni, także w walce
+// każdy z każdym. Jedno źródło dla znaczników, listy pilotów i panelu widza (entityColorHex).
 const FRIEND_COLOR = 0x33dd66;
 const FOE_COLOR = 0xff3020;
 /** Drużyny A i B u obserwatora, który nie ma swojej ani wrogiej; barwy jak w menu (`--team-a`, `--team-b`). */
 const TEAM_COLORS = [0x7fb2dc, 0xeaa160];
-/** Tyle, ilu najwyżej jest pilotów (MAX_PLAYERS_PER_ROOM), żeby żadnych dwóch nie miało tego samego. */
-const FFA_COLORS = [0xff3b30, 0xff8c1a, 0xff4fd8, 0x32d0ff, 0xa56bff, 0x9cf01e, 0xf4f4f4, 0x4a7dff, 0x1fcfa6, 0xc79a6b];
-/** Numer koloru w `FFA_COLORS` per przeciwnik. */
-const ffaColorById = new Map<number, number>();
 const SMOKE_BACK_OFFSET_M = 3; // punkt emisji dymu cofnięty ZA ogon (nie ze środka kadłuba)
 // Tonięcie wraku na wodzie (życzenie usera 2026-06-23): wrak osiada na tafli, po krótkim holdzie
 // zanurza się pod wodę i znika — zamiast unoszenia się/natychmiastowego zniknięcia. Całość ~1,5 s.
@@ -222,19 +216,11 @@ function secondaryAmmoMaxOf(plane: typeof localPlane): number {
   return g ? g.ammoPerGun * g.muzzles.length : 0;
 }
 
-/**
- * Kolor pilota (Three) — JEDNO źródło dla markera HUD i rostera (parytet z SP, displayColorHex):
- * gracz złoty; w trybie drużynowym sojusznik zielony / wróg czerwony (wg frakcji z ostatnich
- * standings); w FFA osobny kolor dla każdego przeciwnika.
- */
-function entityColorHex(id: number, isLocal: boolean): number {
-  if (isLocal) return PLAYER_COLOR;
-  if (matchMode === 'team') {
-    const faction = factionById.get(id);
-    if (localFaction === null) return TEAM_COLORS[faction ?? 0] ?? FOE_COLOR;
-    return faction === localFaction ? FRIEND_COLOR : FOE_COLOR;
-  }
-  return FFA_COLORS[(ffaColorById.get(id) ?? id) % FFA_COLORS.length]!;
+/** Kolor pilota według frakcji z ostatniej tabeli wyników; bez drużyn każdy ma własną frakcję. */
+function entityColorHex(id: number): number {
+  const faction = factionById.get(id);
+  if (localFaction === null && matchMode === 'team') return TEAM_COLORS[faction ?? 0] ?? FOE_COLOR;
+  return localFaction !== null && faction === localFaction ? FRIEND_COLOR : FOE_COLOR;
 }
 
 type Phase = 'lobby' | 'playing' | 'replay';
@@ -601,10 +587,12 @@ function resume(): void {
   mouseAim.requestLock(); // bez tego celownik wracałby dopiero po dodatkowym kliknięciu
 }
 
-/** Zmiana pełnego ekranu; `lost` = zamknęła go przeglądarka (Esc w Firefoksie), a nie gra. */
-function onFullscreenChange(lost: boolean): void {
+/** Zmiana pełnego ekranu; `lost` = zamknęła go przeglądarka, a nie gra, `byEsc` = klawiszem Esc, którego strona nie dostała (Firefox). */
+function onFullscreenChange(lost: boolean, byEsc: boolean): void {
   menu.refresh();
-  if (lost && phase === 'playing' && !screenOpen()) openPause();
+  // to samo, co zwykły Esc: „Wróć” w menu, pauza w locie, wyjście z powtórki
+  if (byEsc) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', cancelable: true }));
+  else if (lost && phase === 'playing' && !screenOpen()) openPause();
 }
 
 /** Czy w pokoju jest co najmniej JEDEN inny człowiek (poza nami) — decyduje o trybie zakończenia:
@@ -2166,7 +2154,6 @@ function rebuildFactions(rows: readonly StandingRow[]): void {
     factionById.set(r.id, r.faction);
     if (r.id === localId) localFaction = r.faction;
   }
-  assignColorSlots(ffaColorById, rows.map((r) => r.id).filter((id) => id !== localId));
 }
 
 /** Czy gracz ma w tym meczu sojuszników (slot tej samej frakcji) — tylko tryb drużynowy. */
@@ -2903,7 +2890,7 @@ function updateWatchView(entity: EntitySnapshot | null, viewedId: number): Watch
     const marker = markers[used++];
     if (!marker) break;
     marker.setCaption(playerName(id));
-    marker.setColorHex(entityColorHex(id, id === myId()));
+    marker.setColorHex(entityColorHex(id));
     marker.update(m.object.position, watchedPose.position, camera, w, h, showOffscreenArrows);
     marker.setOpacity(1);
   }
@@ -2921,7 +2908,7 @@ function updateWatchView(entity: EntitySnapshot | null, viewedId: number): Watch
     camera: cameraMode === 'orbitalna' ? 'replay.camera.orbit' : 'replay.camera.chase',
     pilot: playerName(viewedId),
     plane: [planeLabelOf(planeTypeOf(viewedId)), ...(pilot?.botDifficulty ? [difficultyLabelOf(pilot.botDifficulty)] : [])].join(', '),
-    colorCss: cssColor(entityColorHex(viewedId, viewedId === myId())),
+    colorCss: cssColor(entityColorHex(viewedId)),
     data:
       entity && flying
         ? [
@@ -3368,9 +3355,7 @@ function updateHudOverlays(): void {
     if (m.object.position.distanceToSquared(viewPos) > spotSqM || mi >= markers.length) continue;
     const marker = markers[mi]!;
     mi++;
-    // drużynowy: czerwony wróg / zielony sojusznik (paleta foe/friend); FFA: unikatowy kolor per id
-    if (matchMode === 'team') marker.setFoe(factionById.get(id) !== localFaction);
-    else marker.setColorHex(entityColorHex(id, false));
+    marker.setFoe(factionById.get(id) !== localFaction);
     marker.update(m.object.position, viewPos, camera, w, h, showOffscreenArrows);
     // cel schowany w chmurze → znacznik przygasa (faza 20: taktyczne krycie się)
     marker.setOpacity(1 - 0.8 * world.cloudCoverAt(m.object.position));
@@ -3517,20 +3502,12 @@ function updateZoneBar(): void {
 /** Pasek strefy u widza: drużyny A i B, a w walce każdy z każdym dwaj piloci, którzy mają najwięcej czasu. */
 function updateNeutralZoneBar({ controlling, occupied }: ZoneStatus): void {
   const secondsOf = new Map(latestStandings!.rows.map((r) => [r.faction, r.zoneSeconds]));
-  const team = matchMode === 'team';
-  const [left, right] = team ? [0, 1] : [...secondsOf.keys()].sort((a, b) => secondsOf.get(b)! - secondsOf.get(a)! || a - b);
-  const nameOf = (faction: number | undefined): string => {
-    if (faction === undefined) return '';
-    return team ? teamLabelOf(faction) : playerName(faction); // bez drużyn frakcja to numer pilota
-  };
+  const [left, right] =
+    matchMode === 'team' ? [0, 1] : [...secondsOf.keys()].sort((a, b) => secondsOf.get(b)! - secondsOf.get(a)! || a - b);
   const free = occupied ? 'contested' : 'neutral';
   const state: ZoneBarState = controlling === null ? free : controlling === left ? 'enemy' : 'own';
   zoneBar.setVisible(true);
-  zoneBar.update(state, secondsOf.get(right ?? -1) ?? 0, secondsOf.get(left ?? -1) ?? 0, {
-    left: nameOf(left),
-    right: nameOf(right),
-    holder: controlling === null ? '' : nameOf(controlling),
-  });
+  zoneBar.update(state, secondsOf.get(right ?? -1) ?? 0, secondsOf.get(left ?? -1) ?? 0, true);
 }
 
 /** Wiersze listy pilotów z autorytatywnej tabeli wyników (standings) serwera; `viewId` = z czyjego samolotu patrzymy. */
@@ -3548,7 +3525,7 @@ function rosterRows(viewId: number | null): readonly RosterRow[] {
       plane: planeLabelOf(planeTypeById.get(r.id) ?? DEFAULT_PLANE_TYPE),
       kills: r.kills,
       assists: r.assists,
-      colorCss: cssColor(entityColorHex(r.id, isPlayer)),
+      colorCss: cssColor(entityColorHex(r.id)),
       isPlayer,
       isViewed: r.id === viewId,
       isLost: isRowLost(r),

@@ -228,6 +228,10 @@ oświetlony tylko przez wrota. Widać go tylko w menu, w meczu hangar jest pusty
 **Dodawanie botów w poczekalni (2026-12-30, 1778 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** „Dodaj bota” to blaszana tabliczka w nagłówku listy pilotów, a nie tekst na kartce; dopóki gospodarz nie ma
 z kim walczyć, jest od razu zaznaczona (`firstRoomItem`), a pod startem stoi podpowiedź. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja zrzutów.
 
+**HUD z epoki i Esc (2026-12-30, 1778 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** lista pilotów w locie to kartka z maszynopisem i pinezkami, a pasek strefy przyrząd na czarnej blasze (`hud.css`,
+`panel-v1.avif`). Swoi są zieloni, wszyscy wrogowie czerwoni, na liście i na niebie; osobnych kolorów pilotów już nie ma (decyzja usera). „Wróć” i „Opuść pokój” to wszędzie Esc, Backspace już nie wraca; w Firefoksie, gdzie Esc zamyka pełny ekran i do strony nie dociera, gra traktuje to jak naciśnięty Esc (`closedByEsc` w `fullscreen.ts`).
+Szczegóły: `docs/menu-v2.md` §5 i §7. ⏳ user: akceptacja zrzutów, Esc na pełnym ekranie w Firefoksie.
+
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,
 `server/duel-probe.ts`. Nazwa testu podaje etap, który ma go przestawić. Kryterium celności botów z L3 wymaga najpierw nowej miary

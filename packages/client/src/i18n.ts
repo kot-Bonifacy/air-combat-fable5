@@ -394,15 +394,6 @@ const pl = {
   'pause.hintBots': 'Po wyjściu mecz się skończy i wrócisz do poczekalni.',
 
   // --- pasek strefy ---
-  'zone.own': 'PRZEJMUJESZ STREFĘ',
-  'zone.enemy': 'WRÓG PRZEJMUJE STREFĘ',
-  'zone.contested': 'STREFA SPORNA — pauza',
-  'zone.neutral': 'STREFA WOLNA — leć nad górę',
-  'zone.held': '{who} PRZEJMUJE STREFĘ',
-  'zone.open': 'STREFA WOLNA',
-  'zone.enemyLabel': 'WRÓG',
-  'zone.youLabel': 'TY',
-  'zone.target': 'cel {clock}',
 
   // --- HUD uszkodzeń: strefy + flagi ---
   'zone.engine': 'SILNIK',
@@ -821,15 +812,6 @@ const en: Record<MessageKey, string> = {
   'pause.hintSolo': 'If you leave, the fight ends and you return to its settings.',
   'pause.hintBots': 'If you leave, the match ends and you return to the lobby.',
 
-  'zone.own': 'CAPTURING ZONE',
-  'zone.enemy': 'ENEMY CAPTURING ZONE',
-  'zone.contested': 'ZONE CONTESTED — paused',
-  'zone.neutral': 'ZONE OPEN — fly over the mountain',
-  'zone.held': '{who} CAPTURING ZONE',
-  'zone.open': 'ZONE OPEN',
-  'zone.enemyLabel': 'ENEMY',
-  'zone.youLabel': 'YOU',
-  'zone.target': 'target {clock}',
 
   'zone.engine': 'ENGINE',
   'zone.cockpit': 'PILOT',

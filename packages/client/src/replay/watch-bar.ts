@@ -98,7 +98,7 @@ export abstract class WatchBar {
     // na meczu może leżeć pauza albo wyniki: wtedy klawisze należą do nich
     if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || document.body.classList.contains('panel-open')) return true;
     this.activeAtMs = performance.now();
-    const leavesClean = this.clean && (e.code === 'Escape' || e.code === 'Backspace');
+    const leavesClean = this.clean && e.code === 'Escape';
     const action = leavesClean ? () => this.setClean(false) : this.keys[e.code];
     if (!action) return false;
     this.consume(e);

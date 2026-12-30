@@ -7,6 +7,7 @@ maską odprysków, więc farbę można przemalować), Paper005 i Paper006. Wynik
   metal   kafel tła tablicy, 32 × 32        frame   rama z nitami, 16 × 16, wycinek 3 (środek przezroczysty, boki powtarzalne)
   plate-* tabliczki 30 × 3,6, wycinek 1,9   slot    zagłębione okienko wartości, 12 × 3, wycinek 1
   key     klawisz maszyny do pisania        clamp   blaszany zacisk na papier, 9 × 3,5
+  panel   czarna płyta przyrządu na czterech wkrętach (pasek strefy w locie), 16 × 8, wycinek 2
   paper   kartka 44 × 34, wycinek 3         crayon, worn   maski (sama alfa): kredka i przetarta farba liter
 Światło pada z lewej z góry, tak samo we wszystkich plikach. Po zmianie obrazu podbić `VERSION` i adresy w menu.css.
 """
@@ -436,6 +437,17 @@ def slot():
     write("slot", px, 82)
 
 
+def panel():
+    scene = fresh()
+    ground(16, 8)
+    paint = {"tile": 17, "shift": 41, "rough": 0.5, "chips": 0}
+    sheet([rounded(0.12, 0.12, 15.88, 7.88, 0.75)], 0, 0.24, 0.08, material(PLATES["dark"][0], wear=0.6, **paint))
+    steel = material(STEEL, tile=6, metal=True, rough=0.4)
+    for i, (x, y) in enumerate(((1, 1), (15, 1), (1, 7), (15, 7))):
+        screw(x, y, 0.24, 0.36, 15 + 52 * i, steel)
+    write("panel", shoot(scene, 16, 8, 40), 82)
+
+
 def key():
     scene = fresh()
     ground(3.2, 3)
@@ -546,7 +558,7 @@ def masks():
     write("worn", np.dstack([np.ones((1024, 1024, 3)), alpha]).astype(np.float32), 55)
 
 
-BUILD = {"metal": metal, "frame": frame, "plate": plates, "slot": slot, "key": key, "clamp": clamp, "paper": paper, "mask": masks}
+BUILD = {"metal": metal, "frame": frame, "plate": plates, "slot": slot, "panel": panel, "key": key, "clamp": clamp, "paper": paper, "mask": masks}
 only = [s for s in args.only.split(",") if s] or list(BUILD)
 for one in only:
     BUILD[one]()

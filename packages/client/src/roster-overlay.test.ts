@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pilotNameOf } from './labels';
-import { assignColorSlots, rosterGroups, type RosterRow } from './roster-overlay';
+import { rosterGroups, type RosterRow } from './roster-overlay';
 
 function pilot(id: number, faction: number, isLost = false): RosterRow {
   return {
@@ -44,14 +44,6 @@ describe('lista pilotów w locie', () => {
   it('pusta drużyna nie dostaje nagłówka', () => {
     expect(rosterGroups([pilot(1, 0)], 'team', 0)).toHaveLength(1);
     expect(rosterGroups([], 'ffa', 0)).toEqual([]);
-  });
-
-  it('kolory się nie powtarzają i nie zmieniają, gdy ktoś wyjdzie z pokoju', () => {
-    const slots = new Map<number, number>();
-    assignColorSlots(slots, [2, 8, 14]);
-    expect([...slots.values()]).toEqual([0, 1, 2]);
-    assignColorSlots(slots, [14, 2, 20]);
-    expect(Object.fromEntries(slots)).toEqual({ 2: 0, 14: 2, 20: 1 });
   });
 
   it('przedrostek znika tylko z nazw botów', () => {

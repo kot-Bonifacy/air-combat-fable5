@@ -24,8 +24,8 @@ describe('nawigacja menu', () => {
     expect(stepVolume(0.73, 1)).toBe(0.8);
   });
 
-  it('w polu tekstowym litery, strzałki w bok i Backspace należą do pola', () => {
-    for (const code of ['KeyW', 'KeyA', 'ArrowLeft', 'Space', 'Backspace', 'Delete']) {
+  it('w polu tekstowym litery, strzałki w bok i Delete należą do pola', () => {
+    for (const code of ['KeyW', 'KeyA', 'ArrowLeft', 'Space', 'Delete']) {
       expect(menuKeyOf(code, false)).not.toBeNull();
       expect(menuKeyOf(code, true)).toBeNull();
     }
@@ -33,6 +33,7 @@ describe('nawigacja menu', () => {
     expect(menuKeyOf('Enter', true)).toBe('confirm');
     expect(menuKeyOf('Escape', true)).toBe('back');
     expect(menuKeyOf('KeyM', false)).toBeNull();
+    expect(menuKeyOf('Backspace', false)).toBeNull(); // wraca tylko Esc
   });
 
   it('z każdego ekranu wraca się do menu głównego, a z niego nigdzie', () => {
