@@ -21,6 +21,7 @@ import { createForest } from './forest';
 import type { QualityPreset } from './graphics-quality';
 import {
   disposeGround,
+  groundFileCount,
   type GroundTextures,
   loadGroundLook,
   loadIslandMaps,
@@ -166,6 +167,9 @@ export function createSkyEnvironment(renderer: WebGLRenderer, below = new Color(
   return texture;
 }
 
+/** Części świata, które wczytują się osobno. */
+export type WorldPart = 'ground' | 'forest' | 'clouds';
+
 export interface World {
   /**
    * Wołać co klatkę po ustawieniu kamery i samolotów: niebo podąża za kamerą, las dobiera szczegóły i kafle
@@ -177,10 +181,8 @@ export interface World {
   setQuality(preset: QualityPreset): void;
   /** Wołane, gdy zmieni się kształt rysowanego gruntu (wczytana rzeźba, inny poziom): to, co na nim leży, trzeba ułożyć od nowa. */
   onGroundMoved: () => void;
-  /** Tekstury gruntu są wczytane (albo wiadomo, że się nie da); wcześniej wyspa ma barwy zastępcze. */
-  groundReady: boolean;
-  /** To samo dla brył chmur; obrazki są gotowe od razu. */
-  readonly cloudsReady: boolean;
+  /** Ułamek [0..1] tego, co wczytane dla bieżącego poziomu; 1 także wtedy, gdy się nie da. Wcześniej wyspa ma barwy zastępcze. */
+  readonly loaded: Readonly<Record<WorldPart, number>>;
   /** Po utracie kontekstu WebGL: tekstury gruntu i pole chmur trzeba wczytać jeszcze raz, bo nie mają kopii w pamięci. */
   reload(): void;
   /** [0..1] jak bardzo punkt świata jest spowity chmurą — do przygaszania znacznika HUD. */
@@ -238,9 +240,16 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
   forest.onShadow = undergrowth.groundChanged;
   /** Każda zmiana poziomu unieważnia wczytywanie poprzedniego. */
   let request = 0;
+  /** Ułamek wczytanych plików gruntu; 1 także wtedy, gdy się nie udało. */
+  let texturesLoaded = 0;
+  let reliefReady = false;
   const loadTextures = async (): Promise<void> => {
     const own = ++request;
+    texturesLoaded = 0;
     const wanted = preset;
+    const onFile = (): void => {
+      if (own === request) texturesLoaded += 1 / groundFileCount(wanted);
+    };
     const put = (loaded: Partial<GroundTextures>): void => {
       if (own !== request) {
         disposeGround(loaded);
@@ -254,12 +263,12 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       disposeGround(Object.fromEntries(Object.keys(loaded).map((k) => [k, old[k as keyof GroundTextures]])));
     };
     try {
-      put(await loadIslandMaps(renderer, wanted));
-      if (own === request) put(await loadGroundLook(renderer, wanted));
+      put(await loadIslandMaps(renderer, wanted, onFile));
+      if (own === request) put(await loadGroundLook(renderer, wanted, onFile));
     } catch (err) {
       console.warn('[island] tekstury gruntu niewczytane, zostają poprzednie.', err);
     }
-    if (own === request) world.groundReady = true;
+    if (own === request) texturesLoaded = 1;
   };
   const reshape = (): void => {
     if (!terrain.relief || terrain.relief.stepM === preset.terrainStepM) return;
@@ -275,9 +284,11 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     (bytes) => {
       terrain.relief = { bytes, stepM: 0 };
       reshape();
+      reliefReady = true;
     },
     (err: unknown) => {
       console.warn('[island] rzeźba niewczytana, zostaje gładka góra.', err);
+      reliefReady = true;
     },
   );
 
@@ -334,9 +345,17 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       surroundings.update(viewedPlanePos, clouds.inside);
     },
     onGroundMoved: () => {},
-    groundReady: false,
-    get cloudsReady() {
-      return clouds.ready;
+    loaded: {
+      get ground() {
+        // suma ułamków może nie dać równej jedynki, więc koniec wpisuje dopiero `loadTextures`
+        return texturesLoaded === 1 && reliefReady ? 1 : Math.min(0.99, texturesLoaded);
+      },
+      get forest() {
+        return Number(forest.ready);
+      },
+      get clouds() {
+        return Number(clouds.ready);
+      },
     },
     reload: () => {
       textures = plainGround(terrain); // poprzednie przepadły razem z kontekstem

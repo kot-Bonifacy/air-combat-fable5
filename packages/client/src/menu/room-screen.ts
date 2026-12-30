@@ -51,7 +51,7 @@ export class RoomScreen implements LiveScreen {
   private readonly controls = el('div', 'menu-room-controls');
   private readonly chat = el('div', 'menu-chat');
   private readonly observers = el('p', 'menu-room-observers');
-  private readonly log = el('div', 'menu-chat-log');
+  private readonly log = el('div', 'menu-chat-log menu-paper');
   private readonly chatInput = el('input', 'menu-chat-input');
   private readonly chatItem: Item;
   /** Gracz widzi koniec czatu, więc nowe wiadomości go przewijają; przewinięty w górę zostaje w miejscu. */
@@ -202,7 +202,7 @@ export class RoomScreen implements LiveScreen {
     players: readonly RoomPlayer[],
     faction: number | null,
   ): HTMLElement {
-    const column = el('section', 'menu-pilots');
+    const column = el('section', 'menu-pilots menu-paper');
     column.classList.toggle('is-crowded', faction !== null && players.length > CROWDED);
     column.append(text('h3', '', title));
     if (status.isHost && !status.inProgress) {

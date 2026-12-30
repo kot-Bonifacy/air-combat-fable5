@@ -1,9 +1,7 @@
-import { t } from './i18n';
 import { suspendPanels } from './menu/panel';
-import { megabytes } from './menu/replay-list';
 
-// Ekran wczytywania z index.html. Przy pierwszym wczytaniu strony grafika tytułowa zostaje, aż na lotnisku stanie samolot;
-// później, na początku każdego meczu, sam postęp na ciemnym tle.
+// Ekran wczytywania z index.html: sam pasek postępu, przy pierwszym wczytaniu strony na grafice tytułowej, a później
+// (początek meczu, powtórka, zmiana jakości grafiki) na blasze. Dopóki postęp nie jest znany, pasek przesuwa się w kółko.
 
 function requireEl(id: string): HTMLElement {
   const node = document.getElementById(id);
@@ -11,47 +9,38 @@ function requireEl(id: string): HTMLElement {
   return node;
 }
 
+/** Dokąd [0..1] pasek dochodzi sam, zanim karta graficzna skończy. */
+const LAST_STRETCH = 0.97;
+
 export class LoadingScreen {
   private readonly root = requireEl('loading');
-  private readonly title = requireEl('loading-title');
-  private readonly status = requireEl('loading-status');
   private readonly bar = requireEl('loading-bar');
   private shown = true;
 
   constructor() {
     suspendPanels(true);
-    this.status.textContent = t('loading.world');
   }
 
   get visible(): boolean {
     return this.shown;
   }
 
-  setStatus(text: string): void {
-    this.status.textContent = text;
-  }
-
-  /** Początek meczu. Wczytywana dopiero strona (F5 w trakcie meczu) zostaje przy grafice tytułowej. */
-  startMatch(title: string): void {
+  /** Nowe wczytywanie. Strona wczytywana dopiero teraz (F5 w trakcie meczu) zostaje przy grafice tytułowej. */
+  start(): void {
     if (this.shown) return;
     this.shown = true;
-    this.title.textContent = title;
-    this.root.className = 'match';
+    this.setProgress(0);
+    this.root.className = 'sheet';
     suspendPanels(true);
   }
 
-  /** Postęp wczytywania modeli samolotów. */
-  setModels(ready: number, total: number): void {
-    this.setStatus(total === 0 ? t('loading.world') : t('loading.models', { ready, total }));
-    this.bar.classList.toggle('is-known', total > 0);
-    this.bar.style.setProperty('--done', String(total === 0 ? 0 : ready / total));
-  }
-
-  /** Postęp pobierania powtórki. */
-  setDownload(got: number, total: number): void {
-    this.setStatus(t('replay.downloading', { done: megabytes(got), total: megabytes(total) }));
+  /** `last` = zostało samo przygotowanie karty graficznej, którego postępu nie znamy. */
+  setProgress(done: number, last = false): void {
+    const shown = (last ? LAST_STRETCH : done).toFixed(3);
     this.bar.classList.add('is-known');
-    this.bar.style.setProperty('--done', String(got / total));
+    this.bar.classList.toggle('is-last', last);
+    this.bar.style.setProperty('--done', shown);
+    this.bar.ariaValueNow = String(Math.round(done * 100));
   }
 
   hide(): void {

@@ -372,5 +372,5 @@ renderer.setAnimationLoop(() => {
   show,
   freeze: (timeS: number | null) => (frozenAt = timeS),
   motion: (on: boolean) => (useMotion.value = on ? 1 : 0),
-  ready: () => world.groundReady && terrain.relief !== undefined,
+  ready: () => world.loaded.ground === 1,
 };

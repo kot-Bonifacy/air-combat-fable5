@@ -100,7 +100,7 @@ const GROVE_AREA_PER_TREE_M2 = 52;
 const CLEARING_M = 14;
 /** Wolny pas pod torem podejścia: od progu tyle metrów, połowa szerokości przy progu i jej przyrost na metr. */
 const APPROACH = { lengthM: 2_500, halfWidthM: 75, spread: 0.1 } as const;
-const SEED = 0x0f0235;
+const SEED = 0x0f1069; // jedno z najlepszych na czterdzieści: rzadkie skupiska zagajników, a to one wyznaczają najdłuższą klatkę
 
 export interface Plant {
   x: number;
@@ -124,7 +124,7 @@ export interface Tile {
   radius: number;
 }
 
-/** Skała i piarg z `island-cover-v1.bin` (tools/island-relief.ts): bajt na węzeł rzeźby, po 4 bity. */
+/** Skała i piarg z `island-cover-v2.bin` (tools/island-relief.ts): bajt na węzeł rzeźby, po 4 bity. */
 export type GroundCover = Uint8Array;
 
 export function coverAt(cover: GroundCover, x: number, z: number): { bare: number; scree: number } {

@@ -43,7 +43,7 @@ export function reliefHeightM({ bytes, stepM }: GroundRelief, x: number, z: numb
 }
 
 export async function loadRelief(): Promise<Uint8Array> {
-  const response = await fetch('/textures/terrain/island-height-v1.bin');
+  const response = await fetch('/textures/terrain/island-height-v2.bin');
   if (!response.ok || !response.body) throw new Error(`rzeźba wyspy: HTTP ${String(response.status)}`);
   const unpacked = response.body.pipeThrough(new DecompressionStream('deflate'));
   const bytes = new Uint8Array(await new Response(unpacked).arrayBuffer());

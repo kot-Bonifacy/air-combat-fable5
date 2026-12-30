@@ -213,4 +213,4 @@ renderer.setAnimationLoop(() => {
   world.update(camera, null, null);
   pipeline.render(scene, camera);
 });
-(window as Window & { __flora?: unknown }).__flora = { names, show, ready: () => world.groundReady && terrain.relief !== undefined };
+(window as Window & { __flora?: unknown }).__flora = { names, show, ready: () => world.loaded.ground === 1 };

@@ -23,9 +23,8 @@ const SKY_SHEEN = 0.055;
 const SOAKED = 0.6;
 /** Tony materiałów względem tekstur: piasek ma barwę, do której dobrano pas startowy i stanowisko z menu. */
 const TONE: Record<string, readonly [number, number, number]> = {
-  basalt: [1.4, 1.33, 1.17],
-  cinder: [0.92, 1.12, 0.95],
-  earth: [0.84, 0.94, 0.98],
+  basalt: [1.32, 1.32, 1.24],
+  earth: [0.72, 0.95, 0.92], // tekstura jest rudawa, a góra ma nie mieć barwy rdzy
   grass: [1.0, 1.12, 0.68],
   scree: [1.0, 1.0, 0.92],
   wetsand: [1.22, 1.28, 1.2], // z mokrym suchym piaskiem (SOAKED) ma tę samą barwę, więc granicy nie widać
@@ -173,9 +172,14 @@ const FRAGMENT = /* glsl */ `
 
     // --- co tu leży; w głębokim śniegu nie ma co liczyć skał
     float bent = 13.0 * mid.x + 4.5 * fine.x;
-    float snow = smoothstep(730.0, 900.0, p.y + 3.0 * bent) * smoothstep(0.5, 0.78, n.y);
+    float cold = p.y + 3.0 * bent;
+    // sam wierzchołek (1299 m) jest skuty cały, na stromiznach lodem; niżej wystaje z nich grunt, tym rzadziej, im wyżej
+    float cap = smoothstep(1150.0, 1220.0, cold);
+    float cling = 0.25 * smoothstep(930.0, 1200.0, cold);
+    float snow = max(cap, smoothstep(730.0, 900.0, cold) * smoothstep(0.5 - cling, 0.78 - cling, n.y));
+    float ice = cap * smoothstep(0.8, 0.6, n.y + 0.08 * fine.y);
     float left = 1.0 - snow;
-    float sand = 0.0, soaked = 0.0, lava = 0.0, damp = 0.0, tufts = 0.0, weed = 0.0;
+    float sand = 0.0, soaked = 0.0, damp = 0.0, tufts = 0.0, weed = 0.0;
     vec2 wave = vec2(0.0); // mokra warstwa i piana
     float meadow = 0.0, stony = 0.0;
     most = vec4(0.0);
@@ -186,8 +190,8 @@ const FRAGMENT = /* glsl */ `
       mask.g -= plants;
       // maska ma piksel 4 m, więc sama dałaby rozmyte plamy: szum strzępi jej granice
       float torn = 0.16 * mid.w + 0.2 * fine.z + 0.1 * fine.x;
-      vec3 kind = smoothstep(0.32, 0.68, mask.rgb + torn * smoothstep(0.02, 0.2, mask.rgb));
-      float rock = kind.r, cinder = kind.b * (1.0 - kind.r), scree = kind.g * (1.0 - kind.b);
+      vec2 kind = smoothstep(0.32, 0.68, mask.rg + torn * smoothstep(0.02, 0.2, mask.rg));
+      float rock = kind.r, scree = kind.g;
       damp = mask.a * left;
       if (p.y < 32.0) {
         // łąka kończy się postrzępionym brzegiem, a dalej na piasku rosną osobne kępy; z daleka zlewają się w półprzezroczysty nalot
@@ -204,20 +208,18 @@ const FRAGMENT = /* glsl */ `
         }
       }
       if (sand < 1.0) {
-        float bare = max(max(rock, cinder), scree);
+        float bare = max(rock, scree);
         // ziemia prześwituje na stromiznach, w plamach na łące i ponad granicą traw
         float earth = max(0.8 * (1.0 - smoothstep(0.55, 0.88, n.y + 0.1 * fine.y)), 0.55 * smoothstep(0.15, 0.7, mid.z));
-        earth = (1.0 - bare) * max(earth, smoothstep(480.0, 640.0, p.y + 2.0 * bent));
+        earth = (1.0 - bare) * max(earth, 0.75 * smoothstep(560.0, 780.0, p.y + 2.0 * bent));
         float land = left * (1.0 - sand);
         meadow = max(0.0, 1.0 - bare - 0.7 * earth) * land;
-        stony = max(scree, 0.7 * cinder) * land;
+        stony = scree * land;
         put(${layerOf('grass')}, max(0.0, 1.0 - bare - earth) * land);
         put(${layerOf('earth')}, earth * land);
         put(${layerOf('scree')}, scree * land);
-        put(${layerOf('cinder')}, cinder * land);
       }
       put(${layerOf('basalt')}, rock * left);
-      lava = rock * kind.b * left;
       sand *= 1.0 - rock;
       float swept = 0.0;
       if (p.y < 6.0) {
@@ -318,7 +320,7 @@ const FRAGMENT = /* glsl */ `
     rough /= total;
     relief /= total;
 
-    albedo *= mix(vec3(1.0), vec3(0.56, 0.52, 0.51), lava); // świeższa lawa jest prawie czarna
+    albedo *= mix(vec3(1.0), vec3(1.02, 0.92, 0.88), min(1.0, meadow) * smoothstep(300.0, 620.0, p.y)); // wysoko murawa jest niska i wyschnięta
     albedo *= mix(mix(vec3(1.0), vec3(0.52, 0.62, 0.5), damp), mix(vec3(1.0), vec3(0.76, 0.72, 0.67), min(1.0, 2.0 * damp)), sand);
     if (soaked > 0.0) {
       float byWetSand = 0.0; // barwa materiału „mokry piasek” ma już w sobie wilgoć
@@ -327,6 +329,7 @@ const FRAGMENT = /* glsl */ `
     }
     albedo = mix(albedo, vec3(0.115, 0.108, 0.04) * (1.0 + 0.5 * mid.w + 0.35 * fine.x), 0.85 * tufts); // trawy na wydmach są wyschnięte
     albedo = mix(albedo, vec3(0.055, 0.04, 0.02), min(weed, 0.7));
+    albedo *= mix(vec3(1.0), vec3(0.6, 0.77, 0.88), ice);
     albedo *= 1.0 - 0.12 * wave.x;
     albedo *= 1.0 + 0.10 * broad.x + 0.07 * mid.y;
 
@@ -360,7 +363,7 @@ const FRAGMENT = /* glsl */ `
       light *= 0.84 + 0.16 * smoothstep(0.0, 0.5, relief);
       // połysk: mokra skała i śnieg pod słońce
       float shiny = max(mix(rough, 0.34, 0.8 * damp * (which.x == ${layerOf('basalt')} ? 1.0 : 0.35)), 0.3);
-      shiny = mix(mix(shiny, mix(0.9, 0.42, soaked), sand), 0.42, snow);
+      shiny = mix(mix(shiny, mix(0.9, 0.42, soaked), sand), 0.42 - 0.1 * ice, snow);
       shiny = mix(shiny, 0.2, wave.x * (1.0 - min(wave.y, 1.0)));
       float a2 = shiny * shiny * shiny * shiny;
       vec3 halfway = normalize(SUN + toCamera);

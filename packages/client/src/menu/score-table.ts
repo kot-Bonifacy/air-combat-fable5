@@ -114,7 +114,7 @@ export function standingsTable(
 
 /** Podgląd tabeli w trakcie meczu, bez przycisków. */
 export class Scoreboard {
-  private readonly root = el('div', 'menu-scoreboard');
+  private readonly root = el('div', 'menu-scoreboard menu-paper is-clamped');
   private rows: readonly StandingRow[] = [];
   private mode: MatchMode = 'ffa';
   private localFaction: number | null = null;

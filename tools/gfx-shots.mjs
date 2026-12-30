@@ -440,7 +440,7 @@ const SHOTS = {
   lasblisko: { plane: [900, 420, -4600], noseYawDeg: 0, forest: [62, 22] },
   // W10: przelot między koronami, skraj zagajnika z krzewami, największy głaz na wyspie
   korony: { ...VIEW, forest: [26, 16] },
-  skraj: { ...VIEW, world: true, aboveGroundM: 7, cam: [-1330, 0, -2560], look: [-1700, 0, -2350] },
+  skraj: { ...VIEW, world: true, aboveGroundM: 7, levelLook: -2, cam: [-2560, 0, 240], look: [-2660, 0, 67] },
   glazy: { ...VIEW, boulder: [13, 5] },
   // --- G5: `levels` = poziomy stref (silnik, kabina, zbiornik, skrzydło L, P, ogon), `wreck` = wrak na gruncie,
   // `effects` = scena z EFFECTS zatrzymana w wybranej chwili
@@ -490,9 +490,9 @@ const SHOTS = {
   wybuchy8: { ...VIEW, cam: [3.4, 4.5, -15.6], look: [0, 0, 60], effects: 'seria', atS: 0.7 },
   // W10: najcięższe kadry lasu na całej wyspie, 40 m nad gruntem: „niska”, „wysoka” i „ultra” mają je w innych miejscach,
   // bo wyższy poziom ma więcej zagajników
-  gestwinaniska: { ...VIEW, world: true, aboveGroundM: 40, cam: [300, 0, -2820], look: [-200, 0, -1954] },
-  gestwina: { ...VIEW, world: true, aboveGroundM: 40, cam: [-1560, 0, -2520], look: [-2060, 0, -1654] },
-  gestwinaultra: { ...VIEW, world: true, aboveGroundM: 40, cam: [780, 0, -2460], look: [1646, 0, -1960] },
+  gestwinaniska: { ...VIEW, world: true, aboveGroundM: 40, cam: [240, 0, -1980], look: [1240, 0, -1980] },
+  gestwina: { ...VIEW, world: true, aboveGroundM: 40, cam: [-1680, 0, -1260], look: [-1680, 0, -260] },
+  gestwinaultra: { ...VIEW, world: true, aboveGroundM: 40, cam: [1320, 0, -2340], look: [454, 0, -1840] },
   // --- G4: światło wyspy, brzeg i chmury (słońce stoi nad +X+Z)
   wyspaslonce: { ...VIEW, world: true, cam: [3900, 700, 4300], look: [0, 300, 0] },
   wyspabok: { ...VIEW, world: true, cam: [-4300, 700, 2200], look: [0, 300, 0] },

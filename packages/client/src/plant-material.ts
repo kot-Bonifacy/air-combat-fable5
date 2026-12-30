@@ -101,7 +101,7 @@ const FRAGMENT_COMMON_GLSL = /* glsl */ `
   varying vec3 vTint;
   flat varying vec2 vShare;
   const vec3 SUN = vec3(${SUN_DIR.toArray().map(f).join(', ')});
-  const vec3 ROCK_TONE = vec3(1.4, 1.33, 1.17); // jak bazalt w gruncie (TONE w island-material.ts)
+  const vec3 ROCK_TONE = vec3(1.32, 1.32, 1.24); // jak bazalt w gruncie (TONE w island-material.ts)
   /** Równomierny szum ekranowy [0..1): dwa poziomy tej samej rośliny dzielą się pikselami bez dziur i bez podwójnego rysowania. */
   float screenNoise() { return fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))); }
   /** Odbicie nieba od liści i kory. Tone mapping tyle odejmuje, więc bez tego ciemne pnie w cieniu są fioletowe. */

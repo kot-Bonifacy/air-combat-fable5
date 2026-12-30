@@ -2,16 +2,15 @@
 
     blender --background --python-exit-code 1 --python tools/blender/island_relief.py
 
-Kształt liczy `tools/island-relief.ts` z terenu gry (ok. 35 s): erozja, żebra bazaltu, języki lawy, żużel i piargi. Tu
+Kształt liczy `tools/island-relief.ts` z terenu gry (ok. 35 s): erozja, żebra bazaltu i piargi. Tu
 powstaje odsłonięcie nieba (Cycles), kontrola cieni i pliki w `assets/textures/terrain/`. Górny wiersz obrazów = najmniejsze z.
-  island-height-v1.bin            różnica wysokości względem trójkątów 48 m, 721 × 721 bajtów co 12 m, skompresowane (deflate);
+  island-height-v2.bin            różnica wysokości względem trójkątów 48 m, 721 × 721 bajtów co 12 m, skompresowane (deflate);
                                   odczyt: `reliefFromByte` w `packages/client/src/island-relief.ts`
-  island-cover-v1.bin             co leży na gruncie, dla rozmieszczenia lasu: ta sama siatka, starsze 4 bity = skała, lawa i żużel, młodsze = piarg
+  island-cover-v2.bin             co leży na gruncie, dla rozmieszczenia lasu: ta sama siatka, starsze 4 bity = skała, młodsze = piarg
                                   (poniżej 60 m n.p.m. rośliny); zapisuje go `tools/island-relief.ts`
-  island-normal-<2k|4k|8k>-v2     normalna świata: szarość = x, alfa = z (0,5 = zero), y = √(1 − x² − z²)
-  island-masks-v2                 R = lita skała, G = piarg (poniżej 60 m n.p.m. rośliny na piasku), B = lawa i żużel, alfa = wilgoć w żlebach i między wydmami (0,02..1);
-                                  B razem z R to zakrzepła lawa, samo B to sypki czerwony żużel
-  island-light-v3                 szarość = ile tarczy słońca widać (bez cieniowania normalną, inaczej niż w v1), alfa = odsłonięcie nieba
+  island-normal-<2k|4k|8k>-v3     normalna świata: szarość = x, alfa = z (0,5 = zero), y = √(1 − x² − z²)
+  island-masks-v3                 R = lita skała, G = piarg (poniżej 60 m n.p.m. rośliny na piasku), B = wolne, alfa = wilgoć w żlebach i między wydmami (0,02..1)
+  island-light-v4                 szarość = ile tarczy słońca widać (bez cieniowania normalną, inaczej niż w v1), alfa = odsłonięcie nieba
   island-relief.json              skrót terenu i słońca; pilnuje go `scripts/island-relief.test.ts`
 Podgląd: `tools/blender/island_preview.py`.
 """
@@ -42,7 +41,7 @@ def numbers(name, kind, *shape):
 
 
 height = numbers("fine.f32", np.float32, n, n)  # [z, x]
-masks = numbers("masks.u8", np.uint8, n, n, 4)
+masks = numbers("masks.u8", np.uint8, n, n, 3)
 seen = numbers("sun.u8", np.uint8, n, n)
 
 
@@ -74,21 +73,21 @@ def to_pixels(grid):
 
 # --- różnica wysokości, wypukłości, maski
 
-with open(os.path.join(OUT, "island-height-v1.bin"), "wb") as f:
+with open(os.path.join(OUT, "island-height-v2.bin"), "wb") as f:
     f.write(zlib.compress(numbers("offsets.u8", np.uint8, -1).tobytes(), 9))
-    print("INFO island-height-v1", f.tell() // 1024, "KB")
+    print("INFO island-height-v2", f.tell() // 1024, "KB")
 
 size = meta["normalPx"]
 normal = numbers("normal.u8", np.uint8, size, size, 2)
 for label, quality in (("8k", 78), ("4k", 70), ("2k", 62)):
-    save(f"island-normal-{label}-v2", [normal[..., 0], normal[..., 1]], quality)
+    save(f"island-normal-{label}-v3", [normal[..., 0], normal[..., 1]], quality)
     if label != "2k":
         half_px = normal.shape[0] // 2
         normal = np.rint(normal.reshape(half_px, 2, half_px, 2, 2).mean((1, 3))).astype(np.uint8)
 
 mask_px = np.rint(to_pixels(masks.astype(np.float32))).astype(np.uint8)
-mask_px[..., 3] = np.maximum(mask_px[..., 3], 5)  # pod zerową alfą przeglądarka mogłaby zgubić barwę
-save("island-masks-v2", [mask_px[..., k] for k in range(4)], 80)
+mask_px[..., 2] = np.maximum(mask_px[..., 2], 5)  # pod zerową alfą przeglądarka mogłaby zgubić barwę
+save("island-masks-v3", [mask_px[..., 0], mask_px[..., 1], np.zeros_like(mask_px[..., 0]), mask_px[..., 2]], 80)
 
 # --- światło: x gry → x, z gry → −y, wysokość → z
 
@@ -179,6 +178,6 @@ if np.mean(wrong < 0.15) < 0.9:
 light = np.stack([visible, np.clip(open_sky, 0.1, 1)], -1)
 light[sea] = 1  # dna nie widać, a jednolite pole mniej waży
 light = np.rint(light * 255).astype(np.uint8)
-save("island-light-v3", [light[..., 0], light[..., 1]], 80)
+save("island-light-v4", [light[..., 0], light[..., 1]], 80)
 with open(os.path.join(OUT, "island-relief.json"), "w", encoding="utf8", newline="\n") as f:
     f.write(json.dumps({"key": meta["key"]}) + "\n")

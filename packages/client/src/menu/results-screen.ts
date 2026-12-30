@@ -1,6 +1,6 @@
 import type { MatchEndedMessage } from '@air-combat/shared';
 import { t, type MessageKey } from '../i18n';
-import { el, heading, text } from './menu-parts';
+import { el, heading, paper, text } from './menu-parts';
 import { matchOutcome } from './match-outcome';
 import { PANEL_LAYER, Panel, keyHint } from './panel';
 import { standingsTable, type StandingExtras } from './score-table';
@@ -57,7 +57,7 @@ export class ResultsScreen extends Panel {
     this.body.replaceChildren(
       heading(t(title, params)),
       text('p', 'menu-results-reason', t(reason)),
-      standingsTable(msg.rows, msg.mode, localId, localFaction, extras),
+      paper(false, standingsTable(msg.rows, msg.mode, localId, localFaction, extras)),
       list,
     );
   }

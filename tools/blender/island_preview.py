@@ -28,7 +28,6 @@ VIEWS = {  # kamera i cel w układzie gry, kąt widzenia w pionie
     "gorablisko": ((-1900, 900, -300), (0, 600, 100), 60),
     "goraslonce": ((1700, 900, 900), (0, 640, 60), 60),
     "dolina": ((-2400, 260, -1700), (-900, 260, -500), 60),
-    "lawa": ((-1900, 700, 500), (-900, 380, 0), 60),
     "zbocze": ((1500, 300, 700), (900, 330, 300), 60),
     "zgory": ((0, 8000, 1), (0, 0, 0), 56),
 }
@@ -57,7 +56,7 @@ ix, iz = np.meshgrid(cell, cell)
 fx, fz = np.meshgrid(frac, frac)
 a, b, c, d = crop[iz, ix], crop[iz, ix + 1], crop[iz + 1, ix], crop[iz + 1, ix + 1]
 drawn = np.where(fx + fz <= 1, a + fx * (b - a) + fz * (c - a), d + (1 - fx) * (c - d) + (1 - fz) * (b - d))
-with open(os.path.join(TERRAIN, "island-height-v1.bin"), "rb") as f:
+with open(os.path.join(TERRAIN, "island-height-v2.bin"), "rb") as f:
     offsets = np.frombuffer(zlib.decompress(f.read()), np.uint8).reshape(721, 721)
 height = drawn + (offsets[:: args.grid // 12, :: args.grid // 12].astype(np.float32) - 64) / 32
 
@@ -95,12 +94,12 @@ def prepared(folder, name, alpha=False, tiled=False):
 with open(os.path.join(GROUND, "ground.json"), encoding="utf8") as f:
     ground = json.load(f)
 arrays = {
-    "NORMAL": prepared(TERRAIN, "island-normal-8k-v2"),
-    "MASKS": prepared(TERRAIN, "island-masks-v2"),
-    "LIGHT": prepared(TERRAIN, "island-light-v3"),
-    "NORMAL_A": prepared(TERRAIN, "island-normal-8k-v2", alpha=True),
-    "MASKS_A": prepared(TERRAIN, "island-masks-v2", alpha=True),
-    "LIGHT_A": prepared(TERRAIN, "island-light-v3", alpha=True),
+    "NORMAL": prepared(TERRAIN, "island-normal-8k-v3"),
+    "MASKS": prepared(TERRAIN, "island-masks-v3"),
+    "LIGHT": prepared(TERRAIN, "island-light-v4"),
+    "NORMAL_A": prepared(TERRAIN, "island-normal-8k-v3", alpha=True),
+    "MASKS_A": prepared(TERRAIN, "island-masks-v3", alpha=True),
+    "LIGHT_A": prepared(TERRAIN, "island-light-v4", alpha=True),
     "SUN": ", ".join(str(v) for v in sun),
     "SIZE": str(float(2 * half)),
 }
@@ -116,34 +115,35 @@ shader wyspa(output closure color Out = 0) {
   vector n = normalize(vector(nx, sqrt(max(0.02, 1 - nx * nx - nz * nz)), nz));
   color m = texture("MASKS", mu, mv);
   float wet = texture("MASKS_A", mu, mv), lit = texture("LIGHT", mu, mv), sky = texture("LIGHT_A", mu, mv);
-  float rock = m[0], scree = m[1], volcanic = m[2];
+  float rock = m[0], scree = m[1];
 
   float bent = 26 * noise("perlin", p / 70) + 9 * noise("perlin", p / 17);
-  float snow = smoothstep(730, 900, p[1] + 3 * bent) * smoothstep(0.5, 0.78, n[1]);
+  float cap = smoothstep(1150, 1220, p[1] + 3 * bent);
+  float cling = 0.25 * smoothstep(930, 1200, p[1] + 3 * bent);
+  float snow = max(cap, smoothstep(730, 900, p[1] + 3 * bent) * smoothstep(0.5 - cling, 0.78 - cling, n[1]));
   float sand = 1 - smoothstep(8, 26, p[1] + 0.15 * bent);
   float shore = 1 - smoothstep(1.2, 3.5, p[1]);
-  float w[8];
-  w[4] = rock;
-  w[3] = volcanic * (1 - rock);
-  w[2] = scree * (1 - volcanic);
-  float bare = max(max(w[4], w[3]), w[2]);
+  float w[7];
+  w[3] = rock;
+  w[2] = scree;
+  float bare = max(w[3], w[2]);
   w[1] = (1 - bare) * max(0.8 * (1 - smoothstep(0.55, 0.88, n[1] + 0.2 * (float) noise("perlin", p / 13))), 0.55 * smoothstep(0.1, 0.5, noise("perlin", p / 38)));
   w[1] = max(w[1], (1 - bare) * smoothstep(480, 640, p[1]));
   w[0] = max(0, 1 - bare - w[1]);
-  w[7] = snow;
-  w[6] = sand * (1 - shore);
-  w[5] = sand * shore;
-  for (int k = 0; k < 7; k++) w[k] *= (1 - snow) * (k < 5 ? 1 - sand : 1);
+  w[6] = snow;
+  w[5] = sand * (1 - shore);
+  w[4] = sand * shore;
+  for (int k = 0; k < 6; k++) w[k] *= (1 - snow) * (k < 4 ? 1 - sand : 1);
 
   vector side = max(vector(fabs(n[0]), fabs(n[1]), fabs(n[2])) - 0.25, 0);
   side /= side[0] + side[1] + side[2];
-  color col[8];
-  vector dents[8];
-  float h[8], top = 0;
+  color col[7];
+  vector dents[7];
+  float h[7], top = 0;
 MATERIALS_HERE  color albedo = 0;
   vector push = 0;
   float total = 0;
-  for (int k = 0; k < 8; k++) {
+  for (int k = 0; k < 7; k++) {
     float g = max(0, h[k] - top + 0.4);
     if (h[k] <= 0) continue;
     albedo += col[k] * g;
@@ -152,7 +152,6 @@ MATERIALS_HERE  color albedo = 0;
   }
   albedo /= total;
   n = normalize(n + 0.9 * push / total);
-  albedo *= mix(color(1), color(0.4, 0.35, 0.34), rock * volcanic);           // świeższa lawa jest prawie czarna
   albedo *= mix(color(1), color(0.52, 0.62, 0.5), wet * (1 - snow));
   albedo *= 1 + 0.16 * (float) noise("perlin", p / 240) + 0.1 * (float) noise("perlin", p / 75);
   float direct = lit * max(0, dot(n, sun));
@@ -195,7 +194,7 @@ SAMPLE = """
   }
 """
 samples = ""
-for k, m in enumerate(["grass", "earth", "scree", "cinder", "basalt", "wetsand", "sand", "snow"]):
+for k, m in enumerate(["grass", "earth", "scree", "basalt", "wetsand", "sand", "snow"]):
     files = {part: prepared(GROUND, f"{m}-{part.lower()}-2k-v1", tiled=True) for part in ("COLOR", "DETAIL")}
     samples += SAMPLE.replace("[K]", f"[{k}]").replace("TILE", str(float(ground[m]["tileM"]))).replace("COLOR", files["COLOR"]).replace("DETAIL", files["DETAIL"]).replace("HEIGHT", prepared(GROUND, f"{m}-detail-2k-v1", alpha=True, tiled=True))
 OSL = OSL.replace("MATERIALS_HERE", samples)

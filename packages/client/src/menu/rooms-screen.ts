@@ -17,7 +17,7 @@ const ROWS_MAX = 7;
 export class RoomsScreen implements LiveScreen {
   rooms: readonly RoomSummary[] = [];
   private readonly head = el('header', '');
-  private readonly list = el('div', 'menu-rooms');
+  private readonly list = el('div', 'menu-rooms menu-paper');
   private readonly create = el('div', 'menu-list');
   private readonly codeRow = el('div', 'menu-row');
   private readonly codeLabel = el('span', 'menu-label');

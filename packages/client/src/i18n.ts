@@ -77,7 +77,6 @@ const pl = {
   'replays.purge': 'Usuń nieaktualne ({n})',
   'replays.confirmPurge': 'Na pewno? Naciśnij jeszcze raz',
   'replays.failed': 'Nie udało się wczytać powtórki.',
-  'replay.downloading': 'Pobieranie powtórki: {done} z {total} MB',
   'replay.play': 'Odtwarzaj',
   'replay.pause': 'Pauza',
   'replay.again': 'Od początku',
@@ -120,6 +119,7 @@ const pl = {
   'planes.toughness': 'Wytrzymałość',
   'planes.toughness.value': '{n} pkt',
   'planes.weapons': 'Uzbrojenie',
+  'planes.stamp': 'Tajne',
   'planes.spitfire':
     'Wszechstronny i najbardziej wytrzymały. Dobrze skręca, szybko się wznosi i słucha sterów także przy dużej prędkości.',
   'planes.bf109':
@@ -148,7 +148,7 @@ const pl = {
   'credits.font': 'Krój pisma',
   'credits.changed': 'Modele, dźwięki i sztuczny horyzont zostały przerobione na potrzeby gry.',
   'credits.others':
-    'Korzystamy też z three.js (MIT), Draco (Apache 2.0) oraz materiałów CC0: Poly Haven, EricsSoundschmiede, qubodup i coolguy244e.',
+    'Korzystamy też z three.js (MIT), Draco (Apache 2.0) oraz materiałów CC0: Poly Haven, ambientCG, EricsSoundschmiede, qubodup i coolguy244e.',
 
   // --- walka z botami, lista pokoi, poczekalnia (M7) ---
   'field.plane': 'Twój samolot',
@@ -444,11 +444,6 @@ const pl = {
   'alert.spectateSwitch': '{who}   [LPM] zmień samolot',
   'alert.arenaEdge': 'KONIEC MAPY ZA {m} m — NASTĄPI PRZENIESIENIE',
 
-  // --- ekran ładowania ---
-  'loading.connecting': 'Łączenie z serwerem',
-  'loading.world': 'Wczytywanie',
-  'loading.models': 'Wczytywanie samolotów: {ready} z {total}',
-
   // --- nakładka połączenia ---
   'conn.reconnecting': 'Wznawianie połączenia',
   'conn.reconnectingMsg': 'Zaraz wrócisz do swojego samolotu. Próbujemy jeszcze {s} s.',
@@ -523,7 +518,6 @@ const en: Record<MessageKey, string> = {
   'replays.purge': 'Delete outdated ({n})',
   'replays.confirmPurge': 'Sure? Press once more',
   'replays.failed': 'The replay could not be loaded.',
-  'replay.downloading': 'Downloading the replay: {done} of {total} MB',
   'replay.play': 'Play',
   'replay.pause': 'Pause',
   'replay.again': 'From the start',
@@ -565,6 +559,7 @@ const en: Record<MessageKey, string> = {
   'planes.toughness': 'Toughness',
   'planes.toughness.value': '{n} pts',
   'planes.weapons': 'Armament',
+  'planes.stamp': 'Secret',
   'planes.spitfire':
     'An all-rounder, and the toughest of the three. It turns well, climbs fast and still answers the controls at high speed.',
   'planes.bf109':
@@ -593,7 +588,7 @@ const en: Record<MessageKey, string> = {
   'credits.font': 'Typeface',
   'credits.changed': 'The models, sounds and artificial horizon were modified for this game.',
   'credits.others':
-    'Also used: three.js (MIT), Draco (Apache 2.0) and CC0 material by Poly Haven, EricsSoundschmiede, qubodup and coolguy244e.',
+    'Also used: three.js (MIT), Draco (Apache 2.0) and CC0 material by Poly Haven, ambientCG, EricsSoundschmiede, qubodup and coolguy244e.',
 
   'field.plane': 'Your aircraft',
   'field.mode': 'Mode',
@@ -871,9 +866,6 @@ const en: Record<MessageKey, string> = {
   'alert.spectateSwitch': '{who}   [LMB] switch aircraft',
   'alert.arenaEdge': 'MAP EDGE IN {m} m — YOU WILL BE MOVED',
 
-  'loading.connecting': 'Connecting to server',
-  'loading.world': 'Loading',
-  'loading.models': 'Loading aircraft: {ready} of {total}',
 
   'conn.reconnecting': 'Reconnecting',
   'conn.reconnectingMsg': 'You will be back in your aircraft shortly. Trying for another {s} s.',

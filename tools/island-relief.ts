@@ -1,9 +1,10 @@
 // Rzeźba wyspy (docs/grafika-v3-rtx.md, etap W4): liczby dla `tools/blender/island_relief.py`, który sam to uruchamia:
 //   node --import tsx tools/island-relief.ts <katalog>
-// Bez katalogu kończy po ok. 20 s i zapisuje tylko `island-cover-v1.bin`, z którego las wie, gdzie jest skała, a gdzie piarg.
+// Wulkan wygasł setki lat temu: świeżej lawy ani żużlu nie ma, zostały żebra, piargi i murawa.
+// Bez katalogu kończy po ok. 20 s i zapisuje tylko `island-cover-v2.bin`, z którego las wie, gdzie jest skała, a gdzie piarg.
 //
 // Kształt do kolizji zostaje; tu powstaje to, co na nim widać. Kolejność: gładka powierzchnia przez węzły gry → żebra
-// bazaltu → erozja wodna i osypywanie (siatka 8 m, potem 4 m) → języki lawy → drobna rzeźba co 1 m (tylko w mapie
+// bazaltu → erozja wodna i osypywanie (siatka 8 m, potem 4 m) → drobna rzeźba co 1 m (tylko w mapie
 // wypukłości). Różnica wysokości to ta sama rzeźba ściśnięta do −2..+6 m i wyzerowana tam, gdzie coś stoi na gruncie.
 // Plaża (etap W6): wydmy, bazaltowe półki pod skałami z `ground.json` i rośliny na piasku; wysokości się od nich nie zmieniają.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -237,7 +238,7 @@ function erode(h: Float32Array, n: number, step: number, softness: Float32Array,
   return route(h, n, step);
 }
 
-// --- żebra bazaltu i języki lawy ----------------------------------------------------------------------------------
+// --- żebra bazaltu ---------------------------------------------------------------------------------------------------
 
 /** Siła żeber (0..1): pionowe ściany zakrzepłej lawy, promieniście od szczytu, wystające kawałkami. */
 function ribs(n: number, step: number, base: Float32Array): Float32Array {
@@ -273,85 +274,13 @@ function summit(n: number, step: number, base: Float32Array): [number, number] {
   return [(top % n) * step - HALF, Math.floor(top / n) * step - HALF];
 }
 
-/** Ujścia lawy: kąt w płaszczyźnie XZ, odległość od szczytu [m] i szerokość u dołu [m]; z dala od AA i portu. */
-const VENTS = [
-  { angleDeg: 38, distM: 420, widthM: 62 },
-  { angleDeg: 108, distM: 380, widthM: 70 },
-  { angleDeg: 178, distM: 430, widthM: 58 },
-  { angleDeg: 246, distM: 360, widthM: 66 },
-  { angleDeg: 318, distM: 450, widthM: 74 },
-] as const;
-const LAVA_REACH_M = 150;
-/** Wartość `across` z dala od lawy. */
-const OUTSIDE = 1.8;
-
-interface Lava {
-  /** Miejsce w poprzek języka (0 = oś, 1 = brzeg; w dolinach brzeg jest dalej) i droga od ujścia [m]. */
-  across: Float32Array;
-  along: Float32Array;
-}
-
-/** Języki lawy: spływają po erodowanym zboczu dolinami i nakrywają je grubą, pomarszczoną warstwą. */
-function lava(h: Float32Array, base: Float32Array): Lava {
-  const across = new Float32Array(N * N).fill(OUTSIDE);
-  const along = new Float32Array(N * N);
-  const way = blur(h, N, 14);
-  const bed = blur(h, N, 3);
-  const bend = noiseOf(4);
-  const [cx, cz] = summit(N, STEP, base);
-  const at = (f: Float32Array, x: number, z: number): number =>
-    f[clamp(Math.round((z + HALF) / STEP), 1, N - 2) * N + clamp(Math.round((x + HALF) / STEP), 1, N - 2)]!;
-  VENTS.forEach(({ angleDeg, distM, widthM }, v) => {
-    const a = (angleDeg * Math.PI) / 180;
-    let [x, z] = [cx + distM * Math.cos(a), cz + distM * Math.sin(a)];
-    let [dx, dz] = [Math.cos(a), Math.sin(a)];
-    for (let s = 0; s < 4000 && at(base, x, z) > 18; s += STEP) {
-      const [gx, gz] = [at(way, x + 24, z) - at(way, x - 24, z), at(way, x, z + 24) - at(way, x, z - 24)];
-      const g = Math.hypot(gx, gz) || 1;
-      dx = dx * 0.9 - (gx / g) * 0.1;
-      dz = dz * 0.9 - (gz / g) * 0.1;
-      const len = Math.hypot(dx, dz) || 1;
-      [dx, dz] = [dx / len, dz / len];
-      x += dx * STEP;
-      z += dz * STEP;
-      const spread = smooth(0, 900, s);
-      const half = (0.3 + 0.7 * spread) * widthM * (1 + 0.45 * bend(s / 210, v * 5)) * smooth(-10, 90, s + 10);
-      const level = at(bed, x, z);
-      const [ci, cj] = [Math.round((x + HALF) / STEP), Math.round((z + HALF) / STEP)];
-      const reach = Math.ceil(LAVA_REACH_M / STEP);
-      for (let j = cj - reach; j <= cj + reach; j++)
-        for (let i = ci - reach; i <= ci + reach; i++) {
-          const [px, pz] = [i * STEP - HALF - x, j * STEP - HALF - z];
-          const p = j * N + i;
-          const ahead = px * dx + pz * dz;
-          // lawa zalewa zagłębienia, a wzniesienia omija; spadek wzdłuż języka nie liczy się jako wzniesienie
-          const climb = bed[p]! - level + (ahead * g) / 48;
-          const lobes = 0.28 * bend((i * STEP) / 60, (j * STEP) / 60) + 0.12 * bend((i * STEP) / 21, (j * STEP) / 21);
-          const d = Math.max(0, Math.hypot(px, pz) / half + clamp(climb / 14, -0.55, 1.5) + lobes);
-          if (d >= across[p]!) continue;
-          across[p] = d;
-          along[p] = s + ahead;
-        }
-    }
-  });
-  // gładko, żeby brzeg nie miał ząbków z siatki
-  const eased = (f: Float32Array): Float32Array => {
-    const out = shared(N * N);
-    out.set(blur(f, N, 1));
-    return out;
-  };
-  return { across: eased(across), along: eased(along) };
-}
-
 // --- drobna rzeźba, liczona punktowo w wątkach --------------------------------------------------------------------
 
 interface Fields {
-  /** Rzeźba co 4 m i siły: skała, piarg, żużel z lawą. */
+  /** Rzeźba co 4 m i siły: skała, piarg. */
   height: Float32Array;
   rock: Float32Array;
   scree: Float32Array;
-  across: Float32Array;
-  along: Float32Array;
   /** Spadek z szerszego otoczenia: rowki mają iść w dół stoku, a nie wokół każdej nierówności. */
   slopeX: Float32Array;
   slopeZ: Float32Array;
@@ -388,7 +317,7 @@ function duneShape(): (x: number, z: number) => number {
 }
 
 /** Wysokość z drobną rzeźbą w dowolnym punkcie wyspy. */
-function fineSurface({ height, rock, scree, across, along, slopeX, slopeZ, detail, dunes }: Fields): (x: number, z: number) => number {
+function fineSurface({ height, rock, scree, slopeX, slopeZ, detail, dunes }: Fields): (x: number, z: number) => number {
   const rough = noiseOf(5);
   const warp = noiseOf(6);
   const dune = duneShape();
@@ -417,12 +346,11 @@ function fineSurface({ height, rock, scree, across, along, slopeX, slopeZ, detai
     const amount = mix(detail);
     if (amount <= 0) return h;
     const [r, s] = [mix(rock), mix(scree)];
-    const onLava = 1 - smooth(0.9, 1.05, mix(across));
 
     let [gx, gz] = [mix(slopeX), mix(slopeZ)];
     const slope = Math.hypot(gx, gz);
     let add = 0;
-    const furrows = smooth(0.12, 0.7, slope) * (1 - onLava) * (0.35 + 0.65 * r) * (1 - 0.6 * s);
+    const furrows = smooth(0.12, 0.7, slope) * (0.35 + 0.65 * r) * (1 - 0.6 * s);
     if (furrows > 0.01)
       for (const [wave, size] of FURROWS) {
         const len = Math.hypot(gx, gz) + 1e-3;
@@ -449,7 +377,7 @@ function fineSurface({ height, rock, scree, across, along, slopeX, slopeZ, detai
     // skała: warstwy dawnych potoków jako półki i spękana powierzchnia
     if (r > 0.02) {
       const bent = h + add + 11 * warp(x / 110, z / 110) + 3 * warp(x / 31, z / 31);
-      const ledge = smooth(0.5, 0.95, slope) * r * (1 - onLava) * smooth(-0.35, 0.45, rough(x / 85, z / 85));
+      const ledge = smooth(0.5, 0.95, slope) * r * smooth(-0.35, 0.45, rough(x / 85, z / 85));
       for (const [layer, size] of LEDGES) {
         const t = bent / layer - Math.floor(bent / layer);
         add += ledge * size * layer * (smooth(0.55, 1, t) - t);
@@ -459,13 +387,6 @@ function fineSurface({ height, rock, scree, across, along, slopeX, slopeZ, detai
     // piarg: grube okruchy; trawa: łagodne kępy
     add += s * (0.34 * rough(x / 6.1, z / 6.1) + 0.14 * rough(x / 3.7, z / 3.7));
     add += 0.35 * (1 - r) * (1 - s) * rough(x / 23, z / 23);
-    // lawa: poprzeczne fałdy wygięte w dół stoku i gruzłowata skorupa
-    if (onLava > 0) {
-      const d = mix(across);
-      const fold = mix(along) - 26 * (1 - d * d) + 9 * warp(x / 40, z / 40);
-      add += onLava * (0.75 * Math.sin((fold * 2 * Math.PI) / 19) + 0.3 * Math.sin((fold * 2 * Math.PI) / 8.3));
-      add += onLava * (1.0 * Math.abs(rough(x / 11, z / 11)) + 0.4 * Math.abs(rough(x / 4.2, z / 4.2)));
-    }
     return h + amount * add;
   };
 }
@@ -662,13 +583,13 @@ function saveCover(masks: Uint8Array): void {
     let [bare, scree, n] = [0, 0, 0];
     for (let j = Math.max(0, iz - 1); j <= Math.min(N - 1, iz + 1); j++)
       for (let i = Math.max(0, ix - 1); i <= Math.min(N - 1, ix + 1); i++, n++) {
-        const at = (j * N + i) * 4;
-        bare += Math.max(masks[at]!, masks[at + 2]!);
+        const at = (j * N + i) * 3;
+        bare += masks[at]!;
         scree += masks[at + 1]!;
       }
     return (Math.round((15 * bare) / n / 255) << 4) | Math.round((15 * scree) / n / 255);
   });
-  writeFileSync(resolve(import.meta.dirname, '../assets/textures/terrain/island-cover-v1.bin'), deflateSync(cover, { level: 9 }));
+  writeFileSync(resolve(import.meta.dirname, '../assets/textures/terrain/island-cover-v2.bin'), deflateSync(cover, { level: 9 }));
 }
 
 async function main(out: string | undefined): Promise<void> {
@@ -736,34 +657,17 @@ async function main(out: string | undefined): Promise<void> {
   });
   const basin = bent((p) => Math.log(flow.area[p]!));
   const wide = blur(carved, N, 55);
-  const cinderNoise = noiseOf(11);
-  const cinder = new Float32Array(N * N);
   const quiet = shared(N * N); // ile rzeźby zostaje
   for (let p = 0; p < N * N; p++) {
-    const [x, z] = [(p % N) * STEP, Math.floor(p / N) * STEP];
-    const ragged = 90 * cinderNoise(x / 330, z / 330) + 45 * cinderNoise(x / 90, z / 90) + 18 * cinderNoise(x / 25, z / 25);
-    cinder[p] = smooth(590, 700, base[p]! + ragged);
     quiet[p] = smooth(6, 45, base[p]!) * smooth(0, 70, awayObjects[p]!);
-    const cut = (carved[p]! - wide[p]!) * (1 - 0.3 * cinder[p]!);
+    const cut = carved[p]! - wide[p]!;
     height[p] = base[p]! + quiet[p]! * (34 * Math.tanh(cut / 34) + 6 * rib4[p]!);
   }
-
-  const { across, along } = lava(height, base);
-  const bed = blur(height, N, 6);
-  for (let p = 0; p < N * N; p++) {
-    const d = across[p]!;
-    if (d > 1.15) continue;
-    const cover = smooth(1.15, 0.85, d);
-    const crust = 5.5 * Math.sqrt(Math.max(0, 1 - d ** 4)) + 2.2 * Math.exp(-(((d - 0.8) / 0.14) ** 2)); // z wałami na brzegach
-    height[p]! += quiet[p]! * cover * (0.75 * (bed[p]! - height[p]!) + crust);
-  }
-  say('lawa');
 
   // maski materiałów; okruchy idą po spływie policzonym na gotowej rzeźbie
   const slide = route(Float32Array.from(height), N, STEP);
   const rock = shared(N * N);
   const scree = shared(N * N);
-  const volcanic = new Float32Array(N * N);
   const wet = new Float32Array(N * N);
   const soft = blur(height, N, 1);
   const broad = blur(height, N, 9);
@@ -777,21 +681,18 @@ async function main(out: string | undefined): Promise<void> {
     const slope = slopeAt(p) + 0.07 * patches(x / 34, z / 34) + 0.05 * patches(x / 120, z / 120);
     const crest = smooth(1.5, 6, height[p]! - broad[p]!) * smooth(0.3, 0.6, slope);
     const high = smooth(250, 800, base[p]!);
-    // stare potoki zarastają od dołu
-    const bare = smooth(-0.5, 0.15, patches(x / 75, z / 75) + smooth(120, 480, base[p]!));
-    const onLava = smooth(1.05, 0.9, across[p]!) * bare;
-    across[p] = Math.max(across[p]!, 1.1 - 0.4 * bare); // pod trawą fałdy lawy się zacierają
     const cliff = Math.max(smooth(0.78 - 0.16 * high, 0.98 - 0.16 * high, slope), 0.9 * crest * (0.35 + 0.65 * high), smooth(0.3, 0.7, rib4[p]!));
     // okruchy lecą spod ścian w dół i zatrzymują się tam, gdzie stok łagodnieje
     debris[p]! += cliff;
     debris[slide.receiver[p]!]! += debris[p]! * 0.93;
     const pile = smooth(2, 7, debris[p]!) * smooth(0.3, 0.45, slope) * smooth(90, 220, base[p]!);
-    rock[p] = quiet[p]! * Math.max(cliff * (1 - 0.65 * cinder[p]!), onLava);
-    scree[p] = quiet[p]! * clamp(Math.max(pile, 0.96 * smooth(430, 640, base[p]! + 70 * patches(x / 160, z / 160))) * (1 - rock[p]!), 0, 1);
-    const vent = VENTS.length > 0 && across[p]! < 1.7 ? smooth(150, 40, along[p]!) * smooth(1.7, 1.2, across[p]!) : 0;
-    const streaks = 0.35 + 0.65 * smooth(-0.55, 0.35, patches(x / 95, z / 95) + 0.5 * patches(x / 28, z / 28));
-    volcanic[p] = quiet[p]! * Math.max(cinder[p]! * streaks, onLava, vent);
-    wet[p] = quiet[p]! * smooth(8.2, 11.2, basin[p]!) * (1 - onLava) * smooth(0, -2.5, height[p]! - broad[p]!);
+    // stożek szczytowy jest wygładzony i przysypany: goła skała dziurawiłaby śnieg drobnymi plamkami
+    rock[p] = quiet[p]! * cliff * (1 - 0.65 * smooth(560, 700, base[p]! + 60 * patches(x / 90, z / 90)));
+    // wysoko leży piarg, a na łagodniejszych stokach murawa wchodzi na niego płatami aż pod śnieg
+    const turf = smooth(-0.15, 0.35, patches(x / 210, z / 210) + 0.5 * patches(x / 62, z / 62)) * smooth(0.95, 0.6, slope) * smooth(800, 640, base[p]!);
+    const stones = 0.96 * smooth(430, 640, base[p]! + 70 * patches(x / 160, z / 160)) * (1 - 0.9 * turf);
+    scree[p] = quiet[p]! * clamp(Math.max(pile, stones) * (1 - rock[p]!), 0, 1);
+    wet[p] = quiet[p]! * smooth(8.2, 11.2, basin[p]!) * smooth(0, -2.5, height[p]! - broad[p]!);
   }
   const [slopeX, slopeZ] = [shared(N * N), shared(N * N)];
   const calm = blur(height, N, 2);
@@ -822,9 +723,9 @@ async function main(out: string | undefined): Promise<void> {
     const plants = free * Math.max(0.75 * inland, 0.62 * oases) * (0.72 + 0.4 * spot(x / 34, z / 34)) * (1 - 0.8 * shelf[p]!);
     scree[p] = h < SHORE_PLANTS_BELOW_M ? Math.max(0, Math.min(1, plants)) * smooth(SHORE_PLANTS_BELOW_M, 30, h) : scree[p]!;
   }
-  const masks = new Uint8Array(N * N * 4);
-  const softMasks = [rock, scree, volcanic, wet].map((m) => blur(m, N, 1));
-  for (let p = 0; p < N * N; p++) for (let c = 0; c < 4; c++) masks[p * 4 + c] = Math.round(255 * softMasks[c]![p]!);
+  const masks = new Uint8Array(N * N * 3);
+  const softMasks = [rock, scree, wet].map((m) => blur(m, N, 1));
+  for (let p = 0; p < N * N; p++) for (let c = 0; c < 3; c++) masks[p * 3 + c] = Math.round(255 * softMasks[c]![p]!);
   say('maski');
   saveCover(masks);
   if (!out) return;
@@ -834,8 +735,6 @@ async function main(out: string | undefined): Promise<void> {
     height,
     rock,
     scree,
-    across,
-    along,
     slopeX,
     slopeZ,
     detail,

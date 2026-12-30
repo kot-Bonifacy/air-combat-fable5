@@ -1116,6 +1116,19 @@ Decyzje i pułapki:
 
 ---
 
+### Po W17: wygasły wulkan (2026-12-29)
+
+Życzenie usera: na górze ma nie być widać lawy ani rdzy, bo wulkan wygasł setki lat temu. Zastępuje to opis lawy i żużlu z W4 i W5.
+
+- Z rzeźby zniknęły jęzory lawy (także ich fałdy w mapie wypukłości), a z materiałów czerwony żużel (`cinder`); zostało siedem materiałów. Pod śniegiem leży szary piarg, a murawa wchodzi na niego płatami do ok. 800 m n.p.m.
+- Kolizje i linia brzegu bez zmian. Rysowany grunt zmienił się o kilka metrów tam, gdzie leżała lawa.
+- Nowe pliki: `island-height-v2`, `island-cover-v2`, `island-normal-*-v3`, `island-masks-v3` (kanał B jest wolny), `island-light-v4`. Pobieranie na „wysokiej” mniejsze o ok. 1,2 MB, na „ultra” o ok. 3,5 MB.
+- **Las rośnie teraz także na dawnych jęzorach, a zmiana mapy skał losuje zagajniki od nowa.** Pierwszy układ przekraczał limit „ultra” w 1440p (6 ms), więc ziarno (`SEED` w `forest-layout.ts`) wybrano z czterdziestu tak, żeby najgęstsze
+  miejsce było jak najrzadsze, a testy lasu przechodziły (przy jednym z ziaren drzewo rosło 4 m od obiektu na ziemi). Po następnej zmianie masek zrobić to samo i wyznaczyć ujęcia `gestwina*` i `skraj`.
+- Najdłuższa klatka w lesie (Spitfire i 7 botów): „niska” na Radeonie z procesora 15,3 ms, „wysoka” w 1440p 3,0, „ultra” 7,6 w 4K i 4,9–5,1 w 1440p (🟡 równo na limicie 5 ms; poprzedni układ lasu miał w swoim najgorszym miejscu też 5,1).
+- Sam wierzchołek (od ok. 1200 m n.p.m., góra ma 1299 m) jest cały skuty śniegiem i lodem, a niżej na stromiznach wystaje grunt, tym rzadziej, im wyżej (`cap`, `cling` i `ice` w `island-material.ts`). Czapę zwartą od 800 m user odrzucił jako zbyt jednorodną.
+- ⏳ user: akceptacja zrzutów (`wyspa`, `wyspabok`, `gorablisko`, `przelot`, `dolina`).
+
 ## 7. Pomiary i zrzuty
 
 ```bash

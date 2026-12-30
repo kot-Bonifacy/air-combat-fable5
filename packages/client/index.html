@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DOGFIGHT</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/league-gothic-latin.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/stick-no-bills-latin.woff2" />
     <link rel="preload" as="image" href="/dogfight-splash.jpg" />
+    <link rel="preload" as="image" type="image/avif" href="/menu/metal-v1.avif" />
     <style>
       /* 1rem = 1% szerokości okna 16:9; skaluje menu (src/menu/menu.css) */
       html {
@@ -27,25 +28,20 @@
       body.panel-open > :not(#app, #loading, .menu) {
         visibility: hidden;
       }
-      /* ekran wczytywania; styl jest tutaj, bo ma być widoczny, zanim wczyta się reszta */
+      /* ekran wczytywania: sam pasek na grafice tytułowej albo na blasze z menu; styl jest tutaj, bo ma być widoczny, zanim wczyta się reszta */
       #loading {
         position: fixed;
         inset: 0;
         z-index: 50;
         background: #12140f url('/dogfight-splash.jpg') 50% 0 / cover;
         color: #ece3cd;
+        cursor: progress;
+        user-select: none;
       }
-      #loading::before {
-        content: '';
-        position: absolute;
-        bottom: 0;
-        left: 0;
-        width: 45rem;
-        height: 14rem;
-        background: radial-gradient(farthest-side at 0 100%, rgb(18 20 15 / 0.9), rgb(18 20 15 / 0));
-      }
-      #loading.match {
-        background: #12140f;
+      #loading.sheet {
+        background:
+          radial-gradient(closest-side, rgb(18 20 15 / 0.45), rgb(18 20 15 / 0.88)) 50% 50% / 150% 150%,
+          #2b2d22 url('/menu/metal-v1.avif') 0 0 / 32rem;
       }
       /* przejście tylko przy chowaniu: pokazanie na starcie meczu musi być natychmiastowe, inaczej na chwilę
          widać bryły zastępcze samolotów */
@@ -55,38 +51,53 @@
         transition: opacity 0.4s ease;
       }
       #loading.hidden > * {
-        display: none; /* napisy nie mogą przebijać przez HUD */
+        display: none; /* pasek nie może przebijać przez HUD */
       }
-      #loading-title {
-        position: absolute;
-        top: 4.5rem;
-        left: 5.5rem;
-        margin: 0;
-        font: 400 5rem/1 'League Gothic', 'Arial Narrow', Impact, sans-serif;
-        text-transform: uppercase;
-      }
-      #loading-status {
-        position: absolute;
-        bottom: 2.6rem;
-        left: 5.5rem;
-        margin: 0;
-        font: 400 1.35rem/1.4 'Barlow Semi Condensed', 'Arial Narrow', Arial, sans-serif;
-      }
+      /* zagłębione okienko jak przy wartościach w ustawieniach, w nim żółta farba */
       #loading-bar {
         position: absolute;
-        bottom: 1.8rem;
-        left: 5.5rem;
-        width: 24rem;
-        height: 0.3rem;
-        overflow: hidden;
-        background: rgb(236 227 205 / 0.2);
+        bottom: 2.4rem;
+        left: 2.4rem;
+        box-sizing: border-box;
+        width: 26rem;
+        height: 1.9rem;
+        padding: 0.42rem 0.5rem;
+        border: 0 solid transparent;
+        border-image: url('/menu/slot-v1.avif') 40 fill / 0.9rem;
       }
-      /* sam transform: rusza się także wtedy, gdy budowa świata zajmuje wątek strony */
+      #loading.sheet #loading-bar {
+        top: 50%;
+        bottom: auto;
+        left: 50%;
+        width: 34rem;
+        transform: translate(-50%, -50%);
+        /* mecz wczytuje się zwykle w ułamku sekundy: pasek nie może wtedy mignąć */
+        animation: loading-show 0.15s 0.35s ease-out backwards;
+      }
+      @keyframes loading-show {
+        from {
+          opacity: 0;
+        }
+      }
+      #loading-bar span {
+        position: relative;
+        display: block;
+        height: 100%;
+        overflow: hidden;
+      }
+      /* podziałka co 10 % */
+      #loading-bar span::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 0.12rem), #1a1c14 calc(10% - 0.12rem) 10%);
+      }
+      /* sam transform: rusza się także wtedy, gdy wątek strony stoi */
       #loading-bar i {
         display: block;
         width: 100%;
         height: 100%;
-        background: #ece3cd;
+        background: linear-gradient(#e6b03c, #c98a18);
         transform-origin: 0 0;
         transform: scaleX(0);
         animation: loading-wait 1.6s linear infinite;
@@ -94,7 +105,11 @@
       #loading-bar.is-known i {
         animation: none;
         transform: scaleX(var(--done));
-        transition: transform 0.2s ease-out;
+        transition: transform 0.3s ease-out;
+      }
+      /* karta graficzna nie podaje postępu, więc ostatni odcinek pasek przechodzi powoli sam */
+      #loading-bar.is-last i {
+        transition: transform 6s ease-out;
       }
       /* zawsze w prawo: wjeżdża zza lewej krawędzi i znika za prawą, więc powrotu na początek nie widać */
       @keyframes loading-wait {
@@ -121,9 +136,7 @@
     <div id="kill-feed"></div>
     <div id="damage-hud"></div>
     <div id="loading">
-      <h2 id="loading-title"></h2>
-      <p id="loading-status"></p>
-      <div id="loading-bar"><i></i></div>
+      <div id="loading-bar" role="progressbar"><span><i></i></span></div>
     </div>
     <script type="module" src="/src/online-main.ts"></script>
   </body>

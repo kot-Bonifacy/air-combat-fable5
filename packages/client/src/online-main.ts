@@ -61,6 +61,7 @@ import {
   type ZoneStatus,
 } from '@air-combat/shared';
 import { ChaseCamera } from './chase-camera';
+import { LoadProgress, type Loaded, waitingFor } from './loading-progress';
 import { LoadingScreen } from './loading-screen';
 import { DownedOverlay } from './menu/downed-overlay';
 import { MessageScreen } from './menu/message-screen';
@@ -1319,28 +1320,97 @@ function ensureMesh(id: number, type: PlaneType): PlaneModel {
     scene.add(m.object);
     meshes.set(id, m);
     meshTypeById.set(id, type);
-    // ekran ładowania czeka na model tej encji; `gen` ucina liczenie, gdy mecz się zmienił,
+    // ekran wczytywania czeka na model tej encji; `gen` ucina liczenie, gdy mecz się zmienił,
     // zanim asynchroniczne wczytanie .glb zdążyło się domknąć (m.ready domyka się też po błędzie)
     const gen = modelGen;
     modelsTotal++;
-    loading.setModels(modelsReady, modelsTotal);
     void debris.prepare(type);
     void m.ready.then(() => {
-      if (gen !== modelGen) return;
-      modelsReady++;
-      loading.setModels(modelsReady, modelsTotal);
-      maybeHideLoading();
+      if (gen === modelGen) modelsReady++;
     });
   }
   return m;
 }
 
-/** Chowa ekran ładowania, gdy świat gotowy: jesteśmy w grze, predykcja ruszyła i wczytały się
- *  modele 3D wszystkich samolotów meczu (inaczej widać bryły zastępcze). Wykonuje się raz. */
-function maybeHideLoading(): void {
-  if (!loading.visible || phase === 'lobby' || (phase === 'playing' && !live && !predictor.ready)) return;
-  if (modelsTotal === 0 || modelsReady < modelsTotal) return;
-  loading.hide();
+// --- wczytywanie: ekran stoi, aż scena jest gotowa i raz narysowana, bo pierwsza klatka potrafi zająć sekundy ---
+const loadProgress = new LoadProgress();
+/**
+ * Ostatni krok: czekanie na pliki, pasek już na ekranie, kompilacja shaderów w tle, klatka do narysowania,
+ * narysowana. Pasek musi wyprzedzać pracę o klatkę, bo w jej trakcie strona się nie odmalowuje.
+ */
+let finish: 'waiting' | 'announced' | 'compiling' | 'drawing' | 'drawn' = 'waiting';
+/**
+ * Shadery trzeba skompilować od nowa (wejście do gry, inny poziom). Na „niskiej” robi to po staremu pierwsza klatka: zysk to tylko 1 s,
+ * a po wspólnej kompilacji menu na Radeonie z procesora rysowało się zwykle o 1,2 ms dłużej.
+ */
+let shadersCold = true;
+/** Tyle [ms] bez żadnego postępu i gra pokazuje się z tym, co ma; reszta dojdzie później. */
+const LOADING_STALL_MS = 12_000;
+
+/** Pokazuje ekran wczytywania; `advanceLoading` sam go zdejmie. */
+function startLoading(): void {
+  loading.start();
+  loadProgress.reset();
+  finish = 'waiting';
+}
+
+/** Modele 3D samolotów meczu; bez nich widać bryły zastępcze. */
+function planesLoaded(): number {
+  if (phase === 'lobby') return menuScene.settled ? 1 : 0;
+  if (modelsTotal === 0) return 0;
+  const ready = modelsReady / modelsTotal;
+  return phase === 'playing' && !live && !predictor.ready ? Math.min(ready, 0.99) : ready; // nie wiadomo jeszcze, gdzie lecimy
+}
+
+/** Wołać co klatkę, dopóki widać ekran wczytywania. Zwraca, czy tę klatkę narysować. */
+function advanceLoading(nowMs: number): boolean {
+  if (finish === 'drawn') {
+    loading.hide();
+    return true;
+  }
+  if (graphicsQuality !== wantedQuality) {
+    // pasek musi być na ekranie, zanim przebudowa wyspy zatrzyma stronę
+    if (finish === 'announced') {
+      setGraphicsQuality(wantedQuality);
+      finish = 'waiting';
+    } else {
+      finish = 'announced';
+    }
+    return false;
+  }
+  if (replayDownload) return false; // postęp pokazuje `receiveReplay`
+  if (phase === 'lobby' && !menu.visible) return false; // F5: serwer jeszcze nie powiedział, czy wracamy do meczu
+  const { ground, forest, clouds } = world.loaded;
+  const loaded: Loaded = { ground, forest, clouds, planes: planesLoaded(), graphics: 0 };
+  const done = loadProgress.update(loaded, nowMs);
+  const stalled = loadProgress.idleMs(nowMs) > LOADING_STALL_MS;
+  const missing = waitingFor(loaded);
+  loading.setProgress(done, missing === 'graphics');
+  switch (finish) {
+    case 'waiting':
+      if (missing === 'graphics' || (stalled && (phase === 'lobby' || loaded.planes === 1))) finish = 'announced';
+      return false;
+    case 'announced':
+      if (!shadersCold || graphicsQuality === 'low' || stalled) {
+        finish = 'drawn';
+        shadersCold = false;
+        return true;
+      }
+      finish = 'compiling';
+      shadersCold = false;
+      pipeline.warmUp(scene, camera).then(shadersCompiled, shadersCompiled);
+      return false;
+    case 'compiling':
+      if (stalled) finish = 'drawing'; // karta nie odpowiada: skompiluje klatka
+      return false;
+    case 'drawing':
+      finish = 'drawn';
+      return true;
+  }
+}
+
+function shadersCompiled(): void {
+  if (finish === 'compiling') finish = 'drawing';
 }
 
 function clearMeshes(): void {
@@ -1830,8 +1900,28 @@ function deathLabel(cause: KillCause | null, module: string | null = null): stri
 // --- menu (docs/menu-v2.md, M6) ---
 const fullscreen = new Fullscreen(loadFullscreen(), onFullscreenChange);
 
+/** Poziom wybrany w ustawieniach; gra przechodzi na niego dopiero, gdy gracz przestanie zmieniać. */
+let wantedQuality = graphicsQuality;
+let qualityTimer = 0;
+/** Tyle [ms] po ostatnim naciśnięciu: przebudowa sceny zatrzymuje grę na sekundy, więc poziomy mijane po drodze się pomija. */
+const QUALITY_SETTLE_MS = 700;
+
+function chooseQuality(quality: GraphicsQuality): void {
+  saveGraphicsQuality(quality);
+  wantedQuality = quality;
+  window.clearTimeout(qualityTimer);
+  qualityTimer = window.setTimeout(applyWantedQuality, QUALITY_SETTLE_MS);
+}
+
+/** Zasłania scenę; samą zmianę robi `advanceLoading`. */
+function applyWantedQuality(): void {
+  window.clearTimeout(qualityTimer);
+  if (wantedQuality !== graphicsQuality) startLoading();
+}
+
 function setGraphicsQuality(quality: GraphicsQuality): void {
-  graphicsQuality = quality;
+  graphicsQuality = wantedQuality = quality;
+  shadersCold = true;
   world.setQuality(QUALITY_PRESETS[quality]);
   pipeline.setPreset(QUALITY_PRESETS[quality]);
   explosions.density = QUALITY_PRESETS[quality].effectDensity;
@@ -1944,6 +2034,7 @@ const menu = new MenuUI({
     deleteReplays: (ids) => net?.deleteReplays(ids),
   },
   onScreen: (screen) => {
+    if (screen !== 'settings') applyWantedQuality();
     // gracz przeszedł dalej, zanim serwer odpowiedział: nie wciągaj go potem do pokoju
     if (pendingAction) {
       pendingAction = null;
@@ -1968,11 +2059,10 @@ const menu = new MenuUI({
     menuScene.show(type);
   },
   get quality() {
-    return graphicsQuality;
+    return wantedQuality;
   },
   set quality(quality) {
-    saveGraphicsQuality(quality);
-    setGraphicsQuality(quality);
+    chooseQuality(quality);
   },
   get offscreenArrows() {
     return showOffscreenArrows;
@@ -2571,9 +2661,8 @@ function enterPlaying(): void {
   scoreboard.hide();
   results.hide();
   menu.hide();
-  // na czas pobierania modeli 3D (znika w maybeHideLoading, gdy wszystkie gotowe)
-  loading.startMatch(inSoloRoom() ? t('menu.solo') : t('room.title', { code: roomView?.code ?? '' }));
-  loading.setModels(modelsReady, modelsTotal);
+  applyWantedQuality(); // zmiana poziomu tuż przed meczem
+  startLoading();
   if (roomView && isObserver(roomView)) startWatching();
   else scoreboard.setLocalId(myId());
 }
@@ -2629,7 +2718,6 @@ function updateLive(frameDtS: number): void {
   live.update(frameDtS, (id) => lifeById.get(id) === 'alive');
   const { viewedId, viewed } = live;
   if (interpolator.sample(viewedId, watchedPose)) followWatched(frameDtS);
-  maybeHideLoading();
   if (viewedId >= 0) liveBar.update(updateWatchView(viewed, viewedId));
 }
 
@@ -2641,8 +2729,7 @@ function downloadReplay(summary: ReplaySummary): void {
     return;
   }
   replayDownload = { summary, file: null, got: 0 };
-  loading.startMatch(t('menu.replays'));
-  loading.setDownload(0, summary.bytes);
+  startLoading();
   net.requestReplay(summary.id);
 }
 
@@ -2652,7 +2739,7 @@ function receiveReplay(chunk: Uint8Array): void {
   try {
     download.file.set(chunk, download.got);
     download.got += chunk.length;
-    loading.setDownload(download.got, download.file.length);
+    loading.setProgress(download.got / download.file.length);
     if (download.got < download.file.length) return;
     replayDownload = null;
     enterReplay(download.summary, download.file);
@@ -2691,7 +2778,6 @@ function enterReplay(summary: ReplaySummary, file: Uint8Array): void {
     session.line.durationS,
     replayMarks(session),
   );
-  loading.setModels(modelsReady, modelsTotal);
 }
 
 function exitReplay(): void {
@@ -2789,7 +2875,6 @@ function updateReplay(frameDtS: number): void {
   const dtS = replay.frame(loading.visible ? 0 : frameDtS);
   const { line, viewedId } = replay;
   if (line.sample(viewedId, watchedPose)) followWatched(frameDtS);
-  maybeHideLoading();
   updateCombatVisuals(dtS);
   replayBar.update({
     ...updateWatchView(line.entity(viewedId) ?? null, viewedId),
@@ -3506,15 +3591,6 @@ let inputAccumS = 0;
 // ping w HUD odświeżany rzadko (mniej migotania liczby) — wartość pokazywana, nie surowy net.rttMs
 const PING_REFRESH_S = 1;
 let displayedPingMs = 0;
-/** Menu z samolotem poszło już na ekran pod grafiką tytułową. */
-let menuPainted = false;
-/**
- * Shadery: czekają na wczytanie sceny, kompilują się, gotowe. Do tego czasu pod grafiką tytułową nic się nie rysuje. Na „niskiej” kompilują się
- * po staremu: zysk to tylko 1 s, a po wspólnej kompilacji menu na Radeonie z procesora rysowało się zwykle o 1,2 ms dłużej.
- */
-let shaders: 'waiting' | 'compiling' | 'ready' = graphicsQuality === 'low' ? 'ready' : 'waiting';
-/** Najdłużej tyle [ms] od wczytania strony grafika czeka na samolot; potem menu pokazuje się bez niego. */
-const MENU_LOADING_MAX_MS = 12_000;
 let pingRefreshAccumS = PING_REFRESH_S; // pierwsza klatka od razu ustawia świeżą wartość
 // ekran ładowania (decyzja użytkownika 2026-06-21): trzyma się, aż wczytają się modele 3D
 // WSZYSTKICH samolotów meczu (teren generuje się natychmiast; sekundy zajmuje pobranie .glb,
@@ -3718,7 +3794,6 @@ renderer.setAnimationLoop(() => {
       // trzęsienie kamery przy buffecie tylko z perspektywy własnego samolotu (dane lokalne z predykcji)
       const buffet = spectate ? 0 : predictor.sim.stallEffects.buffetIntensity;
       followPlane(frameDtS, viewPos, viewQuat, viewVel, buffet, spectate ? spectatedOnGround : s.onGround);
-      maybeHideLoading(); // znika dopiero, gdy wczytają się modele wszystkich samolotów
       // świst opływu (rośnie z IAS) + buffet przeciągnięcia — z WŁASNej maszyny (obserwacja/wrak → gaśnie)
       if (audio.ready) {
         wind ??= audio.createWind();
@@ -3746,25 +3821,11 @@ renderer.setAnimationLoop(() => {
     const mine = roomView?.players.find((p) => p.id === roomView?.youId);
     if (mine && !soloStarting) menuScene.show(mine.planeType);
     menuScene.update(frameDtS);
-    if (loading.visible && menu.visible) {
-      // grafika tytułowa znika, gdy samolot stoi na lotnisku pod gotową górą i był już raz narysowany
-      if (menuPainted) loading.hide();
-      menuPainted = (shaders === 'ready' && menuScene.settled && world.groundReady) || now > MENU_LOADING_MAX_MS;
-    }
   }
 
-  if (shaders !== 'ready') {
-    const late = now > MENU_LOADING_MAX_MS;
-    if (!loading.visible || late) shaders = 'ready';
-    else if (shaders === 'waiting' && world.groundReady && world.cloudsReady && (menuScene.settled || phase !== 'lobby')) {
-      shaders = 'compiling';
-      const done = (): void => {
-        shaders = 'ready';
-      };
-      pipeline.warmUp(scene, camera).then(done, done);
-    }
-    if (shaders !== 'ready') return;
-  }
+  updateConnMessage();
+  updateMenuStatus();
+  if (loading.visible && !advanceLoading(now)) return;
 
   if (import.meta.env.DEV) {
     gfxDirector?.();
@@ -3778,8 +3839,6 @@ renderer.setAnimationLoop(() => {
     m.setGroundShadow(shadowPlane, strength);
   }
   updateGroundShadows(camera, renderer.getDrawingBufferSize(scratchBufferSize));
-  updateConnMessage();
-  updateMenuStatus();
   if (net) {
     overlay.update({
       status: net.status,
@@ -3811,7 +3870,6 @@ connectedNick = loadNick();
 if (savedToken) {
   // ekran ładowania zostaje do odpowiedzi serwera: `onRoomJoined` prowadzi do meczu, `onWelcome` z nowym tokenem do menu
   attemptingResume = true;
-  loading.setStatus(t('loading.connecting'));
   net = createNet(connectedNick, savedToken);
   setTimeout(() => {
     if (phase === 'lobby' && !roomView && !menu.visible) enterMenu('title'); // serwer milczy

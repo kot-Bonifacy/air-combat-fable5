@@ -15,10 +15,10 @@ import {
 import { isGestureKey } from '../fullscreen';
 import { GRAPHICS_QUALITIES, type GraphicsQuality, QUALITY_PRESETS } from '../graphics-quality';
 import { getLang, setLang, t, type Lang, type MessageKey } from '../i18n';
-import { difficultyLabelOf, modeLabelOf, roleLabelOf } from '../labels';
+import { difficultyLabelOf, modeLabelOf, qualityLabelOf, roleLabelOf } from '../labels';
 import { CREDITS, licenseUrl } from './credits';
 import { cycleValue, moveSelection, parentOf, type MenuScreen } from './menu-nav';
-import { button, el, heading, link, text, type Item, type LiveScreen, type ScreenKit } from './menu-parts';
+import { button, el, heading, link, paper, text, type Item, type LiveScreen, type ScreenKit } from './menu-parts';
 import { PANEL_LAYER, Panel } from './panel';
 import { barFrac, planeFactsOf, type PlaneFacts } from './plane-facts';
 import { ReplaysScreen, type ReplaysActions } from './replays-screen';
@@ -51,12 +51,6 @@ export interface MenuHost {
 }
 
 const LANG_NAMES: Record<Lang, string> = { pl: 'Polski', en: 'English' };
-const QUALITY_KEY: Record<GraphicsQuality, MessageKey> = {
-  low: 'quality.low',
-  medium: 'quality.medium',
-  high: 'quality.high',
-  ultra: 'quality.ultra',
-};
 const PLANE_TEXT_KEY: Record<PlaneType, MessageKey> = {
   spitfire: 'planes.spitfire',
   bf109: 'planes.bf109',
@@ -338,7 +332,7 @@ export class MenuUI extends Panel implements ScreenKit {
       tab.tabIndex = -1;
       return tab;
     });
-    const sheet = el('div', 'menu-sheet');
+    const sheet = paper(true);
     const pick = (type: PlaneType): void => {
       if (type === this.host.plane) return;
       this.click();
@@ -377,7 +371,7 @@ export class MenuUI extends Panel implements ScreenKit {
       this.choice('fullscreen', 'settings.fullscreen', () => onOff(host.fullscreen), () => {
         host.fullscreen = !host.fullscreen;
       }),
-      this.choice('quality', 'settings.quality', () => t(QUALITY_KEY[host.quality]), (step) => {
+      this.choice('quality', 'settings.quality', () => qualityLabelOf(host.quality), (step) => {
         host.quality = cycleValue(GRAPHICS_QUALITIES, host.quality, step);
         this.render(); // dochodzi albo znika wiersz rozmycia ruchu
       }),
@@ -400,7 +394,7 @@ export class MenuUI extends Panel implements ScreenKit {
     const table = el('dl', 'menu-controls');
     for (const [action, keys] of CONTROLS) table.append(text('dt', '', t(action)), text('dd', '', t(keys)));
     const goal = t('help.goal', { min: Math.round(ZONE_CAPTURE_SECONDS / 60), s: SERVICE_TIME_S });
-    return [heading(t('menu.controls')), table, text('p', 'menu-note', goal)];
+    return [heading(t('menu.controls')), paper(true, table, text('p', 'menu-note', goal))];
   }
 
   private credits(): HTMLElement[] {
@@ -415,9 +409,7 @@ export class MenuUI extends Panel implements ScreenKit {
     }
     return [
       heading(t('menu.credits')),
-      list,
-      text('p', 'menu-note', t('credits.changed')),
-      text('p', 'menu-note', t('credits.others')),
+      paper(true, list, text('p', 'menu-note', t('credits.changed')), text('p', 'menu-note', t('credits.others'))),
     ];
   }
 
@@ -458,5 +450,10 @@ function planeSheet(type: PlaneType): HTMLElement[] {
     bars.append(text('dt', '', t(label)), cell);
   }
   bars.append(text('dt', '', t('planes.weapons')), text('dd', 'menu-weapons', info.weapons));
-  return [text('h3', 'menu-plane-name', info.fullName), bars, text('p', 'menu-text', t(PLANE_TEXT_KEY[type]))];
+  return [
+    text('h3', 'menu-plane-name', info.fullName),
+    text('span', 'menu-stamp', t('planes.stamp')),
+    bars,
+    text('p', 'menu-text', t(PLANE_TEXT_KEY[type])),
+  ];
 }

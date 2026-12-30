@@ -73,6 +73,8 @@ export interface Forest {
   readonly shadow: { value: Texture };
   /** Światło i cienie na gruncie, dla nakładek leżących poza shaderem wyspy. */
   readonly site: PlantSite;
+  /** Las bieżącego poziomu już stoi albo wiadomo, że go nie będzie. */
+  readonly ready: boolean;
   /** Wołane po narysowaniu nowych cieni na gruncie. */
   onShadow: () => void;
   /** Wołać co klatkę po ustawieniu kamery. */
@@ -201,12 +203,12 @@ function dropOtherAtlases(files: PlantFiles): void {
 
 export async function loadCover(): Promise<GroundCover> {
   try {
-    const response = await fetch('/textures/terrain/island-cover-v1.bin');
+    const response = await fetch('/textures/terrain/island-cover-v2.bin');
     if (!response.ok || !response.body) throw new Error(`HTTP ${String(response.status)}`);
     const unpacked = response.body.pipeThrough(new DecompressionStream('deflate'));
     return new Uint8Array(await new Response(unpacked).arrayBuffer());
   } catch (err) {
-    console.warn('[forest] mapa skał niewczytana, drzewa mogą rosnąć na lawie.', err);
+    console.warn('[forest] mapa skał niewczytana, drzewa mogą rosnąć na skale.', err);
     return new Uint8Array(RELIEF_NODES ** 2);
   }
 }
@@ -396,8 +398,10 @@ export function createForest(
     ...crops.flatMap((c) => c.batches.flat().flatMap((b) => (b ? [b.mesh] : []))),
   ];
 
+  let ready = false;
   const setQuality = (next: ForestPreset): void => {
     const own = ++request;
+    ready = false;
     Promise.all([loadPlants(next.plantDetail), cover]).then(
       ([files, rocks]) => {
         if (own !== request) return; // w międzyczasie wybrano inny poziom
@@ -412,9 +416,11 @@ export function createForest(
         dropOtherAtlases(files);
         for (const mesh of meshesOf(grown)) scene.add(mesh);
         dirty = shadowStale = warmUp = true;
+        ready = true;
       },
       (err: unknown) => {
         console.warn('[forest] las nie wczytany.', err);
+        if (own === request) ready = true;
       },
     );
   };
@@ -474,6 +480,9 @@ export function createForest(
   const forest: Forest = {
     shadow: shadow.uniform,
     site,
+    get ready() {
+      return ready;
+    },
     onShadow: () => {},
     setQuality,
     useGroundLight(baked) {

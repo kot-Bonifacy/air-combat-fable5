@@ -1,4 +1,4 @@
-"""Tekstury gruntu z bliska (docs/grafika-v3-rtx.md, etap W4): osiem materiałów z Poly Haven (CC0).
+"""Tekstury gruntu z bliska (docs/grafika-v3-rtx.md, etap W4): siedem materiałów z Poly Haven (CC0).
 
     blender --background --python-exit-code 1 --python tools/blender/ground_textures.py [-- --only basalt,scree] [--cache katalog]
 
@@ -35,7 +35,6 @@ args = ap.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv el
 MATERIALS = {
     "basalt": ("rock_face_04", 11, (74, 69, 65), 0.45, 1.0),
     "scree": ("rocks_ground_01", 9, (112, 106, 98), 0.5, 1.0),
-    "cinder": ("terrain_red_01", 8, (98, 63, 51), 0.8, 0.9),
     "grass": ("rocky_terrain_02", 45, (74, 80, 44), 0.8, 1.0),
     "earth": ("aerial_ground_rock", 18, (106, 85, 63), 0.9, 1.0),
     "sand": ("aerial_beach_01", 22, (160, 143, 115), 0.8, 1.0),

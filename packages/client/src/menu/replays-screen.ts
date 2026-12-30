@@ -20,8 +20,8 @@ export class ReplaysScreen implements LiveScreen {
   /** null = serwer jeszcze nie odpowiedział. */
   list: ReplayListMessage | null = null;
   private readonly head = el('header', 'menu-room-head');
-  private readonly rows = el('div', 'menu-replays');
-  private readonly sheet = el('div', 'menu-replay-sheet');
+  private readonly rows = el('div', 'menu-replays menu-paper');
+  private readonly sheet = el('div', 'menu-replay-sheet menu-paper is-clamped');
   private readonly foot = el('div', 'menu-replays-foot');
   readonly elements = [this.head, this.rows, this.sheet, this.foot];
   /** Element czekający na drugie naciśnięcie. */

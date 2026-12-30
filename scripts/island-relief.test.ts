@@ -24,7 +24,7 @@ const assets = resolve(import.meta.dirname, '../assets');
 const terrainDir = resolve(assets, 'textures/terrain');
 const groundDir = resolve(assets, 'textures/ground');
 const terrain = createTerrain();
-const bytes = inflateSync(readFileSync(resolve(terrainDir, 'island-height-v1.bin')));
+const bytes = inflateSync(readFileSync(resolve(terrainDir, 'island-height-v2.bin')));
 const offsetAt = (ix: number, iz: number): number => reliefFromByte(bytes[iz * RELIEF_NODES + ix]!);
 
 const drawnOffset = (stepM: number, x: number, z: number): number => reliefHeightM({ bytes, stepM }, x, z);
@@ -105,11 +105,11 @@ describe('rzeźba wyspy', () => {
   });
 
   it.each([
-    ['island-normal-2k-v2', 2048, 0.7],
-    ['island-normal-4k-v2', 4096, 2.6],
-    ['island-normal-8k-v2', 8192, 9],
-    ['island-masks-v2', 2048, 0.4],
-    ['island-light-v3', 2048, 0.5],
+    ['island-normal-2k-v3', 2048, 0.7],
+    ['island-normal-4k-v3', 4096, 2.6],
+    ['island-normal-8k-v3', 8192, 9],
+    ['island-masks-v3', 2048, 0.4],
+    ['island-light-v4', 2048, 0.5],
   ])('%s: %i px, najwyżej %f MB', (name, px, limitMb) => {
     const file = resolve(terrainDir, `${name}.avif`);
     expect(avifSize(file)).toEqual([px, px]);
@@ -122,8 +122,8 @@ describe('tekstury gruntu z bliska', () => {
     string,
     { tileM: number; color: number[] }
   >;
-  it('osiem materiałów w jednakowych rozmiarach, żeby zmieściły się w jednej tablicy tekstur', () => {
-    expect(Object.keys(materials).sort()).toEqual(['basalt', 'cinder', 'earth', 'grass', 'sand', 'scree', 'snow', 'wetsand']);
+  it('siedem materiałów w jednakowych rozmiarach, żeby zmieściły się w jednej tablicy tekstur', () => {
+    expect(Object.keys(materials).sort()).toEqual(['basalt', 'earth', 'grass', 'sand', 'scree', 'snow', 'wetsand']);
     for (const name of Object.keys(materials))
       for (const [part, px] of [['color-1k', 1024], ['color-2k', 2048], ['color-4k', 4096], ['detail-2k', 2048], ['detail-4k', 4096]] as const)
         expect(avifSize(resolve(groundDir, `${name}-${part}-v1.avif`)), `${name} ${part}`).toEqual([px, px]);
@@ -140,7 +140,7 @@ describe('tekstury gruntu z bliska', () => {
     ['wysoka', ['color-2k', 'detail-2k'], '4k', 16],
     ['ultra', ['color-4k', 'detail-4k'], '8k', 50],
   ])('pobieranie na poziomie „%s” mieści się w §4', (_, parts, normal, limitMb) => {
-    const shared = ['island-height-v1.bin', 'island-masks-v2.avif', 'island-light-v3.avif', `island-normal-${normal}-v2.avif`];
+    const shared = ['island-height-v2.bin', 'island-masks-v3.avif', 'island-light-v4.avif', `island-normal-${normal}-v3.avif`];
     const files = [
       ...shared.map((f) => resolve(terrainDir, f)),
       ...Object.keys(materials).flatMap((m) => parts.map((p) => resolve(groundDir, `${m}-${p}-v1.avif`))),

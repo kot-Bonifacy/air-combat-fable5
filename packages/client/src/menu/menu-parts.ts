@@ -70,6 +70,13 @@ export function text<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/** Kartka papieru na tablicy; `clamped` = pod blaszanym zaciskiem. */
+export function paper(clamped: boolean, ...content: HTMLElement[]): HTMLElement {
+  const sheet = el('div', clamped ? 'menu-paper is-clamped' : 'menu-paper');
+  sheet.append(...content);
+  return sheet;
+}
+
 export function heading(content: string): HTMLElement {
   return text('h2', 'menu-heading', content);
 }

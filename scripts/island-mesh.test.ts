@@ -10,7 +10,7 @@ import { createTerrain } from '../packages/shared/src/world/terrain';
 
 const terrain = createTerrain();
 const bytes = new Uint8Array(
-  inflateSync(readFileSync(resolve(import.meta.dirname, '../assets/textures/terrain/island-height-v1.bin'))),
+  inflateSync(readFileSync(resolve(import.meta.dirname, '../assets/textures/terrain/island-height-v2.bin'))),
 );
 
 describe.each([null, 48, 24, 12])('siatka wyspy co %s m', (stepM) => {

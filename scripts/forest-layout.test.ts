@@ -25,8 +25,8 @@ import { createTerrain } from '../packages/shared/src/world/terrain';
 // Rozmieszczenie lasu z prawdziwą rzeźbą i mapą skał (grafika v3, W10).
 const assets = resolve(import.meta.dirname, '../assets');
 const unpack = (name: string): Uint8Array => new Uint8Array(inflateSync(readFileSync(resolve(assets, 'textures/terrain', name))));
-const cover = unpack('island-cover-v1.bin');
-const terrain: DrawnTerrain = { ...createTerrain(), relief: { bytes: unpack('island-height-v1.bin'), stepM: 12 } };
+const cover = unpack('island-cover-v2.bin');
+const terrain: DrawnTerrain = { ...createTerrain(), relief: { bytes: unpack('island-height-v2.bin'), stepM: 12 } };
 const planted = GRAPHICS_QUALITIES.map((quality) => {
   const { treeCount, plantDetail } = QUALITY_PRESETS[quality];
   return { treeCount, ...plantIsland(terrain, cover, treeCount, PLANT_DETAIL[plantDetail]) };
@@ -75,7 +75,7 @@ describe('rozmieszczenie lasu', () => {
     expect(closest).toBeGreaterThan(4);
   });
 
-  it('drzewa i krzewy omijają skałę, lawę i piarg', () => {
+  it('drzewa i krzewy omijają skałę i piarg', () => {
     for (const t of [...ultra.trees, ...ultra.bushes]) {
       const [ix, iz] = [t.x, t.z].map((v) => Math.round((v + RELIEF_HALF_M) / RELIEF_STEP_M)) as [number, number];
       const byte = cover[iz * RELIEF_NODES + ix]!;

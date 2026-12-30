@@ -65,6 +65,8 @@ Zero ma 12 m rozpiętości i wychodzi końcówką skrzydła za kadr: kamera musi
 
 ## 4. Wygląd
 
+**Od 2026-12-30 obowiązuje §7 (blacha i papier).** Z tego rozdziału zostają układ ekranów (§4.1), obsługa i skala.
+
 **Zasada:** żadnych ramek z zaokrąglonymi rogami, kart, list rozwijanych, emoji i `monospace`. Tekst leży na scenie, przyciemnionej z lewej
 strony i na dole. Wybrana pozycja to jasny pasek z ciemnym tekstem. Czerwień ma tylko przycisk, który zaczyna grę.
 
@@ -478,3 +480,48 @@ Na produkcję wchodzi całość po M8 albo wcześniej po M7; po M5 i M6 menu by�
 | Ktoś wejdzie do gry solo po kodzie | Kodu nikt nie zna, a okno na liście trwa ułamek sekundy. Prawdziwie prywatny pokój wymagałby zmiany serwera: backlog. |
 | Lista pokoi pokazuje tylko kody, bez nazwy gospodarza | `RoomSummary` jej nie niesie. Dodanie to mała zmiana serwera: backlog. |
 | Zagubiona funkcja starej poczekalni | Lista z M7 pkt 3 jako checklista odbioru. |
+
+## 7. Blacha i papier (2026-12-30)
+
+Życzenie usera: przyciski i tła mają wyglądać analogowo, z teksturami w stylu drugiej wojny światowej. Decyzje usera: **blacha na menu i przyciski,
+papier na treść do czytania**; zakres to menu oraz ekrany meczu (pauza, wyniki, tabela pod Tab, pasek po zestrzeleniu, komunikaty). Scena z samolotem
+i wskaźniki w locie bez zmian. Zastępuje to zasadę „żadnych ramek i kart” z §4.
+
+| Element | Wygląd | Gdzie w `menu.css` |
+| ------- | ------ | ------------------ |
+| Tło ekranu | tablica z oliwkowej blachy w ramie z nitami i wkrętami | `.menu-body`, `.menu-downed` |
+| Przycisk | czarna tabliczka na dwóch wkrętach; zaznaczony żółty, start czerwony, nieczynny szary | reguła z `--plate-h` |
+| Wartość | zagłębione okienko między klawiszami maszyny do pisania | `.menu-value`, `.menu-step` |
+| Treść | pożółkła kartka, część pod blaszanym zaciskiem; zaznaczenie to pociągnięcie kredką | `.menu-paper`, `paper()` w `menu-parts.ts` |
+| Kroje | Stick No Bills (szablon), Special Elite (maszyna do pisania), Barlow na blasze | `--stencil`, `--type`, `--text` |
+
+- **Obrazy** (`assets/menu/`, 12 plików, ok. 310 KB) robi `tools/blender/menu_textures.py`; z `--only plate` tylko wybrane, z `--preview <katalog>` także PNG.
+  Po zmianie obrazu podbić `VERSION` w skrypcie i adresy `--img-*` w `menu.css`. Pilnuje `scripts/menu-textures.test.ts`.
+- **Obrazy rozciągają się przez `border-image`**: końce tabliczek i rogi ramy trzymają proporcje, a nity powtarzają się po równo. Nowy przycisk
+  potrzebuje tylko `--plate-h` i dopisania do listy selektorów.
+- **Na papierze `--paper` jest atramentem**, a barwy drużyn są ciemniejsze. Litery na blasze położonej na papierze mają `--cream`.
+- **HUD i pasek widza zostają przy League Gothic** (`--display`).
+- Koszt na Radeonie z procesora (1080p, niska): poniżej progu pomiaru, klatka menu 11,8–13,7 ms z menu i bez niego.
+- Sprawdzone po polsku i angielsku w 1280×720, 1600×900, 4K i 5:4, z pokojem na 10 pilotów i listą 24 powtórek.
+
+### Ekran wczytywania (2026-12-30)
+
+Życzenie usera: przy każdym czekaniu dłuższym niż 2 s ma być widać, że gra się wczytuje, w stylu menu. To sam żółty pasek
+z podziałką w zagłębionym okienku (`index.html`, `loading-screen.ts`): przy wejściu do gry na grafice tytułowej, potem na środku blaszanego tła. Tablicę z ramą,
+śmigłem i napisami user odrzucił.
+
+| Gdzie | Przedtem | Teraz |
+| ----- | -------- | ----- |
+| Wejście do gry (7–9 s, przy 20 Mbit/s ok. 24 s) | sam napis „Wczytywanie”; na wolnym łączu menu po 16 s, ale zamrożone na następne 6 | postęp według plików; menu pokazuje się dopiero, gdy działa |
+| Zmiana jakości grafiki (1–6 s) | gra stała bez żadnej informacji, przy każdym mijanym poziomie | ekran wczytywania; zmiana rusza 0,7 s po ostatnim naciśnięciu albo po wyjściu z ustawień |
+| F5 w meczu (4–6 s) | ekran znikał, a obraz stał jeszcze do 1,7 s | ekran znika, gdy pierwsza klatka jest narysowana |
+| Mecz, powtórka | stary pasek | ten sam pasek; pojawia się po 0,35 s, więc przy zwykłym starcie nie miga |
+
+- **Ekran zdejmuje tylko `advanceLoading`** w `online-main.ts`, wołane co klatkę; nowe czekanie zaczyna `startLoading()`. Postęp liczy `loading-progress.ts`.
+- **Nową rzecz, na którą scena czeka, dopisać do `LOAD_STEPS`** i do `world.loaded`. Pasek musi być na ekranie klatkę przed ciężką pracą, bo w jej trakcie strona się nie odmalowuje.
+- Karta graficzna nie podaje postępu, więc ostatni odcinek pasek przechodzi powoli sam (`is-last`), także przy zajętym wątku strony. Gdy karta kompiluje shadery, i on
+  staje, najdłużej na ok. 1 s.
+- Po 12 s bez żadnego postępu gra pokazuje się z tym, co ma (dotąd: 12 s od wczytania strony).
+- Adresy obrazów są też w `index.html`; zgodności wersji z `menu.css` pilnuje `scripts/menu-textures.test.ts`.
+
+⏳ user: akceptacja zrzutów.

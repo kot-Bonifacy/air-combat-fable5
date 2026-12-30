@@ -7,6 +7,7 @@ const LICENSES = {
   'CC BY 3.0': 'https://creativecommons.org/licenses/by/3.0/',
   'CC BY-SA 4.0': 'https://creativecommons.org/licenses/by-sa/4.0/',
   'OFL 1.1': 'https://openfontlicense.org/',
+  'Apache 2.0': 'https://www.apache.org/licenses/LICENSE-2.0',
 } as const;
 export type LicenseName = keyof typeof LICENSES;
 
@@ -89,6 +90,20 @@ export const CREDITS: readonly Credit[] = [
     author: 'The Barlow Project Authors',
     url: 'https://github.com/jpt/barlow',
     license: 'OFL 1.1',
+  },
+  {
+    what: 'credits.font',
+    title: 'Stick No Bills',
+    author: 'Mooniak',
+    url: 'https://github.com/mooniak/stick-no-bills-font',
+    license: 'OFL 1.1',
+  },
+  {
+    what: 'credits.font',
+    title: 'Special Elite',
+    author: 'Astigmatic',
+    url: 'https://fonts.google.com/specimen/Special+Elite',
+    license: 'Apache 2.0',
   },
 ];
 

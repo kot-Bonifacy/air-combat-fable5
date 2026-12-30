@@ -17,15 +17,6 @@
     ],
     "source": "rocks_ground_01"
   },
-  "cinder": {
-    "tileM": 8,
-    "color": [
-      98,
-      63,
-      51
-    ],
-    "source": "terrain_red_01"
-  },
   "grass": {
     "tileM": 45,
     "color": [

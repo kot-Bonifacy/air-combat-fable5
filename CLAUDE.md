@@ -181,6 +181,10 @@ morze i chmury (`surroundings.ts`, jedna ściana kostki na klatkę, 0,15 ms), a 
 **Obiekt w odbiciach oznacza `showInReflections`, a materiał, który ma je pokazywać, `reflectSurroundings`.** Pierwsze wejście do menu trwa na „wysokiej” 7,5 zamiast 13 s, bo shadery kompilują się naraz (`pipeline.warmUp`). „Ultra” i „niska” mają bliższe progi drzew,
 bo „ultra” przekraczała limit w `gestwina`. Budżety spełnione oprócz dwóch: osiem wybuchów naraz na Radeonie z procesora (18,3 ms) i pobieranie „średniej” (o 2,7 MB za dużo). ⏳ user: akceptacja zrzutów i ocena całej v3 w locie (§10).
 
+**Wygasły wulkan (2026-12-29, 1762 testy zielone, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W17):** na życzenie usera z góry zniknęły jęzory lawy i czerwony żużel; pod śniegiem jest szary piarg z płatami murawy
+(`tools/island-relief.ts`, `island-material.ts`; opisy lawy i żużlu w W4 i W5 są nieaktualne). Kolizje bez zmian. **Po zmianie masek wyspy las losuje się od nowa: sprawdzić najgęstsze miejsca i w razie potrzeby zmienić `SEED` w `forest-layout.ts`.**
+„Niska” na Radeonie z procesora do 15,3 ms, „ultra” w 1440p równo na limicie (4,9–5,1 ms). Szczegóły: „Po W17” w `docs/grafika-v3-rtx.md`. ⏳ user: akceptacja zrzutów.
+
 **Decyzje usera (2026-12-28):** gra toczy się głównie na kilkuset metrach, więc **najważniejszy jest widok z tej wysokości, a szczegóły widoczne tylko tuż nad ziemią są drugorzędne**; na monitorze 4K wystarcza 100 Hz (10 ms na klatkę).
 
 **Menu v2 (`docs/menu-v2.md`, etapy M1–M8), M1 (podwozie Spitfire'a, 2026-12-25, 1079 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane,
@@ -213,6 +217,12 @@ tabela pod Tab, pasek po zestrzeleniu, komunikaty o połączeniu i wczytywanie w
 to klasa po `Panel` (`menu/panel.ts`): widać tylko najwyższą warstwę, a zużyty klawisz ma `defaultPrevented`, więc nie rusza samolotem.
 Od 2026-12-26 w menu głównym jest „Wyjdź z gry”: zamyka kartę, a gdy przeglądarka na to nie pozwala, zostawia pustą stronę (sam front, BEZ protokołu).
 ⏳ user: akceptacja zrzutów i ocena w grze.
+**Blacha i papier (2026-12-30, 1765 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** na życzenie usera menu i ekrany meczu wyglądają analogowo: tablica z malowanej blachy z nitami,
+tabliczki na wkrętach, klawisze maszyny do pisania i pożółkłe kartki pod zaciskiem (`menu.css`, obrazy w `assets/menu/` ze skryptu `tools/blender/menu_textures.py`). Scena z samolotem, HUD i pasek widza bez zmian.
+**Nowa treść do czytania idzie na `paper()` z `menu-parts.ts`, a nowy przycisk do listy selektorów z `--plate-h`;** po zmianie obrazu podbić wersję w nazwie. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja zrzutów.
+**Ekran wczytywania (2026-12-30, 1771 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** sam żółty pasek postępu z podziałką (tablicę z ramą i napisami user odrzucił) przy wejściu do gry, starcie meczu, powtórce i zmianie jakości grafiki
+(dotąd gra stała wtedy bez słowa do 6 s). Ekran znika dopiero po narysowaniu pierwszej klatki, więc obraz nie zamarza po F5. **Zaczyna go `startLoading`, zdejmuje tylko `advanceLoading`; nowy krok dopisać do `LOAD_STEPS`**
+(`loading-progress.ts`). Poziom grafiki zmienia się 0,7 s po ostatnim naciśnięciu. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja wyglądu.
 
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,

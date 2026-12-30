@@ -23,7 +23,6 @@ export const GROUND_MATERIALS = [
   { name: 'grass', tileM: 45, color: [74, 80, 44] },
   { name: 'earth', tileM: 18, color: [106, 85, 63] },
   { name: 'scree', tileM: 9, color: [112, 106, 98] },
-  { name: 'cinder', tileM: 8, color: [98, 63, 51] },
   { name: 'basalt', tileM: 11, color: [74, 69, 65] },
   { name: 'wetsand', tileM: 20, color: [99, 86, 70] },
   { name: 'sand', tileM: 22, color: [160, 143, 115] },
@@ -39,7 +38,7 @@ export interface GroundTextures {
   bumps: DataArrayTexture | null;
   /** Normalna wyspy: R = x, A = z. */
   normal: Texture;
-  /** R = skała, G = piarg (nisko: rośliny na piasku), B = lawa i żużel, A = wilgoć. */
+  /** R = skała, G = piarg (nisko: rośliny na piasku), A = wilgoć. */
   masks: Texture;
   /** R = ile słońca widać, A = odsłonięcie nieba. */
   light: Texture;
@@ -95,11 +94,12 @@ async function decode(file: string): Promise<ImageBitmap> {
 }
 
 /** Obraz idzie od razu na kartę, a kopia w pamięci znika (mapa 8192² to 256 MB). */
-async function islandMap(renderer: WebGLRenderer, file: string, anisotropy: number): Promise<Texture> {
+async function islandMap(renderer: WebGLRenderer, file: string, anisotropy: number, onFile: () => void): Promise<Texture> {
   const image = await decode(file);
   const texture = smooth(new Texture(image), NoColorSpace, anisotropy);
   renderer.initTexture(texture);
   image.close();
+  onFile();
   return texture;
 }
 
@@ -108,6 +108,7 @@ async function materialArray(
   part: string,
   colorSpace: ColorSpace,
   anisotropy: number,
+  onFile: () => void,
 ): Promise<DataArrayTexture> {
   let array: DataArrayTexture | null = null;
   // pobieranie i rozpakowanie z wyprzedzeniem o jeden obraz: osiem obrazów 4K naraz to pół gigabajta
@@ -131,6 +132,7 @@ async function materialArray(
     array.generateMipmaps = layer === GROUND_MATERIALS.length - 1; // raz, po ostatniej warstwie
     renderer.copyTextureToTexture(new Texture(image), array, null, new Vector3(0, 0, layer));
     image.close();
+    onFile();
   }
   return array!;
 }
@@ -138,25 +140,32 @@ async function materialArray(
 export type IslandMaps = Pick<GroundTextures, 'normal' | 'masks' | 'light'>;
 export type GroundLook = Pick<GroundTextures, 'color' | 'bumps'>;
 
+/** Tyle razy `loadIslandMaps` i `loadGroundLook` razem wołają `onFile`. */
+export const groundFileCount = ({ groundBumps }: GroundPreset): number => 3 + GROUND_MATERIALS.length * (groundBumps ? 2 : 1);
+
 /** Rzeźba, maski i światło całej wyspy: najmniejsze pliki, a dają prawie cały wygląd z daleka. */
-export async function loadIslandMaps(renderer: WebGLRenderer, { groundTextures: size }: GroundPreset): Promise<IslandMaps> {
+export async function loadIslandMaps(
+  renderer: WebGLRenderer,
+  { groundTextures: size }: GroundPreset,
+  onFile: () => void,
+): Promise<IslandMaps> {
   // mapa rzeźby ma dwa razy więcej pikseli na bok niż materiały
   const mapPx = Math.min(2 * size, renderer.capabilities.maxTextureSize / 1024 >= 8 ? 8 : 4);
   const sharp = size > 1 ? 8 : 1; // odczyty pod małym kątem na zintegrowanej karcie dużo kosztują
   const [normal, masks, light] = await Promise.all([
-    islandMap(renderer, `terrain/island-normal-${String(mapPx)}k-v2`, sharp),
-    islandMap(renderer, 'terrain/island-masks-v2', sharp),
-    islandMap(renderer, 'terrain/island-light-v3', sharp),
+    islandMap(renderer, `terrain/island-normal-${String(mapPx)}k-v3`, sharp, onFile),
+    islandMap(renderer, 'terrain/island-masks-v3', sharp, onFile),
+    islandMap(renderer, 'terrain/island-light-v4', sharp, onFile),
   ]);
   return { normal, masks, light };
 }
 
 /** Materiały z bliska. */
-export async function loadGroundLook(renderer: WebGLRenderer, preset: GroundPreset): Promise<GroundLook> {
+export async function loadGroundLook(renderer: WebGLRenderer, preset: GroundPreset, onFile: () => void): Promise<GroundLook> {
   const size = `${String(preset.groundTextures)}k`;
   const [color, bumps] = await Promise.all([
-    materialArray(renderer, `color-${size}`, SRGBColorSpace, preset.groundTextures > 1 ? 8 : 2),
-    preset.groundBumps ? materialArray(renderer, `detail-${size}`, NoColorSpace, 8) : null,
+    materialArray(renderer, `color-${size}`, SRGBColorSpace, preset.groundTextures > 1 ? 8 : 2, onFile),
+    preset.groundBumps ? materialArray(renderer, `detail-${size}`, NoColorSpace, 8, onFile) : null,
   ]);
   return { color, bumps };
 }
