@@ -104,6 +104,7 @@ export function arrow(dir: 'up' | 'down' | 'left' | 'right'): HTMLElement {
 const ICON_PATH = {
   swap: 'M2 5h11M10 2l3 3-3 3M14 11H3M6 8l-3 3 3 3',
   remove: 'M3 3l10 10M13 3L3 13',
+  add: 'M8 2v12M2 8h12',
   play: 'M4 2.5l9 5.5-9 5.5z',
   pause: 'M5 2.5v11M11 2.5v11',
   back: 'M13 3v10L6 8zM3.5 3v10',

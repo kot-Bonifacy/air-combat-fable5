@@ -34,6 +34,8 @@ export interface RoomStatus {
   emptyTeam: boolean;
   /** Sami obserwatorzy: nie ma na co patrzeć. */
   noPilots: boolean;
+  /** Jeden pilot: mecz ruszy, ale nie ma z kim walczyć. */
+  noOpponents: boolean;
   me: RoomPlayer | undefined;
   /** Goście: ludzie poza gospodarzem; rozłączeni się nie liczą, bo nie klikną „Gotów”. */
   guests: number;
@@ -55,6 +57,7 @@ export function roomStatus(view: RoomView): RoomStatus {
     full: view.players.length >= MAX_PLAYERS_PER_ROOM,
     emptyTeam: isTeam && teamsOf(view.players).some((team) => team.length === 0),
     noPilots: view.players.length === 0,
+    noOpponents: view.players.length === 1,
     me: view.players.find((p) => p.id === view.youId),
     guests: guests.length,
     ready: guests.filter((p) => p.ready).length,
@@ -63,6 +66,18 @@ export function roomStatus(view: RoomView): RoomStatus {
 
 export function teamsOf(players: readonly RoomPlayer[]): RoomPlayer[][] {
   return Array.from({ length: TEAM_COUNT }, (_, faction) => players.filter((p) => p.faction === faction));
+}
+
+/** Klucz przycisku „Dodaj bota”; bez drużyn jest jeden. */
+export function addBotId(faction: number | null): string {
+  return faction === null ? 'addBot' : `addBot${String(faction)}`;
+}
+
+/** Pozycja zaznaczona po wejściu do pokoju: start, a gdy gospodarz nie ma z kim walczyć, dodanie bota. */
+export function firstRoomItem(view: RoomView): string {
+  const { isHost, isTeam, inProgress, emptyTeam, noPilots, noOpponents } = roomStatus(view);
+  if (!isHost || inProgress || !(emptyTeam || noPilots || noOpponents)) return 'primary';
+  return addBotId(isTeam ? teamsOf(view.players).findIndex((team) => team.length === 0) : null);
 }
 
 /** Widok po zmianie, którą serwer dopiero potwierdzi: szybkie kolejne naciśnięcia liczą się od niej. */

@@ -225,6 +225,8 @@ tabliczki na wkrętach, klawisze maszyny do pisania i pożółkłe kartki pod za
 (`loading-progress.ts`). Poziom grafiki zmienia się 0,7 s po ostatnim naciśnięciu. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja wyglądu.
 **Zero w hangarze (2026-12-30, 1777 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** w hangarze za stanowiskiem z menu stoi model Zero z gry zamiast makiety pod plandeką (`hangar-plane.ts`),
 oświetlony tylko przez wrota. Widać go tylko w menu, w meczu hangar jest pusty. Lotnisko to teraz `ground-v3.glb`. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja zrzutów.
+**Dodawanie botów w poczekalni (2026-12-30, 1778 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** „Dodaj bota” to blaszana tabliczka w nagłówku listy pilotów, a nie tekst na kartce; dopóki gospodarz nie ma
+z kim walczyć, jest od razu zaznaczona (`firstRoomItem`), a pod startem stoi podpowiedź. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja zrzutów.
 
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,

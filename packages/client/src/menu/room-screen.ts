@@ -16,7 +16,7 @@ import { t } from '../i18n';
 import { difficultyLabelOf, modeLabelOf, roleLabelOf, teamLabelOf } from '../labels';
 import { cycleValue } from './menu-nav';
 import { el, icon, text, type Item, type LiveScreen, type ScreenKit } from './menu-parts';
-import { roomStatus, teamsOf, type RoomStatus, type RoomView } from './room-view';
+import { addBotId, roomStatus, teamsOf, type RoomStatus, type RoomView } from './room-view';
 
 // Poczekalnia pokoju. Wartości przychodzą z serwera (`view`), a zmiany idą przez `RoomActions`.
 
@@ -193,7 +193,7 @@ export class RoomScreen implements LiveScreen {
     });
   }
 
-  /** „Dodaj bota” stoi nad listą, żeby po dodaniu został pod kursorem. */
+  /** „Dodaj bota” stoi w nagłówku listy, żeby po dodaniu został pod kursorem. */
   private column(
     kit: ScreenKit,
     view: RoomView,
@@ -204,19 +204,22 @@ export class RoomScreen implements LiveScreen {
   ): HTMLElement {
     const column = el('section', 'menu-pilots menu-paper');
     column.classList.toggle('is-crowded', faction !== null && players.length > CROWDED);
-    column.append(text('h3', '', title));
+    const head = el('header', 'menu-pilots-head');
+    head.append(text('h3', '', title));
+    column.append(head);
     if (status.isHost && !status.inProgress) {
       // w pełnym pokoju pozycja zostaje: gdyby znikła, kolejny Enter trafiłby w następną, czyli w start
       const add = kit.action(
-        faction === null ? 'addBot' : `addBot${String(faction)}`,
+        addBotId(faction),
         t(status.full ? 'room.full' : 'room.addBot'),
         () => {
           if (!status.full) this.actions.addBot(faction, this.botLevel, this.botPlane);
         },
-        { className: 'menu-add-bot' },
+        { className: 'menu-add-bot', enter: status.full ? 'menu.hint.confirm' : 'room.addBot' },
       );
       add.classList.toggle('is-off', status.full);
-      column.append(add);
+      if (!status.full) add.prepend(icon('add'));
+      head.append(add);
     }
     const list = el('div', 'menu-pilot-list');
     list.append(...players.map((p) => this.pilotRow(kit, view, status, p)));
@@ -295,10 +298,11 @@ function pilotState(view: RoomView, p: RoomPlayer): string {
   return t(p.ready ? 'room.state.ready' : 'room.state.notReady');
 }
 
-function roomNote({ isHost, inProgress, observing, noPilots, emptyTeam, guests, ready }: RoomStatus): string {
+function roomNote({ isHost, inProgress, observing, noPilots, noOpponents, emptyTeam, guests, ready }: RoomStatus): string {
   if (inProgress) return t(observing ? 'room.note.observing' : 'room.note.inProgress');
   if (!isHost) return t('room.note.guest');
   if (noPilots) return t('room.note.noPilots');
   if (emptyTeam) return t('room.note.emptyTeam');
+  if (noOpponents) return t('room.note.noOpponents');
   return guests > 0 ? t('room.note.ready', { ready, total: guests }) : '';
 }

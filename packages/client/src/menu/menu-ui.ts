@@ -23,7 +23,7 @@ import { PANEL_LAYER, Panel } from './panel';
 import { barFrac, planeFactsOf, type PlaneFacts } from './plane-facts';
 import { ReplaysScreen, type ReplaysActions } from './replays-screen';
 import { RoomScreen, type RoomActions } from './room-screen';
-import type { RoomView } from './room-view';
+import { firstRoomItem, type RoomView } from './room-view';
 import { RoomsScreen, type RoomsActions } from './rooms-screen';
 import { stepAllies, stepEnemies, withMode, type SoloSetup } from './solo-setup';
 
@@ -83,7 +83,7 @@ const CONTROLS: readonly (readonly [action: MessageKey, keys: MessageKey])[] = [
 
 const BOT_PLANES: readonly (PlaneType | null)[] = [null, ...PLANE_TYPES];
 /** Pozycja zaznaczona po otwarciu ekranu; bez wpisu pierwsza. */
-const FIRST_ITEM: Partial<Record<MenuScreen, string>> = { solo: 'start', room: 'primary' };
+const FIRST_ITEM: Partial<Record<MenuScreen, string>> = { solo: 'start' };
 
 export class MenuUI extends Panel implements ScreenKit {
   private readonly noticeEl = el('p', 'menu-notice');
@@ -125,7 +125,7 @@ export class MenuUI extends Panel implements ScreenKit {
   /** Otwiera poczekalnię; później wystarczy `updateRoom`. */
   openRoom(view: RoomView): void {
     this.roomScreen.view = view;
-    this.open('room');
+    this.open('room', firstRoomItem(view));
   }
 
   updateRoom(view: RoomView): void {

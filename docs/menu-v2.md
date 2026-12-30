@@ -541,3 +541,16 @@ na wysuniętym podwoziu, z nosem lekko wystającym za wrota (`hangar-plane.ts`).
 - Koszt: „niska” na Radeonie z procesora w 1080p 13,6 ms (przedtem 11,8–13,7), wejście do menu na „wysokiej” 8,1 s (przedtem 7–9).
 
 ⏳ user: akceptacja zrzutów.
+
+### Dodawanie botów w poczekalni (2026-12-30)
+
+Zgłoszenie usera: część graczy nie wiedziała, że do pokoju można dodać boty. „Dodaj bota” było zwykłym tekstem na kartce i wyglądało jak pierwszy wpis
+na liście pilotów.
+
+- **Przycisk to blaszana tabliczka z plusem** w nagłówku listy, w trybie drużynowym osobna w każdej drużynie. W pełnym pokoju szarzeje i ma napis „Pokój pełny”.
+- **Dopóki nie ma z kim walczyć, po wejściu do pokoju zaznaczone jest „Dodaj bota”**, a nie „Start” (`firstRoomItem` w `room-view.ts`); w trybie
+  drużynowym przy pustej drużynie. Pod startem stoi wtedy „Nie ma jeszcze z kim walczyć. Dodaj boty.”. Startu to nie blokuje, bo można chcieć polatać samemu.
+- O botach mówią też: pusta lista pokoi i podpowiedź dla gościa („Gospodarz dodaje boty i zaczyna mecz”).
+- Podpowiedź pod startem musi mieścić się w jednym wierszu, inaczej start przeskakuje, gdy ona znika.
+
+⏳ user: akceptacja zrzutów.

@@ -1,6 +1,6 @@
 import { MAX_PLAYERS_PER_ROOM, type RoomPlayer, type RoomSummary } from '@air-combat/shared';
 import { describe, expect, it } from 'vitest';
-import { cleanRoomCode, openRooms, roomStatus, withPlayer, type RoomView } from './room-view';
+import { cleanRoomCode, firstRoomItem, openRooms, roomStatus, withPlayer, type RoomView } from './room-view';
 
 function pilot(id: number, over: Partial<RoomPlayer> = {}): RoomPlayer {
   return { id, nick: `P${String(id)}`, planeType: 'spitfire', faction: 0, isBot: false, ready: false, ...over };
@@ -41,6 +41,18 @@ describe('stan pokoju', () => {
     const withPilot = roomStatus(room({ mode: 'ffa', players: [pilot(1)], observers }));
     expect(withPilot).toMatchObject({ observing: true, noPilots: false, guests: 1 });
     expect(roomStatus(room())).toMatchObject({ observing: false, noPilots: false });
+  });
+
+  it('po wejściu zaznacza dodanie bota, dopóki gospodarz nie ma z kim walczyć', () => {
+    const enemy = pilot(1, { faction: 1, isBot: true });
+    expect(firstRoomItem(room({ mode: 'ffa' }))).toBe('addBot');
+    expect(firstRoomItem(room({ mode: 'ffa', players: [pilot(0), enemy] }))).toBe('primary');
+    expect(firstRoomItem(room())).toBe('addBot1'); // pusta jest drużyna B
+    expect(firstRoomItem(room({ players: [enemy] }))).toBe('addBot0');
+    expect(firstRoomItem(room({ players: [pilot(0), enemy] }))).toBe('primary');
+    // te osoby nie mają przycisku „Dodaj bota”
+    expect(firstRoomItem(room({ youId: 5 }))).toBe('primary');
+    expect(firstRoomItem(room({ state: 'playing' }))).toBe('primary');
   });
 
   it('zmiana jednego pilota nie rusza pozostałych', () => {
