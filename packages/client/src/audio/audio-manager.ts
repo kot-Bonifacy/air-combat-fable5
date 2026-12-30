@@ -44,7 +44,7 @@ export type SfxName = keyof typeof SFX_FILES | keyof typeof SFX_SYNTHS;
 
 const VOLUME_KEY = 'air-combat:audio-volume';
 const MUTE_KEY = 'air-combat:audio-muted';
-const DEFAULT_VOLUME = 0.7;
+const DEFAULT_VOLUME = 0.3;
 
 const BULLET_HIT_GAIN = 0.8;
 const SHELL_HIT_GAIN = 1;
