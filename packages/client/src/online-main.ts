@@ -2739,7 +2739,7 @@ function receiveReplay(chunk: Uint8Array): void {
   try {
     download.file.set(chunk, download.got);
     download.got += chunk.length;
-    loading.setProgress(download.got / download.file.length);
+    loading.setProgress((download.got / download.file.length) * 0.5); // druga połowa paska to scena
     if (download.got < download.file.length) return;
     replayDownload = null;
     enterReplay(download.summary, download.file);
@@ -2764,6 +2764,7 @@ function enterReplay(summary: ReplaySummary, file: Uint8Array): void {
   resetGameState();
   menu.hide();
   replay = session;
+  startLoading(); // pasek idzie dalej od miejsca, w którym skończyło się pobieranie
   openWatchView((id) => (session.viewedId = id));
   replayBar = new ReplayBar(
     {

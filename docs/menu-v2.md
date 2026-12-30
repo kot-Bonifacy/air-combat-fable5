@@ -519,6 +519,8 @@ z podziałką w zagłębionym okienku (`index.html`, `loading-screen.ts`): przy 
 
 - **Ekran zdejmuje tylko `advanceLoading`** w `online-main.ts`, wołane co klatkę; nowe czekanie zaczyna `startLoading()`. Postęp liczy `loading-progress.ts`.
 - **Nową rzecz, na którą scena czeka, dopisać do `LOAD_STEPS`** i do `world.loaded`. Pasek musi być na ekranie klatkę przed ciężką pracą, bo w jej trakcie strona się nie odmalowuje.
+- **Pasek tylko się wypełnia, nigdy nie jeździ ani się nie cofa** (zgłoszenie usera, 2026-12-30). Zanim ruszy kod gry i odezwie się serwer, dochodzi sam powoli do
+  25 % (`loading-begin` w `index.html`), a prawdziwy postęp rośnie od miejsca, w którym go zastał (`BarLevel`).
 - Karta graficzna nie podaje postępu, więc ostatni odcinek pasek przechodzi powoli sam (`is-last`), także przy zajętym wątku strony. Gdy karta kompiluje shadery, i on
   staje, najdłużej na ok. 1 s.
 - Po 12 s bez żadnego postępu gra pokazuje się z tym, co ma (dotąd: 12 s od wczytania strony).

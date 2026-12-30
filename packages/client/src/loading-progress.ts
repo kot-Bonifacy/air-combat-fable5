@@ -47,6 +47,41 @@ export class LoadProgress {
   }
 }
 
+/** Dokąd [0..1] pasek dochodzi sam, zanim karta graficzna skończy. */
+const LAST_STRETCH = 0.97;
+
+/**
+ * Wypełnienie paska [0..1]. Póki pasek jest na ekranie, tylko rośnie: kolejny etap dzieli między siebie to, co zostało.
+ * `visible` = ile widać teraz, bo pasek bywa w połowie własnego ruchu.
+ */
+export class BarLevel {
+  private from = 0;
+  private level = 0;
+  private last = false;
+
+  /** Pasek pojawia się pusty. */
+  clear(): void {
+    this.from = 0;
+    this.level = 0;
+    this.last = false;
+  }
+
+  /** Następny etap przy pasku, który już widać. */
+  continueFrom(visible: number): void {
+    this.from = visible;
+    this.level = visible;
+    this.last = false;
+  }
+
+  /** `last` = zostało samo przygotowanie karty graficznej, którego postępu nie znamy. */
+  update(done: number, last: boolean, visible: () => number): number {
+    if (this.last && !last) this.level = visible();
+    this.last = last;
+    this.level = Math.max(this.level, last ? LAST_STRETCH : this.from + (1 - this.from) * done);
+    return this.level;
+  }
+}
+
 /** Pierwsza niegotowa część; null, gdy jest już wszystko. */
 export function waitingFor(now: Loaded): LoadStep | null {
   return LOAD_STEPS.find((step) => now[step] < 1) ?? null;
