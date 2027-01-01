@@ -28,6 +28,8 @@ npm run dev:server   # tylko serwer
 npm test             # Vitest
 npm run typecheck    # tsc --noEmit we wszystkich workspace'ach
 npm run lint         # ESLint (pilnuje też granic warstw shared/client/server)
+npm run taktyka      # skuteczność bota „as” (docs/bot-as-v3.md)
+npm run nagrania     # opis nagranych walk (docs/nagrywanie-walk.md)
 npm run build        # klient → packages/client/dist/, serwer → packages/server/build/
 ```
 

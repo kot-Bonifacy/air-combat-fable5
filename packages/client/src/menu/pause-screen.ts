@@ -12,13 +12,18 @@ export interface PauseHost {
   volume: number;
 }
 
-/** Co się stanie po wyjściu: `humans` = w meczu są inni ludzie, `solo` = „Walka z botami”, `bots` = zwykły pokój z botami. */
-export type PauseContext = 'humans' | 'solo' | 'bots';
+/**
+ * Co się stanie po wyjściu: `humans` = w meczu są inni ludzie, `solo` = „Walka z botami”, `bots` = zwykły pokój z botami;
+ * `watching…` to samo u obserwatora, sam albo z innymi ludźmi.
+ */
+export type PauseContext = 'humans' | 'solo' | 'bots' | 'watching' | 'watchingHumans';
 
 const END_KEYS: Record<PauseContext, readonly [label: MessageKey, note: MessageKey]> = {
   humans: ['pause.backToLobby', 'pause.hintHumans'],
   solo: ['pause.end', 'pause.hintSolo'],
   bots: ['pause.end', 'pause.hintBots'],
+  watching: ['pause.endWatching', 'pause.hintWatching'],
+  watchingHumans: ['pause.backToLobby', 'pause.hintWatchingHumans'],
 };
 
 export class PauseScreen extends Panel {

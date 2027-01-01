@@ -21,10 +21,11 @@ import { AttackAim, attackDiveLimitRad, avoidCrossing, chaseThrottle, mainGun, t
 import { BreakTurn, headOnAim, regainSpeedAim, turnSpeedMs } from './defense';
 import { effectiveTuning, type BotDifficulty, type BotTuning } from './difficulty';
 import { lowAttackMinAimY, type SurfaceAt } from './low-attack';
-import { firepowerRatio, headOnEdge, isHeadOnCourse } from './matchup';
+import { headOnEdge, isHeadOnCourse } from './matchup';
 import { nextBotState, type BotPerception, type BotStateName } from './fsm';
 import { Breakaway, cruiseClimbRad, prefersSpeed, staysInTurn, turnFightEdge } from './style';
 import { assessThreat, createThreat } from './threat';
+import { ATTACK, ManeuverTrials, offsetAim, type TrialChoice } from './trials';
 
 // Bot (faza-06.md): steruje samolotem WYŁĄCZNIE przez interfejs instruktora
 // (kierunek nosa + throttle + spust) — fizycznie nie umie więcej niż gracz
@@ -56,7 +57,7 @@ export interface BotSituation {
   enemies: readonly PlaneState[];
   /** Samoloty kolejnych wrogów z `enemies`; od typu celu zależy styl walki (A4). */
   enemyPlanes?: readonly PlaneConfig[];
-  /** Czy kolejnymi wrogami z `enemies` steruje człowiek: na niego as idzie czołowo także bez przewagi (§14). */
+  /** Którzy z `enemies` to ludzie: ich wraki strzelają aż do ziemi (T5). */
   enemyHumans?: readonly boolean[];
   /** Żywe stany wszystkich INNYCH samolotów, TAKŻE sojuszników (separacja antykolizyjna). */
   traffic: readonly PlaneState[];
@@ -156,6 +157,10 @@ const CHASE_ASPECT_RAD = Math.PI / 2;
 const PASS_BEHIND_FRAC = 0.5;
 /** Zapas odległości na nawrót po odejściu [m]. */
 const BREAKAWAY_MARGIN_M = 150;
+/** Bliżej środka strefy niż tyle [m] as czekający na wroga zatacza szerokie koło; strefa ma 3 km promienia. */
+const WIDE_PATROL_M = 2000;
+/** Wrak człowieka jest groźny, dopóki ma nos bliżej asa niż to [rad]. */
+const WRECK_AIMS_RAD = 0.5;
 // bufory koordynacji skrzydłowego (2026-07-19): pozycja/nos lidera i punkt trzymania standoff
 const scratchLeaderPos = new Vector3();
 const scratchLeaderFwd = new Vector3();
@@ -253,7 +258,7 @@ export class Bot {
   /** Trwający unik czołówki: w górę czy w dół, wybrane raz na zbliżenie (bez dygotania). */
   private headOnActive = false;
   private headOnUp = true;
-  /** As ma przewagę w czołówce i leci na wroga, zamiast się uchylać (§13). */
+  /** As leci na wroga i strzela do ostatniej chwili, zamiast uchylać się z daleka. */
   private headOnAttack = false;
   private readonly breakaway: Breakaway;
   private readonly approach: Approach;
@@ -262,6 +267,11 @@ export class Bot {
   private coverHoldS = 0;
   /** Zegar cyklu krótkich serii (burstFireRangeM>0) — rośnie w tempie decyzji, faza on/off. */
   private burstTimerS = 0;
+  private readonly trials: ManeuverTrials;
+  /** Spust z poprzedniej decyzji. */
+  private fired = false;
+  /** Ostatni cel, jeśli był człowiekiem: po zestrzeleniu jego wrak jeszcze strzela. */
+  private humanFoe: { state: PlaneState; plane: PlaneConfig } | null = null;
 
   constructor(
     tuning: BotTuning,
@@ -276,6 +286,7 @@ export class Bot {
     this.approach = new Approach(difficulty);
     this.perception.counterattacks = difficulty.regainTurnRad > 0;
     this.instructor = new Instructor(difficulty.steadyAimFrac);
+    this.trials = new ManeuverTrials(difficulty);
   }
 
   /** Po (re)spawnie: zeruje filtry, stan i celownik na bieżący nos. */
@@ -300,6 +311,9 @@ export class Bot {
     this.headOnActive = false;
     this.attackAim.reset();
     this.burstTimerS = 0;
+    this.trials.reset();
+    this.fired = false;
+    this.humanFoe = null;
   }
 
   /**
@@ -324,7 +338,7 @@ export class Bot {
    * Jeden tick decyzji. Wypełnia `outDemands` (do pilotStep) i zwraca
    * {state, throttle, fire, wep}. `target` = null albo martwy → patrol.
    * `criticalDamage` (faza 22 cz.3): serwer sygnalizuje krytyczne uszkodzenia — bot przerywa walkę
-   * i ucieka (FSM → extend). Domyślnie false (sprawny / wywołania testów bez uszkodzeń).
+   * i ucieka (FSM → extend), chyba że poziom ma `fightsDamaged`. Domyślnie false (sprawny / wywołania testów bez uszkodzeń).
    * `situation` (poziom „as", 2026-07-12): pełne listy wrogów (ocena zagrożeń) i ruchu (separacja);
    * bez niej lub przy knobach 0 zachowanie jak dotąd.
    * `wing` (koordynacja asów, 2026-07-19): rola lider/skrzydłowy z serwera. Skrzydłowy trzyma
@@ -344,6 +358,7 @@ export class Bot {
     this.jinkTimeS += dtS;
     this.burstTimerS += dtS;
     this.updateHitReaction(dtS);
+    if (this.difficulty.fightsDamaged > 0) criticalDamage = false;
     getForward(self.orientation, scratchSelfFwd);
     getUp(self.orientation, scratchSelfUp);
     getRight(self.orientation, scratchSelfRight);
@@ -356,7 +371,7 @@ export class Bot {
     const gun = mainGun(plane.armament, this.difficulty.knowsAmmo > 0 ? situation?.ammo : undefined);
     if (!gun && !defending) target = null;
 
-    // Koordynacja skrzydłowego (as, wingmanRangeM>0): domyślnie trzyma dystans od WSPÓLNEGO wroga
+    // Koordynacja skrzydłowego (wingmanRangeM>0, od T4 tylko „trudny”): domyślnie trzyma dystans od WSPÓLNEGO wroga
     // (standoff — nie odbiera liderowi strzału), ale gdy wróg wchodzi LIDEROWI na ogon, przełącza
     // cel na tego napastnika i atakuje go normalnie (aktywne ubezpieczanie). Podmiana `target` musi
     // nastąpić PRZED geometrią/FSM (liczą się dla efektywnego celu). Lider (role='leader') leci bez
@@ -535,6 +550,21 @@ export class Bot {
       this.steerPatrol(self, plane, aimDir);
     }
 
+    // próby manewrów mają pierwszeństwo przed regułami, także przed zrywem po trafieniu
+    if (this.difficulty.trialRangeM > 0) {
+      if (hasTarget && target) {
+        const choice = this.tryManeuvers(self, plane, target, env, situation, aimDir, dtS);
+        if (choice) {
+          this.steerTrial(choice, dtS, aimDir);
+          throttle = this.difficulty.throttle;
+          fire = gun !== null && this.shouldFire();
+          this.hitBreakRemainingS = 0;
+        }
+      } else if (this.dodgeWreck(self, plane, gun, env, situation, dtS, aimDir)) {
+        throttle = this.difficulty.throttle;
+      }
+    }
+
     // (1b) zryw obronny po trafieniu (poziomy z hitReactionDelayS>0): nadrzędny nad FSM, bo bot ma
     // zerwać NIEZALEŻNIE od tego, czy wypatrzył napastnika (często jest trafiany w patrolu,
     // gdzie hasTarget=false). Override ziemi niżej i tak go skoryguje, gdy zryw groziłby
@@ -562,8 +592,93 @@ export class Bot {
       fire = false;
     }
 
+    this.fired = fire;
     this.instructor.update(self, plane, aimDir, dtS, outDemands);
     return { state: this.state, throttle, fire, wep: this.updateWep(throttle) };
+  }
+
+  /** Ruch wybrany w próbach albo null, gdy najlepszy jest ten z reguł (`rulesAim`). */
+  private tryManeuvers(
+    self: PlaneState,
+    plane: PlaneConfig,
+    target: PlaneState,
+    env: BotEnvironment,
+    situation: BotSituation | undefined,
+    rulesAim: Vector3,
+    dtS: number,
+  ): TrialChoice {
+    const index = situation?.enemies.indexOf(target) ?? -1;
+    const enemyPlane = situation?.enemyPlanes?.[index];
+    if (!enemyPlane) return null;
+    const enemyHuman = situation?.enemyHumans?.[index] ?? false;
+    this.humanFoe = enemyHuman ? { state: target, plane: enemyPlane } : null;
+    return this.runTrials(self, plane, target, enemyPlane, enemyHuman, env, situation, rulesAim, dtS);
+  }
+
+  /** Zestrzelony człowiek strzela jeszcze z wraku, a jego ostatnie pociski lecą dalej: as schodzi im z drogi, zamiast lecieć
+   *  prosto do strefy. False = nie ma przed czym. */
+  private dodgeWreck(
+    self: PlaneState,
+    plane: PlaneConfig,
+    gun: WeaponGroup | null,
+    env: BotEnvironment,
+    situation: BotSituation | undefined,
+    dtS: number,
+    aim: Vector3,
+  ): boolean {
+    const wreck = this.humanFoe;
+    if (wreck?.state.life !== 'dying') return false;
+    const position = nearestToroidalImage(wreck.state.position, self.position, scratchTargetPos);
+    getForward(wreck.state.orientation, scratchTargetFwd);
+    computeGeometry(
+      self.position, scratchSelfFwd, self.velocity, position, scratchTargetFwd, wreck.state.velocity, this.geom,
+    );
+    if (this.geom.targetOffBoresightRad > WRECK_AIMS_RAD) return false;
+    this.solveGun(self, plane, wreck.state, position, gun, dtS);
+    const choice = this.runTrials(self, plane, wreck.state, wreck.plane, true, env, situation, null, dtS);
+    if (choice) offsetAim(aim.copy(this.lead.aimDir), choice);
+    return choice !== null;
+  }
+
+  private runTrials(
+    self: PlaneState,
+    plane: PlaneConfig,
+    enemy: PlaneState,
+    enemyPlane: PlaneConfig,
+    enemyHuman: boolean,
+    env: BotEnvironment,
+    situation: BotSituation | undefined,
+    rulesAim: Vector3 | null,
+    dtS: number,
+  ): TrialChoice {
+    return this.trials.choose(
+      {
+        self,
+        plane,
+        ammo: situation?.ammo,
+        healthFrac: situation?.healthFrac ?? 1,
+        enemy,
+        enemyPosition: scratchTargetPos,
+        enemyPlane,
+        enemyHuman,
+        geometry: this.geom,
+        lead: this.lead,
+        fired: this.fired,
+        rulesAim,
+        surfaceHeightM: env.surfaceHeightM,
+      },
+      dtS,
+    );
+  }
+
+  private steerTrial(choice: Exclude<TrialChoice, null>, dtS: number, aim: Vector3): void {
+    aim.copy(this.lead.aimDir);
+    if (choice !== ATTACK) {
+      offsetAim(aim, choice);
+      return;
+    }
+    this.attackAim.leadNose(aim, scratchSelfFwd, this.difficulty.noseLeadS, dtS);
+    this.attackAim.pullThrough(aim, scratchSelfFwd, this.geom.rangeM, this.difficulty.pullGain);
   }
 
   /** Ustawia progi walki pod samolot asa i typ celu; zwraca przewagę w walce kołowej (`turnFightEdge`). */
@@ -584,16 +699,11 @@ export class Bot {
     return edge;
   }
 
-  /** Czołówka, z której as nie schodzi: strzela z daleka i odbija dopiero przed zderzeniem. Z botem tylko wtedy, gdy ginie
-   *  wyraźnie wolniej niż on, a z człowiekiem zawsze, gdy ten nie ma przewagi siły ognia. */
+  /** Czołówka, z której as nie schodzi od razu: strzela z daleka i odbija dopiero przed zderzeniem. */
   private takesHeadOn(plane: PlaneConfig, target: PlaneState, situation?: BotSituation): boolean {
-    const { headOnAttackEdge: minEdge, headOnHumanFirepower: minFirepower } = this.difficulty;
-    if (minEdge <= 0 || !situation || !isHeadOnCourse(this.geom)) return false;
-    const index = situation.enemies.indexOf(target);
-    const enemyPlane = situation.enemyPlanes?.[index];
-    if (minFirepower > 0 && situation.enemyHumans?.[index]) {
-      return firepowerRatio(plane, enemyPlane, situation.ammo) >= minFirepower;
-    }
+    const minEdge = this.difficulty.headOnAttackEdge;
+    if (minEdge <= 0 || !situation || !isHeadOnCourse(this.geom, this.difficulty.headOnNoseRad)) return false;
+    const enemyPlane = situation.enemyPlanes?.[situation.enemies.indexOf(target)];
     return headOnEdge(plane, enemyPlane, situation.ammo, situation.healthFrac) >= minEdge;
   }
 
@@ -632,6 +742,7 @@ export class Bot {
       aim.y += this.difficulty.patrolAboveM;
       if (aim.lengthSq() < 1e-6) aim.copy(scratchSelfFwd);
       aim.normalize();
+      if (this.difficulty.patrolTurnRad > 0 && Math.hypot(scratchLos.x, scratchLos.z) < WIDE_PATROL_M) this.limitTurn(self, aim);
       if (this.difficulty.patrolSpeedFrac > 0) this.limitClimb(self, plane, aim);
       return;
     }
@@ -639,6 +750,18 @@ export class Bot {
     aim.set(scratchSelfFwd.x, 0, scratchSelfFwd.z);
     if (aim.lengthSq() < 1e-6) aim.set(0, 0, 1);
     aim.normalize();
+  }
+
+  /** Kręcąc się tuż nad środkiem strefy, as wytracał prędkość do 170–280 km/h i wróg zastawał go bez energii. */
+  private limitTurn(self: PlaneState, aim: Vector3): void {
+    const level = Math.hypot(aim.x, aim.z);
+    const heading = Math.atan2(self.velocity.x, self.velocity.z);
+    const wanted = Math.atan2(aim.x, aim.z) - heading;
+    const off = Math.atan2(Math.sin(wanted), Math.cos(wanted));
+    const max = this.difficulty.patrolTurnRad;
+    if (level < 1e-6 || Math.abs(off) <= max) return;
+    const course = heading + Math.sign(off) * max;
+    aim.set(level * Math.sin(course), aim.y, level * Math.cos(course));
   }
 
   /** Punkt nad strefą leży wysoko: wspinając się prosto do niego, as tracił prędkość i zaczynał walkę przy 250 km/h. */
@@ -663,7 +786,7 @@ export class Bot {
     const hoRange = this.difficulty.headOnAvoidRangeM;
     if (hoRange <= 0) return;
     const g = this.geom;
-    // z przewagą as odbija dopiero w ostatniej chwili, żeby się nie zderzyć
+    // strzelający as odbija dopiero w ostatniej chwili, żeby się nie zderzyć
     const enterRangeM = this.headOnAttack ? g.closureMs * this.difficulty.headOnBreakS : hoRange;
     const headOnNow =
       g.rangeM < enterRangeM &&
@@ -685,7 +808,8 @@ export class Bot {
       }
     }
     if (!this.headOnActive) return;
-    const missM = this.difficulty.headOnMissM;
+    const { headOnMissM, headOnBreakMissM } = this.difficulty;
+    const missM = this.headOnAttack && headOnBreakMissM > 0 ? headOnBreakMissM : headOnMissM;
     headOnAim(self.position, scratchTargetPos, this.headOnUp, aim, missM > 0 ? missM : undefined);
   }
 
@@ -1188,13 +1312,18 @@ export class Bot {
     return aglM < this.tuning.groundSafetyMarginM || effAglM < lo;
   }
 
-  /** Pościg za celem nisko nad ziemią (§15): nos schodzi tak nisko, jak pozwala teren na torze lotu, a spust zostaje wolny.
-   *  False = nie ten przypadek albo za mały zapas, wtedy obowiązuje zwykłe unikanie ziemi. */
+  /** Pościg za celem nisko nad ziemią (§15) albo czołówka z celem niżej (docs/bot-as-v3.md, T3): nos schodzi tak nisko,
+   *  jak pozwala teren na torze lotu, a spust zostaje wolny. False = nie ten przypadek albo za mały zapas, wtedy obowiązuje
+   *  zwykłe unikanie ziemi. */
   private chasesLow(self: PlaneState, plane: PlaneConfig, env: BotEnvironment, aim: Vector3, lossM: number): boolean {
-    const floorM = this.difficulty.lowAttackFloorM;
-    if (floorM <= 0 || !env.surfaceAt || this.state !== 'engage' || !this.isChasing()) return false;
+    const chasing = this.isChasing();
+    const headOnFloorM = this.headOnAttack ? this.difficulty.headOnFloorM : 0;
+    const floorM = chasing ? this.difficulty.lowAttackFloorM : headOnFloorM;
+    if (floorM <= 0 || !env.surfaceAt || this.state !== 'engage') return false;
     if (this.hitBreakRemainingS > 0 || self.iasMs < this.tuning.lowEnergyIasMs) return false;
-    const maxDiveRad = attackDiveLimitRad(plane, self.iasMs, this.difficulty.attackDiveRad);
+    // w czołówce nie stromiej niż zwykle: Zero w stromym nurkowaniu ma sztywne stery i ginęło bez trafienia
+    const limitRad = chasing ? this.difficulty.attackDiveRad : this.tuning.maxDiveRad;
+    const maxDiveRad = attackDiveLimitRad(plane, self.iasMs, limitRad);
     const minAimY = lowAttackMinAimY(self.position.y, self.velocity, aim, env.surfaceAt, lossM, floorM, maxDiveRad);
     if (minAimY === null) return false;
     if (aim.y < minAimY) {

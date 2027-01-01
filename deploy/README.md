@@ -110,6 +110,9 @@ cd /opt/docker-apps/dogfight/deploy
 docker compose up -d --build
 ```
 
+Nagrania walk (menu „Powtórki”) leżą w wolumenie `replays` i zostają po przebudowie. `docker compose down -v` kasuje je wszystkie.
+Limit miejsca ustawia `RECORD_FIGHTS_MAX_MB` w `.env` (domyślnie 300 MB). Więcej: `docs/nagrywanie-walk.md`.
+
 ---
 
 ## Logowanie sesji graczy do MySQL (kto/kiedy gra → phpMyAdmin :8081)

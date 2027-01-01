@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isGestureKey, restoreAfterExit } from './fullscreen';
+import { closedByEsc, isGestureKey, restoreAfterExit } from './fullscreen';
 
 const press = (key: string, mods = {}) => ({ key, ctrlKey: false, altKey: false, metaKey: false, ...mods });
 
@@ -20,5 +20,12 @@ describe('pełny ekran', () => {
 
   it('po otwarciu linku pełny ekran wraca', () => {
     expect(restoreAfterExit(true, false)).toBe(true);
+  });
+
+  it('zamknięcie w Firefoksie liczy się jak Esc, ale nie po otwarciu linku i nie drugi raz', () => {
+    expect(closedByEsc(false, true, Infinity)).toBe(true);
+    expect(closedByEsc(false, false, Infinity)).toBe(false);
+    expect(closedByEsc(false, true, 20)).toBe(false); // ten sam Esc strona już obsłużyła
+    expect(closedByEsc(true, true, Infinity)).toBe(false); // Chrome: przytrzymany Esc albo F11
   });
 });

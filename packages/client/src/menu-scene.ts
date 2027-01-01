@@ -13,8 +13,10 @@ import {
 } from 'three';
 import { DEFAULT_PLANE_TYPE, PLANE_TYPES, type PlaneType } from '@air-combat/shared';
 import { GROUND_BOUNCE, loadGroundScene, prepareDecal } from './ground-objects';
+import { loadHangarPlane } from './hangar-plane';
 import { MenuCamera, type MenuView } from './menu-camera';
 import { createPlaneMesh } from './plane-mesh';
+import type { RenderPipeline } from './render-pipeline';
 import { createSkyEnvironment } from './world';
 
 // Scena menu (docs/menu-v2.md, M5): wybrany samolot stoi na lotnisku na wysuniętym podwoziu. Wszystko, co tu dochodzi,
@@ -41,9 +43,14 @@ export interface MenuScene {
   update(dtS: number): void;
   /** Środek samolotu dla mapy cienia; null, gdy nie ma czego oglądać. */
   readonly planePosition: Vector3 | null;
+  /** Po utracie kontekstu WebGL: mapa otoczenia powstaje na karcie, więc trzeba ją policzyć od nowa. `gameSky` = mapa gry. */
+  restoreEnvironment(gameSky: Texture): void;
   /** Do ustawiania powtarzalnych kadrów w `tools/gfx-shots.mjs`. */
   readonly camera: MenuCamera;
 }
+
+/** Wyrównuje odcień: wypieczony piasek stanowiska jest żółtszy niż wydmy z rzeźby wyspy (docs/grafika-v3-rtx.md, W5). */
+const SAND_TINT = [0.985, 1.01, 1.2] as const;
 
 /** Samolot z podwoziem, ustawiony w świecie. */
 interface ParkedPlane {
@@ -71,6 +78,7 @@ function prepareLayer(mesh: Mesh, renderOrder: number): void {
 async function loadApron(): Promise<Group> {
   const apron = await loadGroundScene(APRON_URL);
   prepareLayer(meshOf(apron, 'apron'), LAYER_ORDER.apron);
+  (meshOf(apron, 'apron').material as MeshLambertMaterial).color.setRGB(...SAND_TINT);
   prepareLayer(meshOf(apron, 'apron_marks'), LAYER_ORDER.apron_marks);
   for (const type of PLANE_TYPES) {
     const shadow = meshOf(apron, `${type}_shadow`);
@@ -100,6 +108,7 @@ export function createMenuScene(
   scene: Scene,
   camera: PerspectiveCamera,
   renderer: WebGLRenderer,
+  pipeline: RenderPipeline,
   groundM: (x: number, z: number) => number,
 ): MenuScene {
   const root = new Group();
@@ -118,6 +127,8 @@ export function createMenuScene(
   let settled = false;
   let onStand: ParkedPlane | null = null;
   let apron: Promise<Group> | null = null;
+  /** Zero w hangarze; wczytuje się raz, razem z pierwszym samolotem. */
+  let hangarPlane: Promise<void> | null = null;
   const parked = new Map<PlaneType, Promise<ParkedPlane | null>>();
 
   const parkedPlane = (type: PlaneType): Promise<ParkedPlane | null> => {
@@ -137,15 +148,29 @@ export function createMenuScene(
     return p;
   };
 
+  const fillHangar = async (): Promise<void> => {
+    const plane = await loadHangarPlane(groundM);
+    if (!plane) {
+      hangarPlane = null; // następny wybór spróbuje ponownie
+      return;
+    }
+    await pipeline.compileAsync(plane, camera, scene);
+    root.add(plane);
+  };
+
   const load = async (type: PlaneType): Promise<void> => {
-    const next = await parkedPlane(type);
+    hangarPlane ??= fillHangar().catch((err: unknown) => {
+      console.warn('[menu] hangar zostaje pusty.', err);
+      hangarPlane = null;
+    });
+    const [next] = await Promise.all([parkedPlane(type), hangarPlane]);
     if (!next || !apron) {
       settled = true;
       return;
     }
     const ground = await apron;
     // shadery kompilują się poza klatką, więc podmiana nie zacina obrazu
-    await renderer.compileAsync(next.object, camera, scene);
+    await pipeline.compileAsync(next.object, camera, scene);
     if (wanted !== type || shown === type) return;
     root.add(ground);
     if (onStand) {
@@ -218,6 +243,12 @@ export function createMenuScene(
       heldPointer = null;
       scene.remove(root);
       scene.environment = gameEnvironment;
+    },
+    restoreEnvironment(gameSky) {
+      environment = null;
+      if (!active) return;
+      gameEnvironment = gameSky;
+      scene.environment = environment = createSkyEnvironment(renderer, GROUND_BOUNCE);
     },
     get active() {
       return active;

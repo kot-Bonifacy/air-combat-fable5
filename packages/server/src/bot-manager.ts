@@ -27,8 +27,8 @@ import {
 // GameRoom decyduje KIEDY bot myśli (zna licznik ticków); BotManager wykonuje decyzję
 // i pamięta sterowanie między decyzjami (10 Hz myślenie, 60 Hz sterowanie).
 
-/** Maks. botów w pokoju = pojemność snapshotu − 1 slot dla hosta-człowieka. */
-export const MAX_BOTS_PER_ROOM = MAX_PLAYERS_PER_ROOM - 1;
+/** Tyle co samolotów: gospodarz może tylko oglądać. Gdy sam leci, ogranicza go wolne miejsce w pokoju. */
+export const MAX_BOTS_PER_ROOM = MAX_PLAYERS_PER_ROOM;
 
 /**
  * Decymacja myślenia: AI decyduje co tyle ticków fizyki (60 Hz / 6 = 10 Hz), a steruje
@@ -92,7 +92,7 @@ export interface BotCombatInfo {
   enemyHealthFracs: readonly number[];
   /** Samoloty kolejnych kandydatów na cel (styl walki, A4). */
   enemyPlanes: readonly PlaneConfig[];
-  /** Czy kolejnymi kandydatami steruje człowiek (czołówki asa). */
+  /** Którzy kandydaci na cel to ludzie (T5). */
   enemyHumans: readonly boolean[];
   /** Żywi sojusznicy bota; w FFA pusta lista. */
   allies: readonly PlaneState[];

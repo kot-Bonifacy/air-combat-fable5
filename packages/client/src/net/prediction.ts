@@ -84,7 +84,8 @@ export class Predictor {
   readonly renderOrientation = new Quaternion();
 
   private readonly instructor = new Instructor();
-  private readonly demands: PilotDemands = createPilotDemands();
+  /** Żądania z ostatniego ticku lotu: z nich widać wychylenia sterów. */
+  readonly demands: PilotDemands = createPilotDemands();
   /** Bufor pierścieniowy niepotwierdzonych inputów (bez alokacji per tick). */
   private readonly ring: PendingInput[] = Array.from({ length: PENDING_CAPACITY }, createPendingInput);
   private ringHead = 0;

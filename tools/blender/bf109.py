@@ -1,7 +1,11 @@
-"""Bf 109 E-3 (etap G2a): bryła Jankensteina + detal → assets/models/bf109/bf109-v2.glb.
+"""Bf 109 E-3 (etapy G2a i W15): bryła Jankensteina + detal → assets/models/bf109/bf109-v3.glb.
 
     blender --background --python-exit-code 1 --python tools/blender/bf109.py -- [--draft] [--out plik.glb]
             [--blend plik.blend] [--maps katalog]
+
+Obok zapisuje atlas 4K dla poziomu „ultra” (`bf109-v3-color|orm|normal-4k.avif`) w tym samym układzie UV; `--draft` go pomija.
+Lotki, stery, klapy i sloty to osobne węzły na osiach zawiasów (`planekit.MOVABLE`). Po zmianie modelu puścić `damage.py`,
+`debris.py` i `gear_parts.py`.
 
 Wszystkie współrzędne w układzie gry (m): x lewe skrzydło, y góra, z nos; środek = środek samolotu w grze.
 """
@@ -16,14 +20,15 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import planekit as pk
-from planekit import blend, game, smoothstep, srgb
+from planekit import AILERON, ELEVATOR, FLAP, RUDDER, SLAT, blend, game, smoothstep, srgb
+from scankit import save_avif
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SRC = os.path.join(ROOT, "assets-src", "bf109")
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--draft", action="store_true", help="bez nadpróbkowania, szybka próba malowania")
-ap.add_argument("--out", default=os.path.join(ROOT, "assets", "models", "bf109", "bf109-v2.glb"))
+ap.add_argument("--out", default=os.path.join(ROOT, "assets", "models", "bf109", "bf109-v3.glb"))
 ap.add_argument("--blend", default="")
 ap.add_argument("--maps", default="")
 ap.add_argument("--geometry-only", action="store_true")
@@ -32,15 +37,33 @@ ATLAS = 2048
 SS = 1 if args.draft else 2
 
 # etykiety części (atrybut ścian `part`)
-FUS, WING, STAB, AIL, RUD, ELEV, CANOPY, MAST, EXHAUST, SPINNER, BLADE, RAD, WELL, GUN, PIT, PILOT, SCOOP, CORE, STRUT, PANEL = range(20)
+FUS, WING, STAB, AIL, RUD, ELEV, CANOPY, MAST, EXHAUST, SPINNER, BLADE, RAD, WELL, GUN, PIT, PILOT, SCOOP, CORE, STRUT, PANEL, NOSE, BAY = range(22)
 LUMA = np.array((0.2126, 0.7152, 0.0722), np.float32)
 GREY = srgb(160, 173, 174)  # RLM 65 ze źródła
 YELLOW = srgb(255, 200, 50)  # jak żółć źródła; przemalowanie robi `paint`
 DARK_METAL = srgb(58, 56, 54)
 RLM02 = srgb(104, 109, 92)
 BLACK = srgb(16, 16, 17)
-WING_CUT_X = 2.6  # podział na wing_L/R_outer (urywane w G5)
+WING_CUT_X = 2.6  # podział na wing_L/R_outer (urywane w G5): przed slotem i lotką, więc odpadają w całości
 WHEEL = (1.526, 1.796)  # środek wnęki koła (x, z)
+
+# obrys skrzydła w rzucie: krawędź natarcia i spływu (x, z) — proste
+LE = lambda x: 2.465 - 0.0658 * (x - 0.536)
+TE = lambda x: 0.405 + 0.1741 * (x - 0.76)
+CHORD = lambda x, c: LE(x) - c * (LE(x) - TE(x))
+
+# ruchome części (W15). Lotki i stery są w źródle osobnymi bryłami; klapy i sloty wycinamy wzdłuż narysowanych szczelin.
+FLAP_X, FLAP_C = (0.62, 3.07), 0.785
+SLAT_X, SLAT_TOP_C, SLAT_LOW_C = (2.70, 4.66), 0.15, 0.045
+AILERON_X = (3.12, 4.74)
+AILERON_Z = lambda x: 1.142 + 0.1165 * (x - 3.08)  # czoło lotki
+# połówki steru wysokości mają lekko skośne czoła, a zawias jest wspólny i prosty; pośrodku różnica jest najmniejsza
+ELEVATOR_HINGE = ((-1.2, 0.516, -3.642), (1.2, 0.516, -3.642))
+ELEVATOR_FRONT = ((0.08, 0.516, -3.688), (1.17, 0.519, -3.621))  # nieco za zaokrągloną krawędzią czoła
+RUDDER_HINGE = ((0, -0.015, -3.644), (0, 0.90, -3.700))
+FIN_COVE_Y = 0.40
+SLAT_ARM, SLAT_DIR = 0.28, (0.87, 0.5)  # slot jedzie po łuku w przód i w dół: ramię od osi pod skrzydłem, (w górę, w przód)
+APART = 0.0006  # ster cofnięty o włos, żeby spawanie wierzchołków nie zlało go ze skrzydłem
 
 
 def close_wheel_wells(skin, wells):
@@ -156,6 +179,149 @@ def air_scoop(hit, plain):
     return [o, lip, hole]
 
 
+def bisect(o, where, co, no):
+    """Tnie płaszczyzną ściany, dla których `where(środki, normalne)`."""
+    faces = np.flatnonzero(where(*pk.face_centers(o)))
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.faces.ensure_lookup_table()
+    faces = [bm.faces[i] for i in faces]
+    geom = faces + list({e for f in faces for e in f.edges}) + list({v for f in faces for v in f.verts})
+    bmesh.ops.bisect_plane(bm, geom=geom, plane_co=blend(co), plane_no=blend(no))
+    bm.to_mesh(o.data)
+    bm.free()
+
+
+def chord_plane(s, c, x0, x1):
+    """Pionowa płaszczyzna wzdłuż stałej części cięciwy, lewe (s = 1) albo prawe skrzydło."""
+    return (s * x0, 0, CHORD(x0, c)), (-s * (CHORD(x1, c) - CHORD(x0, c)), 0, x1 - x0)
+
+
+def cut_flap(wing, s, plain):
+    """Klapa szczelinowa na całej grubości skrzydła. Zwraca (klapa, ruchome wnętrze, nieruchome wnętrze, zawias)."""
+    x0, x1 = FLAP_X
+    hit = pk.surface(pk.duplicate(wing, "probe"))
+    # stateczniki poziome siedzą w tej samej siatce, stąd granica z tyłu
+    back = lambda c, n: (s * c[:, 0] > 0.4) & (s * c[:, 0] < 3.4) & (c[:, 2] < 1.5) & (c[:, 2] > -1)
+    bisect(wing, back, *chord_plane(s, FLAP_C, x0, x1))
+    bisect(wing, lambda c, n: back(c, n) & (c[:, 2] < CHORD(s * c[:, 0], FLAP_C)), (s * x0, 0, 0), (1, 0, 0))
+    c, n = pk.face_centers(wing)
+    ax = s * c[:, 0]
+    flap = pk.separate(wing, np.flatnonzero(back(c, n) & (ax > x0) & (ax < x1 + 0.06) & (c[:, 2] < CHORD(ax, FLAP_C))).tolist(), "flap")
+    z = lambda x: CHORD(x, FLAP_C)
+    zs = lambda x: np.linspace(TE(x) - 0.03, z(x), 24)
+    inner = [pk.rib(s, x0 + 0.002, zs(x0), hit, -1, plain), pk.rib(s, x1 - 0.002, zs(x1), hit, 1, plain)]
+    fixed = [pk.rib(s, x0 - 0.001, zs(x0), hit, 1, plain)]
+    middle = lambda x: (s * x, (hit((s * x, 1, z(x)), (0, -1, 0))[1] + hit((s * x, -2, z(x)), (0, 1, 0))[1]) / 2, z(x))
+    a, b = middle(x0 + 0.012), middle(x1 - 0.012)
+    inner.append(pk.hinge_nose("flap", flap, a, b, (0, 1, 0), plain, n=12, k=8))
+    fixed.append(pk.hinge_cove("flap", wing, a, b, (0, 1, 0), plain, n=12, k=8))
+    return flap, inner, fixed, (a, b) if s > 0 else (b, a)
+
+
+def cut_slat(wing, s, plain):
+    """Slot na krawędzi natarcia: płat poszycia z wewnętrzną ścianką, a pod nim stały nosek skrzydła. Zwraca to co `cut_flap`."""
+    x0, x1 = SLAT_X
+    hit = pk.surface(pk.duplicate(wing, "probe"))
+    lead = lambda c, n: (s * c[:, 0] > 0.5) & (c[:, 2] > 1.5)  # szeroko: trójkąty źródła bywają długie na metr
+    top = lambda c, n: lead(c, n) & (n[:, 1] > 0)
+    low = lambda c, n: lead(c, n) & (n[:, 1] <= 0)
+    bisect(wing, top, *chord_plane(s, SLAT_TOP_C, x0, x1))
+    bisect(wing, low, *chord_plane(s, SLAT_LOW_C, x0, x1))
+    ahead = lambda c, n: lead(c, n) & (c[:, 2] > CHORD(s * c[:, 0], np.where(n[:, 1] > 0, SLAT_TOP_C, SLAT_LOW_C)))
+    for x in (x0, x1):
+        bisect(wing, ahead, (s * x, 0, 0), (1, 0, 0))
+    c, n = pk.face_centers(wing)
+    slat = pk.separate(wing, np.flatnonzero(ahead(c, n) & (s * c[:, 0] > x0) & (s * c[:, 0] < x1)).tolist(), "slat")
+
+    def section(x, count=13):
+        """Przekrój w `x`: obrys poszycia od górnej krawędzi slotu przez natarcie do dolnej i krzywa stałego noska."""
+        t = np.array(hit((s * x, 1, CHORD(x, SLAT_TOP_C)), (0, -1, 0)))
+        b = np.array(hit((s * x, -2, CHORD(x, SLAT_LOW_C)), (0, 1, 0)))
+        m = (t + b) / 2
+        w0, w1 = (np.arctan2(p[1] - m[1], p[2] - m[2]) for p in (t, b))
+        skin = [t] + [np.array(hit(m, (0, np.sin(w), np.cos(w)))) for w in np.linspace(w0, w1, count)[1:-1]] + [b]
+        le = max(skin, key=lambda p: p[2])
+        k = np.linspace(0, 1, count)[:, None]
+        return np.array(skin), (1 - k) ** 2 * t + 2 * k * (1 - k) * le + k**2 * b
+
+    rows = [section(x) for x in np.linspace(x0 + 0.002, x1 - 0.002, 9)]
+    ahead_mm = np.array((0, 0, 0.004)) * np.sin(np.linspace(0, np.pi, 13))[:, None]
+    inner = [pk.sheet("slat_in", [r[1] + ahead_mm for r in rows], (0, 0, -1), plain)]
+    fixed = [pk.sheet("slat_nose", [r[1] for r in rows], (0, 0, 1), plain)]
+    for r, side in ((rows[0], -1), (rows[-1], 1)):
+        mid = np.concatenate(r).mean(0)
+        end = [mid + (q - mid) * 0.985 for q in r]  # o włos mniejszy od poszycia, inaczej przebija je na brzegu
+        inner.append(pk.sheet("slat_end", end, (s * side, 0, 0), plain))
+        fixed.append(pk.sheet("slat_wall", np.array(end) + (s * side * 0.004, 0, 0), (-s * side, 0, 0), plain))
+    up, fwd = SLAT_DIR
+    a, b = (r[0].mean(0) - np.array((0, up, fwd)) * SLAT_ARM for r in (rows[0], rows[-1]))
+    return slat, inner, fixed, (a, b) if s > 0 else (b, a)
+
+
+def movable(out, wing, body, plain):
+    """Rozdziela ruchome części: numery na ścianach, noski, wnęki. Zwraca (nowe obiekty, zawiasy)."""
+    new, hinges = [], {}
+
+    def interior(o, part, move=0):
+        pk.set_face_attrs(o, part, RLM02 if part == BAY else srgb(66, 70, 62), 0.7)
+        if move:
+            pk.set_move(o, move)
+        new.append(o)
+
+    def pair(name, control, fixed, a, b, up, move, extend, n=8):
+        interior(pk.hinge_nose(name, control, a, b, up, plain, n=n), NOSE, move)
+        interior(pk.hinge_cove(name, fixed, a, b, up, plain, n=n, extend=extend), NOSE)
+
+    by_move = {m: [o for o in out if o.get("move") == m] for m in (AILERON, ELEVATOR, RUDDER)}
+    for m, objs in by_move.items():
+        for o in objs:
+            pk.set_move(o, m)
+            pk.nudge(o, -APART)
+    for s, side in ((1, "L"), (-1, "R")):
+        ail = [o for o in by_move[AILERON] if game(o.data.vertices[0].co)[0] * s > 0]
+        ail = pk.join([pk.duplicate(o, "probe") for o in ail], "probe")
+        hit = pk.surface(ail)
+
+        def front(x):
+            z = AILERON_Z(x)
+            ends = [hit((s * x, d, z - 0.012), (0, -d, 0))[1] for d in (1, -1)]
+            return (s * x, sum(ends) / 2, z)
+
+        a, b = front(AILERON_X[0]), front(AILERON_X[1])
+        hinges[f"aileron_{side}"] = (a, b) if s > 0 else (b, a)
+        pair("aileron", ail, wing, a, b, (0, 1, 0), AILERON, 0.036)
+        a, b = (np.multiply(p, (s, 1, 1)) for p in ELEVATOR_FRONT)
+        pair("elevator", by_move[ELEVATOR][0], wing, a, b, (0, 1, 0), ELEVATOR, 0.012, n=6)
+        for cut, move, names in ((cut_flap, FLAP, ("flap_%s", "flap_%s_outer")), (cut_slat, SLAT, ("slat_%s",))):
+            skin, inner, fixed, hinge = cut(wing, s, plain)
+            for o in inner:
+                interior(o, BAY if move == SLAT else NOSE, move)
+            for o in fixed:
+                interior(o, BAY if move == SLAT else NOSE)
+            pk.set_move(skin, move)
+            for o in (skin, *inner):
+                pk.nudge(o, APART if move == SLAT else -APART)
+            new.append(skin)
+            hinges |= {n % side: hinge for n in names}
+    a, b = RUDDER_HINGE
+    interior(pk.hinge_nose("rudder", by_move[RUDDER][0], a, b, (1, 0, 0), plain, n=12), NOSE, RUDDER)
+    # wyżej ster jest cienki i wystarcza płaska ścianka statecznika
+    low = np.array(a) + (np.array(b) - a) * (FIN_COVE_Y - a[1]) / (b[1] - a[1])
+    interior(pk.hinge_cove("rudder", body, a, low, (1, 0, 0), plain), NOSE)
+    hinges |= {"elevator": ELEVATOR_HINGE, "rudder": RUDDER_HINGE}
+    # tylne ścianki stateczników zasłaniałyby wnęki; dzielimy je na granicy, żeby reszta została
+    bisect(body, lambda c, n: (n[:, 2] < -0.7) & (c[:, 2] < -3.6), (0, FIN_COVE_Y, 0), (0, 1, 0))
+    for x in (0.08, 1.17, -0.08, -1.17):
+        bisect(wing, lambda c, n: (n[:, 2] < -0.7) & (c[:, 2] < -3.4), (x, 0, 0), (1, 0, 0))
+    c, n = pk.face_centers(body)
+    pk.delete_faces(body, np.flatnonzero((n[:, 2] < -0.7) & (np.abs(c[:, 0]) < 0.07) & (c[:, 1] < FIN_COVE_Y) & (c[:, 2] < -3.62)).tolist())
+    c, n = pk.face_centers(wing)
+    pk.delete_faces(wing, np.flatnonzero((n[:, 2] < -0.7) & (np.abs(c[:, 0]) > 0.08) & (np.abs(c[:, 0]) < 1.17) & (c[:, 2] < -3.59)).tolist())
+    print("INFO zawiasy", {k: tuple(tuple(round(float(q), 3) for q in p) for p in v) for k, v in hinges.items()})
+    return new, hinges
+
+
 def build_airframe(src):
     plain = pk.source_material("plain")
     img = lambda stem, kind: next(
@@ -228,15 +394,18 @@ def build_airframe(src):
         if game(p.center).z < -2.5:
             me.attributes["part"].data[p.index].value = STAB
 
-    for name, part, mat in (
-        ("flaps.001_Flaps_0", AIL, "Flaps"),
-        ("flaps.002_Flaps_0", AIL, "Flaps"),
-        ("Gen_1.027_Flaps_0", RUD, "Flaps"),
-        ("Gen_1.033_Flaps_0", ELEV, "Flaps"),
+    for name, part, mat, move in (
+        ("flaps.001_Flaps_0", AIL, "Flaps", AILERON),
+        ("flaps.002_Flaps_0", AIL, "Flaps", AILERON),
+        ("Gen_1.027_Flaps_0", RUD, "Flaps", RUDDER),
+        ("Gen_1.033_Flaps_0", ELEV, "Flaps", ELEVATOR),
     ):
         out.append(use(name, part, textured[mat]))
+        out[-1]["move"] = move
     out += [use(n, CANOPY) for n in ("Gen_1.034_109_Body_0", "Gen_1.035_109_Body_0")]
-    out += [use(n, MAST) for n in ("flaps.001_109_General_Metal_0", "flaps.002_109_General_Metal_0")]
+    for name in ("flaps.001_109_General_Metal_0", "flaps.002_109_General_Metal_0"):  # czoło i boki lotki
+        out.append(use(name, NOSE, tint=srgb(66, 70, 62), rough=0.7))
+        out[-1]["move"] = AILERON
     out.append(use("Cube.035_109_General_Metal_0", MAST, tint=srgb(104, 110, 104)))
     out.append(use("Cylinder.021_109_General_Metal_0", GUN, tint=DARK_METAL, rough=0.4, metal=0.8))
 
@@ -294,6 +463,11 @@ def build_airframe(src):
     out.append(wire)
     out += cockpit(plain)
     bpy.data.objects.remove(skin)
+    whole = pk.duplicate(wing, "donor")
+    pk.smooth(whole, 38)
+    donor = pk.NormalDonor(whole)  # szczeliny nie mają załamywać połysku na skrzydle
+    new, hinges = movable(out, wing, body, plain)
+    out += new
 
     prop = [use("Cube.030_109_Props_0", SPINNER, textured["109_Props"])]
     pk.decimate(prop[0], 2200)
@@ -309,24 +483,25 @@ def build_airframe(src):
     used = {full, g}
     for o in [o for o in bpy.data.objects if o not in used]:
         bpy.data.objects.remove(o)
-    return full, g, (hub, axis, radius), muzzles
+    return full, g, (hub, axis, radius), muzzles, hinges, donor
 
 
 # =====================================================================================================
-full, glass, prop, muzzles = build_airframe(pk.import_gltf(os.path.join(SRC, "scene.gltf"), pk.GAME_FROM_SOURCE["bf109"]))
+full, glass, prop, muzzles, hinges, donor = build_airframe(pk.import_gltf(os.path.join(SRC, "scene.gltf"), pk.GAME_FROM_SOURCE["bf109"]))
 pk.weld(full, 2e-4)
 pk.smooth(full, 38)
+donor.apply(full, (WING,))
 print("INFO LOD0 bez szyb:", pk.tri_count(full))
 if args.geometry_only:
     bpy.ops.wm.save_as_mainfile(filepath=args.blend)
     sys.exit(0)
 
 # --- atlas i wypiek map pomocniczych ------------------------------------------------------------------
-NO_SOURCE = (MAST, EXHAUST, GUN, PIT, PILOT, SCOOP, CORE, STRUT, PANEL, CANOPY)
+NO_SOURCE = (MAST, EXHAUST, GUN, PIT, PILOT, SCOOP, CORE, STRUT, PANEL, CANOPY, NOSE, BAY)
 pk.pack_atlas(
     full,
     NO_SOURCE,
-    {MAST: 0.4, PIT: 0.5, PILOT: 0.8, CORE: 0.35, EXHAUST: 0.6, CANOPY: 0.7, STRUT: 0.7, SPINNER: 0.9, BLADE: 0.7, WELL: 0.8},
+    {NOSE: 0.35, BAY: 0.5, MAST: 0.4, PIT: 0.5, PILOT: 0.8, CORE: 0.35, EXHAUST: 0.6, CANOPY: 0.7, STRUT: 0.7, SPINNER: 0.9, BLADE: 0.7, WELL: 0.8},
 )
 maps = pk.bake_maps(full, ATLAS * SS)
 sk = pk.Skin(full, maps)
@@ -424,11 +599,6 @@ def ring(center, r, side=0):
     i = sk.select([FUS], lambda p, n: (np.abs(p[:, 2] - center[0]) < r * 2) & (np.abs(p[:, 1] - center[1]) < r * 2))
     d = np.hypot(sk.p[i, 2] - center[0], sk.p[i, 1] - center[1]) - r
     sk._groove(i, d, 0.008, 0.0015, 1.0)
-
-
-# obrys skrzydła w rzucie: krawędź natarcia i spływu (x, z) — proste
-LE = lambda x: 2.465 - 0.0658 * (x - 0.536)
-TE = lambda x: 0.405 + 0.1741 * (x - 0.76)
 
 
 def wings():
@@ -630,6 +800,8 @@ def paint():
     rough = np.where(np.isin(part, (SCOOP, STRUT, CANOPY, WELL)), 0.50 + 0.2 * (mid - 0.5), rough)
     rough += 0.25 * np.clip(sk.dirt * 0.5 + plume * (part == FUS) + gun * (part == WING), 0, 1) * skin
     rough = np.where(np.isin(part, (AIL, RUD, ELEV)), rough + 0.12, rough)  # płótno matowe
+    # wnętrza szczelin: w spoczynku zamknięte, więc wypieczony cień by je zaczernił
+    ao = np.where(part == BAY, 0.8, np.where(part == NOSE, 0.7, ao))
     rough = np.where(part == SPINNER, 0.42 + 0.2 * (mid - 0.5), np.where(part == BLADE, 0.45 + 0.2 * (mid - 0.5), rough))
     rough = np.where(chips, rough * (1 - metal) + (0.46 + 0.15 * mid) * metal, rough)
     rough[wheel_i] = np.where(wheel_rough == 0.5, rough[wheel_i], wheel_rough)
@@ -653,11 +825,14 @@ def paint():
 print("INFO malowanie…")
 maps_dir = args.maps or bpy.app.tempdir
 os.makedirs(maps_dir, exist_ok=True)
-color, orm, normal = pk.compose(sk, *paint(), SS)
+painted = paint()
+KINDS = ("color", "orm", "normal")
+if not args.draft:  # „ultra” dostaje mapy sprzed zmniejszenia
+    for name, a, quality in zip(KINDS, pk.compose(sk, *painted, 1), (84, 76, 84)):
+        save_avif(f"{os.path.splitext(args.out)[0]}-{name}-4k.avif", a[::-1], quality)
 imgs = [
-    pk.save_image("bf109_color", color, os.path.join(maps_dir, "bf109_color.png"), "sRGB"),
-    pk.save_image("bf109_orm", orm, os.path.join(maps_dir, "bf109_orm.png"), "Non-Color"),
-    pk.save_image("bf109_normal", normal, os.path.join(maps_dir, "bf109_normal.png"), "Non-Color"),
+    pk.save_image("bf109_" + name, a, os.path.join(maps_dir, f"bf109_{name}.png"), space)
+    for name, a, space in zip(KINDS, pk.compose(sk, *painted, SS), ("sRGB", "Non-Color", "Non-Color"))
 ]
 del maps, sk
 paint_mat = pk.paint_material("bf109_paint", *imgs)
@@ -688,14 +863,15 @@ pk.export_plane(
     disc_mat,
     blade=BLADE,
     spinner=SPINNER,
-    wing_parts=(WING, AIL),
-    outer_parts=(WING, AIL, GUN, MAST),
+    wing_parts=(WING, AIL, NOSE, BAY),
+    outer_parts=(WING, AIL, GUN, MAST, NOSE, BAY),
     cut_x=WING_CUT_X,
     lods=(
-        dict(tris=6400, blades=240, drop=(PANEL, CORE), angle=50),
-        dict(tris=1180, blades=60, drop=(PANEL, CORE, PIT, GUN, STRUT, CANOPY, PILOT, MAST), angle=65),
+        dict(tris=6900, blades=240, drop=(PANEL, CORE), angle=50),
+        dict(tris=1180, blades=60, drop=(PANEL, CORE, PIT, GUN, STRUT, CANOPY, PILOT, MAST, NOSE, BAY), angle=65),
     ),
     prepare=drop_wire,
+    hinges=hinges,
 )
 if args.blend:
     bpy.ops.wm.save_as_mainfile(filepath=args.blend, compress=True)

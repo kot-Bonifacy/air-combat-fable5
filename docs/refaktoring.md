@@ -1,5 +1,8 @@
 # Projekt refaktoringu — air-combat-fable5
 
+> **Dokument historyczny.** Zrobiony został tylko etap RF1. Plan opisuje kod sprzed menu v2, lotniska i grafiki v3, więc reszty etapów nie realizować.
+> Obowiązuje `docs/refaktoryzacja-v2.md` (2027-01-01, etapy S0–S8).
+
 **Data utworzenia:** 2026-07-15 · **Stan gry:** fizyka v2 domknięta (R0–R5), protokół v10, ~780 testów zielonych
 **Tryb pracy:** jeden etap = jedna sesja (vibecoding, wykonawca: Claude). Decyzje niejednoznaczne → AskUserQuestion.
 

@@ -12,6 +12,7 @@ import {
   ZeroFactor,
 } from 'three';
 import { inLandingArea, type Terrain } from '@air-combat/shared';
+import { CLOUD_SHADOW_GLSL, cloudShadow } from './cloud-shadow';
 import { SUN_DIR } from './island-light';
 import { drawnTerrainHeightM } from './wreck-pose';
 
@@ -23,8 +24,8 @@ const FADE_FROM_M = 15;
 const FADE_TO_M = 60;
 /** Połowa rozstawu punktów, z których bierzemy nachylenie gruntu [m]. */
 const REACH_M = 5;
-/** Barwa, przez którą mnoży się ekran w pełnym cieniu: zostaje światło nieba, trochę chłodniejsze. */
-const SHADE = [0.52, 0.55, 0.6] as const;
+/** Ile światła zostaje w pełnym cieniu: samo niebo, więc trochę chłodniejsze. */
+const SHADE = [0.29, 0.32, 0.38] as const;
 /** O tyle wyżej [m] i o taki ułamek odległości bliżej kamery leży cień, żeby wygrał z gruntem. */
 const LIFT_M = 0.04;
 const PULL = 0.003;
@@ -66,9 +67,9 @@ export function groundShadowMaterial(): ShaderMaterial {
     blending: CustomBlending,
     blendSrc: DstColorFactor,
     blendDst: ZeroFactor,
-    toneMapped: false,
     uniforms: {
       ...frame,
+      ...cloudShadow.uniforms,
       uGround: { value: new Vector4(0, 1, 0, 0) },
       uStrength: { value: 0 },
       uSun: { value: SUN_DIR },
@@ -92,6 +93,7 @@ export function groundShadowMaterial(): ShaderMaterial {
       uniform vec2 uViewport;
       uniform float uCameraFar, uStrength;
       varying float vAbove;
+      ${CLOUD_SHADOW_GLSL}
       void main() {
         if (vAbove < 0.0) discard;
         vec2 ndc = gl_FragCoord.xy / uViewport * 2.0 - 1.0;
@@ -108,7 +110,7 @@ export function groundShadowMaterial(): ShaderMaterial {
             gl_FragDepth = 0.5 * z + 0.5;
           #endif
         #endif
-        float strength = uStrength * (1.0 - smoothstep(1500.0, 4000.0, dist));
+        float strength = uStrength * (1.0 - smoothstep(1500.0, 4000.0, dist)) * cloudSun(cameraPosition + ray * dist); // w cieniu chmury nie ma słońca do zasłonięcia
         gl_FragColor = vec4(mix(vec3(1.0), vec3(${SHADE.join(', ')}), strength), 1.0);
       }
     `,

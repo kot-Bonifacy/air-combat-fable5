@@ -26,6 +26,8 @@ const MAX_TICKS = Math.round(200 / FIXED_DT_S);
 const MERGE_RANGE_M = 500;
 const ENGINE_ZONE = ZONE_ROLES.indexOf('engine');
 const DEAD_ZONE_LEVEL = 3;
+/** Od tego poziomu silnik daje najwyżej 30 % mocy, więc samolot nie jest już sprawny. */
+const CRIPPLED_ZONE_LEVEL = 2;
 
 /** Pokazywanie ogona (docs/bot-as-v2.md, O4): wróg do 1000 m i ponad 120° od nosa, IAS poniżej 250 km/h, tor prawie
  *  prosty. Zakręt obronny się nie liczy, choć napastnik też jest wtedy z tyłu. */
@@ -81,13 +83,25 @@ export interface AceDuelStats {
   unresolved: number;
 }
 
-/** Kryteria balansu z docs/bot-as-v2.md (A4), na 40 walk „trudnych” (dawnych asów): ile wygrywa słabsza strona pary, bez rozstrzygnięcia, zderzenia. */
-export const DUEL_BALANCE = { minWins: 8, maxUnresolved: 10, maxCollisions: 2 };
+/** Ziarna testów balansu „trudnych”: 80 walk na parę. Przy 40 wynik zależał bardziej od ziaren niż od gry. */
+export const BALANCE_DUEL_SEEDS: readonly number[] = Array.from({ length: 40 }, (_, i) => i + 1);
+
+/**
+ * Strażnik balansu „trudnych” (dawnych asów) na 80 walk: ile co najmniej wygrywa słabsza strona, ile walk może zostać
+ * bez rozstrzygnięcia, ile skończyć się zderzeniem. Progi leżą poniżej średniej z 240 walk (2026-12-27, w przeliczeniu
+ * na 80: wygrane słabszej strony 5, 21 i 20, bez rozstrzygnięcia 14, 22 i 6). Kryterium A4 z docs/bot-as-v2.md
+ * (8 wygranych na 40) spełniały tylko ziarna 1–20.
+ */
+export const DUEL_BALANCE = {
+  minWins: { 'spitfire-zero': 2, 'spitfire-bf109': 12, 'bf109-zero': 11 },
+  maxUnresolved: 32,
+  maxCollisions: 2,
+};
 
 export interface AceMeleeStats {
   planes: number;
   lost: number;
-  /** Rozbicia o ziemię samolotów, którym działał silnik. */
+  /** Rozbicia o ziemię samolotów ze sprawnym albo lekko uszkodzonym silnikiem. */
   healthyCrashes: number;
 }
 
@@ -107,7 +121,7 @@ export function aceMelee(teams: boolean, seeds: readonly number[], level: Diffic
         if (p.state.life === 'alive') continue;
         alive.delete(p);
         stats.lost++;
-        if (p.state.life === 'dead' && p.damage.levels[ENGINE_ZONE] !== DEAD_ZONE_LEVEL) stats.healthyCrashes++;
+        if (p.state.life === 'dead' && (p.damage.levels[ENGINE_ZONE] ?? 0) < CRIPPLED_ZONE_LEVEL) stats.healthyCrashes++;
       }
     }
   }

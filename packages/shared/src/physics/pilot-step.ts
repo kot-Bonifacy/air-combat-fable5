@@ -17,6 +17,7 @@ import { airDensityKgM3, dynamicPressurePa } from './atmosphere';
 import {
   clampLoadFactorG,
   dampSideslip,
+  sideslipFrac,
   maxRollRateRadS,
   maxYawRateRadS,
   nAvailG,
@@ -244,7 +245,7 @@ export function pilotStep(
   const aileronAuth = spinDirection === 0 ? 1 : plane.wreck.spinAileronAuthority;
   const rollClamped = Math.min(maxRoll, Math.max(-maxRoll, demands.rollRateRadS)) * aileronAuth;
 
-  // (2a) opór manewrowy sterów (fizyka v2 R1, §6.1): Cd_ctrl = k_ail·δa + k_rud·δr.
+  // (2a) opór manewrowy sterów (fizyka v2 R1, §6.1): Cd_ctrl = k_ail·δa + k_rud·δr + k_ślizg·(ślizg)².
   // δa = REALNE wychylenie lotek: |roll żądany po kopercie| / SZCZYT krzywej rolla —
   // powyżej szczytu sztywnienie samo redukuje wychylenie (rollClamped ≤ maxRoll(IAS)),
   // więc Zero z betonem lotek przy 400+ km/h nie płaci oporem za pełny drążek.
@@ -254,7 +255,11 @@ export function pilotStep(
   const aileronFrac = peakRoll > 0 ? Math.abs(rollClamped) / peakRoll : 0;
   const maxYawRadS = plane.instructor.maxYawRateDegS * DEG_TO_RAD;
   const rudderFrac = maxYawRadS > 0 ? Math.abs(yawClamped) / maxYawRadS : 0;
-  const ctrlCd = plane.ctrlDragK.aileron * aileronFrac + plane.ctrlDragK.rudder * rudderFrac;
+  const slipFrac = sideslipFrac(state);
+  const ctrlCd =
+    plane.ctrlDragK.aileron * aileronFrac +
+    plane.ctrlDragK.rudder * rudderFrac +
+    plane.ctrlDragK.slip * slipFrac * slipFrac;
 
   // (2b) bezwładność ciągnięcia (fizyka v3 L4): nadwyżka ponad lot po prostej narasta ze stałą czasową.
   // Filtrujemy nadwyżkę, nie całe n: składowa równoważąca grawitację zmienia się z przechyłem i jej

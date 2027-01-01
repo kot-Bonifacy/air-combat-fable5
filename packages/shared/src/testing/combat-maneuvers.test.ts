@@ -224,7 +224,7 @@ describe('cele R1 §6.1 — bleed 3 pełnych beczek', () => {
 
   it('opór lotek jest realnym składnikiem kosztu: bleed z k_ail > bleed kontroli k=0', () => {
     for (const config of [SPITFIRE_MK2, BF109_E, A6M2_ZERO].map(withInjection)) {
-      const control: PlaneConfig = { ...config, ctrlDragK: { aileron: 0, rudder: 0 } };
+      const control: PlaneConfig = { ...config, ctrlDragK: { aileron: 0, rudder: 0, slip: 0 } };
       const withDrag = rollBleedTest(config, 350, 2000, 20, 3).iasEquivDropKmh;
       const without = rollBleedTest(control, 350, 2000, 20, 3).iasEquivDropKmh;
       expect(withDrag, `${config.name}: marginalny koszt lotek`).toBeGreaterThan(without + 2);

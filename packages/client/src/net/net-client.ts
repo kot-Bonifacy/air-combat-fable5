@@ -1,6 +1,7 @@
 import {
   INPUT_BYTES,
   MSG_EVENT,
+  MSG_REPLAY,
   PROTOCOL_VERSION,
   decodeEvents,
   decodeSnapshot,
@@ -14,6 +15,8 @@ import {
   type MatchMode,
   type PlaneType,
   type MatchEndedMessage,
+  type ReplayListMessage,
+  type ReplayStartMessage,
   type RoomJoinedMessage,
   type RoomListMessage,
   type RoomUpdateMessage,
@@ -55,6 +58,10 @@ export class NetClient {
   onEvents: ((events: GameEvent[]) => void) | undefined;
   onWelcome: ((msg: WelcomeMessage) => void) | undefined;
   onRoomList: ((msg: RoomListMessage) => void) | undefined;
+  onReplayList: ((msg: ReplayListMessage) => void) | undefined;
+  /** Zaraz przyjdzie plik powtórki, po kawałku w `onReplayChunk`. */
+  onReplayStart: ((msg: ReplayStartMessage) => void) | undefined;
+  onReplayChunk: ((chunk: Uint8Array) => void) | undefined;
   onRoomJoined: ((msg: RoomJoinedMessage) => void) | undefined;
   onRoomUpdate: ((msg: RoomUpdateMessage) => void) | undefined;
   /** Wiadomość czatu pokoju (poczekalnia) — broadcast od serwera; historia przy wejściu. */
@@ -84,13 +91,15 @@ export class NetClient {
     url: string,
     private readonly nick = 'pilot',
     private readonly resumeToken: string | null = null,
+    /** Klucz przeglądarki (`loadPilotKey`), pod którym serwer odkłada powtórki. */
+    private readonly pilotKey = '',
   ) {
     this.ws = new WebSocket(url);
     this.ws.binaryType = 'arraybuffer';
 
     this.ws.addEventListener('open', () => {
       this.status = 'handshaking';
-      const hello: Record<string, unknown> = { t: 'hello', v: PROTOCOL_VERSION, nick: this.nick };
+      const hello: Record<string, unknown> = { t: 'hello', v: PROTOCOL_VERSION, nick: this.nick, pilotKey: this.pilotKey };
       if (this.resumeToken) hello.token = this.resumeToken;
       this.ws.send(JSON.stringify(hello));
     });
@@ -128,7 +137,9 @@ export class NetClient {
   /** Ramka binarna: snapshot albo paczka EVENT — rozróżniamy po pierwszym bajcie (faza 11). */
   private handleBinary(buffer: ArrayBuffer): void {
     if (buffer.byteLength === 0) return;
-    if (new DataView(buffer).getUint8(0) === MSG_EVENT) this.handleEvents(buffer);
+    const tag = new DataView(buffer).getUint8(0);
+    if (tag === MSG_REPLAY) this.onReplayChunk?.(new Uint8Array(buffer, 1));
+    else if (tag === MSG_EVENT) this.handleEvents(buffer);
     else this.handleSnapshot(buffer);
   }
 
@@ -156,6 +167,12 @@ export class NetClient {
         if (this.listAskedAt !== null) this.rttMs = Math.max(1, Math.round(performance.now() - this.listAskedAt));
         this.listAskedAt = null;
         this.onRoomList?.(msg);
+        break;
+      case 'replayList':
+        this.onReplayList?.(msg);
+        break;
+      case 'replayStart':
+        this.onReplayStart?.(msg);
         break;
       case 'roomJoined':
         this.localPlayerId = msg.youId;
@@ -227,12 +244,29 @@ export class NetClient {
     this.sendControl({ t: 'listRooms' });
   }
 
-  createRoom(bots = 0, difficulty?: DifficultyLevel, mode?: MatchMode): void {
-    this.sendControl({ t: 'createRoom', bots, difficulty, mode });
+  requestReplays(): void {
+    if (this.status === 'connected') this.sendControl({ t: 'listReplays' });
   }
 
-  joinRoom(code: string): void {
-    this.sendControl({ t: 'joinRoom', code });
+  requestReplay(id: string): void {
+    this.sendControl({ t: 'getReplay', id });
+  }
+
+  deleteReplays(ids: string[]): void {
+    this.sendControl({ t: 'deleteReplays', ids });
+  }
+
+  createRoom(bots = 0, difficulty?: DifficultyLevel, mode?: MatchMode, observe = false, hidden = false): void {
+    this.sendControl({ t: 'createRoom', bots, difficulty, mode, observe, hidden });
+  }
+
+  joinRoom(code: string, observe = false): void {
+    this.sendControl({ t: 'joinRoom', code, observe });
+  }
+
+  /** Zmiana roli w poczekalni: pilot albo obserwator. */
+  setObserver(observe: boolean): void {
+    this.sendControl({ t: 'setObserver', observe });
   }
 
   /** Wybór typu samolotu w poczekalni (faza 19b; serwer klampuje i stosuje przy spawnie). */

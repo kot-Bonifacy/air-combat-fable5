@@ -17,7 +17,7 @@ function keyboardLock(): KeyboardLock | undefined {
 }
 
 /** Czy Esc w pełnym ekranie może trafić do gry (Firefox i Safari zawsze zamykają nim pełny ekran). */
-export function escReachesGame(): boolean {
+function escReachesGame(): boolean {
   return keyboardLock() !== undefined;
 }
 
@@ -29,6 +29,17 @@ export function restoreAfterExit(escLocked: boolean, windowFocused: boolean): bo
   return !escLocked || !windowFocused;
 }
 
+/** W tym czasie po Esc, który dotarł do strony, zamknięcie pełnego ekranu to skutek tego samego naciśnięcia. */
+const SAME_PRESS_MS = 500;
+
+/**
+ * Czy pełny ekran zamknął Esc, którego strona nie dostała (Firefox): gra ma wtedy zrobić to, co po zwykłym Esc.
+ * `sinceEscMs` = ile minęło od Esc, który do strony dotarł.
+ */
+export function closedByEsc(escLocked: boolean, windowInFront: boolean, sinceEscMs: number): boolean {
+  return !escLocked && windowInFront && sinceEscMs > SAME_PRESS_MS;
+}
+
 /** Czy klawisz liczy się jako gest: Esc, sam modyfikator, klawisz funkcyjny i skrót przeglądarki nie. */
 export function isGestureKey(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'altKey' | 'metaKey'>): boolean {
   if (e.ctrlKey || e.altKey || e.metaKey) return false;
@@ -38,22 +49,32 @@ export function isGestureKey(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'altKey'
 export class Fullscreen {
   private escLocked = false;
   private leaving = false;
+  private escAtMs = -Infinity;
 
-  /** `onChange` po każdej zmianie; `lost` = pełny ekran zniknął, choć gra o to nie prosiła. */
+  /** `onChange` po każdej zmianie; `lost` = pełny ekran zniknął, choć gra o to nie prosiła, `byEsc` = klawiszem Esc, którego strona nie dostała. */
   constructor(
     private wanted: boolean,
-    private readonly onChange: (lost: boolean) => void,
+    private readonly onChange: (lost: boolean, byEsc: boolean) => void,
   ) {
     // Faza bąbelkowa na oknie: przejęcie myszy przez canvas musi pójść pierwsze, bo prośba o pełny ekran zużywa gest.
     window.addEventListener('pointerdown', () => this.onGesture());
     window.addEventListener('keydown', (e) => {
       if (isGestureKey(e)) this.onGesture();
     });
+    // w fazie przechwytywania, bo panel widza zatrzymuje Esc
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.code === 'Escape') this.escAtMs = performance.now();
+      },
+      { capture: true },
+    );
     document.addEventListener('fullscreenchange', () => {
       const lost = !this.active && !this.leaving;
       if (lost) this.wanted &&= restoreAfterExit(this.escLocked, document.hasFocus());
       this.leaving = false;
-      this.onChange(lost);
+      const inFront = document.hasFocus() && !document.hidden;
+      this.onChange(lost, lost && closedByEsc(this.escLocked, inFront, performance.now() - this.escAtMs));
     });
   }
 

@@ -33,6 +33,12 @@ services:
       - DB_LOG_USER=${DB_LOG_USER:-39790326_temp}
       - DB_LOG_PASSWORD=${DB_LOG_PASSWORD:-}
       - DB_LOG_DATABASE=${DB_LOG_DATABASE:-39790326_temp}
+      # Nagrania walk do menu „Powtórki” (docs/nagrywanie-walk.md); pusta wartość wyłącza nagrywanie.
+      - RECORD_FIGHTS_DIR=/data/replays
+      - RECORD_FIGHTS_MAX_MB=${RECORD_FIGHTS_MAX_MB:-300}
+    # wolumen przeżywa `docker compose up --build`; kasuje go dopiero `docker compose down -v`
+    volumes:
+      - replays:/data/replays
     # backend musi być w dwóch sieciach: domyślnej (rozmowa z frontendem) ORAZ portfolio
     # (dostęp do kontenera bazy portfolio_db). Patrz sekcja `networks` na dole pliku.
     networks:
@@ -50,6 +56,9 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+volumes:
+  replays:
 
 # `default` = wewnętrzna sieć stacku dogfight (frontend↔backend). `portfolio` = ISTNIEJĄCA
 # sieć stacku portfolio (external) — backend dołącza do niej, by pisać do kontenera bazy

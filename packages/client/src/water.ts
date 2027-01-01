@@ -2,19 +2,17 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  DataTexture,
-  LinearFilter,
   Mesh,
-  RepeatWrapping,
-  RGFormat,
   ShaderMaterial,
-  TextureLoader,
+  type Texture,
   Vector3,
   type WebGLRenderer,
 } from 'three';
-import type { Terrain } from '@air-combat/shared';
-import { paintShoreMap, SHORE_DEPTH_M, SHORE_MAP_HALF_M, SHORE_MAP_PX, SHORE_REACH_M } from './shore-map';
-import { fogUniforms, SKY_GLSL, skyUniforms } from './sky-shader';
+import { CLOUD_SHADOW_GLSL, cloudShadow } from './cloud-shadow';
+import { FIRE_LIGHT_GLSL, fireUniforms, MAX_FIRE_LIGHTS } from './fire-light';
+import { SHORE_DEPTH_M, SHORE_MAP_HALF_M, SHORE_REACH_M } from './shore-map';
+import { fogUniforms, SKY_GLSL } from './sky-shader';
+import { FOAM_LIGHT, SURF_GLSL } from './surf';
 import { WaterSim } from './water-sim';
 import { CASCADES, FULL_GRID } from './water-spectrum';
 
@@ -24,8 +22,7 @@ import { CASCADES, FULL_GRID } from './water-spectrum';
 
 export const OCEAN_COLOR = 0x1b4256;
 /** Światło wracające z głębi. Tone mapping odejmuje najsłabszą składową, więc bez zapasu czerwieni woda byłaby plastikowo niebieska. */
-const BODY_COLOR = 0x2d4a63;
-const FOAM_COLOR = 0xe9efec;
+const BODY_COLOR = 0x354a62;
 const SEABED_COLOR = 0xc9b78c;
 /** Barwa światła przechodzącego przez cienki grzbiet fali. */
 const CREST_COLOR = 0x2f8f8c;
@@ -51,7 +48,7 @@ const HARBOUR = { x: 649, z: 2330, calmM: 75, openM: 150 };
 
 /** Siatka tafli wokół kamery: pierścienie coraz rzadsze z odległością. */
 const MESH_NEAR_M = 2;
-const MESH_FAR_M = 29_000;
+const MESH_FAR_M = 62_000;
 const MESH_DETAIL = { low: { rings: 150, sectors: 192 }, full: { rings: 260, sectors: 352 } } as const;
 
 export interface Water {
@@ -121,7 +118,8 @@ const SHORE_GLSL = /* glsl */ `
   vec2 shoreAt(vec2 p) {
     vec2 uv = p / ${f(2 * SHORE_MAP_HALF_M)} + 0.5;
     if (any(greaterThan(abs(uv - 0.5), vec2(0.5)))) return vec2(${f(SHORE_REACH_M)}, ${f(SHORE_DEPTH_M)});
-    return textureLod(uShore, uv, 0.0).rg * vec2(${f(SHORE_REACH_M)}, ${f(SHORE_DEPTH_M)});
+    vec2 map = textureLod(uShore, uv, 0.0).rg;
+    return vec2(max(map.r * 2.0 - 1.0, 0.0) * ${f(SHORE_REACH_M)}, map.g * ${f(SHORE_DEPTH_M)});
   }
 `;
 
@@ -134,15 +132,8 @@ const patchedWavesGlsl = (i: 0 | 1): string => /* glsl */ `
   float crest${i} = dot(share${i}, vec2(a${i}.w, b${i}.w));
 `;
 
-/** `sunIrradiance` = natężenie słońca w jednostkach sceny (biała matowa powierzchnia × π). */
-export function createOceanWater(terrain: Terrain, sunIrradiance: number, renderer: WebGLRenderer): Water {
-  const foamMap = new TextureLoader().load('/textures/water/foam-v1.webp');
-  foamMap.wrapS = foamMap.wrapT = RepeatWrapping;
-
-  const shore = new DataTexture(paintShoreMap(terrain), SHORE_MAP_PX, SHORE_MAP_PX, RGFormat);
-  shore.minFilter = shore.magFilter = LinearFilter;
-  shore.needsUpdate = true;
-
+/** `sunLight` = barwa białej matowej powierzchni zwróconej do słońca. */
+export function createOceanWater(shore: Texture, sunLight: Color, renderer: WebGLRenderer, foamMap: Texture): Water {
   // uniformy animowane trzymane w lokalnych stałych (uniknięcie indeksowania
   // material.uniforms — strict noUncheckedIndexedAccess daje tam `| undefined`)
   const uTime = { value: 0 };
@@ -153,18 +144,19 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number, render
     fog: true,
     // bez polygonOffset: przy odwróconej głębi odsuwałby taflę i odsłaniał dno, przesuwając linię brzegu
     uniforms: {
-      ...skyUniforms(),
       ...fogUniforms(),
+      ...cloudShadow.uniforms,
+      ...fireUniforms,
       uFoam: { value: foamMap },
       uShore: { value: shore },
       uCameraPos,
       uTime,
       uMeshStep,
-      uSunIrradiance: { value: sunIrradiance },
+      sunColor: { value: sunLight },
       bodyColor: { value: new Color(BODY_COLOR) },
       seabedColor: { value: new Color(SEABED_COLOR) },
       crestColor: { value: new Color(CREST_COLOR) },
-      foamColor: { value: new Color(FOAM_COLOR) },
+      foamColor: { value: FOAM_LIGHT },
     },
     vertexShader: /* glsl */ `
       #include <common>
@@ -206,12 +198,15 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number, render
       #include <fog_pars_fragment>
       uniform sampler2D uWaves0, uWaves1, uWaves2;
       uniform float uSlopeVariance[${CASCADES.length}];
-      uniform vec3 bodyColor, seabedColor, crestColor, foamColor, uCameraPos;
-      uniform float uTime, uSunIrradiance;
+      uniform vec3 bodyColor, seabedColor, crestColor, foamColor, sunColor, uCameraPos;
+      uniform float uTime;
       varying vec3 vWorldPos;
       ${PATCH_GLSL}
       ${SHORE_GLSL}
       ${SKY_GLSL}
+      ${SURF_GLSL}
+      ${CLOUD_SHADOW_GLSL}
+      ${FIRE_LIGHT_GLSL}
 
       void main() {
         #include <logdepthbuf_fragment>
@@ -263,13 +258,19 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number, render
         float fresnel = 0.02 + 0.98 * pow(1.0 - cosV, 5.0 * exp(-2.69 * sigma)) / (1.0 + 22.7 * pow(sigma, 1.5));
         vec3 R = reflect(-V, N);
         float up = min(abs(R.y) + sigma, 1.0); // woda odbija TYLKO niebo (nigdy „pod siebie")
-        float nearSun = max(dot(normalize(vec3(R.x, up, R.z)), sunDir), 0.0);
-        vec3 reflected = skyGradient(up) + sunColor * (0.2 * pow(nearSun, 12.0) + 0.06 * pow(nearSun, 4.0));
+        vec3 reflected = skyAt(normalize(vec3(R.x, up, R.z)));
+        if (uCloudState.w > 0.0) {
+          // brzeg chmury jest ostry, więc w pełnych falach rozpadałby się na iskrzące piksele: liczą się tylko łagodne
+          vec3 calm = reflect(-V, normalize(vec3(-0.35 * tilt.x, 1.0, -0.35 * tilt.y)));
+          vec4 cloud = cloudMirror(vWorldPos, normalize(vec3(calm.x, abs(calm.y) + 0.5 * sigma, calm.z)));
+          reflected = mix(reflected, cloud.rgb * vec3(0.8, 1.0, 1.02), 0.85 * cloud.a); // na błękicie zwykła szarość wyglądałaby fioletowo
+        }
+        float sunny = cloudSun(vWorldPos);
 
         // światło z głębi: prawie równe; stoki ku słońcu i cienkie grzbiety pod światło trochę jaśniejsze
-        float facing = dot(N, sunDir) - sunDir.y;
+        float facing = dot(N, SKY_SUN) - SKY_SUN.y;
         vec3 body = bodyColor * (1.0 + 1.5 * facing) * mix(1.12, 0.86, gust);
-        float thin = max(vWorldPos.y, 0.0) * pow(max(dot(-V.xz, sunDir.xz), 0.0), 3.0) * (1.0 - V.y);
+        float thin = max(vWorldPos.y, 0.0) * pow(max(dot(-V.xz, SKY_SUN.xz), 0.0), 3.0) * (1.0 - V.y);
         body += crestColor * 0.35 * thin * smoothstep(0.0, 0.25, crest1 + crest0);
 
         // grzywacze: tylko najostrzejsze grzbiety, częściej w podmuchach; piana gaśnie za falą, rozpadając się w koronkę
@@ -287,14 +288,15 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number, render
           body = mix(body, seabed, clear);
           if (shore.x < 60.0) {
             // piana: stały postrzępiony pas przy piasku i fale, które nadchodzą, rosną i gasną
-            float a = textureGrad(uFoam, p / 97.0 + uTime * 0.004, dx / 97.0, dy / 97.0).g;
+            float a = surfNoise(uFoam, p, uTime, dx, dy);
             float b = textureGrad(uFoam, p.yx / 41.0 - uTime * 0.007, dx.yx / 41.0, dy.yx / 41.0).r;
             float rag = 0.6 * (a - 0.5) + 0.5 * (b - 0.45);
             float d = shore.x + rag * 9.0;
             // z daleka pas się rozmywa i blednie, zamiast migotać albo robić się grubym konturem
             float soft = 1.5 + pixelM;
-            float surf = 1.0 - smoothstep(3.5 - soft, 3.5 + soft, d);
-            float phase = fract(uTime * 0.075 + a * 0.6);
+            float fizz = textureGrad(uFoam, p / 11.0 + uTime * 0.006, dx / 11.0, dy / 11.0).r;
+            float surf = (1.0 - smoothstep(3.5 - soft, 3.5 + soft, d)) * mix(0.4 + 0.9 * smoothstep(0.3, 0.7, fizz), 0.85, min(1.0, pixelM));
+            float phase = surfPhase(a, uTime);
             float behind = d - 30.0 * (1.0 - phase); // za grzbietem zostaje rzednąca koronka
             float line = 1.0 - smoothstep(1.2, 1.2 + 1.5 * soft, abs(behind));
             float trail = smoothstep(0.0, 1.5, behind) * (1.0 - smoothstep(2.0, 13.0, behind)) * b;
@@ -303,19 +305,32 @@ export function createOceanWater(terrain: Terrain, sunIrradiance: number, render
             foam = max(foam, clamp(surf, 0.0, 1.0) * 0.85 * min(1.0, 4.5 / soft));
           }
         }
+        body *= 0.45 + 0.55 * sunny; // resztę światła w głębi daje niebo
         vec3 col = mix(body, reflected, fresnel);
 
         // słońce: ile zmarszczek w tym pikselu ma nachylenie odbijające je prosto w oko
-        vec3 H = normalize(V + sunDir);
+        vec3 H = normalize(V + SKY_SUN);
         vec2 miss = -H.xz / H.y - tilt;
         float glints = exp(-0.5 * dot(miss, miss) / variance) / (2.0 * PI * variance);
         float sunFresnel = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-        col += sunColor * uSunIrradiance * ${f(GLINT_GAIN)} * sunFresnel * glints / (4.0 * max(cosV, 0.12) * pow(H.y, 4.0));
+        col += sunny * sunColor * PI * ${f(GLINT_GAIN)} * sunFresnel * glints / (4.0 * max(cosV, 0.12) * pow(H.y, 4.0));
 
-        col = mix(col, foamColor, foam);
+        col = mix(col, foamColor * (0.4 + 0.6 * sunny), foam);
+        if (uFireState.x > 0.0) {
+          // ogień oświetla wodę i pianę, a jego odbicie rozciąga się ku patrzącemu
+          col += fireGlow(vWorldPos, N) * (0.12 + 0.7 * foam);
+          for (int i = 0; i < ${String(MAX_FIRE_LIGHTS)}; i++) {
+            if (float(i) >= uFireState.x) break;
+            vec3 to = uFires[i].xyz - vWorldPos;
+            float away = length(to), spread = uFires[i].w / away + 1.6 * sigma;
+            float off = length(cross(vec3(R.x, up, R.z) / length(vec3(R.x, up, R.z)), to / away));
+            float share = min(uFires[i].w / away, 1.0) / spread;
+            col += uFireLight[i] * fresnel * share * share * exp(-off * off / (spread * spread));
+          }
+        }
+        // tuż nad wodą całe dalekie morze mieści się w kilku pikselach: przymglone, żeby horyzont nie był kreską
+        if (V.y < 0.03) col = mix(col, skyAt(-V), 0.8 * exp(-V.y * 170.0));
         gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
         #include <fog_fragment>
       }
     `,

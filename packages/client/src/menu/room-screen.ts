@@ -13,16 +13,19 @@ import {
   type RoomPlayer,
 } from '@air-combat/shared';
 import { t } from '../i18n';
-import { difficultyLabelOf, modeLabelOf, teamLabelOf } from '../labels';
+import { difficultyLabelOf, modeLabelOf, roleLabelOf, teamLabelOf } from '../labels';
 import { cycleValue } from './menu-nav';
 import { el, icon, text, type Item, type LiveScreen, type ScreenKit } from './menu-parts';
-import { roomStatus, teamsOf, type RoomStatus, type RoomView } from './room-view';
+import { addBotId, roomStatus, teamsOf, type RoomStatus, type RoomView } from './room-view';
 
 // Poczekalnia pokoju. Wartości przychodzą z serwera (`view`), a zmiany idą przez `RoomActions`.
 
 export interface RoomActions {
   startMatch(): void;
   leaveRoom(): void;
+  setObserver(observe: boolean): void;
+  /** Obserwator wraca z poczekalni do trwającej walki. */
+  watchMatch(): void;
   selectPlane(plane: PlaneType): void;
   selectTeam(team: number): void;
   setReady(ready: boolean): void;
@@ -37,6 +40,8 @@ export interface RoomActions {
 const MODES: readonly MatchMode[] = ['ffa', 'team'];
 const BOT_PLANES: readonly (PlaneType | null)[] = [null, ...PLANE_TYPES];
 const CHAT_LINES_MAX = 100;
+/** Przy liczniejszej drużynie wiersze są niższe, bo dół ekranu zajmują przyciski i czat. */
+const CROWDED = 7;
 
 export class RoomScreen implements LiveScreen {
   view: RoomView | null = null;
@@ -45,7 +50,8 @@ export class RoomScreen implements LiveScreen {
   private readonly roster = el('div', 'menu-room-roster');
   private readonly controls = el('div', 'menu-room-controls');
   private readonly chat = el('div', 'menu-chat');
-  private readonly log = el('div', 'menu-chat-log');
+  private readonly observers = el('p', 'menu-room-observers');
+  private readonly log = el('div', 'menu-chat-log menu-paper');
   private readonly chatInput = el('input', 'menu-chat-input');
   private readonly chatItem: Item;
   /** Gracz widzi koniec czatu, więc nowe wiadomości go przewijają; przewinięty w górę zostaje w miejscu. */
@@ -61,7 +67,7 @@ export class RoomScreen implements LiveScreen {
   ) {
     this.chatInput.maxLength = MAX_CHAT_LENGTH;
     this.chatInput.autocomplete = 'off';
-    this.chat.append(this.log, this.chatInput);
+    this.chat.append(this.observers, this.log, this.chatInput);
     this.log.addEventListener('scroll', () => {
       this.atChatEnd = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 30;
     });
@@ -87,6 +93,8 @@ export class RoomScreen implements LiveScreen {
     this.roster.classList.toggle('is-ffa', !status.isTeam);
     this.roster.replaceChildren(...this.columns(kit, view, status));
     this.controls.replaceChildren(...this.controlButtons(kit, status));
+    const names = view.observers.map((o) => (o.id === view.youId ? t('room.you', { nick: o.nick }) : o.nick)).join(', ');
+    this.observers.textContent = names && t('room.observers', { names });
     this.chatInput.placeholder = t('room.chatPlaceholder');
     this.chatInput.setAttribute('aria-label', t('room.chat'));
     kit.add(this.chatItem);
@@ -121,16 +129,25 @@ export class RoomScreen implements LiveScreen {
     this.chatInput.value = '';
   }
 
-  private settingRows(kit: ScreenKit, view: RoomView, { isHost, isTeam, inProgress, me }: RoomStatus): HTMLElement[] {
-    if (inProgress || !me) return [];
+  private settingRows(kit: ScreenKit, view: RoomView, status: RoomStatus): HTMLElement[] {
+    const { isHost, isTeam, inProgress, observing, full, me } = status;
+    if (inProgress) return [];
     const { actions } = this;
     const own = el('div', '');
     own.append(
-      kit.choice('plane', 'field.plane', () => planeCardInfoOf(me.planeType).fullName, (step) => {
-        actions.selectPlane(cycleValue(PLANE_TYPES, me.planeType, step));
+      kit.choice('role', 'field.role', () => roleLabelOf(observing), () => {
+        if (observing && full) kit.notice(t('room.full'));
+        else actions.setObserver(!observing);
       }),
     );
-    if (isTeam) {
+    if (me) {
+      own.append(
+        kit.choice('plane', 'field.plane', () => planeCardInfoOf(me.planeType).fullName, (step) => {
+          actions.selectPlane(cycleValue(PLANE_TYPES, me.planeType, step));
+        }),
+      );
+    }
+    if (isTeam && me) {
       own.append(
         kit.choice('team', 'room.team', () => teamLabelOf(me.faction), () => {
           actions.selectTeam((me.faction + 1) % TEAM_COUNT);
@@ -176,7 +193,7 @@ export class RoomScreen implements LiveScreen {
     });
   }
 
-  /** „Dodaj bota” stoi nad listą, żeby po dodaniu został pod kursorem. */
+  /** „Dodaj bota” stoi w nagłówku listy, żeby po dodaniu został pod kursorem. */
   private column(
     kit: ScreenKit,
     view: RoomView,
@@ -185,20 +202,24 @@ export class RoomScreen implements LiveScreen {
     players: readonly RoomPlayer[],
     faction: number | null,
   ): HTMLElement {
-    const column = el('section', 'menu-pilots');
-    column.append(text('h3', '', title));
+    const column = el('section', 'menu-pilots menu-paper');
+    column.classList.toggle('is-crowded', faction !== null && players.length > CROWDED);
+    const head = el('header', 'menu-pilots-head');
+    head.append(text('h3', '', title));
+    column.append(head);
     if (status.isHost && !status.inProgress) {
       // w pełnym pokoju pozycja zostaje: gdyby znikła, kolejny Enter trafiłby w następną, czyli w start
       const add = kit.action(
-        faction === null ? 'addBot' : `addBot${String(faction)}`,
+        addBotId(faction),
         t(status.full ? 'room.full' : 'room.addBot'),
         () => {
           if (!status.full) this.actions.addBot(faction, this.botLevel, this.botPlane);
         },
-        { className: 'menu-add-bot' },
+        { className: 'menu-add-bot', enter: status.full ? 'menu.hint.confirm' : 'room.addBot' },
       );
       add.classList.toggle('is-off', status.full);
-      column.append(add);
+      if (!status.full) add.prepend(icon('add'));
+      head.append(add);
     }
     const list = el('div', 'menu-pilot-list');
     list.append(...players.map((p) => this.pilotRow(kit, view, status, p)));
@@ -239,15 +260,20 @@ export class RoomScreen implements LiveScreen {
   private controlButtons(kit: ScreenKit, status: RoomStatus): HTMLElement[] {
     const { actions } = this;
     const out: HTMLElement[] = [];
-    if (!status.inProgress) {
+    if (status.inProgress) {
+      if (status.observing) {
+        out.push(kit.action('primary', t('observe.watchMatch'), () => actions.watchMatch(), { className: 'menu-start' }));
+      }
+    } else {
       if (status.isHost) {
+        const blocked = status.emptyTeam || status.noPilots;
         const start = (): void => {
-          if (!status.emptyTeam) actions.startMatch(); // powód stoi obok, w `roomNote`
+          if (!blocked) actions.startMatch(); // powód stoi obok, w `roomNote`
         };
         const b = kit.action('primary', t('field.start'), start, { className: 'menu-start' });
-        b.classList.toggle('is-off', status.emptyTeam);
+        b.classList.toggle('is-off', blocked);
         out.push(b);
-      } else {
+      } else if (!status.observing) {
         const ready = status.me?.ready ?? false;
         const b = kit.action('primary', t(ready ? 'room.unready' : 'room.ready'), () => actions.setReady(!ready), {
           className: 'menu-ready',
@@ -272,9 +298,11 @@ function pilotState(view: RoomView, p: RoomPlayer): string {
   return t(p.ready ? 'room.state.ready' : 'room.state.notReady');
 }
 
-function roomNote({ isHost, inProgress, emptyTeam, guests, ready }: RoomStatus): string {
-  if (inProgress) return t('room.note.inProgress');
+function roomNote({ isHost, inProgress, observing, noPilots, noOpponents, emptyTeam, guests, ready }: RoomStatus): string {
+  if (inProgress) return t(observing ? 'room.note.observing' : 'room.note.inProgress');
   if (!isHost) return t('room.note.guest');
+  if (noPilots) return t('room.note.noPilots');
   if (emptyTeam) return t('room.note.emptyTeam');
+  if (noOpponents) return t('room.note.noOpponents');
   return guests > 0 ? t('room.note.ready', { ready, total: guests }) : '';
 }

@@ -11,6 +11,8 @@ import {
 import { type Bullet, CANNON_DAMAGE_THRESHOLD } from '@air-combat/shared';
 import { instancedQuad, pixelScale, uploadInstances } from './axial-quad';
 import { type ScreenColor, screenColor } from './effect-sprites';
+import { hideBehind } from './frame-alpha';
+import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
 // Smugacze: jeden draw call na wszystkie. Każdy to świecąca kreska zwrócona do kamery (jasny rdzeń, barwna poświata,
 // zaokrąglone końce), która nigdy nie jest cieńsza niż kilka pikseli. Rysujemy tylko pociski z flagą `tracer` (co 3.);
@@ -88,13 +90,12 @@ export class BulletTracers {
 }
 
 function tracerMaterial(): ShaderMaterial {
-  return new ShaderMaterial({
+  return hideBehind(new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: CustomBlending,
     blendSrc: OneFactor,
     blendDst: OneMinusSrcAlphaFactor,
-    toneMapped: false, // barwy są ekranowe, jak w effect-sprites.ts
     uniforms: { uPixel: { value: 0.001 } },
     vertexShader: /* glsl */ `
       #include <common>
@@ -135,6 +136,7 @@ function tracerMaterial(): ShaderMaterial {
       varying vec3 vShape;
       varying vec4 vColor;
       varying float vFade;
+      ${SCREEN_COLOR_GLSL}
       void main() {
         #include <logdepthbuf_fragment>
         float beyond = max(0.0, max(-vShape.y, vShape.y - vShape.z));
@@ -143,15 +145,16 @@ function tracerMaterial(): ShaderMaterial {
         float soft = exp(-4.5 * d * d) * smoothstep(1.0, 0.75, d);
         if (vColor.a > 0.5) {
           float cover = soft * ahead * ahead * 0.30 * vFade;
-          gl_FragColor = vec4(vColor.rgb * cover, cover);
+          gl_FragColor = screenOver(vec4(vColor.rgb * cover, cover));
           return;
         }
         float strength = vFade * mix(0.05, 1.0, ahead * ahead);
         float core = smoothstep(0.40, 0.10, d) * strength * ahead;
         float halo = soft * strength;
         vec3 rgb = mix(vColor.rgb * halo, mix(vColor.rgb, vec3(1.0, 0.97, 0.80), 0.8), core);
-        gl_FragColor = vec4(rgb, max(core, 0.6 * halo)); // częściowo zasłania: na jasnym niebie samo dodawanie znika
+        gl_FragColor = screenOver(vec4(rgb, max(core, 0.6 * halo))); // częściowo zasłania: na jasnym niebie samo dodawanie znika
+        gl_FragColor.rgb *= 1.5; // świeci: cienka kreska wygładzona w świetle liniowym blednie na jasnym niebie
       }
     `,
-  });
+  }));
 }

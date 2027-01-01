@@ -8,12 +8,14 @@ import {
   PHYSICS_HZ,
   SNAPSHOT_HZ,
   STANDINGS_BROADCAST_HZ,
+  TERRAIN_SEED,
   snapshotByteLength,
   type ServerShutdownMessage,
 } from '@air-combat/shared';
 import { Connection, type Logger } from './connection';
 import type { DbLogger } from './db-logger';
 import { Lobby } from './lobby';
+import { ReplayStore } from './replay-store';
 
 // Złożenie serwera: serwer HTTP (healthcheck /health) z zamontowanym WebSocketServer +
 // lobby (rejestr pokoi) + pętla czasu. Pętla 60 Hz kroczy fizyką KAŻDEGO pokoju w stanie
@@ -29,6 +31,10 @@ export interface GameServerOptions {
   seed?: number;
   /** Logger sesji graczy do MySQL (opcjonalny; brak → połączenia bez logowania). */
   dbLogger?: DbLogger;
+  /** Katalog nagrań walk (docs/nagrywanie-walk.md); brak = bez nagrywania. */
+  recordDir?: string;
+  /** Najwięcej bajtów na nagrania; potem znikają najstarsze. */
+  recordLimitBytes?: number;
 }
 
 export interface GameServer {
@@ -46,6 +52,9 @@ const STANDINGS_INTERVAL_S = 1 / STANDINGS_BROADCAST_HZ;
 /** Bufor snapshotu mieści maksymalny pokój (zero alokacji per tick). */
 const SNAPSHOT_CAPACITY = MAX_PLAYERS_PER_ROOM;
 
+/** Największa wiadomość od klienta (`ws` domyślnie przyjmuje 100 MB). Uczciwe maksimum to usunięcie całej listy powtórek, ok. 25 KB. */
+export const MAX_MESSAGE_BYTES = 64 * 1024;
+
 const SHUTDOWN_MESSAGE = 'Serwer jest restartowany — odśwież stronę za chwilę.';
 
 const consoleLogger: Logger = {
@@ -56,22 +65,27 @@ const consoleLogger: Logger = {
 
 export function createGameServer(port: number, options: GameServerOptions = {}): GameServer {
   const log = options.log ?? consoleLogger;
+  const { recordDir } = options;
+  const replays = recordDir
+    ? new ReplayStore(recordDir, options.recordLimitBytes, (msg) => log.info({ ctx: 'nagranie' }, msg))
+    : undefined;
   const lobby = new Lobby(
     options.seed,
     (msg) => log.error({ ctx: 'room' }, msg),
     (msg) => log.info({ ctx: 'room' }, msg),
+    (room) => replays?.attach(room, options.seed ?? TERRAIN_SEED),
   );
 
   // HTTP tylko dla healthchecku; cała gra leci po WebSocket zamontowanym na tym serwerze.
   const httpServer = createServer(handleHttp);
-  const wss = new WebSocketServer({ server: httpServer });
+  const wss = new WebSocketServer({ server: httpServer, maxPayload: MAX_MESSAGE_BYTES });
 
   // rejestr żywych połączeń — potrzebny do rozgłoszenia komunikatu o zamknięciu (faza 13)
   const connections = new Set<Connection>();
 
   wss.on('connection', (socket, request) => {
     const remote = clientIp(request);
-    const conn = new Connection(socket, lobby, log, remote, options.dbLogger);
+    const conn = new Connection(socket, lobby, log, remote, options.dbLogger, replays);
     connections.add(conn);
     socket.on('close', () => connections.delete(conn));
   });
@@ -125,6 +139,7 @@ export function createGameServer(port: number, options: GameServerOptions = {}):
     }
     const msg: ServerShutdownMessage = { t: 'serverShutdown', message: SHUTDOWN_MESSAGE };
     for (const conn of connections) conn.sendControl(msg);
+    for (const room of lobby.allRooms()) room.recorder?.close?.(); // trwająca walka też trafia na listę
   }
 
   return {

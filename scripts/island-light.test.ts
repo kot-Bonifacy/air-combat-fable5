@@ -1,25 +1,11 @@
-import { readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { ISLAND_LIGHT_URL, islandLightKey, SUN_DIR, sunVisibility } from '../packages/client/src/island-light';
+import { islandLightKey, SUN_DIR, sunVisibility } from '../packages/client/src/island-light';
 import { createTerrain } from '../packages/shared/src/world/terrain';
 
-const assets = resolve(import.meta.dirname, '../assets');
 const terrain = createTerrain();
 
 describe('światło wyspy', () => {
-  it('wypiek pasuje do bieżącego terenu i słońca', () => {
-    const { key } = JSON.parse(readFileSync(resolve(assets, 'textures/terrain/island-light.json'), 'utf8')) as {
-      key: string;
-    };
-    expect(
-      islandLightKey(terrain),
-      'teren albo słońce się zmieniły — uruchom tools/blender/island_light.py i podbij numer w nazwie tekstury',
-    ).toBe(key);
-    expect(statSync(`${assets}${ISLAND_LIGHT_URL}`).size).toBeLessThan(700_000);
-  });
-
   it('skrót zmienia się po ruszeniu terenu albo słońca', () => {
     const key = islandLightKey(terrain);
     const moved = { ...terrain, nodeHeightM: (x: number, z: number) => terrain.nodeHeightM(x, z) + (x === 125 && z === 125 ? 1 : 0) };

@@ -90,15 +90,21 @@ export interface BotDifficulty {
   /** Odchylenie w uniku czołówki [m]: o tyle obok wroga celuje nos; mniejsze = as po minięciu szybciej wraca nosem na
    *  wroga; 0 = domyślne 280 m. */
   headOnMissM: number;
-  /** Bot nie schodzi z czołówki, gdy jego przewaga (`headOnEdge`: siła ognia i wytrzymałość obu samolotów) jest co najmniej
-   *  taka; 0 = zawsze unika. */
+  /** W czołówce bot strzela do ostatniej chwili, gdy jego przewaga (`headOnEdge`: siła ognia i wytrzymałość obu samolotów)
+   *  jest co najmniej taka; 0 = zawsze schodzi od `headOnAvoidRangeM` i nie strzela. As ma próg tak niski, że robi tak w
+   *  każdym samolocie (docs/bot-as-v3.md, T2). */
   headOnAttackEdge: number;
-  /** Przeciw człowiekowi wystarcza taka siła ognia względem niego (`firepowerRatio`): wymiana samolot za samolot to dla asa
-   *  dobry wynik (decyzja usera). Nieco poniżej 1, bo Zero i Bf 109 różnią się o 3 %; 0 = człowiek traktowany jak bot. */
-  headOnHumanFirepower: number;
   /** W takiej czołówce strzela już z tej odległości [m], a odbija na tyle [s] przed zderzeniem. */
   headOnFireRangeM: number;
   headOnBreakS: number;
+  /** Odchylenie przy takim odbiciu [m], zamiast `headOnMissM`: słabszy bot nie ustępuje i po płytkim odbiciu dochodziło do
+   *  zderzeń; 0 = `headOnMissM`. */
+  headOnBreakMissM: number;
+  /** Od takiego kąta nosa wroga [rad] as traktuje spotkanie jak czołówkę: obraca się na wroga, zanim ten wyceluje; 0 = 26°. */
+  headOnNoseRad: number;
+  /** W czołówce as celuje w dół według terenu przed sobą i schodzi najniżej na tyle [m] nad niego, jak w `lowAttackFloorM`;
+   *  0 = zwykłe unikanie ziemi, przez które wróg z dołu strzelał, a as nie mógł. */
+  headOnFloorM: number;
   /** Zasięg, w którym bot widzi zagrożenie od KAŻDEGO wroga i z każdej strony, także z boku, góry i dołu [m]
    *  (docs/bot-as-v2.md, D1); 0 = zagrożenie tylko od bieżącego celu i tylko z tyłu. */
   awarenessRangeM: number;
@@ -111,7 +117,7 @@ export interface BotDifficulty {
   /** Rewers, gdy napastnik przestrzeli tor asa bliżej niż to [m]; 0 = strona zrywu trzymana do końca. */
   reverseRangeM: number;
   /** Przy małej prędkości bot odzyskuje ją w zakręcie na wroga, najwyżej o tyle od kursu [rad]; 0 = odlatuje od wroga
-   *  i pokazuje mu ogon (O4). Ciężko uszkodzony ucieka zawsze. */
+   *  i pokazuje mu ogon (O4). Ciężko uszkodzony ucieka zawsze, chyba że ma `fightsDamaged`. */
   regainTurnRad: number;
   /** Wyprzedzenie asa (A3): 1 = liczone dla najgroźniejszej broni, z oporem pocisku i zakrętem celu; 0 = dla kaemów,
    *  bez oporu i po prostej (`solveLead`). */
@@ -162,7 +168,7 @@ export interface BotDifficulty {
   /** Dystans [m], na jaki SKRZYDŁOWY (koordynacja asów, 2026-07-19) trzyma się od wspólnego
    *  wroga, ORAZ włącznik całej koordynacji lider/skrzydłowy. Gdy dwa sojusznicze asy mają tego
    *  samego wroga za cel, jeden atakuje (lider), reszta trzyma ten dystans i ubezpiecza. 0 = brak
-   *  koordynacji (asy walczą niezależnie, jak dotąd). */
+   *  koordynacji: każdy atakuje. As ma 0 od T4, bo skrzydłowy, który nie strzela, tylko osłabiał grupę. */
   wingmanRangeM: number;
   /** Override tuning.detectRangeM [m]; 0 = wspólny. Trudny: 1000 m — wróg dalej → patrol, czyli lot do strefy
    *  (priorytet zajmowania terenu). As: 2000 m, czyli wszystko, co widzi (SPOT_RANGE_M). */
@@ -194,6 +200,8 @@ export interface BotDifficulty {
   coverRangeM: number;
   /** W drodze do strefy bot leci o tyle wyżej niż pozostałe [m], żeby zacząć walkę z przewagą wysokości. */
   patrolAboveM: number;
+  /** W strefie as zakręca najwyżej z takim odchyleniem nosa [rad], żeby nie wytracać prędkości nad jej środkiem (T7). 0 = bez limitu. */
+  patrolTurnRad: number;
   /** Najdłuższe podejście [s]: zanim bot wleci w `awarenessRangeM`, przewiduje tor wroga i ustawia się za jego ogonem
    *  (`approach.ts`); 0 = od razu leci prosto na wroga. */
   approachMaxS: number;
@@ -204,6 +212,13 @@ export interface BotDifficulty {
   /** Najmniejsza wysokość nad terenem [m], do jakiej bot schodzi za nisko lecącym celem i strzela do niego;
    *  0 = zwykłe unikanie ziemi także w pościgu. */
   lowAttackFloorM: number;
+  /** 1 = ciężko uszkodzony bot walczy dalej; 0 = przerywa walkę i ucieka, pokazując wrogowi ogon (docs/bot-as-v3.md, T4). */
+  fightsDamaged: number;
+  /** Bliżej niż tyle [m] od celu bot przelicza naprzód kilkanaście manewrów i wybiera najlepszy (`trials.ts`); 0 = latają same
+   *  reguły (docs/bot-as-v3.md, T5). */
+  trialRangeM: number;
+  /** Co tyle [s] liczy je od nowa. */
+  trialPeriodS: number;
 }
 
 export type DifficultyLevel = 'latwy' | 'normalny' | 'trudny' | 'as';
@@ -279,9 +294,11 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   headOnAvoidRangeM: [0, 2000],
   headOnMissM: [0, 500],
   headOnAttackEdge: [0, 20],
-  headOnHumanFirepower: [0, 20],
   headOnFireRangeM: [0, 1500],
   headOnBreakS: [0, 5],
+  headOnBreakMissM: [0, 1000],
+  headOnNoseDeg: [0, 120],
+  headOnFloorM: [0, 400],
   awarenessRangeM: [0, 3000],
   breakTurnDeg: [0, 110],
   jinkRangeM: [0, 1500],
@@ -314,10 +331,14 @@ const LEVEL_RANGES: Record<string, readonly [min: number, max: number]> = {
   styleSpeedGain: [0, 1],
   coverRangeM: [0, 3000],
   patrolAboveM: [0, 2000],
+  patrolTurnDeg: [0, 180],
   approachMaxS: [0, 120],
   zoomSpeedEdgeMs: [0, 100],
   zoomRangeM: [0, 3000],
   lowAttackFloorM: [0, 400],
+  fightsDamaged: [0, 1],
+  trialRangeM: [0, 3000],
+  trialPeriodS: [0, 5],
 };
 
 function num(obj: Record<string, unknown>, key: string, prefix: string, problems: string[]): number {
@@ -424,9 +445,11 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       headOnAvoidRangeM: optNum(l, 'headOnAvoidRangeM', prefix, problems, 0),
       headOnMissM: optNum(l, 'headOnMissM', prefix, problems, 0),
       headOnAttackEdge: optNum(l, 'headOnAttackEdge', prefix, problems, 0),
-      headOnHumanFirepower: optNum(l, 'headOnHumanFirepower', prefix, problems, 0),
       headOnFireRangeM: optNum(l, 'headOnFireRangeM', prefix, problems, 0),
       headOnBreakS: optNum(l, 'headOnBreakS', prefix, problems, 0),
+      headOnBreakMissM: optNum(l, 'headOnBreakMissM', prefix, problems, 0),
+      headOnNoseRad: optNum(l, 'headOnNoseDeg', prefix, problems, 0) * DEG_TO_RAD,
+      headOnFloorM: optNum(l, 'headOnFloorM', prefix, problems, 0),
       awarenessRangeM: optNum(l, 'awarenessRangeM', prefix, problems, 0),
       breakTurnRad: optNum(l, 'breakTurnDeg', prefix, problems, 0) * DEG_TO_RAD,
       jinkRangeM: optNum(l, 'jinkRangeM', prefix, problems, 0),
@@ -459,10 +482,14 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
       styleSpeedGain: optNum(l, 'styleSpeedGain', prefix, problems, 0),
       coverRangeM: optNum(l, 'coverRangeM', prefix, problems, 0),
       patrolAboveM: optNum(l, 'patrolAboveM', prefix, problems, 0),
+      patrolTurnRad: optNum(l, 'patrolTurnDeg', prefix, problems, 0) * DEG_TO_RAD,
       approachMaxS: optNum(l, 'approachMaxS', prefix, problems, 0),
       zoomSpeedEdgeMs: optNum(l, 'zoomSpeedEdgeMs', prefix, problems, 0),
       zoomRangeM: optNum(l, 'zoomRangeM', prefix, problems, 0),
       lowAttackFloorM: optNum(l, 'lowAttackFloorM', prefix, problems, 0),
+      fightsDamaged: optNum(l, 'fightsDamaged', prefix, problems, 0),
+      trialRangeM: optNum(l, 'trialRangeM', prefix, problems, 0),
+      trialPeriodS: optNum(l, 'trialPeriodS', prefix, problems, 0),
     };
   }
 
@@ -473,6 +500,9 @@ export function loadBotConfig(raw: unknown, source = 'difficulty.json'): BotConf
   }
   return { tuning, levels };
 }
+
+/** Ustawienia w jednostkach z pliku: sondy budują z nich warianty poziomów. */
+export const BOT_CONFIG_RAW = difficultyRaw;
 
 /** Konfiguracja botów — walidowana przy imporcie modułu (fail fast). */
 export const BOT_CONFIG: BotConfig = loadBotConfig(difficultyRaw, 'difficulty.json');

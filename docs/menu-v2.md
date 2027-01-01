@@ -65,6 +65,8 @@ Zero ma 12 m rozpiętości i wychodzi końcówką skrzydła za kadr: kamera musi
 
 ## 4. Wygląd
 
+**Od 2026-12-30 obowiązuje §7 (blacha i papier).** Z tego rozdziału zostają układ ekranów (§4.1), obsługa i skala.
+
 **Zasada:** żadnych ramek z zaokrąglonymi rogami, kart, list rozwijanych, emoji i `monospace`. Tekst leży na scenie, przyciemnionej z lewej
 strony i na dole. Wybrana pozycja to jasny pasek z ciemnym tekstem. Czerwień ma tylko przycisk, który zaczyna grę.
 
@@ -122,7 +124,8 @@ wytrzymałość; uzbrojenie; dwa zdania opisu        Strzałki do samolotów poz
 - **Gra solo bez zmian serwera.** Klient wysyła jedną serią `createRoom`, `selectPlane`, `addBot` × n i `startMatch`: najwyżej 11 wiadomości przy
   limicie 20 na sekundę. Serwer przetwarza je po kolei, więc pokój praktycznie nie pojawia się na liście. Boty i sojusznicy razem: najwyżej 7.
 - **Pełny ekran a Esc.** `navigator.keyboard.lock(['Escape'])` (Chrome i Edge, tylko w pełnym ekranie) oddaje Esc grze. Firefox tego nie ma:
-  Esc wychodzi z pełnego ekranu, więc wyjście w trakcie lotu ma otwierać menu pauzy, a następne kliknięcie przywracać pełny ekran.
+  Esc wychodzi z pełnego ekranu, więc gra traktuje takie wyjście jak naciśnięty Esc (od 2026-12-30; `closedByEsc` w `fullscreen.ts`): wraca w menu, otwiera
+  pauzę w locie, zamyka powtórkę. Następne kliknięcie albo klawisz przywraca pełny ekran. Backspace już nie wraca (życzenie usera).
 - **Powrót do meczu po F5** omija ekran tytułowy. Pełny ekran wraca przy pierwszym kliknięciu, bo wcześniej przeglądarka go nie pozwoli włączyć.
 - **Nowa nazwa pliku przy każdej zmianie modelu** i wpis w `assets/LICENSES.md` w tym samym commicie, także dla krojów (OFL 1.1).
 
@@ -343,7 +346,7 @@ Decyzje i pułapki:
 | Kryterium | Wynik |
 | --------- | ----- |
 | Ocena stylu na zrzutach | ⏳ user |
-| Całe menu samą klawiaturą | ✅ strzałki lub WSAD, Enter, Esc, w Firefoksie Backspace; stare ekrany lobby nadal wymagają myszy (do M7) |
+| Całe menu samą klawiaturą | ✅ strzałki lub WSAD, Enter, Esc; stare ekrany lobby nadal wymagają myszy (do M7) |
 | PL i EN bez ucięć | ✅ 8 rozmiarów od 1024×768 do 3840×2160, sprawdzone skryptem, także 21:9 |
 | Chrome: Esc i przejęta mysz | ✅ Esc otwiera pauzę i nie zamyka pełnego ekranu; przytrzymany Esc zamyka go i zostawia pauzę; po F5 w meczu pełny ekran wraca z pierwszym kliknięciem |
 | Firefox: Esc i przejęta mysz | ✅ Esc zamyka pełny ekran i otwiera pauzę, kliknięcie „Wróć do gry” przywraca pełny ekran |
@@ -415,7 +418,7 @@ Nazwy trybów, drużyn i poziomów są w `labels.ts`. `lobby-ui.ts` i jego tekst
 - Pola `trait`, `traitIcon` i `blurb` w `plane-type.ts` (shared) nie są już używane przez klienta.
 
 Decyzje i pułapki:
-- **Lista pokazuje same poczekalnie, bez kolumny „Stan” z §4.1.** Serwer nie mówi, czy trwający mecz jest czyjąś walką solo, a takich na liście ma nie być.
+- **Lista pokazuje same poczekalnie, bez kolumny „Stan” z §4.1.** Serwer nie mówi, czy trwający mecz jest czyjąś walką solo, a takich na liście ma nie być. (Od 2026-12-27 mówi: trwające walki są na liście do oglądania, a solo jest ukryte, [`obserwator-i-5v5.md`](obserwator-i-5v5.md).)
 - **Samoloty botów w solo losuje klient.** Serwer losuje je z numeru bota, więc w każdym nowym pokoju wychodził ten sam skład.
 - **Ekran, którego dane się zmieniają, nie jest budowany od zera** (`LiveScreen`): pola tekstowe zostają w drzewie. Inaczej wejście drugiego gracza
   przerywałoby pisanie na czacie, a następna litera kasowałaby tekst.
@@ -474,7 +477,95 @@ Na produkcję wchodzi całość po M8 albo wcześniej po M7; po M5 i M6 menu by�
 | ------ | --------- |
 | Zlane kółko ogonowe Zero | Osobny etap, w zapasie budowa od zera. |
 | Menu za drogie na słabej grafice | Dziś 12,1 ms na presecie niskim, zapas 4,6 ms. W razie przekroczenia tło menu w 30 fps, bo nic w nim nie jest szybkie. |
-| Firefox zawsze wychodzi z pełnego ekranu na Esc | Nie do obejścia. Wyjście otwiera menu pauzy, więc gracz nie traci kontroli nad sytuacją. |
+| Firefox zawsze wychodzi z pełnego ekranu na Esc | Nie do obejścia. Wyjście działa jak zwykły Esc (w locie otwiera pauzę), więc gracz nie traci kontroli nad sytuacją. |
 | Ktoś wejdzie do gry solo po kodzie | Kodu nikt nie zna, a okno na liście trwa ułamek sekundy. Prawdziwie prywatny pokój wymagałby zmiany serwera: backlog. |
 | Lista pokoi pokazuje tylko kody, bez nazwy gospodarza | `RoomSummary` jej nie niesie. Dodanie to mała zmiana serwera: backlog. |
 | Zagubiona funkcja starej poczekalni | Lista z M7 pkt 3 jako checklista odbioru. |
+
+## 7. Blacha i papier (2026-12-30)
+
+Życzenie usera: przyciski i tła mają wyglądać analogowo, z teksturami w stylu drugiej wojny światowej. Decyzje usera: **blacha na menu i przyciski,
+papier na treść do czytania**; zakres to menu oraz ekrany meczu (pauza, wyniki, tabela pod Tab, pasek po zestrzeleniu, komunikaty). Scena z samolotem
+i wskaźniki w locie bez zmian. Zastępuje to zasadę „żadnych ramek i kart” z §4.
+
+| Element | Wygląd | Gdzie w `menu.css` |
+| ------- | ------ | ------------------ |
+| Tło ekranu | tablica z oliwkowej blachy w ramie z nitami i wkrętami | `.menu-body`, `.menu-downed` |
+| Przycisk | czarna tabliczka na dwóch wkrętach; zaznaczony żółty, start czerwony, nieczynny szary | reguła z `--plate-h` |
+| Wartość | zagłębione okienko między klawiszami maszyny do pisania | `.menu-value`, `.menu-step` |
+| Treść | pożółkła kartka, część pod blaszanym zaciskiem; zaznaczenie to pociągnięcie kredką | `.menu-paper`, `paper()` w `menu-parts.ts` |
+| Kroje | Stick No Bills (szablon), Special Elite (maszyna do pisania), Barlow na blasze | `--stencil`, `--type`, `--text` |
+
+- **Obrazy** (`assets/menu/`, 12 plików, ok. 310 KB) robi `tools/blender/menu_textures.py`; z `--only plate` tylko wybrane, z `--preview <katalog>` także PNG.
+  Po zmianie obrazu podbić `VERSION` w skrypcie i adresy `--img-*` w `menu.css`. Pilnuje `scripts/menu-textures.test.ts`.
+- **Obrazy rozciągają się przez `border-image`**: końce tabliczek i rogi ramy trzymają proporcje, a nity powtarzają się po równo. Nowy przycisk
+  potrzebuje tylko `--plate-h` i dopisania do listy selektorów.
+- **Na papierze `--paper` jest atramentem**, a barwy drużyn są ciemniejsze. Litery na blasze położonej na papierze mają `--cream`.
+- **Pasek widza i komunikaty w locie zostają przy League Gothic** (`--display`); lista pilotów i pasek strefy: niżej.
+- Koszt na Radeonie z procesora (1080p, niska): poniżej progu pomiaru, klatka menu 11,8–13,7 ms z menu i bez niego.
+- Sprawdzone po polsku i angielsku w 1280×720, 1600×900, 4K i 5:4, z pokojem na 10 pilotów i listą 24 powtórek.
+
+### Lista pilotów i pasek strefy w locie (2026-12-30)
+
+Życzenie usera: ta część HUD ma być w klimacie drugiej wojny światowej. Style w `hud.css`.
+
+- **Lista pilotów to kartka z maszynopisem** (klasa `menu-paper`): gracz i sojusznicy mają zielone pinezki, wrogowie czerwone (także w walce każdy z każdym), pilot, z którego samolotu patrzymy, jest zakreślony kredką,
+  a stracony skreślony czerwonym ołówkiem. Kartka zasłania róg nieba, ale znaczniki samolotów rysują się nad nią.
+- **Pasek strefy to przyrząd na czarnej blasze** (`panel-v1.avif`): okienka z czasem po bokach, w środku skala z podziałką co 30 s i wskazówką na zerze.
+  Napisów na nim nie ma (życzenie usera): kto przejmuje strefę, mówi barwa wskazówki, żółta = sporna, kremowa = wolna.
+- **Znacznik nie leży na samolocie** (życzenie usera, 2026-12-30: kółko zasłaniało manewry): nad samolotem jest nick pilota, pod nickiem model i kropka, a pod samolotem odległość. Omijają koło
+  o promieniu 6 m wokół środka samolotu (`CLEAR_RADIUS_M` w `enemy-marker.ts`), więc nie skaczą przy przechyle. W panelu widza jest sam nick.
+- Odległości przy znacznikach samolotów mają mniejsze pismo (`.hud-marker.is-plane`), znacznik lotniska bez zmian.
+- Pasek odświeża DOM tylko wtedy, gdy zmieniają się liczby albo stan. Lista zestrzeleń zeszła niżej, pod przyrząd.
+- Sprawdzone od 1280×720 do 4K, w 5:4 i 21:9, po polsku i angielsku.
+
+### Ekran wczytywania (2026-12-30)
+
+Życzenie usera: przy każdym czekaniu dłuższym niż 2 s ma być widać, że gra się wczytuje, w stylu menu. To sam żółty pasek
+z podziałką w zagłębionym okienku (`index.html`, `loading-screen.ts`): przy wejściu do gry na grafice tytułowej, potem na środku blaszanego tła. Tablicę z ramą,
+śmigłem i napisami user odrzucił.
+
+| Gdzie | Przedtem | Teraz |
+| ----- | -------- | ----- |
+| Wejście do gry (7–9 s, przy 20 Mbit/s ok. 24 s) | sam napis „Wczytywanie”; na wolnym łączu menu po 16 s, ale zamrożone na następne 6 | postęp według plików; menu pokazuje się dopiero, gdy działa |
+| Zmiana jakości grafiki (1–6 s) | gra stała bez żadnej informacji, przy każdym mijanym poziomie | ekran wczytywania; zmiana rusza 0,7 s po ostatnim naciśnięciu albo po wyjściu z ustawień |
+| F5 w meczu (4–6 s) | ekran znikał, a obraz stał jeszcze do 1,7 s | ekran znika, gdy pierwsza klatka jest narysowana |
+| Mecz, powtórka | stary pasek | ten sam pasek; pojawia się po 0,35 s, więc przy zwykłym starcie nie miga |
+
+- **Ekran zdejmuje tylko `advanceLoading`** w `online-main.ts`, wołane co klatkę; nowe czekanie zaczyna `startLoading()`. Postęp liczy `loading-progress.ts`.
+- **Nową rzecz, na którą scena czeka, dopisać do `LOAD_STEPS`** i do `world.loaded`. Pasek musi być na ekranie klatkę przed ciężką pracą, bo w jej trakcie strona się nie odmalowuje.
+- **Pasek tylko się wypełnia, nigdy nie jeździ ani się nie cofa** (zgłoszenie usera, 2026-12-30). Zanim ruszy kod gry i odezwie się serwer, dochodzi sam powoli do
+  25 % (`loading-begin` w `index.html`), a prawdziwy postęp rośnie od miejsca, w którym go zastał (`BarLevel`).
+- Karta graficzna nie podaje postępu, więc ostatni odcinek pasek przechodzi powoli sam (`is-last`), także przy zajętym wątku strony. Gdy karta kompiluje shadery, i on
+  staje, najdłużej na ok. 1 s.
+- Po 12 s bez żadnego postępu gra pokazuje się z tym, co ma (dotąd: 12 s od wczytania strony).
+- Adresy obrazów są też w `index.html`; zgodności wersji z `menu.css` pilnuje `scripts/menu-textures.test.ts`.
+
+⏳ user: akceptacja zrzutów.
+
+### Zero w hangarze (2026-12-30)
+
+Życzenie usera: w hangarze za stanowiskiem stała makieta samolotu pod plandeką (`covered` z G6), w menu zbyt wyraźna. Zastąpił ją model Zero z gry,
+na wysuniętym podwoziu, z nosem lekko wystającym za wrota (`hangar-plane.ts`).
+
+- **Stoi tylko w scenie menu.** W meczu ten hangar jest pusty; trzy makiety na stojankach z dala od menu zostały.
+- **Światło wpada tylko przez wrota**: mapa cienia obejmuje sam oglądany samolot, więc słońce przeszłoby przez dach. Kopie materiałów nie mają słońca,
+  a światło rozproszone i odbicia słabną w głąb hangaru. Jasność ustawiają `INSIDE` i `OPENING_M2`.
+- Lotnisko to teraz `ground-v3.glb`: nowa nazwa, bo przeglądarka trzyma modele 30 dni i pokazałaby makietę razem z samolotem.
+- Miejsca pilnuje `scripts/hangar-plane.test.ts` (hangar z `ground.json`, dach, wrota, koła na gruncie). Ujęcia: `menuhangar`, `menuwrota`.
+- Koszt: „niska” na Radeonie z procesora w 1080p 13,6 ms (przedtem 11,8–13,7), wejście do menu na „wysokiej” 8,1 s (przedtem 7–9).
+
+⏳ user: akceptacja zrzutów.
+
+### Dodawanie botów w poczekalni (2026-12-30)
+
+Zgłoszenie usera: część graczy nie wiedziała, że do pokoju można dodać boty. „Dodaj bota” było zwykłym tekstem na kartce i wyglądało jak pierwszy wpis
+na liście pilotów.
+
+- **Przycisk to blaszana tabliczka z plusem** w nagłówku listy, w trybie drużynowym osobna w każdej drużynie. W pełnym pokoju szarzeje i ma napis „Pokój pełny”.
+- **Dopóki nie ma z kim walczyć, po wejściu do pokoju zaznaczone jest „Dodaj bota”**, a nie „Start” (`firstRoomItem` w `room-view.ts`); w trybie
+  drużynowym przy pustej drużynie. Pod startem stoi wtedy „Nie ma jeszcze z kim walczyć. Dodaj boty.”. Startu to nie blokuje, bo można chcieć polatać samemu.
+- O botach mówią też: pusta lista pokoi i podpowiedź dla gościa („Gospodarz dodaje boty i zaczyna mecz”).
+- Podpowiedź pod startem musi mieścić się w jednym wierszu, inaczej start przeskakuje, gdy ona znika.
+
+⏳ user: akceptacja zrzutów.

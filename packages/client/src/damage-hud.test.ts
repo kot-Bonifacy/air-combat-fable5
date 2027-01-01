@@ -114,14 +114,14 @@ describe('smoke: tiery dymu/ognia sterowane poziomami', () => {
     // sprawny HP, ale uszkodzony silnik → mimo wszystko dymi
     expect(livingSmokeTier(1, 1)).not.toBeNull();
     expect(livingSmokeTier(1, 0)).toBeNull();
-    // niskie HP dominuje nad sprawnym silnikiem (gęstszy dym = krótszy interwał)
+    // niskie HP dominuje nad sprawnym silnikiem
     const heavyHp = livingSmokeTier(0.1, 0);
     const lightEngine = livingSmokeTier(1, 1);
     expect(heavyHp).not.toBeNull();
     expect(lightEngine).not.toBeNull();
-    expect(heavyHp!.profile.opacity).toBeGreaterThan(lightEngine!.profile.opacity);
+    expect(heavyHp!.density).toBeGreaterThan(lightEngine!.density);
     // pożar (caller podaje silnik=3) i niskie HP zbiegają do tego samego, ciężkiego tieru
-    expect(livingSmokeTier(1, 3)!.intervalS).toBe(livingSmokeTier(0.1, 0)!.intervalS);
+    expect(livingSmokeTier(1, 3)).toBe(livingSmokeTier(0.1, 0));
   });
 
   it('zoneSmokeTier: drobne uszkodzenie końcówki (<2) nie dymi; ciężkie/zniszczone tak', () => {
@@ -129,11 +129,11 @@ describe('smoke: tiery dymu/ognia sterowane poziomami', () => {
     expect(zoneSmokeTier(1)).toBeNull();
     expect(zoneSmokeTier(2)).not.toBeNull();
     // zniszczona (3) dymi mocniej niż ciężko uszkodzona (2)
-    expect(zoneSmokeTier(3)!.profile.opacity).toBeGreaterThan(zoneSmokeTier(2)!.profile.opacity);
+    expect(zoneSmokeTier(3)!.density).toBeGreaterThan(zoneSmokeTier(2)!.density);
   });
 
   it('ogień świeci, dym tylko zasłania', () => {
-    expect(FIRE_TIER.profile.glow).toBeGreaterThan(0.5);
-    expect(zoneSmokeTier(3)!.profile.glow ?? 0).toBe(0);
+    expect(FIRE_TIER.fire).toBeGreaterThan(0.5);
+    expect(zoneSmokeTier(3)!.fire).toBe(0);
   });
 });

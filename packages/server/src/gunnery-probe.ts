@@ -28,6 +28,8 @@ export interface GunneryStats {
   exposureS: number;
   /** Czas każdego zestrzelenia od początku starcia [s]. */
   killTimesS: number[];
+  /** Starcia, w których strzelec stracił samolot (cel nie strzela, więc to rozbicie albo zderzenie). */
+  shooterLost: number;
 }
 
 /** Trafienia na minutę życia celu: miara zagrożenia, jakie bot stwarza graczowi. */
@@ -109,7 +111,7 @@ export function gunneryProbe(
   seeds: readonly number[],
   timeLimitS = TIME_LIMIT_S,
 ): GunneryStats {
-  const stats: GunneryStats = { engagements: 0, shots: 0, hits: 0, kills: 0, exposureS: 0, killTimesS: [] };
+  const stats: GunneryStats = { engagements: 0, shots: 0, hits: 0, kills: 0, exposureS: 0, killTimesS: [], shooterLost: 0 };
   const maxTicks = Math.round(timeLimitS / FIXED_DT_S);
   for (const seed of seeds) {
     const rng = createRng(seed * 7919);
@@ -169,6 +171,7 @@ export function gunneryProbe(
       ticks++;
     }
     stats.engagements++;
+    if (shooter.life !== 'alive') stats.shooterLost++;
     stats.exposureS += ticks * FIXED_DT_S;
   }
   return stats;

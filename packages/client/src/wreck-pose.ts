@@ -1,11 +1,22 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { getForward, SEABED_M, type Terrain } from '@air-combat/shared';
+import { type GroundRelief, reliefHeightM } from './island-relief';
+
+/** Teren gry z rzeźbą, którą się rysuje; bez niej (przed wczytaniem pliku) rysowane są gołe trójkąty 48 m. */
+export interface DrawnTerrain extends Terrain {
+  relief?: GroundRelief | null;
+}
 
 /**
- * Wysokość RYSOWANEGO terenu: trójkąty siatki 48 m (podział komórki jak w `createTerrainMesh`). `heightAt` interpoluje
- * komórkę dwuliniowo i na pofałdowanym stoku różni się od nich nawet o metry, więc leżący wrak by tonął.
+ * Wysokość RYSOWANEGO terenu: trójkąty siatki 48 m i dodana do nich rzeźba. Kolizja (`heightAt`) interpoluje oczko
+ * dwuliniowo i nie zna rzeźby, więc na stoku różni się od rysunku o metry i leżący wrak by tonął.
  */
-export function drawnTerrainHeightM(terrain: Terrain, x: number, z: number): number {
+export function drawnTerrainHeightM(terrain: DrawnTerrain, x: number, z: number): number {
+  const base = baseHeightM(terrain, x, z);
+  return terrain.relief ? base + reliefHeightM(terrain.relief, x, z) : base;
+}
+
+function baseHeightM(terrain: Terrain, x: number, z: number): number {
   const origin = terrain.nodeCoordM(0);
   const gx = (x - origin) / terrain.gridSpacingM;
   const gz = (z - origin) / terrain.gridSpacingM;

@@ -6,6 +6,7 @@ export type MenuScreen =
   | 'solo'
   | 'multiplayer'
   | 'room'
+  | 'replays'
   | 'planes'
   | 'settings'
   | 'controls'
@@ -25,8 +26,7 @@ const KEY_OF_CODE: Record<string, MenuKey> = {
   NumpadEnter: 'confirm',
   Space: 'confirm',
   Delete: 'remove',
-  Escape: 'back',
-  Backspace: 'back', // w Firefoksie Esc zamyka pełny ekran i do strony nie dociera
+  Escape: 'back', // w Firefoksie na pełnym ekranie podaje go dopiero online-main.ts
 };
 /** W polu tekstowym reszta klawiszy należy do wpisywania. */
 const KEYS_WHILE_TYPING = new Set(['ArrowUp', 'ArrowDown', 'Enter', 'NumpadEnter', 'Escape']);

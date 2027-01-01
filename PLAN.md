@@ -66,7 +66,7 @@ Kod referencyjny (do podglądania, nie kopiowania bez zrozumienia):
 
 - Brak kont, logowania, statystyk, DB
 - Brak kokpitu 1st person; mecz zaczyna się w powietrzu (lądowanie i ponowny start dochodzą w `docs/lotnisko.md`)
-- Brak pogody, wiatru, chmur wolumetrycznych
+- Brak pogody i wiatru (chmury wolumetryczne dochodzą w `docs/grafika-v3-rtx.md`)
 - Brak anti-cheata po stronie klienta (walidacja tylko serwerowa, hobby community)
 - Brak gamepada/HOTAS, brak voice chatu, brak monetyzacji
 - Brak streamingu mapy — stała arena 20×20 km
@@ -109,6 +109,9 @@ Każda faza = osobny plik, osobna sesja vibecodingu, mierzalne kryterium ukończ
 Kokpit 1st person · gamepad/HOTAS · konta i statystyki · replay system · TDM Allies vs Axis ·
 cele naziemne / eskorta bombowca · pogoda i wiatr · większa mapa ze streamingiem ·
 więcej samolotów (Hurricane, Bf 110) · tryb treningowy z samouczkiem
+
+**Powtórki (życzenie usera, 2026-12-27):** (1) gracz może obejrzeć całą zakończoną walkę; (2) po zestrzeleniu gracza automatycznie
+odtwarza się ostatnie 20 s jego walki. Punkt (1) zrobiony w T6 (`docs/bot-as-v3.md`); zostaje punkt (2), odtwarzacz się do niego nadaje.
 
 **Z Fazy 20 (świadomie odłożone na koniec timeboxu, projekt zdrowy):**
 podpunkt 5 — druga mała wyspa / skały przybrzeżne z prymitywów (dekoracja, bez kolizji);
@@ -198,7 +201,7 @@ Pięć punktów (kolejność P4→P2→P3→P1→P5), wszystkie zrobione, zielon
 - Własny samolot: client prediction + reconciliation (replay inputów od ack)
 - Obce samoloty: snapshot interpolation z buforem 100 ms
 - Pociski: lag compensation na serwerze (rewind świata, cap 200 ms)
-- Skala: 8 graczy/pokój; interest management dopiero gdy pomiary pokażą potrzebę
+- Skala: 10 samolotów/pokój (5 na 5, od 2026-12-27; wcześniej 8) i do 8 obserwatorów; interest management dopiero gdy pomiary pokażą potrzebę
 
 ---
 

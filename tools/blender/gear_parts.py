@@ -4,7 +4,7 @@
             [--out plik.glb] [--preview katalog]
 
 → assets/models/<samolot>/<samolot>-gear-parts-v1.glb. Pliku źródłowego (używa go menu i `apron.py`) nie zmienia; UV są te
-same, więc materiał gra bierze z niego. Po zmianie `*-gear-v1.glb` albo `*-v2.glb` puścić skrypt jeszcze raz.
+same, więc materiał gra bierze z niego. Po zmianie `*-gear-v1.glb` albo modelu samolotu puścić skrypt jeszcze raz.
 
 Węzły każdej części `<c>`: `<c>_lod0` i `<c>_lod1` z początkiem w zawiasie, w położeniu wysuniętym, oraz pusty `<c>_up`, czyli
 to samo miejsce po schowaniu. Gra przechodzi między nimi najkrótszym obrotem. Części: `gear_L`, `gear_R` (goleń z osłoną
@@ -58,7 +58,7 @@ bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, f"{args.plane}-gear-v1.g
 stance = bpy.data.objects["stance"].matrix_world.copy()
 known = set(bpy.data.objects)
 gear, wells = bpy.data.objects["gear"], next(o for o in known if o.name.startswith("wells"))
-bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, f"{args.plane}-v2.glb"))
+bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, pk.MODEL_FILE[args.plane] + ".glb"))
 body = bpy.data.objects["airframe_lod0"]
 plain = bpy.data.materials.new("gear")
 for o in (gear, wells):

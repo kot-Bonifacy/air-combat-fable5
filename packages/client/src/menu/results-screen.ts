@@ -1,6 +1,6 @@
 import type { MatchEndedMessage } from '@air-combat/shared';
 import { t, type MessageKey } from '../i18n';
-import { el, heading, text } from './menu-parts';
+import { el, heading, paper, text } from './menu-parts';
 import { matchOutcome } from './match-outcome';
 import { PANEL_LAYER, Panel, keyHint } from './panel';
 import { standingsTable, type StandingExtras } from './score-table';
@@ -11,6 +11,8 @@ import { standingsTable, type StandingExtras } from './score-table';
 export interface ResultsActions {
   /** Poczekalnia tego pokoju, a po walce z botami jej ustawienia. */
   onReturn(): void;
+  /** Po walce z botami: lista powtórek z tą walką na początku. */
+  onReplay(): void;
   /** Wyjście z pokoju, a po walce z botami menu główne. */
   onLeave(): void;
 }
@@ -18,7 +20,8 @@ export interface ResultsActions {
 export interface Results {
   msg: MatchEndedMessage;
   localId: number | null;
-  localFaction: number;
+  /** null = obserwator. */
+  localFaction: number | null;
   extras: StandingExtras;
   /** Walka z botami nie ma poczekalni. */
   solo: boolean;
@@ -47,12 +50,14 @@ export class ResultsScreen extends Panel {
     const list = el('nav', 'menu-list');
     list.append(
       this.action('return', t(solo ? 'results.backToSolo' : 'results.backToLobby'), () => this.actions.onReturn()),
+      // w pokoju ze znajomymi oznaczałoby to wyjście z niego
+      ...(solo ? [this.action('replay', t('replays.watchAfterMatch'), () => this.actions.onReplay())] : []),
       this.action('leave', t(solo ? 'results.mainMenu' : 'room.leave'), () => this.actions.onLeave()),
     );
     this.body.replaceChildren(
       heading(t(title, params)),
       text('p', 'menu-results-reason', t(reason)),
-      standingsTable(msg.rows, msg.mode, localId, localFaction, extras),
+      paper(false, standingsTable(msg.rows, msg.mode, localId, localFaction, extras)),
       list,
     );
   }

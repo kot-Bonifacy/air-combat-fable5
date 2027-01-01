@@ -25,7 +25,8 @@ import { OLD_HARD_SLOT, withOldHard } from './old-hard-level';
 const START_RANGE_M = 2100;
 const SPEED_MS = 125;
 const SPAWN_PROTECTION_TICKS = 200;
-const LIMIT_TICKS = Math.round(14 / FIXED_DT_S);
+/** Tyle trwa sama czołówka [s]. */
+const PASS_S = 14;
 /** Człowiek w sondzie: celuje z wyprzedzeniem, z błędem do tylu [rad] losowanym co pół sekundy, i strzela w takim stożku [rad]. */
 const HUMAN_AIM_ERROR_RAD = 0.012;
 const HUMAN_AIM_TICKS = 30;
@@ -48,14 +49,17 @@ export function headOnProbe(aceType: PlaneType, enemyType: PlaneType, seeds: rea
   return withoutHesitation(() => withOldHard(() => runPasses(aceType, enemyType, seeds)));
 }
 
-/** Jak `headOnProbe`, ale z naprzeciwka leci człowiek, który nie ustępuje i strzela od `humanFireRangeM` (0 = wcale). */
+/** Jak `headOnProbe`, ale z naprzeciwka leci człowiek, który nie ustępuje i strzela od `humanFireRangeM` (0 = wcale).
+ *  `belowM` = o tyle niżej od asa startuje, `limitS` = jak długo trwa walka (domyślnie sama czołówka). */
 export function humanHeadOnProbe(
   aceType: PlaneType,
   humanType: PlaneType,
   seeds: readonly number[],
   humanFireRangeM: number,
+  belowM = 0,
+  limitS = PASS_S,
 ): HeadOnStats {
-  return withoutHesitation(() => runPasses(aceType, humanType, seeds, humanFireRangeM));
+  return withoutHesitation(() => runPasses(aceType, humanType, seeds, humanFireRangeM, belowM, limitS));
 }
 
 function withoutHesitation<T>(run: () => T): T {
@@ -73,7 +77,7 @@ const scratchSeen = new Vector3();
 const scratchFwd = new Vector3();
 
 /** Mysz i spust człowieka: nos na punkt wyprzedzenia dla najcięższej broni (jej pocisk leci najwolniej). */
-function steerHuman(
+export function steerHuman(
   self: PlaneState,
   ace: PlaneState,
   muzzleSpeedMs: number,
@@ -99,6 +103,8 @@ function runPasses(
   enemyType: PlaneType,
   seeds: readonly number[],
   humanFireRangeM?: number,
+  belowM = 0,
+  limitS = PASS_S,
 ): HeadOnStats {
   const stats: HeadOnStats = { passes: 0, aceLost: 0, enemyLost: 0, bothShot: 0, collisions: 0, aceFired: 0 };
   const human = humanFireRangeM !== undefined;
@@ -139,14 +145,14 @@ function runPasses(
     placeFlying(ace, 6000, START_ALTITUDE_M, 4000, SPEED_MS);
     const sideM = (rng() * 2 - 1) * 200;
     const upM = (rng() * 2 - 1) * 150;
-    placeFlying(enemy, 6000 + sideM, START_ALTITUDE_M + upM, 4000 + START_RANGE_M, SPEED_MS);
+    placeFlying(enemy, 6000 + sideM, START_ALTITUDE_M + upM - belowM, 4000 + START_RANGE_M, SPEED_MS);
     enemy.orientation.set(0, 1, 0, 0);
     enemy.velocity.set(0, 0, -SPEED_MS);
 
     let collided = false;
     const fullLoad = aceRounds();
     const aimError = new Vector3();
-    for (let t = 0; t < LIMIT_TICKS && (ace.life === 'alive' || enemy.life === 'alive'); t++) {
+    for (let t = 0; t * FIXED_DT_S < limitS && (ace.life === 'alive' || enemy.life === 'alive'); t++) {
       const bothFlying = ace.life === 'alive' && enemy.life === 'alive';
       if (human) {
         if (t % HUMAN_AIM_TICKS === 0) {

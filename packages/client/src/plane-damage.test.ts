@@ -12,11 +12,12 @@ function mesh(name: string, x = 0): Mesh {
   return m;
 }
 
-function build(withParts = true) {
+function build(withParts = true, withAilerons = false) {
   const scene = new Group();
   for (const level of LOD_DISTANCES_M.keys()) {
     const lod = `_lod${String(level)}`;
     scene.add(mesh(`airframe${lod}`), mesh(`wing_L_outer${lod}`, 4), mesh(`wing_R_outer${lod}`, -4));
+    if (withAilerons && level < 2) scene.add(mesh(`aileron_L${lod}`, 4), mesh(`aileron_R${lod}`, -4));
   }
   const parts = new Group();
   for (const s of ['L', 'R'])
@@ -65,6 +66,14 @@ describe('uszkodzenia samolotu', () => {
     expect(damage.isTorn('R')).toBe(false);
     expect(drawn()).toEqual(['airframe_lod0', 'stub_L', 'stub_L_inner', 'wing_R_outer_lod0']);
     expect(isWingTorn(null, 'L')).toBe(false);
+  });
+
+  it('lotka odpada razem z końcówką skrzydła', () => {
+    const { damage, drawn } = build(true, true);
+    expect(drawn()).toContain('aileron_L_lod0');
+    damage.setLevels(levels({ wingL: 3 }));
+    expect(drawn()).not.toContain('aileron_L_lod0');
+    expect(drawn()).toContain('aileron_R_lod0');
   });
 
   it('po nowym życiu samolot jest cały i czysty', () => {

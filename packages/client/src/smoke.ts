@@ -1,134 +1,127 @@
 import { Vector3 } from 'three';
-import { type EffectSprites, screenColor, type SpriteLook } from './effect-sprites';
+import type { BlastLook, Effects } from './effects';
+import type { Albedo, SmokeTrail, TrailLook } from './smoke-trail';
 
-// Smugi dymu i ognia uszkodzonych maszyn. Każdy kłąb to jeden sprite z atlasu, zostawiany na torze lotu;
-// maszyna ucieka do przodu, a kłęby razem rysują smugę. Intensywność i barwa zależą od stanu maszyny: żywa dymi tym
-// mocniej i ciemniej, im mniej ma HP (biały → szary → ciemnoszary), spadający wrak ciągnie czarną smugę.
-// Caller decyduje, KIEDY i z jakim profilem emitować.
+// Dym i ogień uszkodzonych maszyn (docs/grafika-v3-rtx.md, etap W13). Każde źródło ciągnie jedną smugę (smoke-trail.ts). Gęstość i
+// barwa zależą od stanu maszyny: żywa dymi tym mocniej i ciemniej, im mniej ma HP (biały → szary → ciemnoszary), spadający wrak
+// ciągnie czarną smugę. Wołający decyduje, KIEDY i z jakim profilem dymić.
 
-/** Wygląd i ruch kłębu. */
-export interface SmokeProfile extends SpriteLook {
-  /** Rozrzut miejsca pojawienia się [m]. */
-  spawnRadiusM: number;
-  /** Wyporność [m/s] i losowy rozrzut prędkości wokół niej. */
-  riseSpeedMs: number;
-  spreadSpeedMs: number;
-  /** Jaka część prędkości źródła przechodzi na kłąb: płomień trzyma się silnika, dym zostaje w tyle. */
-  carry?: number;
-}
+/** Szarość dymu; słońce jest ciepłe, więc bez chłodnego odcienia dym byłby różowawy. */
+const grey = (v: number): Albedo => [0.96 * v, v, 1.03 * v];
 
-/** Poziom dymu = wygląd (profil) + częstość emisji kłębów. */
-export interface SmokeTier {
-  profile: SmokeProfile;
-  /** Odstęp między kłębami [s] — gęściej = mocniejszy dym. */
-  intervalS: number;
-}
-
-// --- Profile poziomów (rosnąco wg powagi uszkodzeń) ---
-
-/** Lekkie uszkodzenia: cienka, jasna smużka. */
-const LIGHT_PROFILE: SmokeProfile = {
-  clip: 'smoke',
-  lifetimeS: 1.1,
-  spawnRadiusM: 0.15,
-  riseSpeedMs: 1,
-  spreadSpeedMs: 0.6,
-  sizeStartM: 1.3,
-  sizeEndM: 4,
-  opacity: 0.3,
-  colorStart: screenColor(0xe4e4e4),
-  colorEnd: screenColor(0xffffff),
+const SMOKE: TrailLook = {
+  lifetimeS: 2,
+  radiusStartM: 0.5,
+  radiusEndM: 2,
+  density: 1,
+  thinning: 1.3,
+  albedoStart: grey(0.7),
+  albedoEnd: grey(0.9),
+  riseMs: 1,
+  wanderMs: 0.6,
+  carry: 0,
+  stepS: 0.1,
+  fire: 0,
+  fireS: 1,
 };
 
+// --- Poziomy (rosnąco wg powagi uszkodzeń) ---
+
+/** Lekkie uszkodzenia: cienka, jasna smużka. */
+const LIGHT_TIER: TrailLook = { ...SMOKE, lifetimeS: 1.4, radiusStartM: 0.4, radiusEndM: 1.7, density: 0.45 };
+
 /** Średnie uszkodzenia: wyraźniejszy, szary dym. */
-const MEDIUM_PROFILE: SmokeProfile = {
-  clip: 'smoke',
-  lifetimeS: 1.6,
-  spawnRadiusM: 0.2,
-  riseSpeedMs: 1.2,
-  spreadSpeedMs: 0.8,
-  sizeStartM: 1.7,
-  sizeEndM: 6,
-  opacity: 0.5,
-  colorStart: screenColor(0x858585),
-  colorEnd: screenColor(0xc0c0c0),
+const MEDIUM_TIER: TrailLook = {
+  ...SMOKE,
+  lifetimeS: 2.2,
+  radiusEndM: 2.7,
+  density: 0.95,
+  albedoStart: grey(0.26),
+  albedoEnd: grey(0.5),
+  riseMs: 1.2,
+  wanderMs: 0.8,
 };
 
 /** Ciężkie uszkodzenia: gęsty, ciemnoszary dym (krok przed czernią wraku). */
-const HEAVY_PROFILE: SmokeProfile = {
-  clip: 'smoke',
-  lifetimeS: 2.2,
-  spawnRadiusM: 0.3,
-  riseSpeedMs: 1.6,
-  spreadSpeedMs: 1.1,
-  sizeStartM: 2.1,
-  sizeEndM: 8.5,
-  opacity: 0.7,
-  colorStart: screenColor(0x3c3a38),
-  colorEnd: screenColor(0x808080),
-};
-
-/** Wrak po zestrzeleniu: najgęstsza, niemal czarna smuga. */
-const WRECK_PROFILE: SmokeProfile = {
-  clip: 'smoke',
+const HEAVY_TIER: TrailLook = {
+  ...SMOKE,
   lifetimeS: 3.2,
-  spawnRadiusM: 0.4,
-  riseSpeedMs: 2,
-  spreadSpeedMs: 1.3,
-  sizeStartM: 3.2,
-  sizeEndM: 12,
-  opacity: 0.88,
-  colorStart: screenColor(0x1d1b1a),
-  colorEnd: screenColor(0x5c5a58),
+  radiusStartM: 0.6,
+  radiusEndM: 4.6,
+  density: 2,
+  albedoStart: grey(0.066),
+  albedoEnd: grey(0.24),
+  riseMs: 1.6,
+  wanderMs: 1.1,
 };
 
-/** Spadający wrak: gęsta, ciągła czarna smuga. */
-export const WRECK_TIER: SmokeTier = { profile: WRECK_PROFILE, intervalS: 0.024 };
-
-/** Wrak leżący na lądzie: cienka kolumna ciemnego dymu, do końca meczu. */
-const GROUND_FIRE_PROFILE: SmokeProfile = {
-  clip: 'smoke',
-  lifetimeS: 5,
-  spawnRadiusM: 0.6,
-  riseSpeedMs: 5,
-  spreadSpeedMs: 0.9,
-  sizeStartM: 2,
-  sizeEndM: 11,
-  opacity: 0.6,
-  colorStart: screenColor(0x2a2826),
-  colorEnd: screenColor(0x848280),
+/** Spadający wrak i pożar: gęsta, niemal czarna smuga od samego silnika. */
+export const WRECK_TIER: TrailLook = {
+  ...SMOKE,
+  lifetimeS: 9,
+  radiusStartM: 0.7,
+  radiusEndM: 9,
+  density: 3.8,
+  thinning: 1.5,
+  albedoStart: grey(0.033),
+  albedoEnd: grey(0.145),
+  riseMs: 2,
+  wanderMs: 1.4,
+  fire: 0.85, // świeży dym żarzy się od środka
+  fireS: 0.16,
 };
-export const GROUND_FIRE_TIER: SmokeTier = { profile: GROUND_FIRE_PROFILE, intervalS: 0.28 };
 
-/**
- * Pożar płatowca (faza 22 cz.4): krótkie języki ognia u źródła (silnik / urwana końcówka). Towarzyszy mu ciężki,
- * czarny dym (caller podbija poziom dymu kadłuba przy pożarze).
- */
-const FIRE_PROFILE: SmokeProfile = {
-  clip: 'fire',
-  lifetimeS: 0.32,
-  spawnRadiusM: 0.25,
-  riseSpeedMs: 1.5,
-  spreadSpeedMs: 1.5,
-  sizeStartM: 2.4,
-  sizeEndM: 3.6,
-  opacity: 1,
-  colorStart: screenColor(0xffffff),
-  colorEnd: screenColor(0xffa070),
-  glow: 0.65,
-  carry: 0.9,
-  dragPerS: 0,
+/** Wrak leżący na lądzie: słup ciemnego dymu na dwieście metrów, do końca meczu. Walczy się wysoko, więc ma być widoczny z daleka. */
+export const GROUND_FIRE_TIER: TrailLook = {
+  ...SMOKE,
+  lifetimeS: 34,
+  radiusStartM: 1.5,
+  radiusEndM: 27,
+  density: 4.2,
+  thinning: 1.1,
+  albedoStart: grey(0.042),
+  albedoEnd: grey(0.26),
+  riseMs: 7,
+  wanderMs: 0.7,
+  stepS: 1.4,
 };
-/** Ogień u źródła — gęsto emitowane, krótkie języki. */
-export const FIRE_TIER: SmokeTier = { profile: FIRE_PROFILE, intervalS: 0.03 };
 
-const LIGHT_TIER: SmokeTier = { profile: LIGHT_PROFILE, intervalS: 0.024 };
-const MEDIUM_TIER: SmokeTier = { profile: MEDIUM_PROFILE, intervalS: 0.024 };
-const HEAVY_TIER: SmokeTier = { profile: HEAVY_PROFILE, intervalS: 0.024 };
+/** Pożar płatowca: język ognia u źródła, niesiony razem z samolotem. Czarny dym dokłada smuga kadłuba. */
+export const FIRE_TIER: TrailLook = {
+  ...SMOKE,
+  lifetimeS: 0.42,
+  radiusStartM: 0.65,
+  radiusEndM: 1.35,
+  density: 1.7,
+  thinning: 0.7,
+  albedoStart: grey(0.045),
+  albedoEnd: grey(0.045),
+  riseMs: 1.5,
+  wanderMs: 1.2,
+  carry: 0.88,
+  stepS: 0.035,
+  fire: 1,
+  fireS: 0.5,
+  light: { radiusM: 0.75, brightness: 5 },
+};
+
+/** Płomienie na leżącym wraku, dopóki się pali. */
+export const GROUND_FLAME_TIER: TrailLook = {
+  ...FIRE_TIER,
+  lifetimeS: 0.95,
+  radiusStartM: 1.05,
+  radiusEndM: 0.7,
+  riseMs: 5,
+  wanderMs: 0.35,
+  carry: 0,
+  stepS: 0.2,
+  fireS: 1,
+  light: { radiusM: 1.1, brightness: 4 },
+};
 
 /** Poziom dymu (0..3) → profil żywej, trafionej maszyny; 0 = brak dymu. Wrak ('dying') używa
  *  osobnego WRECK_TIER. Indeks = poziom (HP albo strefy), wspólny dla wszystkich źródeł. */
-const LIVING_TIERS: readonly (SmokeTier | null)[] = [null, LIGHT_TIER, MEDIUM_TIER, HEAVY_TIER];
+const LIVING_TIERS: readonly (TrailLook | null)[] = [null, LIGHT_TIER, MEDIUM_TIER, HEAVY_TIER];
 
 /** Progi HP (ułamek maxHp) wyznaczające poziom dymu trafionego, ale żywego samolotu. */
 const SMOKE_START_FRAC = 0.75; // powyżej — maszyna jeszcze nie dymi
@@ -153,7 +146,7 @@ function clampLevel(level: number): number {
  * mało uszkodzona (HP powyżej progu) i nie powinna dymić. Wrak (po zestrzeleniu)
  * używa osobnego WRECK_TIER — tu obsługujemy tylko żywe, trafione maszyny.
  */
-export function damageSmokeTier(hp: number, maxHp: number): SmokeTier | null {
+export function damageSmokeTier(hp: number, maxHp: number): TrailLook | null {
   const frac = maxHp > 0 ? hp / maxHp : 0;
   return LIVING_TIERS[hpSmokeLevel(frac)] ?? null;
 }
@@ -163,65 +156,61 @@ export function damageSmokeTier(hp: number, maxHp: number): SmokeTier | null {
  * integralności (ułamek HP) i poziomu uszkodzenia SILNIKA (0..3 ze snapshotu v8). Dzięki temu dym
  * „narasta" wraz z degradacją silnika, nawet gdy globalne HP jeszcze wysokie (uszkodzenia modułowe).
  */
-export function livingSmokeTier(hpFrac: number, engineLevel: number): SmokeTier | null {
+export function livingSmokeTier(hpFrac: number, engineLevel: number): TrailLook | null {
   const level = Math.max(hpSmokeLevel(hpFrac), clampLevel(engineLevel));
   return LIVING_TIERS[level] ?? null;
 }
 
 /** Poziom dymu (0..3) konkretnej strefy → profil; 0/1 → brak/lekki (drobne uszkodzenie nie dymi
  *  z końcówki), 2 → średni, 3 → ciężki. Do dymu z urwanej/uszkodzonej końcówki skrzydła. */
-export function zoneSmokeTier(level: number): SmokeTier | null {
+export function zoneSmokeTier(level: number): TrailLook | null {
   const l = clampLevel(level);
   return l >= 2 ? (LIVING_TIERS[l] ?? null) : null;
-}
-
-const scratchPos = new Vector3();
-const scratchVel = new Vector3();
-const jitter = (k: number): number => (Math.random() * 2 - 1) * k;
-
-/** Rzuca jeden kłąb danego profilu w punkcie. */
-export function emitPuff(sprites: EffectSprites, positionM: Vector3, profile: SmokeProfile, sourceVelocity?: Vector3): void {
-  const r = profile.spawnRadiusM;
-  const v = profile.spreadSpeedMs;
-  scratchPos.set(jitter(r), jitter(r), jitter(r)).add(positionM);
-  scratchVel.set(jitter(v), profile.riseSpeedMs + jitter(v), jitter(v));
-  if (sourceVelocity && profile.carry) scratchVel.addScaledVector(sourceVelocity, profile.carry);
-  sprites.spawn(profile, scratchPos, scratchVel);
 }
 
 /** Skok pozycji większy niż to [m] w jednej klatce = teleport (zawinięcie świata), nie lot. */
 const TELEPORT_M = 200;
 
-/**
- * Jedno źródło dymu: dawkuje kłęby do interwału poziomu i rozkłada je równo wzdłuż toru między klatkami,
- * żeby smuga była ciągła także przy małej liczbie fps.
- */
+/** Jedno źródło dymu. */
 export class SmokeEmitter {
-  private debtS = 0;
-  private hasLast = false;
+  private trail: SmokeTrail | null = null;
   private readonly last = new Vector3();
-  private readonly at = new Vector3();
   private readonly velocity = new Vector3();
 
-  /** `density` < 1 rozrzedza dym (preset niski); `tier` null = źródło nie dymi. */
-  update(sprites: EffectSprites, tier: SmokeTier | null, pos: Vector3, dtS: number, density = 1): void {
-    if (tier === null) {
-      this.debtS = 0;
-      this.hasLast = false;
-      return;
+  /** Wołać co klatkę; `tier` null = źródło nie dymi (to, co już wypuściło, rozpływa się samo). */
+  update(effects: Effects, tier: TrailLook | null, pos: Vector3, dtS: number): void {
+    const jumped = this.trail !== null && this.last.distanceTo(pos) > TELEPORT_M;
+    if (this.trail && (tier === null || jumped || !this.trail.live)) {
+      this.trail.release();
+      this.trail = null;
     }
-    const interval = tier.intervalS / density;
-    const moving = this.hasLast && dtS > 0 && this.last.distanceTo(pos) < TELEPORT_M;
-    this.velocity.set(0, 0, 0);
-    if (moving) this.velocity.subVectors(pos, this.last).divideScalar(dtS);
-    this.debtS += dtS;
-    while (this.debtS >= interval) {
-      this.debtS -= interval; // tyle sekund temu powinien był powstać ten kłąb
-      this.at.copy(pos);
-      if (moving) this.at.lerp(this.last, Math.min(1, this.debtS / dtS));
-      emitPuff(sprites, this.at, tier.profile, this.velocity);
+    if (tier) {
+      if (this.trail && dtS > 0) this.velocity.subVectors(pos, this.last).divideScalar(dtS);
+      else this.velocity.set(0, 0, 0);
+      this.trail ??= effects.startTrail();
+      this.trail.follow(pos, this.velocity, tier, dtS);
     }
     this.last.copy(pos);
-    this.hasLast = true;
   }
+}
+
+/** Pojedynczy kłąb z atlasu (kurz spod kół przy przyziemieniu, piach). */
+export interface PuffLook {
+  blast: BlastLook;
+  /** Rozrzut miejsca [m], unoszenie i rozrzut prędkości [m/s], część prędkości źródła. */
+  spawnRadiusM: number;
+  riseMs: number;
+  spreadMs: number;
+  carry: number;
+}
+
+const at = new Vector3();
+const velocity = new Vector3();
+const jitter = (k: number): number => (Math.random() * 2 - 1) * k;
+
+export function emitPuff(effects: Effects, positionM: Vector3, { blast, spawnRadiusM: r, riseMs, spreadMs: v, carry }: PuffLook, sourceVelocity?: Vector3): void {
+  at.set(jitter(r), jitter(r), jitter(r)).add(positionM);
+  velocity.set(jitter(v), riseMs + jitter(v), jitter(v));
+  if (sourceVelocity) velocity.addScaledVector(sourceVelocity, carry);
+  effects.spawn(blast, at, velocity);
 }

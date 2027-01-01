@@ -1,4 +1,3 @@
-import { escReachesGame } from '../fullscreen';
 import { onLangChange, t, type MessageKey } from '../i18n';
 import { menuKeyOf, moveSelection, stepVolume } from './menu-nav';
 import { arrow, button, el, text, type ActionLook, type Item, type ScreenKit } from './menu-parts';
@@ -38,7 +37,7 @@ export function setClickSound(play: () => void): void {
   clickSound = play;
 }
 
-export abstract class Panel implements Omit<ScreenKit, 'notice'> {
+export abstract class Panel implements Omit<ScreenKit, 'notice' | 'rebuild'> {
   readonly root = el('div', 'menu');
   protected readonly body = el('div', 'menu-body');
   protected readonly bar = el('div', 'menu-bar');
@@ -193,6 +192,7 @@ export abstract class Panel implements Omit<ScreenKit, 'notice'> {
       target.focus({ preventScroll: true });
       item?.input?.select();
     }
+    item?.onSelect?.();
     this.hints.replaceChildren(...this.hintButtons());
   }
 
@@ -293,13 +293,13 @@ export abstract class Panel implements Omit<ScreenKit, 'notice'> {
     if (this.items.some((i) => i.side)) out.push(keyHint([arrow('left'), arrow('right')], 'menu.hint.change'));
     const item = this.items[this.selected];
     if (item?.enter) out.push(keyHint(['Enter'], item.enter));
-    if (item?.remove) out.push(keyHint(['Delete'], 'room.remove'));
+    if (item?.remove) out.push(keyHint(['Delete'], item.removeHint ?? 'room.remove'));
     const back = this.backHint();
     if (back) {
       const b = button('menu-hint', '', back.run);
       b.dataset['item'] = 'back';
       b.tabIndex = -1;
-      b.append(text('kbd', '', escReachesGame() ? 'Esc' : 'Backspace'), t(back.label));
+      b.append(text('kbd', '', 'Esc'), t(back.label));
       out.push(b);
     }
     return out;

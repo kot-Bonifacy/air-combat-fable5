@@ -1,11 +1,12 @@
 import { Group, Vector3, Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { airfieldToWorld, createTerrain, FIXED_DT_S } from '@air-combat/shared';
-import type { EffectSprites } from './effect-sprites';
+import type { Effects } from './effects';
 import { followGear, gearPartExtension } from './gear-rig';
 import { shadowGround } from './ground-shadow';
 import { LandingFx, rollDustTier } from './landing-fx';
 import type { PlaneModel } from './plane-mesh';
+import { SmokeTrail } from './smoke-trail';
 import { drawnTerrainHeightM } from './wreck-pose';
 
 const terrain = createTerrain();
@@ -74,17 +75,17 @@ describe('LandingFx', () => {
 
   it('kurz: stojący samolot nie kurzy, toczący się tak, a przyziemienie rzuca kłęby', () => {
     expect(rollDustTier(0)).toBeNull();
-    expect(rollDustTier(8)!.profile.opacity).toBeLessThan(rollDustTier(60)!.profile.opacity);
+    expect(rollDustTier(8)!.density).toBeLessThan(rollDustTier(60)!.density);
     const { model } = fakeModel();
     const fx = new LandingFx();
     let puffs = 0;
-    const sprites = { spawn: () => puffs++ } as unknown as EffectSprites;
+    const effects = { spawn: () => puffs++, startTrail: () => new SmokeTrail() } as unknown as Effects;
     step(fx, model, { onGround: true, velocity: new Vector3() });
-    fx.emit(sprites, model, new Vector3(), 1, 1);
+    fx.emit(effects, model, new Vector3(), 1, 1);
     expect(puffs).toBe(0);
     step(fx, model, {}, 60);
     step(fx, model, { onGround: true });
-    fx.emit(sprites, model, state.velocity, FIXED_DT_S, 1);
+    fx.emit(effects, model, state.velocity, FIXED_DT_S, 1);
     expect(puffs).toBeGreaterThanOrEqual(8);
   });
 });

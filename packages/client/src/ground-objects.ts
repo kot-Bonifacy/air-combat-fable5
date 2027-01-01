@@ -1,15 +1,16 @@
 import { Color, type Group, type Material, Mesh, MeshStandardMaterial, type Object3D, type Scene } from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { coverLikeScreen } from './tone-mapping';
 import { GROUND_AMBIENT } from './world';
 
 // Obiekty na wyspie (docs/grafika-v2-blender.md, etap G6): lotnisko polowe, port, latarnia i skały. Same ozdoby, bez
 // kolizji. Plik buduje tools/blender/ground.py: jeden węzeł na miejsce, już ustawiony na rysowanym terenie.
 
-const MODEL_URL = '/models/ground/ground-v1.glb';
+const MODEL_URL = '/models/ground/ground-v3.glb';
 const TEXTURE_ANISOTROPY = 8;
 /** O tyle bliżej kamery (ułamek odległości) leży nakładka na grunt: wygrywa z terenem, a na ekranie stoi w miejscu. */
-const DECAL_PULL = 0.002;
+export const DECAL_PULL = 0.002;
 
 /** Światło odbite od piasku i trawy; mapa otoczenia ma od dołu morze i mury w cieniu robiły się granatowe. */
 export const GROUND_BOUNCE = new Color(0.36, 0.31, 0.22);
@@ -17,20 +18,26 @@ export const GROUND_BOUNCE = new Color(0.36, 0.31, 0.22);
 const glslColor = (c: Color): string => `vec3(${c.toArray().map((v) => v.toFixed(4)).join(', ')})`;
 
 /** Światło rozproszone jak na gruncie zamiast mapy nieba: od góry niebo, od dołu odbicie od ziemi. */
+export function groundLighting(shader: Parameters<Material['onBeforeCompile']>[0], pull: number): void {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <lights_fragment_maps>',
+    `float skyward = 0.5 + 0.5 * dot(geometryNormal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+    irradiance += PI * mix(${glslColor(GROUND_BOUNCE)}, ${glslColor(GROUND_AMBIENT)}, skyward);`,
+  );
+  if (pull > 0) {
+    coverLikeScreen(shader);
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+      mvPosition.xyz *= ${(1 - pull).toFixed(4)};
+      gl_Position = projectionMatrix * mvPosition;`,
+    );
+  }
+}
+
 function lightLikeGround(material: Material, pull = 0): void {
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <lights_fragment_maps>',
-      `float skyward = 0.5 + 0.5 * dot(geometryNormal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
-      irradiance += PI * mix(${glslColor(GROUND_BOUNCE)}, ${glslColor(GROUND_AMBIENT)}, skyward);`,
-    );
-    if (pull > 0)
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
-        mvPosition.xyz *= ${(1 - pull).toFixed(4)};
-        gl_Position = projectionMatrix * mvPosition;`,
-      );
+    groundLighting(shader, pull);
   };
   material.customProgramCacheKey = () => `ground-${String(pull)}`;
 }

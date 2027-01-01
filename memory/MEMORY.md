@@ -1,5 +1,22 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Grafika v3 W17 — odbicia i domknięcie](project_grafika_v3_w17_decisions.md) — odbicia sprawdzać na samolocie z chromu, wolny start to kompilacja shaderów po kolei, jak mierzyć wczytywanie i pamięć
+- [Grafika v3 W16 — decyzje](project_grafika_v3_w16_decisions.md) — Zero: wszystkie stery wycięte z jednolitej skorupy, grubość nosków mierzona przed cięciem, prosty zawias steru wysokości, podział skrzydła 2,59 m, zbliżenia na różowym tle
+- [Grafika v3 W15 — Bf 109](project_grafika_v3_w15_decisions.md) — oglądać w pozach, wnęki od strony skrzydła, sloty jako obrót, co puścić równolegle
+- [Grafika v3 W14 — ruchome stery i Spitfire](project_grafika_v3_w14_decisions.md) — zawiasy i kierunki, noski w szczelinach, wspólny atlas 4K, jak mierzyć „przed” w kopii repo
+- [Grafika v3 W13 — efekty w grze](project_grafika_v3_w13_decisions.md) — dym jako ciągła bryła, światło ognia, odłamki, kratery; oceniać z wysokości walki, a nie z 50 m
+- [Grafika v3 W12 — decyzje](project_grafika_v3_w12_decisions.md) — rzeczy wyrzucone liczyć jako cząstki, wiele małych źródeł ognia, trwałe dane Cycles tylko w obrębie klatki, dwa rendery naraz
+- [Grafika v3 W11 — decyzje](project_grafika_v3_w11_decisions.md) — trawa czyta mapę gruntu z shadera wyspy, zero w `smoothstep`, odbicie odwraca ścianki, wyciek widać po kilku przełączeniach
+- [Grafika v3 W3 — decyzje](project_grafika_v3_w3_decisions.md) — alfa bufora HDR jako maska (hideBehind, markPlane), promienie oceniać za drzewami, środek krzywej kontrastu 0,23
+- [Grafika v3 W2 — decyzje](project_grafika_v3_w2_decisions.md) — niebo z modelu powietrza liczone na procesorze, kontrast mierzyć barwą, pas mgły brał się z krańca siatki morza, pomiary 4K robić dwa razy
+- [Grafika v3 W1 — decyzje](project_grafika_v3_w1_decisions.md) — bufor HDR, krycie przeliczane na światło liniowe, mgła w barwach ekranowych, mapa otoczenia ginie z kontekstem, jak porównywać zrzuty
+- [Obserwator i 5 na 5 — decyzje](project_obserwator_5v5_decisions.md) — obserwator poza `players`, pierścień startowy do 8 samolotów bez zmian, numer protokołu blokuje powtórki, osobne profile Chrome do prób
+- [Bot „as” v3, T7 — decyzje](project_bot_as_t7_decisions.md) — zestaw nie widzi asa czekającego w strefie, sonda `zone-watch-probe.ts`, kruche liczenie rozbić sprawnych, brak nagrań gracza
+- [Bot „as” v3, T6 — decyzje](project_bot_as_t6_decisions.md) — powtórki: osobna faza `replay`, klucz przeglądarki zamiast tokenu, scena od nowa po skoku, pułapka Esc i strzałek
+- [Bot „as” v3, T4 — decyzje](project_bot_as_t4_decisions.md) — każdy as w grupie atakuje, walka mimo uszkodzeń; `NO_KILLER` = 0 myli się z id pierwszego bota; porównywać z `po-t3`
+- [Bot „as” v3 T3 — decyzje](project_bot_as_t3_decisions.md) — przy odsiewie wszystkie poziomy, inne ziarna do wyboru i do strojenia, spawn powtarza te same walki, zmiany czołówki sprawdzać też człowiekiem lecącym niżej
+- [Bot „as” v3 T2 — decyzje](project_bot_as_t2_decisions.md) — czołówka zamiast taktyki energetycznej, „uparty” przeciwnik wykrywa wykorzystywanie słabości botów, zysk poniżej 20 punktów na 800 walk to szum
+- [Bot „as” v3 T1 — decyzje](project_bot_as_t1_decisions.md) — zamrożony as to kopia ustawień (nowe zachowania z 0 = wyłączone), szum mierzyć asem z zaburzonym celowaniem, losować całe ziarna, rejestrator udaje gracza
 - [Lotnisko N4 — decyzje](project_lotnisko_n4_decisions.md) — przyczynę rozbicia liczy klient, progi podpowiedzi z przelotu prostego pilota, „za szybko” = zabraknie pasa, pułapka próby w przeglądarce
 - [Lotnisko N3 — decyzje](project_lotnisko_n3_decisions.md) — części podwozia wycinane z pliku menu, ruch obcych odtwarzany z bitu, cień na gruncie z głębią liczoną w pikselu, przepis na próbę dwóch kart
 - [Lotnisko N2 — decyzje](project_lotnisko_n2_decisions.md) — klient milczy do pierwszego snapshotu i przejmuje z niego gaz i podwozie, autopilot celuje o kąt natarcia wyżej, próby botów przy ziemi nie dowodzą niczego bez testu na zepsutym kodzie
@@ -24,6 +41,13 @@
 - [Fizyka v3, L2 — ciąg, WEP, wysokość](project_fizyka_v3_l2_decisions.md) — uszkodzenia a limit ciągu, koniec `powerCurve` = wysokość krytyczna, 10 ziaren pojedynków to za mało, porównanie wersji przez worktree z aliasem
 - [Fizyka v3, L1 — zgodność klient–serwer](project_fizyka_v3_l1_decisions.md) — nowy akumulator = wpis w `HiddenPilotState`, zwał bez RNG, strona zwału a czas zawrotu (przed L4), nowe życie po snapshocie, IAS na spawnie
 - [Fizyka v3, L0 — testy błędów](project_fizyka_v3_l0_decisions.md) — losowy kierunek zwału a ziarna, test celności botów niczego nie odróżnia, 10 min lotu asem nie wykrywa rozbić, jeden plik testu na parę pojedynków
+- [Grafika v3 W10 — decyzje](project_grafika_v3_w10_decisions.md) — skąd bierze się koszt lasu, kiedy pomiar na RTX wychodzi podwójny, odczyt spoza tablicy, migotanie gałązek
+- [Grafika v3 W9 — drzewa, krzewy i głazy](project_grafika_v3_w9_decisions.md) — odczyt gałązek ze skanu po UV, stały próg wycięcia zamiast krycia MSAA, awaria Blendera po usunięciu obiektu, przeciek chmur zza góry
+- [Grafika v3 W8 — cienie chmur](project_grafika_v3_w8_decisions.md) — uniform wspólny dla materiałów three (`shared`), mgłę w chmurze stroić testem, brzeg odbicia iskrzy, cienie docierają na wyspę po 8 min
+- [Grafika v3 W7 — chmury wolumetryczne](project_grafika_v3_w7_decisions.md) — krycie i miejsce znikania wroga dobierać testem na promieniach, głębia obrazka równa we wszystkich rogach, limit kroków ucina chmury prostą kreską
+- [Grafika v3 W6 — decyzje](project_grafika_v3_w6_decisions.md) — plaża i brzeg: kolejność `ground.py` → `island_relief.py`, osobny generator dla nowych obiektów, mokry piasek jako przyciemniony suchy, ocena fali na `--odstep`
+- [Grafika v3 W5 — decyzje](project_grafika_v3_w5_decisions.md) — koszt shadera na zintegrowanej karcie to obliczenia, a nie odczyty; grunt rysowany po drzewach; granatowe skały przez tone mapping; tablica tekstur z obrazów
+- [Grafika v3 W4 — rzeźba wyspy](project_grafika_v3_w4_decisions.md) — OSL w Blenderze (tekstury, alfa, szum), AVIF szarość + alfa, sprawdzanie odczytu w Chrome, obecne trójkąty a kolizja
 - [Grafika G4 — wyspa i chmury](project_grafika_g4_decisions.md) — render z góry zamiast wypieku UV, WebP psuje kanał B, krycie objętości bez odszumiania, wyścig zrzutów z zapisem tekstury
 - [Grafika G6 — obiekty na ziemi](project_grafika_g6_decisions.md) — wypiek scalonej siatki 7× szybszy, strona otwartych ścian z promieni, ciemne barwy a tone mapping, `kill` w Git Bash nie trafia w node
 - [Grafika G5 — uszkodzenia i efekty](project_grafika_g5_decisions.md) — `damage.py` po każdej zmianie modelu, wymuszanie zestrzeleń w teście, efekty a kamera zrzutu, Mantaflow

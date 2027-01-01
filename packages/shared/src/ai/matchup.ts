@@ -37,16 +37,11 @@ export function headOnEdge(
   return surviveS * killPerS;
 }
 
-/** Siła ognia asa (z bieżącą amunicją) względem pełnej siły ognia wroga: 1 = równa. Nieznany typ = 0. */
-export function firepowerRatio(own: PlaneConfig, enemy: PlaneConfig | undefined, ammo?: readonly GroupAmmo[]): number {
-  return enemy ? firepowerDps(own.armament, ammo) / firepowerDps(enemy.armament) : 0;
-}
-
-/** Czy as i wróg lecą na siebie tak, że as zdąży ustawić się do strzału z przodu. */
-export function isHeadOnCourse(geom: AirCombatGeometry): boolean {
+/** Czy as i wróg lecą na siebie tak, że as zdąży ustawić się do strzału z przodu. `enemyNoseRad` 0 = domyślny stożek wroga. */
+export function isHeadOnCourse(geom: AirCombatGeometry, enemyNoseRad = 0): boolean {
   return (
     geom.closureMs > MIN_CLOSURE_MS &&
-    geom.targetOffBoresightRad < ENEMY_NOSE_RAD &&
+    geom.targetOffBoresightRad < (enemyNoseRad > 0 ? enemyNoseRad : ENEMY_NOSE_RAD) &&
     geom.attackerOffBoresightRad < OWN_NOSE_RAD
   );
 }

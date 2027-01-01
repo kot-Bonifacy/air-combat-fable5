@@ -11,7 +11,12 @@ const log = pino({ level: process.env.LOG_LEVEL ?? 'info' });
 // Logowanie sesji graczy do MySQL (kto/kiedy gra → phpMyAdmin). Wyłączone, gdy brak DB_LOG_*.
 const dbLogger = createDbLogger(log);
 
-const server = createGameServer(PORT, { log, dbLogger });
+// Nagrywanie walk (docs/nagrywanie-walk.md): bez katalogu serwer nie nagrywa.
+const recordDir = process.env.RECORD_FIGHTS_DIR || undefined;
+const recordLimitMb = Number(process.env.RECORD_FIGHTS_MAX_MB);
+const recordLimitBytes = recordLimitMb > 0 ? recordLimitMb * 1024 * 1024 : undefined;
+
+const server = createGameServer(PORT, { log, dbLogger, recordDir, recordLimitBytes });
 
 void server.ready.then((port) => {
   log.info({ port }, 'serwer gry nasłuchuje (protokół binarny fazy 8)');

@@ -5,6 +5,7 @@ import type { LifePhase, PlaneState } from '../physics/state';
 import type { MatchMode } from '../world/team';
 import { planeTypeFromCode, planeTypeToCode, type PlaneType } from '../planes/plane-type';
 import { ZONE_COUNT } from '../combat/damage-model';
+import type { ReplaySummary } from './recording';
 
 // Protokół sieciowy fazy 8 (docs/phases/faza-08.md).
 //
@@ -77,6 +78,8 @@ export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 /** Tag pierwszego bajtu ramki binarnej: paczka zdarzeń walki (serwer → klient, faza 11). */
 export const MSG_EVENT = 3;
+/** Tag pierwszego bajtu ramki binarnej: kawałek pliku powtórki (serwer → klient), tylko w odpowiedzi na `getReplay`. */
+export const MSG_REPLAY = 4;
 
 const I16_MAX = 32767;
 
@@ -768,8 +771,10 @@ export function decodeEvents(view: DataView): GameEvent[] {
 export const MAX_NICK_LENGTH = 16;
 /** Maksymalna długość pojedynczej wiadomości czatu (znaki po sanityzacji). */
 export const MAX_CHAT_LENGTH = 200;
-/** Maksymalna liczba graczy w jednym pokoju (budżet snapshotu fazy 8). */
-export const MAX_PLAYERS_PER_ROOM = 8;
+/** Najwięcej samolotów w jednym pokoju: 5 na 5. Obserwatorzy samolotu nie mają i się tu nie liczą. */
+export const MAX_PLAYERS_PER_ROOM = 10;
+/** Najwięcej obserwatorów w jednym pokoju; każdy dostaje pełne snapshoty jak gracz. */
+export const MAX_OBSERVERS_PER_ROOM = 8;
 /** Długość kodu pokoju (4 litery — dyktowane przez Discord). */
 export const ROOM_CODE_LENGTH = 4;
 /** Alfabet kodu pokoju bez mylących par O/0 oraz I/1 (pułapka faza-10.md). */
@@ -834,6 +839,14 @@ export interface RoomSummary {
   state: RoomState;
   /** Tryb meczu pokoju (faza 18): FFA albo drużynowy — lobby pokazuje go na liście. */
   mode: MatchMode;
+  /** Nie ma już miejsca dla kolejnego obserwatora. */
+  observersFull: boolean;
+}
+
+/** Człowiek w pokoju bez samolotu: ogląda walkę i dostaje jej powtórkę. Numer ma z tej samej puli co piloci. */
+export interface RoomObserver {
+  id: number;
+  nick: string;
 }
 
 /** Gracz w pokoju (lista poczekalni / scoreboard lobby). */
@@ -876,6 +889,30 @@ export interface HelloMessage {
   nick?: string;
   /** Token sesji z poprzedniego połączenia (localStorage) — próba reconnectu. */
   token?: string;
+  /** Stały klucz tej przeglądarki (`isPilotKey`): po nim serwer poznaje, czyje są powtórki. */
+  pilotKey?: string;
+}
+
+/** Klucz przeglądarki: 128 bitów losowych szesnastkowo. */
+export function isPilotKey(raw: unknown): raw is string {
+  return typeof raw === 'string' && /^[0-9a-f]{32}$/.test(raw);
+}
+
+/** Klient → serwer: powtórki walk, w których leciał gracz; odpowiedzią jest `ReplayListMessage`. */
+export interface ListReplaysMessage {
+  t: 'listReplays';
+}
+
+/** Klient → serwer: przyślij plik powtórki (`replayStart`, potem ramki `MSG_REPLAY`). */
+export interface GetReplayMessage {
+  t: 'getReplay';
+  id: string;
+}
+
+/** Klient → serwer: usuń powtórki z listy gracza. Odpowiedzią jest nowa lista. */
+export interface DeleteReplaysMessage {
+  t: 'deleteReplays';
+  ids: string[];
 }
 
 /** Klient → serwer: poproś o listę otwartych pokoi. */
@@ -894,12 +931,24 @@ export interface CreateRoomMessage {
   /** Tryb meczu (faza 18): 'ffa' albo 'team'. Oba eliminacyjne jak SP (P1 2026-06-19: bez limitu
    *  zestrzeleń i czasu). Brak/nieznany → serwer klampuje do 'ffa' (clampMatchMode, niezm. nr 11). */
   mode?: MatchMode;
+  /** true = zakładający tylko ogląda, bez samolotu. */
+  observe?: boolean;
+  /** true = pokoju nie ma na liście („Walka z botami”); po kodzie nadal da się wejść. */
+  hidden?: boolean;
 }
 
 /** Klient → serwer: dołącz do pokoju o podanym kodzie. */
 export interface JoinRoomMessage {
   t: 'joinRoom';
   code: string;
+  /** true = wejście w roli obserwatora: także do pełnego pokoju i w trakcie meczu. */
+  observe?: boolean;
+}
+
+/** Klient → serwer: zmiana roli w poczekalni, pilot albo obserwator. W trakcie meczu ignorowana. */
+export interface SetObserverMessage {
+  t: 'setObserver';
+  observe: boolean;
 }
 
 /** Klient → serwer: wybór typu samolotu (faza 19b). W OBU trybach wprost wybór płatowca (od
@@ -1052,11 +1101,26 @@ export interface RoomListMessage {
   rooms: RoomSummary[];
 }
 
+/** Serwer → klient: powtórki gracza, od najnowszej. */
+export interface ReplayListMessage {
+  t: 'replayList';
+  /** false = ten serwer nie nagrywa walk. */
+  recording: boolean;
+  replays: ReplaySummary[];
+}
+
+/** Serwer → klient: zaraz przyjdzie plik powtórki tej wielkości. */
+export interface ReplayStartMessage {
+  t: 'replayStart';
+  id: string;
+  bytes: number;
+}
+
 /** Serwer → klient: potwierdzenie wejścia do pokoju (po create/join/quickPlay/reconnect). */
 export interface RoomJoinedMessage {
   t: 'roomJoined';
   code: string;
-  /** Id TEGO gracza w pokoju (= playerId encji w snapshocie). */
+  /** Id TEGO gracza w pokoju (= playerId encji w snapshocie); obserwator ma numer, ale nie ma encji. */
   youId: number;
   hostId: number;
   state: RoomState;
@@ -1066,6 +1130,7 @@ export interface RoomJoinedMessage {
   /** Poziom trudności botów pokoju — poczekalnia odświeża selektor hosta (ustawienia na żywo). */
   difficulty: DifficultyLevel;
   players: RoomPlayer[];
+  observers: RoomObserver[];
 }
 
 /** Serwer → klient: zmiana składu/hosta/stanu/ustawień pokoju (broadcast do członków). */
@@ -1079,6 +1144,7 @@ export interface RoomUpdateMessage {
   /** Poziom trudności botów pokoju — poczekalnia odświeża selektor hosta (ustawienia na żywo). */
   difficulty: DifficultyLevel;
   players: RoomPlayer[];
+  observers: RoomObserver[];
 }
 
 /**
@@ -1174,7 +1240,7 @@ export interface ServerShutdownMessage {
 /** Serwer → klient: odrzucenie/błąd. Część kodów zamyka połączenie, część zostaje w lobby. */
 export interface ErrorMessage {
   t: 'error';
-  code: 'version' | 'malformed' | 'full' | 'internal' | 'badCode' | 'notHost' | 'notInRoom';
+  code: 'version' | 'malformed' | 'full' | 'internal' | 'badCode' | 'notHost' | 'notInRoom' | 'noReplay';
   message: string;
 }
 
@@ -1183,6 +1249,7 @@ export type ControlMessage =
   | ListRoomsMessage
   | CreateRoomMessage
   | JoinRoomMessage
+  | SetObserverMessage
   | SelectPlaneMessage
   | SelectTeamMessage
   | SetReadyMessage
@@ -1198,8 +1265,13 @@ export type ControlMessage =
   | EndMatchMessage
   | LeaveMatchMessage
   | ReturnToWaitingMessage
+  | ListReplaysMessage
+  | GetReplayMessage
+  | DeleteReplaysMessage
   | WelcomeMessage
   | RoomListMessage
+  | ReplayListMessage
+  | ReplayStartMessage
   | RoomJoinedMessage
   | RoomUpdateMessage
   | ChatMessage
@@ -1214,6 +1286,7 @@ const CONTROL_TAGS: ReadonlySet<string> = new Set([
   'listRooms',
   'createRoom',
   'joinRoom',
+  'setObserver',
   'selectPlane',
   'selectTeam',
   'setReady',
@@ -1229,8 +1302,13 @@ const CONTROL_TAGS: ReadonlySet<string> = new Set([
   'endMatch',
   'leaveMatch',
   'returnToWaiting',
+  'listReplays',
+  'getReplay',
+  'deleteReplays',
   'welcome',
   'roomList',
+  'replayList',
+  'replayStart',
   'roomJoined',
   'roomUpdate',
   'chat',

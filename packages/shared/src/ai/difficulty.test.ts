@@ -46,7 +46,7 @@ const ACE_KNOBS = [
   'separationRangeM', 'headOnAvoidRangeM', 'awarenessRangeM', 'breakTurnRad', 'jinkRangeM', 'reverseRangeM', 'regainTurnRad',
   'fullGunSolution', 'noseLeadS', 'presentTimeHits', 'attackDiveRad', 'chaseRangeM', 'slopeEscape', 'knowsAmmo', 'targetHoldS',
   'useWep', 'rollAuthorityMinFrac', 'overshootGuardClosureMs', 'burstFireRangeM', 'leadGravityFrac', 'steadyAimFrac',
-  'wingmanRangeM', 'detectRangeM', 'disengageRangeM', 'lowEnergyFrac', 'recoveredEnergyFrac', 'patrolSpeedFrac', 'pullGain',
+  'detectRangeM', 'disengageRangeM', 'lowEnergyFrac', 'recoveredEnergyFrac', 'patrolSpeedFrac', 'pullGain',
   'fireTargetRadiusM', 'breakawayRangeM', 'styleSpeedGain', 'coverRangeM',
 ] as const;
 
@@ -115,7 +115,7 @@ describe('loadBotConfig', () => {
 
   it('tylko as zbiera przewagę przed walką i stosuje boom and zoom (§12)', () => {
     const { latwy, normalny, trudny, as } = BOT_CONFIG.levels;
-    for (const key of ['patrolAboveM', 'approachMaxS', 'zoomSpeedEdgeMs', 'zoomRangeM', 'headOnMissM', 'lowAttackFloorM'] as const) {
+    for (const key of ['patrolAboveM', 'patrolTurnRad', 'approachMaxS', 'zoomSpeedEdgeMs', 'zoomRangeM', 'headOnMissM', 'lowAttackFloorM'] as const) {
       for (const level of [latwy, normalny, trudny]) expect(level[key], key).toBe(0);
       expect(as[key], key).toBeGreaterThan(0);
     }
@@ -123,13 +123,23 @@ describe('loadBotConfig', () => {
     expect(as.zoomRangeM).toBeLessThan(as.disengageRangeM);
   });
 
-  it('tylko as idzie na czołówkę, gdy ma przewagę (§13)', () => {
+  it('tylko as strzela w czołówce i schodzi z niej w ostatniej chwili (bot-as-v3.md, T2)', () => {
     const { latwy, normalny, trudny, as } = BOT_CONFIG.levels;
-    for (const key of ['headOnAttackEdge', 'headOnHumanFirepower', 'headOnFireRangeM', 'headOnBreakS'] as const) {
+    for (const key of [
+      'headOnAttackEdge', 'headOnFireRangeM', 'headOnBreakS', 'headOnBreakMissM', 'headOnNoseRad', 'headOnFloorM',
+    ] as const) {
       for (const level of [latwy, normalny, trudny]) expect(level[key], key).toBe(0);
       expect(as[key], key).toBeGreaterThan(0);
     }
     expect(as.headOnFireRangeM).toBeGreaterThan(as.fireRangeM); // kto pierwszy trafi, ten przeżywa
+  });
+
+  it('tylko as walczy mimo ciężkich uszkodzeń i nie wyznacza skrzydłowego, który nie strzela (bot-as-v3.md, T4)', () => {
+    const { latwy, normalny, trudny, as } = BOT_CONFIG.levels;
+    for (const level of [latwy, normalny, trudny]) expect(level.fightsDamaged).toBe(0);
+    expect(as.fightsDamaged).toBe(1);
+    expect(as.wingmanRangeM).toBe(0);
+    expect(trudny.wingmanRangeM).toBeGreaterThan(0);
   });
 
   it('as różni się od trudnego zasięgiem ataku i zawahaniem (decyzja usera 2026-12-26)', () => {

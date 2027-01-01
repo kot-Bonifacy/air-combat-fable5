@@ -9,19 +9,21 @@ import {
   planeLabelOf,
   type ChatMessage,
   type PlaneType,
+  type ReplayListMessage,
   type RoomSummary,
 } from '@air-combat/shared';
 import { isGestureKey } from '../fullscreen';
-import { GRAPHICS_QUALITIES, type GraphicsQuality } from '../graphics-quality';
+import { GRAPHICS_QUALITIES, type GraphicsQuality, QUALITY_PRESETS } from '../graphics-quality';
 import { getLang, setLang, t, type Lang, type MessageKey } from '../i18n';
-import { difficultyLabelOf, modeLabelOf } from '../labels';
+import { difficultyLabelOf, modeLabelOf, qualityLabelOf, roleLabelOf } from '../labels';
 import { CREDITS, licenseUrl } from './credits';
 import { cycleValue, moveSelection, parentOf, type MenuScreen } from './menu-nav';
-import { button, el, heading, link, text, type Item, type LiveScreen, type ScreenKit } from './menu-parts';
+import { button, el, heading, link, paper, text, type Item, type LiveScreen, type ScreenKit } from './menu-parts';
 import { PANEL_LAYER, Panel } from './panel';
 import { barFrac, planeFactsOf, type PlaneFacts } from './plane-facts';
+import { ReplaysScreen, type ReplaysActions } from './replays-screen';
 import { RoomScreen, type RoomActions } from './room-screen';
-import type { RoomView } from './room-view';
+import { firstRoomItem, type RoomView } from './room-view';
 import { RoomsScreen, type RoomsActions } from './rooms-screen';
 import { stepAllies, stepEnemies, withMode, type SoloSetup } from './solo-setup';
 
@@ -35,23 +37,20 @@ export interface MenuHost {
   solo: SoloSetup;
   readonly rooms: RoomsActions;
   readonly room: RoomActions;
+  readonly replays: ReplaysActions;
   /** Po każdej zmianie ekranu. */
   onScreen(screen: MenuScreen): void;
   nick: string;
   plane: PlaneType;
   quality: GraphicsQuality;
   offscreenArrows: boolean;
+  motionBlur: boolean;
   fullscreen: boolean;
   /** 0..1; wyciszenie czyta się jako 0. */
   volume: number;
 }
 
 const LANG_NAMES: Record<Lang, string> = { pl: 'Polski', en: 'English' };
-const QUALITY_KEY: Record<GraphicsQuality, MessageKey> = {
-  low: 'quality.low',
-  medium: 'quality.medium',
-  high: 'quality.high',
-};
 const PLANE_TEXT_KEY: Record<PlaneType, MessageKey> = {
   spitfire: 'planes.spitfire',
   bf109: 'planes.bf109',
@@ -84,7 +83,7 @@ const CONTROLS: readonly (readonly [action: MessageKey, keys: MessageKey])[] = [
 
 const BOT_PLANES: readonly (PlaneType | null)[] = [null, ...PLANE_TYPES];
 /** Pozycja zaznaczona po otwarciu ekranu; bez wpisu pierwsza. */
-const FIRST_ITEM: Partial<Record<MenuScreen, string>> = { solo: 'start', room: 'primary' };
+const FIRST_ITEM: Partial<Record<MenuScreen, string>> = { solo: 'start' };
 
 export class MenuUI extends Panel implements ScreenKit {
   private readonly noticeEl = el('p', 'menu-notice');
@@ -94,11 +93,13 @@ export class MenuUI extends Panel implements ScreenKit {
   private mainSelected = '';
   private readonly roomScreen: RoomScreen;
   private readonly roomsScreen: RoomsScreen;
+  private readonly replaysScreen: ReplaysScreen;
 
   constructor(private readonly host: MenuHost) {
     super('title', PANEL_LAYER.menu);
     this.roomScreen = new RoomScreen(host.room, () => this.open('settings'));
     this.roomsScreen = new RoomsScreen(host.rooms);
+    this.replaysScreen = new ReplaysScreen(host.replays);
     this.noticeEl.setAttribute('role', 'alert');
     this.root.append(this.noticeEl);
     this.bar.append(this.status);
@@ -124,7 +125,7 @@ export class MenuUI extends Panel implements ScreenKit {
   /** Otwiera poczekalnię; później wystarczy `updateRoom`. */
   openRoom(view: RoomView): void {
     this.roomScreen.view = view;
-    this.open('room');
+    this.open('room', firstRoomItem(view));
   }
 
   updateRoom(view: RoomView): void {
@@ -140,6 +141,11 @@ export class MenuUI extends Panel implements ScreenKit {
   setRooms(rooms: readonly RoomSummary[]): void {
     this.roomsScreen.rooms = rooms;
     this.updateScreen('multiplayer');
+  }
+
+  setReplays(list: ReplayListMessage): void {
+    this.replaysScreen.list = list;
+    this.updateScreen('replays');
   }
 
   appendChat(msg: ChatMessage): void {
@@ -160,6 +166,10 @@ export class MenuUI extends Panel implements ScreenKit {
 
   notice(text: string): void {
     this.showNotice(text);
+  }
+
+  rebuild(): void {
+    this.render();
   }
 
   // --- nawigacja ---
@@ -215,6 +225,7 @@ export class MenuUI extends Panel implements ScreenKit {
     this.root.dataset['screen'] = this.screen;
     if (this.screen === 'room') this.live(this.roomScreen);
     else if (this.screen === 'multiplayer') this.live(this.roomsScreen);
+    else if (this.screen === 'replays') this.live(this.replaysScreen);
     else this.body.replaceChildren(...this[this.screen]());
   }
 
@@ -238,6 +249,7 @@ export class MenuUI extends Panel implements ScreenKit {
     };
     add('solo', 'menu.solo', () => this.open('solo'));
     add('multiplayer', 'menu.multiplayer', () => this.open('multiplayer'));
+    add('replays', 'menu.replays', () => this.open('replays'));
     add('planes', 'menu.planes', () => this.open('planes'));
     add('settings', 'menu.settings', () => this.open('settings'));
     add('controls', 'menu.controls', () => this.open('controls'));
@@ -252,28 +264,49 @@ export class MenuUI extends Panel implements ScreenKit {
     const change = (setup: SoloSetup): void => {
       host.solo = setup;
     };
-    const { mode } = host.solo;
+    const { mode, observe } = host.solo;
     list.append(
-      this.choice('plane', 'field.plane', () => planeCardInfoOf(host.plane).fullName, (step) => {
-        host.plane = cycleValue(PLANE_TYPES, host.plane, step);
+      this.choice('role', 'field.role', () => roleLabelOf(host.solo.observe), () => {
+        change({ ...host.solo, observe: !observe });
+        this.render(); // obserwator nie wybiera samolotu, a boty liczą się inaczej
       }),
+    );
+    if (!observe) {
+      list.append(
+        this.choice('plane', 'field.plane', () => planeCardInfoOf(host.plane).fullName, (step) => {
+          host.plane = cycleValue(PLANE_TYPES, host.plane, step);
+        }),
+      );
+    }
+    list.append(
       this.choice('mode', 'field.mode', () => modeLabelOf(host.solo.mode), () => {
         change(withMode(host.solo, mode === 'team' ? 'ffa' : 'team'));
         this.render(); // dochodzi albo znika wiersz sojuszników
       }),
-      this.choice('enemies', 'solo.enemies', () => String(host.solo.enemies), (step) => {
-        change(stepEnemies(host.solo, step));
-        this.refresh(); // mogło ubyć sojuszników
-      }),
     );
-    if (mode === 'team') {
-      list.append(
-        this.choice('allies', 'solo.allies', () => String(host.solo.allies), (step) => {
+    // obserwator widzi całe składy, razem z botem, który leci zamiast niego
+    const enemies = (): HTMLElement =>
+      this.choice(
+        'enemies',
+        !observe ? 'solo.enemies' : mode === 'team' ? 'team.b' : 'solo.pilots',
+        () => String(host.solo.enemies + (observe && mode !== 'team' ? 1 : 0)),
+        (step) => {
+          change(stepEnemies(host.solo, step));
+          this.refresh(); // mogło ubyć sojuszników
+        },
+      );
+    const allies = (): HTMLElement =>
+      this.choice(
+        'allies',
+        observe ? 'team.a' : 'solo.allies',
+        () => String(host.solo.allies + (observe ? 1 : 0)),
+        (step) => {
           change(stepAllies(host.solo, step));
           this.refresh();
-        }),
+        },
       );
-    }
+    if (mode === 'team' && observe) list.append(allies(), enemies()); // A przed B
+    else list.append(enemies(), ...(mode === 'team' ? [allies()] : []));
     list.append(
       this.choice('level', 'solo.level', () => difficultyLabelOf(host.solo.difficulty), (step) => {
         change({ ...host.solo, difficulty: cycleValue(DIFFICULTY_LEVELS, host.solo.difficulty, step) });
@@ -299,7 +332,7 @@ export class MenuUI extends Panel implements ScreenKit {
       tab.tabIndex = -1;
       return tab;
     });
-    const sheet = el('div', 'menu-sheet');
+    const sheet = paper(true);
     const pick = (type: PlaneType): void => {
       if (type === this.host.plane) return;
       this.click();
@@ -338,9 +371,17 @@ export class MenuUI extends Panel implements ScreenKit {
       this.choice('fullscreen', 'settings.fullscreen', () => onOff(host.fullscreen), () => {
         host.fullscreen = !host.fullscreen;
       }),
-      this.choice('quality', 'settings.quality', () => t(QUALITY_KEY[host.quality]), (step) => {
+      this.choice('quality', 'settings.quality', () => qualityLabelOf(host.quality), (step) => {
         host.quality = cycleValue(GRAPHICS_QUALITIES, host.quality, step);
+        this.render(); // dochodzi albo znika wiersz rozmycia ruchu
       }),
+      ...(QUALITY_PRESETS[host.quality].motionBlur
+        ? [
+            this.choice('motionBlur', 'settings.motionBlur', () => onOff(host.motionBlur), () => {
+              host.motionBlur = !host.motionBlur;
+            }),
+          ]
+        : []),
       this.volumeRow(host),
       this.choice('arrows', 'settings.arrows', () => onOff(host.offscreenArrows), () => {
         host.offscreenArrows = !host.offscreenArrows;
@@ -353,7 +394,7 @@ export class MenuUI extends Panel implements ScreenKit {
     const table = el('dl', 'menu-controls');
     for (const [action, keys] of CONTROLS) table.append(text('dt', '', t(action)), text('dd', '', t(keys)));
     const goal = t('help.goal', { min: Math.round(ZONE_CAPTURE_SECONDS / 60), s: SERVICE_TIME_S });
-    return [heading(t('menu.controls')), table, text('p', 'menu-note', goal)];
+    return [heading(t('menu.controls')), paper(true, table, text('p', 'menu-note', goal))];
   }
 
   private credits(): HTMLElement[] {
@@ -368,9 +409,7 @@ export class MenuUI extends Panel implements ScreenKit {
     }
     return [
       heading(t('menu.credits')),
-      list,
-      text('p', 'menu-note', t('credits.changed')),
-      text('p', 'menu-note', t('credits.others')),
+      paper(true, list, text('p', 'menu-note', t('credits.changed')), text('p', 'menu-note', t('credits.others'))),
     ];
   }
 
@@ -411,5 +450,10 @@ function planeSheet(type: PlaneType): HTMLElement[] {
     bars.append(text('dt', '', t(label)), cell);
   }
   bars.append(text('dt', '', t('planes.weapons')), text('dd', 'menu-weapons', info.weapons));
-  return [text('h3', 'menu-plane-name', info.fullName), bars, text('p', 'menu-text', t(PLANE_TEXT_KEY[type]))];
+  return [
+    text('h3', 'menu-plane-name', info.fullName),
+    text('span', 'menu-stamp', t('planes.stamp')),
+    bars,
+    text('p', 'menu-text', t(PLANE_TEXT_KEY[type])),
+  ];
 }

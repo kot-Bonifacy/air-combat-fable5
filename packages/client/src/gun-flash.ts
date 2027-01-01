@@ -11,6 +11,8 @@ import {
   Vector3,
 } from 'three';
 import { instancedQuad, pixelScale, uploadInstances } from './axial-quad';
+import { hideBehind } from './frame-alpha';
+import { SCREEN_COLOR_GLSL } from './tone-mapping';
 
 // Płomienie z luf wszystkich samolotów i dział w jednym draw callu. Obraz płomienia (tools/blender/gunfire.py) jest w dwóch
 // ujęciach: z boku leży wzdłuż lufy, z przodu zwraca się do kamery. Shader miesza je według kąta patrzenia, więc błysk
@@ -125,13 +127,12 @@ export class GunFlashes {
 }
 
 function flashMaterial(atlas: Texture): ShaderMaterial {
-  return new ShaderMaterial({
+  return hideBehind(new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: CustomBlending,
     blendSrc: OneFactor,
     blendDst: OneMinusSrcAlphaFactor,
-    toneMapped: false,
     uniforms: { uAtlas: { value: atlas }, uPixel: { value: 0.001 } },
     vertexShader: /* glsl */ `
       #include <common>
@@ -172,12 +173,13 @@ function flashMaterial(atlas: Texture): ShaderMaterial {
       uniform sampler2D uAtlas;
       varying vec2 vUv;
       varying float vOpacity;
+      ${SCREEN_COLOR_GLSL}
       void main() {
         #include <logdepthbuf_fragment>
         vec4 t = texture2D(uAtlas, vUv);
         t.a = max(0.0, (t.a * 255.0 - 2.0) / 253.0); // zapas z fxkit.py
-        gl_FragColor = t * vOpacity;
+        gl_FragColor = screenOver(t * vOpacity);
       }
     `,
-  });
+  }));
 }

@@ -99,6 +99,94 @@ na 300 m). MUZZLE niesie strzały per grupa broni, HIT strefę i kaliber. Bez mi
 kolizje bez zmian (poziom 0). Na RTX 5070 Ti tafla zajmuje ok. 0,1 ms, a liczenie fal najwyżej 0,3 ms; na słabej grafice nie mierzono. Pogodę ustawiają stałe w `water-spectrum.ts`.
 ⏳ user: akceptacja zrzutów, ocena w locie i fps na laptopie.
 
+**Grafika v3 dla kart RTX 5000 (`docs/grafika-v3-rtx.md`, etapy W1–W17), plan zaakceptowany 2026-12-27, wszystkie etapy zrobione 2026-12-29.** Obraz w HDR, atmosfera, rzeźba wyspy,
+chmury wolumetryczne, las, efekty, ruchome stery. Nowy poziom „ultra”, domyślna zostaje „wysoka”. Zmienia się tylko klient; kształt wyspy do kolizji (`terrain.ts`)
+i `SUN_DIR` bez zmian (decyzja usera: wielkość wyspy mniej więcej zachowana).
+
+**W1 (obraz w HDR i poziom „ultra”, 2026-12-27, 1570 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** scena rysuje się w świetle liniowym do bufora HDR z MSAA i głębią 32-bitową,
+a na barwy ekranu zamienia ją ostatni przebieg z szumem przeciw pasom na niebie (`render-pipeline.ts`); własne odblaski słońca (`sun-flare.ts`). Obraz ma wyglądać jak dotąd.
+**Klatkę rysować tylko przez `pipeline.render`, kompilować przez `pipeline.compileAsync`; efekt przezroczysty musi przeliczyć krycie** (`screenOver`, `linearCover`, `setCoverLikeScreen` w `tone-mapping.ts`).
+„Niska” na Radeonie z procesora do 14,2 ms, „ultra” w 4K do 1,9 ms. ⏳ user: akceptacja zrzutów.
+
+**W2 (niebo i powietrze, 2026-12-27, 1575 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1):** niebo, mgła, słońce i światło rozproszone mają barwy z fizycznego modelu
+powietrza (`atmosphere.ts`): granatowa góra, ciepło przy słońcu, dal, która niebieszczeje. Morze sięga 62 km, więc z wysoka zniknął szeroki pas mgły. **Własny materiał z `fog: true` musi mieć `...fogUniforms()`,
+a nazw ze `SKY_GLSL` nie wolno w nim powtarzać** (chmury przez to zniknęły). Koszt w granicach szumu pomiaru. Samolot z 200–300 m odcina się od tła wyraźniej niż dotąd, z 2 km na tle nieba podobnie. ⏳ user: akceptacja zrzutów.
+
+**W3 (obróbka obrazu, 2026-12-27, 1582 testy zielone, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1 i W2):** poświata wokół słońca, ognia i blasku na wodzie (od „średniej”), cienie w zakamarkach
+i promienie słońca („wysoka” i „ultra”), krzywa kontrastu z lekko cieplejszymi światłami (wszędzie), rozmycie ruchu przy obrocie kamery (tylko „ultra”, wyłącznik w ustawieniach; samoloty zostają ostre).
+**Nowy materiał przezroczysty musi przejść przez `hideBehind`, a materiał samolotu przez `markPlane`** (`frame-alpha.ts`), inaczej cienie rysują się na dymie, a samolot się rozmywa.
+Cała obróbka do 0,86 ms na „ultra” w 4K, „niska” na Radeonie z procesora do 12,3 ms. ⏳ user: akceptacja zrzutów, ocena rozmycia ruchu w locie.
+
+**W4 (rzeźba i mapy wyspy, 2026-12-27, 1596 testów zielonych, BEZ zmiany protokołu — v12, w grze jeszcze nieużywane, nic do wdrożenia):** pliki, z których W5 zrobi wulkan: żleby, żebra bazaltu, języki lawy, żużel i piargi
+(`tools/blender/island_relief.py` + `tools/island-relief.ts`) oraz osiem tekstur z bliska (`ground_textures.py`, Poly Haven CC0). Kolizje i linia brzegu bez zmian: rysowany grunt odchyla się od trójkątów o −2 do +6 m,
+a pod obiektami, na lądowisku i poniżej 15 m n.p.m. o zero (`scripts/island-relief.test.ts`). **Po zmianie terenu, `SUN_DIR` lub obiektów na ziemi puścić `island_relief.py`.** Podgląd: `island_preview.py`.
+
+**W5 (teren w grze, 2026-12-27, 1606 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W3):** wyspa jest wulkanem: bazaltowe żebra, potoki lawy, czerwony żużel, piargi i śnieg z map z W4, a z bliska
+kamienie i trawa z wypukłością (`island-mesh.ts`, `island-material.ts`, `ground-textures.ts`). Siatka 48, 24 albo 12 m według poziomu, w kaflach. **Rysowany grunt to `drawnTerrainHeightM` z `terrain.relief`; zmienia się po wczytaniu
+pliku i ze zmianą poziomu, więc to, co na nim leży, układa od nowa `world.onGroundMoved`.** Grunt, morze i niebo rysują się po drzewach (`DRAW_ORDER`). „Niska” na Radeonie z procesora do 14,2 ms, „ultra” w 4K do 2,75 ms.
+⏳ user: akceptacja zrzutów.
+
+**W6 (plaża i brzeg, 2026-12-27, 1607 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W5):** fala wbiega na piasek i zostawia mokry ślad w rytmie piany na wodzie (`surf.ts`), na plaży są wydmy,
+kępy traw i wodorosty, poza nią bazaltowe skałki, a pas startowy wtapia się w piasek. **Po zmianie skał w `ground.py` puścić też `island_relief.py`.** „Ultra” w 4K do 0,14 ms drożej, „niska” na Radeonie z procesora do 13,3 ms.
+⏳ user: akceptacja zrzutów, ocena ruchu fali i widoczności pasa w locie.
+
+**W7 (chmury wolumetryczne, 2026-12-27, 1612 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W6):** na „wysokiej” i „ultra” chmury są bryłami, przez które się przelatuje (`cloud-field.ts`, `cloud-march.ts`,
+kształty z `tools/blender/cloud_volumes.py`); „niska” i „średnia” mają dalej obrazki, ale zasłaniają one wroga wcześniej, żeby żaden poziom nie dawał przewagi (`scripts/cloud-shapes.test.ts`). **`hideBehind` przygasza teraz materiał
+przezroczysty także chmurami przed nim: wołać po ustawieniu `blendSrc` i `onBeforeCompile`.** „Ultra” w 4K do 3,04 ms, „niska” bez zmian. ⏳ user: akceptacja zrzutów, przelot przez chmurę.
+
+**W8 (cienie chmur, 2026-12-27, 1619 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W7):** chmury rzucają cień na wyspę, morze, las i samoloty (`cloud-shadow.ts`, na każdym poziomie ten sam),
+odbijają się w wodzie i szybach (od „średniej”), a wysoko na niebie są pierzaste (`cirrus.ts`). W środku chmury jest jasna mgła i krople na obiektywie (`lens-drops.ts`). **Własny shader ze słońcem musi wołać `cloudSun` i mieć
+`...cloudShadow.uniforms`; materiały `three` mają cień same.** Po zmianie mgły wokół kamery (`mist`) puścić `cloud-shapes.test.ts`. „Ultra” w 4K do 3,14 ms, „niska” na Radeonie z procesora do 14,2 ms.
+⏳ user: akceptacja zrzutów, krople czy lekkie drżenie obrazu, ocena w locie.
+
+**W9 (drzewa, krzewy i głazy, 2026-12-28, 1699 testów zielonych, BEZ zmiany protokołu — v12, nowe pliki w grze jeszcze nieużywane):** siedem drzew z prawdziwych gałązek stojących tam, gdzie w skanie, trzy krzewy
+i cztery bazaltowe głazy, każde w trzech poziomach, a dalekie drzewa także jako obrazki z głębią (`tools/blender/flora.py`, `boulders.py`, razem 5,9 MB). Dane do wiatru są w barwach wierzchołków. Podgląd: `flora.html` w `npm run dev`
+albo `gfx-shots.mjs --rosliny`. W grze zmieniła się jedna rzecz: chmura zza góry nie prześwituje już przy brzegu bliskiego drzewa i samolotu (`cloud-march.ts`, wdrożyć z frontem W1–W8). ⏳ user: akceptacja zrzutów.
+
+**W10 (las w grze, 2026-12-28, 1689 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W9):** drzewa z W9 rosną na wyspie: 5, 12, 25 albo 50 tys. według poziomu, od „wysokiej” z krzewami, od „średniej”
+z głazami (`forest-layout.ts`, `forest.ts`, `plant-material.ts`). Liście przepuszczają słońce, dół lasu jest ciemny, korony kołyszą się na wietrze (`wind.ts`), poziomy szczegółów przenikają się płynnie, a ukośne cienie na gruncie
+mają kształt drzew (`forest-shadow.ts`). Las omija skałę, lawę i podejście do lotniska. **Po zmianie masek wyspy puścić `node --import tsx tools/island-relief.ts` i wyznaczyć na nowo ujęcia `gestwina*`.**
+W najgęstszym miejscu „niska” na Radeonie z procesora 15,1 ms, „ultra” w 4K 7,2 ms. ⏳ user: akceptacja zrzutów, ocena w locie (przenikanie poziomów, migotanie drobnych gałązek).
+
+**W11 (trawa i podszyt, 2026-12-28, 1715 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W10):** od „wysokiej” wokół kamery rosną trawa i kwiaty, paprocie w lesie, kępy na wydmach i kamyki na piargach,
+do 150 m, a na „ultra” do 300 m (`undergrowth.ts`, `undergrowth-material.ts`, atlas z `tools/blender/undergrowth.py`). Miejsce, barwę i światło bierze trawa z mapy, którą rysuje shader gruntu (`ground-survey.ts`).
+**Po zmianie wyglądu, cieni albo kształtu gruntu wołać `undergrowth.groundChanged`.** „Ultra” w 4K do 0,87 ms drożej, „niska” i „średnia” bez kosztu; „wysoka” w najgęstszym lesie ma już 3,0 ms z 3 dozwolonych.
+⏳ user: akceptacja zrzutów, przelot nisko nad łąką (czy trawa nie wyskakuje i nie migocze).
+
+**W12 (ogień, dym i odłamki, 2026-12-28, 1726 testów zielonych, BEZ zmiany protokołu — v12, w grze jeszcze nieużywane, nic do wdrożenia):** pliki, z których W13 zrobi nowe efekty: wybuch, uderzenie w ziemię i w wodę, rozpad
+w powietrzu i dym (`tools/blender/blasts.py`) jako dane, a nie gotowe barwy: krycie, światło z sześciu stron, temperatura i ruch między klatkami (`blast-frames.ts`). Do tego dziesięć odłamków na samolot wyciętych z jego poszycia
+(`debris.py`; **po zmianie modelu samolotu puścić go od nowa**) oraz krater i spalenizna (`crater.py`, materiały w `wreckage-material.ts`). Podgląd: `blasts.html` w `npm run dev` albo `gfx-shots.mjs --wybuchy`.
+⏳ user: akceptacja podglądu animacji.
+
+**W13 (efekty w grze, 2026-12-28, 1735 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W12):** dym za samolotem jest ciągłą bryłą oświetloną słońcem (`smoke-trail.ts`, `effects.ts`,
+`effects-material.ts`), ogień rozjaśnia ziemię, wodę, las i samoloty (`fire-light.ts`), nad ogniem i za wydechem drga powietrze (`heat-haze.ts`, od „wysokiej”). Rozbity samolot rozpada się na kawałki własnego poszycia, zostawia
+krater albo wypaloną bruzdę (`ground-marks.ts`) i słup dymu na 200 m. **Własny shader ze słońcem musi wołać też `fireGlow` i mieć `...fireUniforms`; liczba dymów i ognia nie może zależeć od poziomu grafiki.** „Ultra” w 4K do 5,5 ms
+przy wybuchach, „niska” na Radeonie z procesora do 15,6 ms; tylko sztuczny test ośmiu rozbić naraz (`wybuchy8`) daje 18,7. ⏳ user: akceptacja zrzutów, ocena dymu i wybuchów w walce.
+
+**W14 (ruchome stery i Spitfire, 2026-12-28, 1756 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W13):** lotki, stery i klapy Spitfire'a wychylają się na zawiasach (`control-surfaces.ts`): własne
+ze sterowania, obce z ruchu ze snapshotów (klap u obcych nie widać). Lotka odpada z końcówką skrzydła, po zestrzeleniu stery zastygają. „Ultra” dostaje atlas 4K (`PlaneAtlas` w `plane-mesh.ts`), widoczny dopiero z kilku metrów.
+**Po zmianie modelu samolotu podbić `MODEL_FILE` i `KIT_VERSION` w `planekit.py` i puścić `damage.py`, `debris.py`, `gear_parts.py`.** Lista kroków dla Bf 109 i Zero: „Wynik W14”. Koszt w granicach szumu na obu kartach.
+⏳ user: akceptacja zrzutów, ocena sterów w locie i klap przy lądowaniu.
+
+**W15 (Bf 109, 2026-12-28, 1757 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W14):** Bf 109 ma ruchome lotki, stery i klapy jak Spitfire, a do tego sloty na krawędzi natarcia, które wysuwają się same
+blisko granicy nośności, u siebie i u obcych (`slatOpening` w `control-surfaces.ts`; tylko obraz). „Ultra” dostaje atlas 4K. Oznaczenia, lufy, strefy i podwozie bez zmian, koszt w granicach szumu na obu kartach. Wskazówki dla Zero: „Wynik W15”.
+⏳ user: akceptacja zrzutów, sloty w ciasnym wirażu i przy lądowaniu.
+
+**W16 (Zero, 2026-12-29, 1757 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W15):** Zero ma ruchome lotki, stery i klapy jak Spitfire, a „ultra” dostaje atlas 4K, więc wszystkie trzy samoloty
+są gotowe. Stery są wycięte z jednolitej skorupy źródła (`split_controls` w `zero.py`), a skrzydło urywa się teraz tuż przed lotką. Malowanie, lufy, strefy i podwozie bez zmian, koszt w granicach szumu na obu kartach.
+⏳ user: akceptacja zrzutów, ocena sterów w locie i klap przy lądowaniu.
+
+**W17 (odbicia, strojenie i domknięcie, 2026-12-29, 1762 testy zielone, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W16; to był ostatni etap grafiki v3):** od „wysokiej” lakier i szyby samolotów odbijają prawdziwą wyspę,
+morze i chmury (`surroundings.ts`, jedna ściana kostki na klatkę, 0,15 ms), a na owiewce pod słońce widać rysy (`plane-glass.ts`). Światło rozproszone zostaje z mapy nieba, żeby wróg był tak samo widoczny na każdym poziomie.
+**Obiekt w odbiciach oznacza `showInReflections`, a materiał, który ma je pokazywać, `reflectSurroundings`.** Pierwsze wejście do menu trwa na „wysokiej” 7,5 zamiast 13 s, bo shadery kompilują się naraz (`pipeline.warmUp`). „Ultra” i „niska” mają bliższe progi drzew,
+bo „ultra” przekraczała limit w `gestwina`. Budżety spełnione oprócz dwóch: osiem wybuchów naraz na Radeonie z procesora (18,3 ms) i pobieranie „średniej” (o 2,7 MB za dużo). ⏳ user: akceptacja zrzutów i ocena całej v3 w locie (§10).
+
+**Wygasły wulkan (2026-12-29, 1762 testy zielone, BEZ zmiany protokołu — v12, deploy samego frontu razem z W1–W17):** na życzenie usera z góry zniknęły jęzory lawy i czerwony żużel; pod śniegiem jest szary piarg z płatami murawy
+(`tools/island-relief.ts`, `island-material.ts`; opisy lawy i żużlu w W4 i W5 są nieaktualne). Kolizje bez zmian. **Po zmianie masek wyspy las losuje się od nowa: sprawdzić najgęstsze miejsca i w razie potrzeby zmienić `SEED` w `forest-layout.ts`.**
+„Niska” na Radeonie z procesora do 15,3 ms, „ultra” w 1440p równo na limicie (4,9–5,1 ms). Szczegóły: „Po W17” w `docs/grafika-v3-rtx.md`. ⏳ user: akceptacja zrzutów.
+
+**Decyzje usera (2026-12-28):** gra toczy się głównie na kilkuset metrach, więc **najważniejszy jest widok z tej wysokości, a szczegóły widoczne tylko tuż nad ziemią są drugorzędne**; na monitorze 4K wystarcza 100 Hz (10 ms na klatkę).
+
 **Menu v2 (`docs/menu-v2.md`, etapy M1–M8), M1 (podwozie Spitfire'a, 2026-12-25, 1079 testów zielonych, BEZ protokołu — v11, w grze jeszcze nieużywane,
 nic do wdrożenia):** `spitfire-gear-v1.glb` ze skryptu `tools/blender/gear.py`: golenie, osłony i ugięte koła, otwarte wnęki zakrywające namalowane klapy
 oraz węzeł `stance`, który stawia samolot na trzech punktach. 7,8 tys. trójkątów, 0,31 MB. Kontrakt: `scripts/gear-models.test.ts`. ⏳ user: akceptacja zrzutów.
@@ -129,6 +217,24 @@ tabela pod Tab, pasek po zestrzeleniu, komunikaty o połączeniu i wczytywanie w
 to klasa po `Panel` (`menu/panel.ts`): widać tylko najwyższą warstwę, a zużyty klawisz ma `defaultPrevented`, więc nie rusza samolotem.
 Od 2026-12-26 w menu głównym jest „Wyjdź z gry”: zamyka kartę, a gdy przeglądarka na to nie pozwala, zostawia pustą stronę (sam front, BEZ protokołu).
 ⏳ user: akceptacja zrzutów i ocena w grze.
+**Blacha i papier (2026-12-30, 1765 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** na życzenie usera menu i ekrany meczu wyglądają analogowo: tablica z malowanej blachy z nitami,
+tabliczki na wkrętach, klawisze maszyny do pisania i pożółkłe kartki pod zaciskiem (`menu.css`, obrazy w `assets/menu/` ze skryptu `tools/blender/menu_textures.py`). Scena z samolotem, HUD i pasek widza bez zmian.
+**Nowa treść do czytania idzie na `paper()` z `menu-parts.ts`, a nowy przycisk do listy selektorów z `--plate-h`;** po zmianie obrazu podbić wersję w nazwie. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja zrzutów.
+**Ekran wczytywania (2026-12-30, 1771 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** sam żółty pasek postępu z podziałką (tablicę z ramą i napisami user odrzucił) przy wejściu do gry, starcie meczu, powtórce i zmianie jakości grafiki
+(dotąd gra stała wtedy bez słowa do 6 s). Ekran znika dopiero po narysowaniu pierwszej klatki, więc obraz nie zamarza po F5. **Zaczyna go `startLoading`, zdejmuje tylko `advanceLoading`; nowy krok dopisać do `LOAD_STEPS`**
+(`loading-progress.ts`). Poziom grafiki zmienia się 0,7 s po ostatnim naciśnięciu. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja wyglądu.
+**Zero w hangarze (2026-12-30, 1777 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** w hangarze za stanowiskiem z menu stoi model Zero z gry zamiast makiety pod plandeką (`hangar-plane.ts`),
+oświetlony tylko przez wrota. Widać go tylko w menu, w meczu hangar jest pusty. Lotnisko to teraz `ground-v3.glb`. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja zrzutów.
+**Dodawanie botów w poczekalni (2026-12-30, 1778 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** „Dodaj bota” to blaszana tabliczka w nagłówku listy pilotów, a nie tekst na kartce; dopóki gospodarz nie ma
+z kim walczyć, jest od razu zaznaczona (`firstRoomItem`), a pod startem stoi podpowiedź. Szczegóły: `docs/menu-v2.md` §7. ⏳ user: akceptacja zrzutów.
+
+**HUD z epoki i Esc (2026-12-30, 1778 testów zielonych, BEZ zmiany protokołu — v12, deploy samego frontu):** lista pilotów w locie to kartka z maszynopisem i pinezkami, a pasek strefy przyrząd na czarnej blasze (`hud.css`,
+`panel-v1.avif`). Swoi są zieloni, wszyscy wrogowie czerwoni, na liście i na niebie; osobnych kolorów pilotów już nie ma (decyzja usera). Znacznik samolotu nie leży na nim: nick, model i kropka są nad samolotem, odległość pod nim (`enemy-marker.ts`). „Wróć” i „Opuść pokój” to wszędzie Esc, Backspace już nie wraca; w Firefoksie, gdzie Esc zamyka pełny ekran i do strony nie dociera, gra traktuje to jak naciśnięty Esc (`closedByEsc` w `fullscreen.ts`).
+Szczegóły: `docs/menu-v2.md` §5 i §7. ⏳ user: akceptacja zrzutów, Esc na pełnym ekranie w Firefoksie.
+
+**Refaktoryzacja v2 (`docs/refaktoryzacja-v2.md`, etapy S0–S8), projekt 2027-01-01, czeka na akceptację usera.** Podział `online-main.ts` i `game-room.ts`, krótki `CLAUDE.md`
+(historia do osobnego pliku), potem miejsce w kodzie na nowe samoloty, warianty uzbrojenia i nową mapę. Protokół, fizyka i boty bez zmian. Zastępuje `docs/refaktoring.md`.
+Decyzja usera: najpierw wypchnięcie, wdrożenie i gra (S0), potem praca na kodzie.
 
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,
@@ -182,7 +288,7 @@ Starsze notatki o „asie” dotyczą obu poziomów, a „trudny” w starych ta
 **As: podejście i boom and zoom (2026-12-26, 1437 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko backend):** as przewiduje tor wroga i między 2000 a 800 m leci za jego przyszły ogon
 (`ai/approach.ts`), do strefy dolatuje wyżej, a szybszy o ponad 160 km/h odchodzi w górę i podchodzi od nowa (`zoomSpeedEdgeMs`). Unik czołówki wcześniejszy, ale płytszy (`headOnMissM`), i to on daje prawie cały zysk.
 Z trudnym 3 na 3 traci 113 samolotów na 338 (było 183 : 290), w pojedynku tym samym samolotem 87 : 203 (było po równo). Większa przewaga wysokości pogarszała wynik. Pozostałe poziomy bez zmian co do bitu.
-Sonda: `server/level-probe.ts`, szczegóły: `docs/bot-as-v2.md` §12. ⏳ user: czy as nie jest za trudny i czy boom and zoom widać w grze.
+Sonda: `server/level-probe.ts`, szczegóły: `docs/bot-as-v2.md` §12. ⏳ user: czy boom and zoom widać w grze.
 
 **As: czołówka z przewagą (2026-12-26, 1450 testów zielonych, BEZ zmiany protokołu — v12, zmienił się tylko backend):** as porównuje siłę ognia i wytrzymałość obu samolotów oraz swoją amunicję i uszkodzenia
 (`ai/matchup.ts`); z przewagą co najmniej 2,6 leci na wroga, strzela od 900 m i odbija 1,5 s przed zderzeniem. Dziś dotyczy to tylko Bf 109 ze Spitfire'em (decyzja usera: kruche Zero i samoloty o podobnej sile ognia dalej
@@ -195,7 +301,7 @@ Szczegóły: `docs/bot-as-v2.md` §14. ⏳ user: czy as na czołówce nie jest z
 
 **As: cel nisko nad ziemią (2026-12-26, 1484 testy zielone, BEZ zmiany protokołu — v12, zmienił się tylko backend):** as schodzi za celem do ok. 60 m nad teren i strzela do niego (`ai/low-attack.ts`, `lowAttackFloorM`);
 wcześniej cel poniżej ok. 200 m był prawie bezpieczny. Zero rozbić na 1440 prób pięciu asów na jednego. Pozostałe poziomy bez zmian. Po zmianie terenu, sterów lub unikania ziemi puścić `low-chase.test.ts`.
-Szczegóły: `docs/bot-as-v2.md` §15. ⏳ user: czy ucieczka przy ziemi nie jest za trudna i czy as nie jest zbyt groźny dla lądującego.
+Szczegóły: `docs/bot-as-v2.md` §15.
 
 **Lotnisko (`docs/lotnisko.md`, etapy N1–N4), N1 (fizyka i protokół, 2026-12-26, 1329 testów zielonych, BUMP protokołu v12, w grze jeszcze niewidoczne; wdrażać front+back RAZEM
 dopiero po N2):** podwozie (`physics/gear.ts`, sekcja `gear` w JSON), ruch po ziemi (`physics/ground-step.ts`, zamiast `pilotStep`, gdy `state.onGround`), decyzja o przyziemieniu
@@ -217,6 +323,53 @@ Sprawny samolot ze schowanym podwoziem nie widzi niczego nowego. Strojenia nie b
 trafienia czy zestrzelenia (decyzja usera): widzi je tylko na samolocie wroga i na liście zestrzeleń. Uderzenia słyszy wyłącznie trafiony, osobno karabin i działko 20 mm
 (nagrania CC0 blachy i wybuchu, `hit-bullet-*`/`hit-shell-*`; wersję liczoną w kodzie user odrzucił jako „arcade z lat 80”, więc dźwięków uderzeń nie syntetyzować).
 Serwer wysyła HIT także dla trafienia dobijającego, tuż przed KILL. Dźwięki zaakceptowane przez usera. ⏳ user: czy bez znacznika widać, że się trafia.
+
+**Opór ślizgu (2026-12-27, 1490 testów zielonych, BEZ zmiany protokołu — v12, deploy front+back RAZEM):** samolot ustawiony bokiem hamuje (`ctrlDragK.slip`, rośnie z kwadratem ślizgu): trzymane Q/E
+przy 400 km/h zabiera ok. 2 km/h na sekundę zamiast niecałego 1. Ruchy myszą i lotki kosztują prawie tyle co przedtem; to, że małe ruchy prawie nie hamują, jest zgodne z fizyką (opór rośnie z kwadratem przeciążenia).
+Balans botów bez zmian na 240 walkach na parę; testy balansu „trudnych” liczą teraz 80 walk, bo progi A4 spełniały tylko szczęśliwe ziarna. ⏳ user: czy hamowanie sterem kierunku czuć w grze.
+
+**Bot „as” v3 (`docs/bot-as-v3.md`, etapy T1–T7), plan i baza wiedzy `docs/taktyki-walki.md` 2026-12-27; T1–T6 ✅, T7 🟡 (czeka na walki doświadczonego gracza).** Zmiana wchodzi do gry tylko wtedy, gdy testy pokażą realny wzrost
+skuteczności asa na wszystkich poziomach botów, także 1 na 2, z pomiarem czasu zwycięstwa (decyzja usera). Ustalenie: Spitfire i Bf 109 asa nie umieją zestrzelić nawet łatwego Zero (23 i 20 wygranych na 80), głównie przez
+odchodzenie na 1850 m z A4; bez niego 80 i 77.
+
+**T1 (zestaw pomiarowy i rejestrator, 2026-12-27, 1504 testy zielone, gra bez zmian, BEZ protokołu — v12, nic do wdrożenia):** `npm run taktyka` liczy skuteczność asa na 84 polach (boty 1 na 1 i 1 na 2, cele z klawiatury)
+i porównuje warianty z kryteriami z §4 (`server/tactics-probe.ts`, ok. 70 s na wariant); tabele z §3 odtwarza co do walki. As zamrożony w `frozen-ace.ts` to kopia ustawień, więc **nowe zachowanie asa musi mieć pole
+w `difficulty.json` z 0 = wyłączone** (pilnuje `frozen-levels.test.ts`; po zmianie fizyki wpisać nowe skróty). Nagrania robi doświadczony gracz w T7, nie user.
+
+**T2 (Spitfire i Bf 109 przeciw Zeru, 2026-12-27, 1509 testów zielonych, BEZ protokołu — v12, deploy samego backendu):** as w każdym samolocie nie schodzi z czołówki, strzela od 900 m i odbija 1 s przed zderzeniem, także z botami
+i ze Spitfire'a przeciw działkom (decyzja usera, zastępuje obie notatki o czołówkach wyżej); potem odchodzi na 1500 m i wraca. Na ziarnach 101–180 wygrywa 19 355 zamiast 13 451 z 23 040 walk, średnio w 69 zamiast 164 s;
+trudne Zero: Spitfire 56 : 21, Bf 109 70 : 9 na 80 (było 22 : 52 i 26 : 41). Zderzeń trochę więcej (101 → 121). Działa też przeciw wrogowi, który nie ustępuje i strzela. Wznoszenie z koła, klapy, nurkowanie z rewersami i większa
+prędkość w zakręcie nic nie dały.
+
+**T3 (pierwsze spotkanie, 2026-12-27, 1516 testów zielonych, BEZ protokołu — v12, deploy samego backendu razem z T2):** as celuje w dół także w czołówce, według terenu przed sobą (`headOnFloorM`; wcześniej unikanie ziemi zadzierało mu nos,
+a wróg z dołu strzelał), i obraca się na wroga, zanim ten wyceluje (`headOnNoseDeg`). Na ziarnach 221–300 wygrywa 24 391 zamiast 21 651 z 28 800 walk, średnio w 62 zamiast 94 s; Spitfire z zamrożonym Bf 109 194 : 122 (było 143 : 175),
+stary as z nowym przegrywa 376 : 1046. W sondzie jest nowy przeciwnik `uparty`, który nie schodzi z czołówki. Uniki w czołówce, wcześniejszy ogień i dobór strony zakrętu po minięciu nic nie dały.
+**Decyzja usera: nie ma „zbyt groźnego” asa**, ma być wyzwaniem; komu za trudno, wybiera łatwiejszy poziom.
+
+**T4 (sam przeciw dwóm i grupa, 2026-12-27, 1520 testów zielonych, BEZ protokołu — v12, deploy samego backendu razem z T2 i T3):** w grupie atakuje każdy as (`wingmanRangeM` 0; skrzydłowy z lipca 2026, który wisiał 1000 m dalej
+i nie strzelał, został tylko u „trudnego”), ciężko uszkodzony walczy dalej (`fightsDamaged`), a w czołówce odbija 0,7 s przed zderzeniem. Na ziarnach 301–380 w grupie traci więcej od wroga w 2063 zamiast 2694 z 19 200 walk, średnio 52 zamiast 69 s;
+sam przeciw jednemu i dwóm wygrywa 26 736 zamiast 26 230 z 34 560. Z dwoma asami po T3 nadal przegrywa ok. 80 % walk. Splot Thacha, rozdzielanie wrogów i odchodzenie po minięciu nic nie dały. Zużyte ziarna: 1–380; następne zmiany porównywać
+z `po-t3`.
+
+**T5 (próby manewrów, 2026-12-27, 1519 testów zielonych, BEZ protokołu — v12, deploy samego backendu razem z T2–T4):** gdy wróg celuje w asa, as co 0,2 s sprawdza w prawdziwej fizyce gry 10 ruchów na 3 s naprzód, z pociskami w locie,
+i wybiera najlepszy (`ai/trials.ts`, `ai/salvo.ts`, `trialRangeM`); poza tym latają reguły z T2–T4. Na ziarnach 461–540 sam przegrywa 5402 zamiast 7458 walk, w grupie 941 zamiast 2134, zderzeń 204 zamiast 378; z asem po T4 wygrywa 641 : 277.
+Wrak gracza strzela aż do ziemi, a as lecący prosto pod ten ogień ginął prawie zawsze; teraz schodzi z drogi (z symulowanym człowiekiem 17 śmierci zamiast 356 na 360). Decyzja kosztuje 59 zamiast 1,8 µs, krok pokoju z 7 asami średnio 0,056 ms.
+**Decyzje usera:** zasada „as zawsze idzie na czołówkę” (D8) już nie obowiązuje, była obejściem słabości bota; czas walki jest drugorzędny (D9). Tabela reguł osobno dla par samolotów nic nie dała. Zużyte ziarna: 1–660, następne zmiany
+porównywać z `po-t4`. ⏳ user: obciążenie serwera w meczu z 7 asami (`docker stats`).
+
+**T6 (powtórki, 2026-12-27, 1541 testów zielonych, BEZ zmiany protokołu — v12, deploy front+back RAZEM, najlepiej z T2–T5):** serwer nagrywa każdą walkę (`server/replay-store.ts`, wolumen `replays`, najwyżej 300 MB), a w menu są „Powtórki”:
+lista własnych walk z kasowaniem i odtwarzacz z osią czasu, tempem, wyborem samolotu i swobodną kamerą (`client/src/replay/`, `menu/replays-screen.ts`). Decyzja usera: gracz widzi tylko swoje walki (klucz w przeglądarce).
+**Po zmianie terenu, lotniska, luf, stref, podwozia albo stanowisk podbić `REPLAY_VERSION`** (każe `scripts/replay-version.test.ts`): starsze nagrania zablokują się na liście. `npm run dev` nagrywa do `nagrania/`. Opis: `docs/nagrywanie-walk.md`.
+⏳ user: akceptacja zrzutów; po wdrożeniu sprawdzić, czy lista przetrwa kolejne. Powtórki innego gracza user zdobędzie, oglądając jego walkę jako obserwator.
+
+**T7 (sprawdzenie całości, 2026-12-27, 1572 testy zielone, BEZ protokołu — v12, deploy samego backendu razem z T2–T6; etap otwarty):** as po całej v3 na ziarnach 101–180 wygrywa sam 28 842 zamiast 14 433 z 34 560 walk, w grupie traci więcej od wroga
+w 909 zamiast 8113 z 19 200, żadne pole nie jest gorsze. Nowe: `npm run nagrania as` opisuje straty asa w walkach z ludźmi (`server/ace-review.ts`), a as czekający w strefie zatacza szerokie koło i trzyma prędkość (`patrolTurnDeg`): przeciw rozpędzonemu
+wrogowi wygrywa 463 : 63 zamiast 358 : 136 (`npm run taktyka strefa`). Następne zmiany porównywać z `po-t5`. ⏳ user: wdrożenie, walki doświadczonego gracza z asem na każdym samolocie, potem analiza nagrań (`docs/nagrywanie-walk.md`).
+
+**Obserwator i 5 na 5 (`docs/obserwator-i-5v5.md`, 2026-12-27, 1564 testów zielonych, BEZ zmiany protokołu — v12, deploy front+back RAZEM):** w pokoju mieści się 10 samolotów i do 8 obserwatorów. Rolę obserwatora wybiera się w „Walce z botami”,
+w „Grze wieloosobowej” i w poczekalni; działa też w pełnym pokoju i w trakcie walki, a powtórka trafia na listę obserwatora. Serwer trzyma obserwatorów poza `players` (symulacja ich nie widzi), klient ogląda w fazie `playing` z `live`
+i panelem wspólnym z powtórką (`replay/watch-bar.ts`). **Pierścień startowy do 8 samolotów zostawić bez zmian**, bo stoją na nim pomiary botów.
+**Decyzja usera o sprzęcie:** domyślna jakość grafiki to wysoka (nowoczesne karty dedykowane), a na zintegrowanej karcie gra ma działać tylko na niskiej. ⏳ user: akceptacja zrzutów, ocena oglądania, płynność 5 na 5.
 
 **Fizyka v3, decyzje.** D1–D7 zatwierdzone (§5): całość L0–L6, klawiatura bez zmian (pełne S zostaje najlepszą techniką, kara w energii).
 ⏳ user: playtest L1 (szarzenie obrazu, drganie w przeciągnięciu) i L2 (WEP w wirażu i wznoszeniu, zdjęcie gazu przy małej prędkości),
@@ -1036,6 +1189,7 @@ memory/
 - Pełny plan, decyzje, ryzyka: `PLAN.md`
 - Parytet MP↔SP (fazy 14–18 + domknięcie P1–P5): `docs/parytet-mp-sp.md` (przewodnik/indeks)
 - Projekt modelu lotu (fazy 1–3): `docs/fizyka-lotu.md`
+- Taktyki walki i przewagi trzech samolotów w liczbach: `docs/taktyki-walki.md`
 - Aktualna faza: `docs/phases/faza-NN.md` (NN z linii statusu)
 - Konfiguracja docelowego VPS (poza repo): `C:\AI\vps_home_pl_konfiguracja.md`
 - Poprzedni projekt jako referencja (poza repo, NIE kopiować na ślepo):

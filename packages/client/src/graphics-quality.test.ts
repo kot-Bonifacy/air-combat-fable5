@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadGraphicsQuality, pixelRatioFor, QUALITY_PRESETS } from './graphics-quality';
+import { GRAPHICS_QUALITIES, loadGraphicsQuality, pixelRatioFor, QUALITY_PRESETS } from './graphics-quality';
 
 describe('presety jakości', () => {
   it('ogranicza pixelRatio ekranu HiDPI wg presetu', () => {
@@ -17,7 +17,18 @@ describe('presety jakości', () => {
     expect(QUALITY_PRESETS.low.shadowMapPx).toBe(0);
   });
 
-  it('bez zapisu wybiera preset średni', () => {
-    expect(loadGraphicsQuality()).toBe('medium');
+  it('każdy wyższy poziom daje co najmniej tyle samo', () => {
+    const presets = GRAPHICS_QUALITIES.map((q) => QUALITY_PRESETS[q]);
+    presets.slice(1).forEach((next, i) => {
+      const lower = presets[i]!;
+      for (const key of Object.keys(lower) as (keyof typeof lower)[]) {
+        const sign = key === 'terrainStepM' ? -1 : 1; // rozstaw siatki: mniej znaczy dokładniej
+        expect(sign * Number(next[key]), key).toBeGreaterThanOrEqual(sign * Number(lower[key]));
+      }
+    });
+  });
+
+  it('bez zapisu wybiera preset wysoki', () => {
+    expect(loadGraphicsQuality()).toBe('high');
   });
 });

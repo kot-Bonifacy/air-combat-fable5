@@ -1,5 +1,4 @@
 import {
-  NeutralToneMapping,
   PerspectiveCamera,
   Quaternion,
   Scene,
@@ -36,7 +35,9 @@ import {
   nearestToroidalImage,
   planeConfigOf,
   planeLabelOf,
+  readRecording,
   surfaceHeightM,
+  tasToIasMs,
   totalAmmo,
   vneWarnLevel,
   ZONE_ROLES,
@@ -51,13 +52,16 @@ import {
   type PlaneConfig,
   type PlaneState,
   type PlaneType,
+  type ReplaySummary,
   type RoomJoinedMessage,
   type RoomPlayer,
   type Snapshot,
   type StandingRow,
   type StandingsMessage,
+  type ZoneStatus,
 } from '@air-combat/shared';
 import { ChaseCamera } from './chase-camera';
+import { LoadProgress, type Loaded, waitingFor } from './loading-progress';
 import { LoadingScreen } from './loading-screen';
 import { DownedOverlay } from './menu/downed-overlay';
 import { MessageScreen } from './menu/message-screen';
@@ -67,7 +71,11 @@ import { ResultsScreen } from './menu/results-screen';
 import { Scoreboard, type StandingExtra } from './menu/score-table';
 import { EnemyMarker } from './enemy-marker';
 import { Debris } from './debris';
-import { EffectSprites, loadEffectAtlas } from './effect-sprites';
+import { loadGunfireAtlas } from './effect-sprites';
+import { Effects } from './effects';
+import { fireLights, MAX_FIRE_LIGHTS } from './fire-light';
+import { GroundMarks } from './ground-marks';
+import { addHotAir } from './heat-haze';
 import { Explosions } from './explosion';
 import { OrbitCamera } from './orbit-camera';
 import { Fullscreen } from './fullscreen';
@@ -79,30 +87,36 @@ import { airfieldCaption, landingCrashReason, landingHint, landingReasons, type 
 import { landingRows, ServiceCountdown } from './landing-hud';
 import { getLang, onLangChange, t, type MessageKey } from './i18n';
 import { KeyboardInput } from './input';
+import { RELIEF_MAX_M } from './island-relief';
 import { MouseAim, projectDirToScreen } from './mouse-aim';
 import { NetClient, defaultServerUrl } from './net/net-client';
 import { SnapshotInterpolator, createInterpolatedState } from './net/interpolation';
 import { NetDebugOverlay } from './net/net-debug-overlay';
 import { Predictor } from './net/prediction';
+import { createRenderPipeline, type RenderPipeline } from './render-pipeline';
+import { LiveView } from './replay/live-view';
+import { ReplayBar, type ReplayMark } from './replay/replay-bar';
+import { ReplaySession } from './replay/replay-session';
+import { LiveBar, type WatchState } from './replay/watch-bar';
 import type { NetConditionsPanel } from './net/net-conditions-panel';
-import { assignColorSlots, RosterOverlay, type RosterRow } from './roster-overlay';
+import { RosterOverlay, type RosterRow } from './roster-overlay';
 import { ZoneBar, type ZoneBarState } from './zone-bar';
 import {
-  emitPuff,
   SmokeEmitter,
   WRECK_TIER,
   GROUND_FIRE_TIER,
   FIRE_TIER,
   livingSmokeTier,
   zoneSmokeTier,
-  type SmokeTier,
+  GROUND_FLAME_TIER,
 } from './smoke';
-import { createPlaneMesh, type PlaneModel } from './plane-mesh';
+import type { TrailLook } from './smoke-trail';
+import { ControlSurfaces, type Deflections } from './control-surfaces';
+import { createPlaneMesh, type PlaneModel, setPlaneTextures } from './plane-mesh';
 import { WING_SIDES } from './plane-damage';
-import { drawnTerrainHeightM, wreckPose } from './wreck-pose';
+import { type DrawnTerrain, drawnTerrainHeightM, wreckPose } from './wreck-pose';
 import { LoadFactorEstimate, vaporStrength, WingVapor } from './wing-vapor';
 import { DamageHud, criticalZoneLabel } from './damage-hud';
-import { plantForest } from './forest-layout';
 import { fixReversedDepthSort } from './depth-sort';
 import {
   loadGraphicsQuality,
@@ -111,7 +125,7 @@ import {
   saveGraphicsQuality,
   type GraphicsQuality,
 } from './graphics-quality';
-import { createSkyEnvironment, createWorld } from './world';
+import { CAMERA_FAR_M, createSkyEnvironment, createWorld } from './world';
 import { Gunfire, type Shooter } from './gunfire';
 import { buildEmplacements, type EmplacementView } from './emplacement-mesh';
 import { addGroundObjects } from './ground-objects';
@@ -119,17 +133,20 @@ import { createMenuScene, type MenuScene } from './menu-scene';
 import { MenuUI } from './menu/menu-ui';
 import './hud.css'; // po menu.css z menu-ui: korzysta z jego krojów i barw
 import type { MenuScreen } from './menu/menu-nav';
-import { withPlayer, type RoomView } from './menu/room-view';
+import { isObserver, withPlayer, type RoomView } from './menu/room-view';
 import { soloBots } from './menu/solo-setup';
 import { difficultyLabelOf, pilotNameOf } from './labels';
 import {
   loadFullscreen,
+  loadMotionBlur,
   loadNick,
   loadOffscreenArrows,
+  loadPilotKey,
   loadPlane,
   loadSolo,
   loadSoloRoom,
   saveFullscreen,
+  saveMotionBlur,
   saveNick,
   saveOffscreenArrows,
   savePlane,
@@ -176,18 +193,13 @@ const AUTO_RECONNECT_WINDOW_MS = 12_000;
 /** Odstęp kolejnych prób wznowienia w oknie [ms]. */
 const RECONNECT_RETRY_MS = 1_500;
 
-// Kolory (parytet z SP): gracz złoty; w FFA każdy inny pilot z palety FFA (unikatowo per id);
-// w trybie drużynowym (faza 18) sojusznik zielony, wróg czerwony — względem frakcji gracza.
-// JEDNO źródło dla markerów i rostera (entityColorHex zna tryb i frakcje z ostatnich standings).
-const PLAYER_COLOR = 0xffd24a;
+// Kolory pilotów (życzenie usera 2026-12-30): gracz i sojusznicy zieloni, wszyscy wrogowie czerwoni, także w walce
+// każdy z każdym. Jedno źródło dla znaczników, listy pilotów i panelu widza (entityColorHex).
 const FRIEND_COLOR = 0x33dd66;
 const FOE_COLOR = 0xff3020;
-/** Tyle, ilu najwyżej jest przeciwników (MAX_PLAYERS_PER_ROOM − 1), żeby żadnych dwóch nie miało tego samego. */
-const FFA_COLORS = [0xff3b30, 0xff8c1a, 0xff4fd8, 0x32d0ff, 0xa56bff, 0x9cf01e, 0xf4f4f4];
-/** Numer koloru w `FFA_COLORS` per przeciwnik. */
-const ffaColorById = new Map<number, number>();
+/** Drużyny A i B u obserwatora, który nie ma swojej ani wrogiej; barwy jak w menu (`--team-a`, `--team-b`). */
+const TEAM_COLORS = [0x7fb2dc, 0xeaa160];
 const SMOKE_BACK_OFFSET_M = 3; // punkt emisji dymu cofnięty ZA ogon (nie ze środka kadłuba)
-const AIR_KILL_FLASH_SCALE = 0.4; // mały błysk przy zestrzeleniu w locie (duży wybuch dopiero o ziemię)
 // Tonięcie wraku na wodzie (życzenie usera 2026-06-23): wrak osiada na tafli, po krótkim holdzie
 // zanurza się pod wodę i znika — zamiast unoszenia się/natychmiastowego zniknięcia. Całość ~1,5 s.
 const WATER_SINK_HOLD_S = 0.6; // wrak leży na tafli, zanim zacznie tonąć
@@ -204,20 +216,14 @@ function secondaryAmmoMaxOf(plane: typeof localPlane): number {
   return g ? g.ammoPerGun * g.muzzles.length : 0;
 }
 
-/**
- * Kolor pilota (Three) — JEDNO źródło dla markera HUD i rostera (parytet z SP, displayColorHex):
- * gracz złoty; w trybie drużynowym sojusznik zielony / wróg czerwony (wg frakcji z ostatnich
- * standings); w FFA osobny kolor dla każdego przeciwnika.
- */
-function entityColorHex(id: number, isLocal: boolean): number {
-  if (isLocal) return PLAYER_COLOR;
-  if (matchMode === 'team') {
-    return factionById.get(id) === localFaction ? FRIEND_COLOR : FOE_COLOR;
-  }
-  return FFA_COLORS[(ffaColorById.get(id) ?? id) % FFA_COLORS.length]!;
+/** Kolor pilota według frakcji z ostatniej tabeli wyników; bez drużyn każdy ma własną frakcję. */
+function entityColorHex(id: number): number {
+  const faction = factionById.get(id);
+  if (localFaction === null && matchMode === 'team') return TEAM_COLORS[faction ?? 0] ?? FOE_COLOR;
+  return localFaction !== null && faction === localFaction ? FRIEND_COLOR : FOE_COLOR;
 }
 
-type Phase = 'lobby' | 'playing';
+type Phase = 'lobby' | 'playing' | 'replay';
 
 function requireEl(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -262,7 +268,9 @@ let renderer: WebGLRenderer;
 try {
   const depthMode = pickDepthMode();
   renderer = new WebGLRenderer({
-    antialias: true,
+    // na ekran trafia tylko gotowy obraz; krawędzie i głębia są w buforze z render-pipeline.ts
+    antialias: false,
+    depth: false,
     logarithmicDepthBuffer: depthMode === 'log',
     reversedDepthBuffer: depthMode === 'reversed',
   });
@@ -271,10 +279,10 @@ try {
   showWebglError();
   throw err instanceof Error ? err : new Error('inicjalizacja WebGL nie powiodła się');
 }
-// Khronos PBR Neutral: ściska prześwietlenia, a barwy malowania samolotów zostawia prawie bez zmian
-renderer.toneMapping = NeutralToneMapping;
 renderer.shadowMap.enabled = true; // o cieniach decyduje preset (`shadowMapPx` = 0 → żadnego przebiegu)
 let graphicsQuality = loadGraphicsQuality();
+let motionBlur = loadMotionBlur();
+const pipeline = createRenderPipeline(renderer, QUALITY_PRESETS[graphicsQuality]);
 app.appendChild(renderer.domElement);
 renderer.domElement.addEventListener('webglcontextlost', (event) => {
   event.preventDefault();
@@ -283,6 +291,9 @@ renderer.domElement.addEventListener('webglcontextlost', (event) => {
 renderer.domElement.addEventListener('webglcontextrestored', () => {
   webglLost = false;
   message.set(null);
+  scene.environment = createSkyEnvironment(renderer);
+  menuScene.restoreEnvironment(scene.environment);
+  world.reload();
 });
 
 // Przybliżenie pod prawym przyciskiem myszy (tylko tryb sterowania myszą = kamera pościgowa):
@@ -296,7 +307,7 @@ const ZOOM_FOV_TAU_S = 0.1; // stała czasowa płynnego wchodzenia/wychodzenia z
 let rmbZoomHeld = false; // prawy przycisk wciśnięty = żądanie przybliżenia
 
 const scene = new Scene();
-const camera = new PerspectiveCamera(BASE_FOV, 1, 1, 30000);
+const camera = new PerspectiveCamera(BASE_FOV, 1, 1, CAMERA_FAR_M);
 camera.position.set(0, 1500, -1000);
 camera.lookAt(0, 800, 0);
 const chaseCamera = new ChaseCamera(camera, renderer.domElement);
@@ -338,14 +349,16 @@ let spectatedOnGround = false;
 let spectatedValid = false;
 
 // teren z TYM SAMYM seedem co serwer (TERRAIN_SEED) — świat zgodny po obu stronach
-const terrain = createTerrain();
+const terrain: DrawnTerrain = createTerrain();
+/** Rysowana powierzchnia pod punktem: grunt z rzeźbą albo tafla morza. */
+const drawnSurfaceM = (x: number, z: number): number => Math.max(SEA_LEVEL_M, drawnTerrainHeightM(terrain, x, z));
 const world = createWorld(scene, terrain, QUALITY_PRESETS[graphicsQuality], renderer);
 
 // Ozdoby wyspy (etap G6): lotnisko, port, latarnia, skały — bez kolizji.
 addGroundObjects(scene);
 
 // Tło menu i poczekalni: samolot na lotnisku. Poza menu nie ma go w scenie.
-const menuScene = createMenuScene(scene, camera, renderer, (x, z) => drawnTerrainHeightM(terrain, x, z));
+const menuScene = createMenuScene(scene, camera, renderer, pipeline, (x, z) => drawnTerrainHeightM(terrain, x, z));
 
 // Naziemne stanowiska ogniowe (Część 2): pozycje z seeda terenu, jak serwer; lufy obracają się za ogniem.
 // Stan zniszczenia + dym + pozycyjny dźwięk serii MG trzymane równolegle do stanowisk; tracery ognia
@@ -353,7 +366,7 @@ const menuScene = createMenuScene(scene, camera, renderer, (x, z) => drawnTerrai
 const emplacements = buildEmplacements(scene, terrain);
 const emplacementDestroyed: boolean[] = emplacements.map(() => false);
 const emplacementGuns: (GunVoice | null)[] = emplacements.map(() => null);
-const emplacementSmokeAccum: number[] = emplacements.map(() => 0);
+const emplacementSmoke = emplacements.map(() => new SmokeEmitter());
 const scratchEmplacementSmoke = new Vector3();
 
 // Dźwięk (faza 21): listener na kamerze (3D pozycyjne obcych z grafu sceny). Sample ładujemy od razu
@@ -484,7 +497,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (matchResultsShown) {
       if (!e.repeat) toggleResultsVisible();
-    } else if (phase === 'playing') {
+    } else if (phase !== 'lobby') {
       scoreboard.show();
     }
   }
@@ -526,7 +539,7 @@ function setOrbitCamera(active: boolean): void {
 }
 window.addEventListener('keydown', (e) => {
   // e.repeat odsiewa autopowtarzanie keydown podczas trzymania (inaczej requestLock w kółko).
-  if (e.code === 'AltLeft' && !e.repeat && phase === 'playing' && !screenOpen()) {
+  if (e.code === 'AltLeft' && !e.repeat && phase === 'playing' && !live && !screenOpen()) {
     e.preventDefault(); // Alt sam z siebie aktywuje pasek menu przeglądarki (Firefox) / gubi fokus
     setOrbitCamera(true);
   }
@@ -534,7 +547,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   // Puszczenie Alta zawsze wraca do pościgowej (także gdy keydown padł przy innym stanie, np. menu
   // pauzy otwarte z trzymanym Altem) — nie zostawiaj kamery „zatrzaśniętej" w orbitalnej.
-  if (e.code === 'AltLeft' && phase === 'playing' && cameraMode === 'orbitalna') {
+  if (e.code === 'AltLeft' && phase === 'playing' && !live && cameraMode === 'orbitalna') {
     e.preventDefault();
     setOrbitCamera(false);
   }
@@ -542,7 +555,7 @@ window.addEventListener('keyup', (e) => {
 // Utrata fokusu okna (Alt+Tab) podczas trzymania Alta nie wysyła keyup → ręcznie wracamy do
 // pościgowej, by kamera nie utknęła w orbitalnej.
 window.addEventListener('blur', () => {
-  if (phase === 'playing' && cameraMode === 'orbitalna') setOrbitCamera(false);
+  if (phase === 'playing' && !live && cameraMode === 'orbitalna') setOrbitCamera(false);
 });
 
 /** Czy na meczu leży ekran, do którego należą mysz i klawisze. */
@@ -563,7 +576,8 @@ function openPause(): void {
     showResults();
     return;
   }
-  pause.open(inSoloRoom() ? 'solo' : otherHumansPresent() ? 'humans' : 'bots');
+  if (live) pause.open(!inSoloRoom() && otherHumansPresent() ? 'watchingHumans' : 'watching');
+  else pause.open(inSoloRoom() ? 'solo' : otherHumansPresent() ? 'humans' : 'bots');
   updateMouseAimEnabled();
 }
 
@@ -573,17 +587,19 @@ function resume(): void {
   mouseAim.requestLock(); // bez tego celownik wracałby dopiero po dodatkowym kliknięciu
 }
 
-/** Zmiana pełnego ekranu; `lost` = zamknęła go przeglądarka (Esc w Firefoksie), a nie gra. */
-function onFullscreenChange(lost: boolean): void {
+/** Zmiana pełnego ekranu; `lost` = zamknęła go przeglądarka, a nie gra, `byEsc` = klawiszem Esc, którego strona nie dostała (Firefox). */
+function onFullscreenChange(lost: boolean, byEsc: boolean): void {
   menu.refresh();
-  if (lost && phase === 'playing' && !screenOpen()) openPause();
+  // to samo, co zwykły Esc: „Wróć” w menu, pauza w locie, wyjście z powtórki
+  if (byEsc) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', cancelable: true }));
+  else if (lost && phase === 'playing' && !screenOpen()) openPause();
 }
 
 /** Czy w pokoju jest co najmniej JEDEN inny człowiek (poza nami) — decyduje o trybie zakończenia:
  *  same boty → koniec całego meczu; inni ludzie → powrót do poczekalni bez kończenia im gry. */
 function otherHumansPresent(): boolean {
   if (!roomView) return false;
-  let humans = 0;
+  let humans = roomView.observers.length;
   for (const p of roomView.players) if (!p.isBot) humans++;
   return humans > 1;
 }
@@ -629,14 +645,14 @@ function aimZoomActive(): boolean {
  *  leży na meczu żaden ekran (pauza i wyniki potrzebują kursora). */
 function updateMouseAimEnabled(): void {
   const wantEnabled =
-    phase === 'playing' && cameraMode === 'pościgowa' && playerDeath === 'none' && !screenOpen();
+    phase === 'playing' && !live && cameraMode === 'pościgowa' && playerDeath === 'none' && !screenOpen();
   mouseAim.enabled = wantEnabled;
   // Ukryj systemowy kursor NAD widokiem gry przez CAŁY aktywny lot — w OBU trybach kamery (życzenie
   // usera: także w swobodnej/orbitalnej, sterowanej klawiaturą). W pościgowej mysz celuje (pointer lock
   // sam chowa kursor; to zasłania luki tuż po spawnie/utracie fokusu), w orbitalnej mysz przeciąga widok.
   // Ustawiamy na CANVAS, nie na całej stronie — nakładki (menu pauzy/wyniki/poczekalnia) to osobne
   // elementy DOM z własnym kursorem, więc pozostają klikalne. Kursor wraca po śmierci/pauzie (UI/wrak).
-  const hideCursor = phase === 'playing' && playerDeath === 'none' && !screenOpen();
+  const hideCursor = phase === 'playing' && !live && playerDeath === 'none' && !screenOpen();
   renderer.domElement.style.cursor = hideCursor ? 'none' : '';
   // Pointer lock trzymamy przez CAŁY aktywny lot — w OBU trybach kamery (życzenie usera 2026-07-12:
   // kursor nie może wyjeżdżać na zakładki/UI przeglądarki). Zwalniamy dopiero, gdy kursor ma być
@@ -652,6 +668,28 @@ let attemptingResume = false;
 let roomView: RoomView | null = null;
 /** „Walka z botami” wysłała serię wiadomości i czeka na mecz; poczekalnia się wtedy nie pokazuje. */
 let soloStarting = false;
+
+/** Oglądana powtórka (faza `replay`); własnego samolotu wtedy nie ma. */
+let replay: ReplaySession | null = null;
+let replayBar: ReplayBar | null = null;
+/** Powtórka w trakcie pobierania. */
+let replayDownload: { summary: ReplaySummary; file: Uint8Array | null; got: number } | null = null;
+/** Mecz oglądany na żywo (rola obserwatora); własnego samolotu wtedy też nie ma, więc predykcja stoi. */
+let live: LiveView | null = null;
+let liveBar: LiveBar | null = null;
+/** Krok bez dźwięku: pauza powtórki albo szybkie dojście do chwili, w którą przewinięto. */
+let quietStep = false;
+
+/** Kto jest „mną” na listach i w kolorach: w meczu własny pilot, w powtórce ten, którym gracz wtedy leciał; widz nie ma nikogo. */
+function myId(): number | null {
+  if (live) return null;
+  return replay ? replay.summary.youId : (net?.localPlayerId ?? null);
+}
+
+/** Skład meczu albo powtórki. */
+function pilots(): readonly RoomPlayer[] {
+  return replay ? replay.line.roster : (roomView?.players ?? []);
+}
 
 /** Czy bieżący pokój założyła „Walka z botami”: po meczu wraca się do jej ustawień, a nie do poczekalni. */
 function inSoloRoom(): boolean {
@@ -853,6 +891,7 @@ if (import.meta.env.DEV) {
       scene: Scene;
       camera: PerspectiveCamera;
       renderer: WebGLRenderer;
+      pipeline: RenderPipeline;
       localMesh: () => PlaneModel['object'] | null;
       groundHeightM: (x: number, z: number) => number;
       wreckPose: (at: Vector3, turn: Quaternion) => ReturnType<typeof wreckPose>;
@@ -863,16 +902,24 @@ if (import.meta.env.DEV) {
       menu: MenuScene;
       /** Otwiera ekran menu z wybranym samolotem. */
       menuUi: (screen: MenuScreen, plane: PlaneType) => void;
+      /** Z meczu wprost do menu głównego. */
+      leave: () => void;
       localModel: () => PlaneModel | null;
       models: () => PlaneModel[];
+      /** Wychylenia sterów w tej klatce; `own` = własny samolot. */
+      controls: () => { own: boolean; now: Readonly<Deflections> }[];
       emplacements: readonly EmplacementView[];
       aaVolley: (index: number, dir: Vector3) => void;
-      effects: () => { explosions: Explosions; sprites: EffectSprites; vapor: WingVapor; gunfire: Gunfire };
+      effects: () => { explosions: Explosions; sprites: Effects; debris: Debris; marks: GroundMarks; vapor: WingVapor; gunfire: Gunfire };
       landing: () => LandingFx;
       /** Czyści efekty i odgrywa kroki po 1/60 s, po czym zatrzymuje ich czas; null = znów gra. */
       stageEffects: (steps: (() => void)[] | null) => void;
       /** Fale morza od nowa, do pomiaru ich kosztu. */
       recomputeWaves: () => void;
+      /** Następna ściana odbić, do pomiaru jej kosztu. */
+      redrawReflections: () => void;
+      /** Zmiana poziomu w trakcie meczu, bez zapisywania. */
+      setQuality: (quality: GraphicsQuality) => void;
     };
   }
   const orderedTelemetry = (): AcTelemetrySample[] =>
@@ -999,10 +1046,11 @@ if (import.meta.env.DEV) {
       scene,
       camera,
       renderer,
+      pipeline,
       localMesh: () => meshes.get(net?.localPlayerId ?? -1)?.object ?? null,
-      groundHeightM: (x, z) => surfaceHeightM(terrain, x, z),
+      groundHeightM: drawnSurfaceM,
       wreckPose: (at, turn) => wreckPose(terrain, at, turn),
-      grove: () => plantForest(terrain, 1)[0] ?? { x: 0, z: 0 },
+      grove: () => scene.getObjectByName('forest_impostor')?.userData.grove as { x: number; z: number },
       direct: (fn) => {
         gfxDirector = fn;
       },
@@ -1011,19 +1059,22 @@ if (import.meta.env.DEV) {
         savePlane(plane);
         menu.open(screen);
       },
+      leave: () => {
+        leaveToMenu('main');
+      },
       localModel: () => meshes.get(net?.localPlayerId ?? -1) ?? null,
       models: () => [...meshes.values()],
+      controls: () => [...controlsById].map(([id, c]) => ({ own: id === net?.localPlayerId, now: { ...c.now } })),
       emplacements,
       aaVolley: (index, dir) => spawnAaVolley(index, 1, 6, dir),
-      effects: () => ({ explosions, sprites: effectSprites, vapor: wingVapor, gunfire }),
+      effects: () => ({ explosions, sprites: effects, debris, marks: groundMarks, vapor: wingVapor, gunfire }),
       landing: () => landingOf(net?.localPlayerId ?? -1),
       recomputeWaves: world.recomputeWaves,
+      redrawReflections: world.redrawReflections,
+      setQuality: setGraphicsQuality,
       stageEffects: (steps) => {
         gfxEffectsStaged = steps !== null;
-        effectSprites.clear();
-        debris.clear();
-        wingVapor.clear();
-        gunfire.clear();
+        clearEffects();
         for (const step of steps ?? []) {
           step();
           updateEffects(1 / 60);
@@ -1064,33 +1115,57 @@ let localAmmoFrac = 1;
 let localAmmoSecondaryFrac = 1;
 
 // --- wizualia walki (faza 14, parytet z SP) ---
-/** Żywe kłęby naraz: 7 wraków z pełną smugą (3,2 s co 24 ms) i kilka wybuchów. */
-const MAX_EFFECT_SPRITES = 1100;
-const effectSprites = new EffectSprites(scene, loadEffectAtlas('effects'), MAX_EFFECT_SPRITES);
+/** Odcinki smug i obrazki naraz: dziesięć wraków z pełną smugą (6,5 s co 0,1 s), płomienie, odłamki i kilka wybuchów. */
+const MAX_EFFECTS = 1600;
+const effects = new Effects(scene, renderer, MAX_EFFECTS, QUALITY_PRESETS[graphicsQuality].depthEffects);
+/** Atlas i shader dla bieżącego poziomu, gotowe przed pierwszym wybuchem. */
+const loadBlasts = (): void => {
+  effects.setDetail(QUALITY_PRESETS[graphicsQuality].depthEffects);
+  fireLights.limit = graphicsQuality === 'low' ? 2 : MAX_FIRE_LIGHTS;
+  void pipeline.compileAsync(effects.object, camera, scene);
+  effects.load(graphicsQuality === 'ultra').catch((err: unknown) => {
+    console.warn('[effects] wybuchy niewczytane.', err);
+  });
+};
+loadBlasts();
+setPlaneTextures(QUALITY_PRESETS[graphicsQuality].planeTextures);
+const groundMarks = new GroundMarks(scene, terrain, world.site, (bare) => {
+  world.setBurns(bare);
+});
+groundMarks.load().catch((err: unknown) => {
+  console.warn('[ground] kratery niewczytane.', err);
+});
 const debris = new Debris(
   scene,
-  (x, z) => Math.max(SEA_LEVEL_M, drawnTerrainHeightM(terrain, x, z)),
+  drawnSurfaceM,
   (x, z) => terrain.heightAt(x, z) <= SEA_LEVEL_M,
-  (at) => explosions.splash(at, 0.3),
+  (at, size) => explosions.splash(at, size),
 );
-const explosions: Explosions = new Explosions(effectSprites, debris);
+const explosions: Explosions = new Explosions(effects, debris);
 explosions.density = QUALITY_PRESETS[graphicsQuality].effectDensity;
 const wingVapor = new WingVapor(scene, MAX_PLAYERS_PER_ROOM * 2);
 const loadFactorById = new Map<number, LoadFactorEstimate>();
-let highestGroundM = 0;
+/** Wychylenia sterów; po zestrzeleniu zastygają. */
+const controlsById = new Map<number, ControlSurfaces>();
+function controlsOf(id: number): ControlSurfaces {
+  let c = controlsById.get(id);
+  if (!c) controlsById.set(id, (c = new ControlSurfaces()));
+  return c;
+}
+let highestGroundM = 0; // bez rzeźby, więc niżej z zapasem na nią
 for (let i = 0; i < terrain.gridN ** 2; i++)
   highestGroundM = Math.max(highestGroundM, terrain.nodeHeightM(i % terrain.gridN, Math.floor(i / terrain.gridN)));
 const surfaceUnderBullet = { heightM: 0, water: true };
 const gunfire = new Gunfire(
   scene,
-  loadEffectAtlas('gunfire'),
+  loadGunfireAtlas(),
   (x, z) => {
     const groundM = drawnTerrainHeightM(terrain, x, z);
     surfaceUnderBullet.water = groundM <= SEA_LEVEL_M;
     surfaceUnderBullet.heightM = Math.max(SEA_LEVEL_M, groundM);
     return surfaceUnderBullet;
   },
-  highestGroundM,
+  highestGroundM + RELIEF_MAX_M,
 );
 gunfire.density = QUALITY_PRESETS[graphicsQuality].effectDensity;
 const greyoutOverlay = new GreyoutOverlay();
@@ -1128,6 +1203,11 @@ const lifeById = new Map<number, LifePhase>();
 const ENGINE_ZONE = ZONE_ROLES.indexOf('engine');
 const WING_L_ZONE = ZONE_ROLES.indexOf('wingL');
 const WING_R_ZONE = ZONE_ROLES.indexOf('wingR');
+
+/** Kiedy [s] gasną płomienie na leżącym wraku; dymi dalej do końca meczu. */
+const WRECK_FLAMES_S = 40;
+/** Powietrze grzane wydechem: długość słupa [m], promień [m] i siła względem ognia. */
+const EXHAUST = { lengthM: 7, radiusM: 1.2, strength: 0.5 } as const;
 
 /**
  * Źródła dymu i ognia per encja: `body` = smuga za kadłubem, `fire` = języki ognia u silnika,
@@ -1191,8 +1271,14 @@ const shadowPlane = new Vector4();
  * przy resecie meczu; pojedynczy respawn (gdyby kiedyś wrócił) przywraca materiały (render loop).
  */
 const burningWreckIds = new Set<number>();
+/** Ile sekund wrak leży na lądzie. */
+const wreckAgeS = new Map<number, number>();
 /** Ułożenie wraku na gruncie (położenie i obrót); encje bez wpisu leżą tak, jak uderzyły. */
 const wreckPoseById = new Map<number, { position: Vector3; quaternion: Quaternion }>();
+world.onGroundMoved = () => {
+  for (const [id, { position, quaternion }] of wreckPoseById) wreckPoseById.set(id, wreckPose(terrain, position, quaternion));
+  groundMarks.settle();
+};
 /**
  * Encje rozbite o WODĘ — wrak osiada na tafli, po chwili tonie i znika (życzenie usera 2026-06-23).
  * Mapuje id → czas [s] od uderzenia; pętla renderu opuszcza mesh pod wodę i po WATER_SINK_TOTAL_S
@@ -1222,27 +1308,97 @@ function ensureMesh(id: number, type: PlaneType): PlaneModel {
     scene.add(m.object);
     meshes.set(id, m);
     meshTypeById.set(id, type);
-    // ekran ładowania czeka na model tej encji; `gen` ucina liczenie, gdy mecz się zmienił,
+    // ekran wczytywania czeka na model tej encji; `gen` ucina liczenie, gdy mecz się zmienił,
     // zanim asynchroniczne wczytanie .glb zdążyło się domknąć (m.ready domyka się też po błędzie)
     const gen = modelGen;
     modelsTotal++;
-    loading.setModels(modelsReady, modelsTotal);
+    void debris.prepare(type);
     void m.ready.then(() => {
-      if (gen !== modelGen) return;
-      modelsReady++;
-      loading.setModels(modelsReady, modelsTotal);
-      maybeHideLoading();
+      if (gen === modelGen) modelsReady++;
     });
   }
   return m;
 }
 
-/** Chowa ekran ładowania, gdy świat gotowy: jesteśmy w grze, predykcja ruszyła i wczytały się
- *  modele 3D wszystkich samolotów meczu (inaczej widać bryły zastępcze). Wykonuje się raz. */
-function maybeHideLoading(): void {
-  if (!loading.visible || phase !== 'playing' || !predictor.ready) return;
-  if (modelsTotal === 0 || modelsReady < modelsTotal) return;
-  loading.hide();
+// --- wczytywanie: ekran stoi, aż scena jest gotowa i raz narysowana, bo pierwsza klatka potrafi zająć sekundy ---
+const loadProgress = new LoadProgress();
+/**
+ * Ostatni krok: czekanie na pliki, pasek już na ekranie, kompilacja shaderów w tle, klatka do narysowania,
+ * narysowana. Pasek musi wyprzedzać pracę o klatkę, bo w jej trakcie strona się nie odmalowuje.
+ */
+let finish: 'waiting' | 'announced' | 'compiling' | 'drawing' | 'drawn' = 'waiting';
+/**
+ * Shadery trzeba skompilować od nowa (wejście do gry, inny poziom). Na „niskiej” robi to po staremu pierwsza klatka: zysk to tylko 1 s,
+ * a po wspólnej kompilacji menu na Radeonie z procesora rysowało się zwykle o 1,2 ms dłużej.
+ */
+let shadersCold = true;
+/** Tyle [ms] bez żadnego postępu i gra pokazuje się z tym, co ma; reszta dojdzie później. */
+const LOADING_STALL_MS = 12_000;
+
+/** Pokazuje ekran wczytywania; `advanceLoading` sam go zdejmie. */
+function startLoading(): void {
+  loading.start();
+  loadProgress.reset();
+  finish = 'waiting';
+}
+
+/** Modele 3D samolotów meczu; bez nich widać bryły zastępcze. */
+function planesLoaded(): number {
+  if (phase === 'lobby') return menuScene.settled ? 1 : 0;
+  if (modelsTotal === 0) return 0;
+  const ready = modelsReady / modelsTotal;
+  return phase === 'playing' && !live && !predictor.ready ? Math.min(ready, 0.99) : ready; // nie wiadomo jeszcze, gdzie lecimy
+}
+
+/** Wołać co klatkę, dopóki widać ekran wczytywania. Zwraca, czy tę klatkę narysować. */
+function advanceLoading(nowMs: number): boolean {
+  if (finish === 'drawn') {
+    loading.hide();
+    return true;
+  }
+  if (graphicsQuality !== wantedQuality) {
+    // pasek musi być na ekranie, zanim przebudowa wyspy zatrzyma stronę
+    if (finish === 'announced') {
+      setGraphicsQuality(wantedQuality);
+      finish = 'waiting';
+    } else {
+      finish = 'announced';
+    }
+    return false;
+  }
+  if (replayDownload) return false; // postęp pokazuje `receiveReplay`
+  if (phase === 'lobby' && !menu.visible) return false; // F5: serwer jeszcze nie powiedział, czy wracamy do meczu
+  const { ground, forest, clouds } = world.loaded;
+  const loaded: Loaded = { ground, forest, clouds, planes: planesLoaded(), graphics: 0 };
+  const done = loadProgress.update(loaded, nowMs);
+  const stalled = loadProgress.idleMs(nowMs) > LOADING_STALL_MS;
+  const missing = waitingFor(loaded);
+  loading.setProgress(done, missing === 'graphics');
+  switch (finish) {
+    case 'waiting':
+      if (missing === 'graphics' || (stalled && (phase === 'lobby' || loaded.planes === 1))) finish = 'announced';
+      return false;
+    case 'announced':
+      if (!shadersCold || graphicsQuality === 'low' || stalled) {
+        finish = 'drawn';
+        shadersCold = false;
+        return true;
+      }
+      finish = 'compiling';
+      shadersCold = false;
+      pipeline.warmUp(scene, camera).then(shadersCompiled, shadersCompiled);
+      return false;
+    case 'compiling':
+      if (stalled) finish = 'drawing'; // karta nie odpowiada: skompiluje klatka
+      return false;
+    case 'drawing':
+      finish = 'drawn';
+      return true;
+  }
+}
+
+function shadersCompiled(): void {
+  if (finish === 'compiling') finish = 'drawing';
 }
 
 function clearMeshes(): void {
@@ -1251,16 +1407,36 @@ function clearMeshes(): void {
   meshTypeById.clear();
   planeTypeById.clear();
   presentIds.clear();
-  for (const id of [...entityAudioById.keys()]) disposeEntityAudio(id); // zatrzymaj silniki/broń starego meczu
-  // zatrzymaj pozycyjne głosy broni stanowisk (jak głosy encji — wiszące źródła = wyciek)
-  for (let i = 0; i < emplacementGuns.length; i++) {
-    emplacementGuns[i]?.dispose();
-    emplacementGuns[i] = null;
-  }
+  silencePlanes();
   if (wind) {
     wind.dispose(); // świst opływu własnego samolotu — pętla nie kończy się sama (gra dalej poza meczem)
     wind = null; // render odtworzy leniwie (`wind ??=`) przy następnym meczu
   }
+}
+
+/** Zatrzymuje silniki i broń samolotów oraz stanowisk: pętle nie kończą się same. */
+function silencePlanes(): void {
+  for (const id of [...entityAudioById.keys()]) disposeEntityAudio(id);
+  for (let i = 0; i < emplacementGuns.length; i++) {
+    emplacementGuns[i]?.dispose();
+    emplacementGuns[i] = null;
+  }
+}
+
+/** Zapomina, co się z samolotami działo: dym, wraki, podwozie, przeciążenia. */
+function forgetPlanes(): void {
+  clearEffects();
+  loadFactorById.clear();
+  controlsById.clear();
+  killFeed.length = 0;
+  healthFracById.clear();
+  damageById.clear();
+  lifeById.clear();
+  emittersById.clear();
+  landingById.clear();
+  wreckPoseById.clear();
+  burningWreckIds.clear();
+  sinkingWrecks.clear();
 }
 
 /** Świeży stan gry przy wejściu do meczu (nowy mecz / reconnect): zero starych encji. */
@@ -1277,29 +1453,17 @@ function resetGameState(): void {
   hasPrevLocal = false;
   chaseCamera.reset();
   mouseAim.recenter(); // nowy mecz/reconnect: celownik na środek
-  // czysty stan walki: zgaś smugacze, wybuchy, dym; wyczyść feed (nowy mecz / reconnect)
-  clearEffects();
-  loadFactorById.clear();
-  killFeed.length = 0;
+  forgetPlanes();
   localHealthFrac = 1;
   localAmmoFrac = 1;
   localAmmoSecondaryFrac = 1;
   localFlapIndex = 0; // nowy mecz/reconnect — klapy schowane
   localServicing = false;
   e2eFlapIndex = 0;
-  healthFracById.clear();
-  damageById.clear();
-  lifeById.clear();
-  emittersById.clear();
-  landingById.clear();
-  wreckPoseById.clear();
-  burningWreckIds.clear(); // nowy mecz/reconnect — żadnych zwęglonych wraków z poprzedniego (meshe i tak czyszczone)
-  sinkingWrecks.clear(); // jw. — żadnych tonących wraków z poprzedniego meczu
   // odbuduj stanowiska ogniowe na nowy mecz (zdejmij zwęglenie, wyzeruj dym) — serwer też je resetuje
   for (let i = 0; i < emplacements.length; i++) {
     emplacements[i]!.setDestroyed(false);
     emplacementDestroyed[i] = false;
-    emplacementSmokeAccum[i] = 0;
   }
   localDeathCause = null; // nowy mecz — zapomnij przyczynę śmierci z poprzedniego
   localDeathModule = null;
@@ -1309,7 +1473,7 @@ function resetGameState(): void {
   latestStandings = null;
   matchMode = 'ffa';
   factionById.clear();
-  localFaction = 0;
+  localFaction = null;
   // stan śmierci/obserwatora/kamery do wartości startowych (nowy mecz / reconnect / poczekalnia)
   playerDeath = 'none';
   prevLocalLife = 'alive';
@@ -1327,8 +1491,9 @@ function resetGameState(): void {
 
 function clearEffects(): void {
   gunfire.clear();
-  effectSprites.clear();
+  effects.clear();
   debris.clear();
+  groundMarks.clear();
   wingVapor.clear();
 }
 
@@ -1337,12 +1502,14 @@ function openMenuScene(): void {
   clearEffects(); // poza meczem czas efektów stoi, więc dym wisiałby nad lotniskiem
   menuScene.show(loadPlane());
   menuScene.enter();
+  world.setCloudShadows(false);
   chaseCamera.enabled = false;
   updateMouseAimEnabled();
 }
 
 function closeMenuScene(): void {
   menuScene.exit();
+  world.setCloudShadows(true);
   camera.fov = BASE_FOV; // od razu, bez dojazdu widocznego na początku meczu
   camera.updateProjectionMatrix();
   chaseCamera.enabled = true;
@@ -1350,6 +1517,7 @@ function closeMenuScene(): void {
 
 /** Chowa nakładki walki (markery, roster, celownik, alert, szarzenie, horyzont) — poza meczem. */
 function hideCombatOverlays(): void {
+  stopWatching();
   for (const m of markers) m.hide();
   airfieldMarker.hide();
   roster.hide();
@@ -1365,14 +1533,11 @@ function hideCombatOverlays(): void {
 
 function handleSnapshot(snap: Snapshot): void {
   if (phase !== 'playing' || !net) return;
+  if (live) live.entities = snap.entities;
   presentIds.clear();
   remoteScratch.length = 0;
   for (const e of snap.entities) {
-    presentIds.add(e.id);
-    planeTypeById.set(e.id, e.planeType); // typ z autorytetu serwera (mesh/HUD/smugacze)
-    ensureMesh(e.id, e.planeType);
-    healthFracById.set(e.id, e.healthFrac); // dym uszkodzeń (lokalny i obce) wg HP serwera
-    damageById.set(e.id, e.damage); // stan stref/pożar (v8) — pod wizualia uszkodzeń (Część 4)
+    applyEntity(e);
     if (e.isLocal) {
       // własny typ ujawnia się tu (FFA: wybór gracza; drużynowy: wg strony) — przestaw lokalny
       // samolot PRZED reconcile, by predykcja od pierwszego kroku liczyła właściwą kopertą osiągów.
@@ -1388,6 +1553,19 @@ function handleSnapshot(snap: Snapshot): void {
     }
   }
   interpolator.ingest(snap.serverTick, remoteScratch);
+  dropMissingPlanes();
+}
+
+/** Samolot ze snapshotu: typ i model, zdrowie, uszkodzenia. */
+function applyEntity(e: EntitySnapshot): void {
+  presentIds.add(e.id);
+  planeTypeById.set(e.id, e.planeType); // typ z autorytetu serwera (mesh/HUD/smugacze)
+  ensureMesh(e.id, e.planeType);
+  healthFracById.set(e.id, e.healthFrac); // dym uszkodzeń (lokalny i obce) wg HP serwera
+  damageById.set(e.id, e.damage); // stan stref/pożar (v8) — pod wizualia uszkodzeń (Część 4)
+}
+
+function dropMissingPlanes(): void {
   for (const [id, m] of meshes) {
     if (presentIds.has(id)) continue;
     scene.remove(m.object);
@@ -1400,6 +1578,7 @@ function handleSnapshot(snap: Snapshot): void {
     emittersById.delete(id);
     landingById.delete(id);
     loadFactorById.delete(id);
+    controlsById.delete(id);
     wreckPoseById.delete(id);
     burningWreckIds.delete(id);
     sinkingWrecks.delete(id);
@@ -1431,8 +1610,8 @@ function setLocalPlane(type: PlaneType): void {
 
 // --- zdarzenia walki (faza 11): MUZZLE → smugacze, HIT → iskry i dźwięk u ofiary, KILL → feed ---
 function handleEvents(events: GameEvent[]): void {
-  if (phase !== 'playing') return;
-  const localId = net?.localPlayerId ?? null;
+  if (phase === 'lobby') return;
+  const localId = replay ? null : (net?.localPlayerId ?? null);
   for (const ev of events) {
     if (ev.kind === 'muzzle') {
       const from = shooterOf(ev.ownerId);
@@ -1465,7 +1644,7 @@ function spawnAaVolley(index: number, seed: number, shots: number, dir: Vector3)
 
 /** Pozycyjny grzechot serii MG ze stanowiska (ten sam sampel co Spitfire); pętla tworzona leniwie. */
 function noteAaGun(index: number): void {
-  if (!audio.ready) return;
+  if (!audio.ready || quietStep) return;
   const group = emplacements[index]?.object;
   if (!group) return;
   let g = emplacementGuns[index];
@@ -1485,8 +1664,6 @@ function setEmplacementDestroyed(index: number, destroyed: boolean): void {
   if (destroyed) {
     emplacementGuns[index]?.dispose();
     emplacementGuns[index] = null;
-  } else {
-    emplacementSmokeAccum[index] = 0;
   }
 }
 
@@ -1496,14 +1673,8 @@ function updateEmplacements(frameDtS: number): void {
     const emplacement = emplacements[i]!;
     emplacement.update(frameDtS);
     emplacementGuns[i]?.update(frameDtS, emplacement.pivot);
-    if (!emplacementDestroyed[i]) continue;
-    let acc = (emplacementSmokeAccum[i] ?? 0) + frameDtS;
-    while (acc >= GROUND_FIRE_TIER.intervalS) {
-      acc -= GROUND_FIRE_TIER.intervalS;
-      scratchEmplacementSmoke.copy(emplacement.object.position).y += 1.6; // dym znad szczątków
-      emitPuff(effectSprites, scratchEmplacementSmoke, GROUND_FIRE_TIER.profile);
-    }
-    emplacementSmokeAccum[i] = acc;
+    scratchEmplacementSmoke.copy(emplacement.object.position).y += 1.2; // dym znad szczątków
+    emplacementSmoke[i]!.update(effects, emplacementDestroyed[i] ? GROUND_FIRE_TIER : null, scratchEmplacementSmoke, frameDtS);
   }
 }
 
@@ -1511,6 +1682,19 @@ function updateEmplacements(frameDtS: number): void {
 function shooterOf(id: number): Shooter | null {
   const mesh = meshes.get(id);
   return mesh ? { object: mesh.object, velocity: velocityOf(id) } : null;
+}
+
+/** Strata bez sprawcy: zderzenie, ziemia, ogień z ziemi, awaria. */
+function deathReason(cause: KillCause): string {
+  const keys: Record<KillCause, MessageKey> = {
+    air: 'feed.reason.crash',
+    ground: 'feed.reason.crash',
+    collision: 'feed.reason.collision',
+    flak: 'feed.reason.flak',
+    overheat: 'feed.reason.overheat',
+    structure: 'feed.reason.structure',
+  };
+  return t(keys[cause]);
 }
 
 function onKill(killerId: number, victimId: number, cause: KillCause, localId: number | null): void {
@@ -1534,17 +1718,7 @@ function onKill(killerId: number, victimId: number, cause: KillCause, localId: n
       }),
     );
   } else {
-    const reasonKey: MessageKey =
-      cause === 'collision'
-        ? 'feed.reason.collision'
-        : cause === 'flak'
-          ? 'feed.reason.flak'
-          : cause === 'overheat'
-            ? 'feed.reason.overheat'
-            : cause === 'structure'
-              ? 'feed.reason.structure'
-              : 'feed.reason.crash';
-    pushKillFeed(t('feed.death', { victim, reason: t(reasonKey) }));
+    pushKillFeed(t('feed.death', { victim, reason: deathReason(cause) }));
   }
   // efekt śmierci (parytet z SP, faza 15/16): zestrzelenie w locie / kolizja → ofiara staje się
   // spadającym wrakiem ('dying'), więc TERAZ tylko mały błysk; UDERZENIE w powierzchnię (plusk wody
@@ -1553,7 +1727,7 @@ function onKill(killerId: number, victimId: number, cause: KillCause, localId: n
   // ścieżka — tutaj BEZ błysku, by nie dublować.
   const victimMesh = meshes.get(victimId);
   if (victimMesh && cause !== 'ground') {
-    explosions.spawn(victimMesh.object.position, AIR_KILL_FLASH_SCALE, velocityOf(victimId));
+    explosions.burst(victimMesh.object.position, planeTypeOf(victimId), velocityOf(victimId));
   }
 }
 
@@ -1567,16 +1741,24 @@ function onKill(killerId: number, victimId: number, cause: KillCause, localId: n
 function handleSurfaceImpact(id: number, m: PlaneModel): void {
   const p = m.object.position;
   if (terrain.heightAt(p.x, p.z) > SEA_LEVEL_M) {
-    explosions.spawn(p, 1); // krótki ognisty wybuch przy zderzeniu
-    audio.playAt('explosion', p, 1); // huk rozbicia (pozycyjny — tłumiony odległością)
-    if (m.showWreck()) wreckPoseById.set(id, wreckPose(terrain, p, m.object.quaternion)); // złamany, spalony wrak leży na gruncie
-    burningWreckIds.add(id); // render trzyma mesh widoczny; pętla dymu emituje GROUND_FIRE_TIER
-    m.object.visible = true;
+    p.y = drawnSurfaceM(p.x, p.z); // kolizja nie zna rzeźby, więc uderzenie bywa kilka metrów pod rysowanym gruntem
+    explosions.crash(p, planeTypeOf(id), velocityOf(id));
+    groundMarks.put(id, p, m.object.quaternion); // przed `layWreck`, bo ten kładzie samolot płasko
+    if (!quietStep) audio.playAt('explosion', p, 1); // huk rozbicia (pozycyjny — tłumiony odległością)
+    layWreck(id, m);
   } else {
     explosions.splash(p); // plusk wody
-    audio.playAt('explosion', p, 0.45, 1.35); // głuchy, wyższy plusk (brak osobnego sampla wody)
+    if (!quietStep) audio.playAt('explosion', p, 0.45, 1.35); // głuchy, wyższy plusk (brak osobnego sampla wody)
     sinkingWrecks.set(id, 0); // wrak zostaje chwilę widoczny, potem tonie i znika (pętla renderu)
   }
+}
+
+/** Złamany, spalony wrak leży na gruncie i dymi do końca meczu. */
+function layWreck(id: number, m: PlaneModel): void {
+  if (m.showWreck()) wreckPoseById.set(id, wreckPose(terrain, m.object.position, m.object.quaternion));
+  wreckAgeS.set(id, 0);
+  burningWreckIds.add(id); // render trzyma mesh widoczny; pętla dymu emituje GROUND_FIRE_TIER
+  m.object.visible = true;
 }
 
 function planeTypeOf(id: number): PlaneType {
@@ -1597,7 +1779,7 @@ function pushKillFeed(text: string): void {
 }
 
 function playerName(id: number): string {
-  const found = roomView?.players.find((p: RoomPlayer) => p.id === id);
+  const found = pilots().find((p) => p.id === id);
   return found ? pilotNameOf(found.nick, found.isBot) : `#${String(id)}`;
 }
 
@@ -1642,8 +1824,8 @@ function buildStandingExtras(
   atEnd = false,
 ): Map<number, StandingExtra> {
   const byId = new Map<number, RoomPlayer>();
-  for (const p of roomView?.players ?? []) byId.set(p.id, p);
-  const localId = net?.localPlayerId ?? null;
+  for (const p of pilots()) byId.set(p.id, p);
+  const localId = replay ? null : (net?.localPlayerId ?? null);
   const map = new Map<number, StandingExtra>();
   for (const r of rows) {
     const p = byId.get(r.id);
@@ -1706,10 +1888,33 @@ function deathLabel(cause: KillCause | null, module: string | null = null): stri
 // --- menu (docs/menu-v2.md, M6) ---
 const fullscreen = new Fullscreen(loadFullscreen(), onFullscreenChange);
 
+/** Poziom wybrany w ustawieniach; gra przechodzi na niego dopiero, gdy gracz przestanie zmieniać. */
+let wantedQuality = graphicsQuality;
+let qualityTimer = 0;
+/** Tyle [ms] po ostatnim naciśnięciu: przebudowa sceny zatrzymuje grę na sekundy, więc poziomy mijane po drodze się pomija. */
+const QUALITY_SETTLE_MS = 700;
+
+function chooseQuality(quality: GraphicsQuality): void {
+  saveGraphicsQuality(quality);
+  wantedQuality = quality;
+  window.clearTimeout(qualityTimer);
+  qualityTimer = window.setTimeout(applyWantedQuality, QUALITY_SETTLE_MS);
+}
+
+/** Zasłania scenę; samą zmianę robi `advanceLoading`. */
+function applyWantedQuality(): void {
+  window.clearTimeout(qualityTimer);
+  if (wantedQuality !== graphicsQuality) startLoading();
+}
+
 function setGraphicsQuality(quality: GraphicsQuality): void {
-  graphicsQuality = quality;
+  graphicsQuality = wantedQuality = quality;
+  shadersCold = true;
   world.setQuality(QUALITY_PRESETS[quality]);
+  pipeline.setPreset(QUALITY_PRESETS[quality]);
   explosions.density = QUALITY_PRESETS[quality].effectDensity;
+  loadBlasts();
+  setPlaneTextures(QUALITY_PRESETS[quality].planeTextures);
   resize();
 }
 
@@ -1727,13 +1932,13 @@ function enterRoom(enter: (c: NetClient) => void): void {
   });
 }
 
-/** Cała „Walka z botami” idzie jedną serią: najwyżej 11 wiadomości przy limicie serwera 20 na sekundę. */
+/** Cała „Walka z botami” idzie jedną serią: najwyżej 13 wiadomości przy limicie serwera 20 na sekundę. */
 function startSolo(): void {
   if (soloStarting) return;
   soloStarting = true;
   const setup = loadSolo();
   withConnection((c) => {
-    c.createRoom(0, setup.difficulty, setup.mode);
+    c.createRoom(0, setup.difficulty, setup.mode, setup.observe, true);
     c.selectPlane(loadPlane());
     for (const bot of soloBots(setup, Math.random)) c.addBot(bot.team, bot.difficulty, bot.plane);
     c.startMatch();
@@ -1766,12 +1971,27 @@ const menu = new MenuUI({
     saveSolo(setup);
   },
   rooms: {
-    createRoom: () => enterRoom((c) => c.createRoom(0, undefined, 'ffa')),
-    joinRoom: (code) => enterRoom((c) => c.joinRoom(code)),
+    createRoom: (observe) => enterRoom((c) => c.createRoom(0, undefined, 'ffa', observe)),
+    joinRoom: (code, observe) => enterRoom((c) => c.joinRoom(code, observe)),
   },
   room: {
     startMatch: () => net?.startMatch(),
     leaveRoom: () => leaveToMenu('multiplayer'),
+    setObserver: (observe) => {
+      net?.setObserver(observe);
+      if (observe) return;
+      // nowe miejsce pilota: serwer zna o nim tylko pseudonim
+      net?.selectPlane(loadPlane());
+      net?.setOffscreenArrows(showOffscreenArrows);
+    },
+    watchMatch: () => {
+      if (roomView?.state !== 'playing') {
+        net?.returnToWaiting(); // walka właśnie się skończyła: serwer odpowie poczekalnią przed następną
+        return;
+      }
+      withdrawnToWaiting = false;
+      enterPlaying();
+    },
     selectPlane: (plane) => {
       savePlane(plane);
       net?.selectPlane(plane);
@@ -1797,13 +2017,19 @@ const menu = new MenuUI({
     },
     sendChat: (text) => net?.sendChat(text),
   },
+  replays: {
+    watchReplay: (summary) => downloadReplay(summary),
+    deleteReplays: (ids) => net?.deleteReplays(ids),
+  },
   onScreen: (screen) => {
+    if (screen !== 'settings') applyWantedQuality();
     // gracz przeszedł dalej, zanim serwer odpowiedział: nie wciągaj go potem do pokoju
     if (pendingAction) {
       pendingAction = null;
       soloStarting = false;
     }
     if (screen === 'multiplayer') net?.requestRoomList();
+    if (screen === 'replays') net?.requestReplays();
     menuScene.setView(screen === 'planes' ? 'planes' : 'main');
     menuScene.show(loadPlane());
   },
@@ -1821,11 +2047,10 @@ const menu = new MenuUI({
     menuScene.show(type);
   },
   get quality() {
-    return graphicsQuality;
+    return wantedQuality;
   },
   set quality(quality) {
-    saveGraphicsQuality(quality);
-    setGraphicsQuality(quality);
+    chooseQuality(quality);
   },
   get offscreenArrows() {
     return showOffscreenArrows;
@@ -1833,6 +2058,13 @@ const menu = new MenuUI({
   set offscreenArrows(enabled) {
     saveOffscreenArrows(enabled);
     setOffscreenArrows(enabled);
+  },
+  get motionBlur() {
+    return motionBlur;
+  },
+  set motionBlur(enabled) {
+    motionBlur = enabled;
+    saveMotionBlur(enabled);
   },
   get fullscreen() {
     return fullscreen.active;
@@ -1863,6 +2095,7 @@ function updateMenuStatus(): void {
 const scoreboard = new Scoreboard();
 const results = new ResultsScreen({
   onReturn: () => returnToWaitingFromResults(), // każdy zamyka tabelę SAM → poczekalnia
+  onReplay: () => leaveToMenu('replays'),
   onLeave: () => leaveToMenu(inSoloRoom() ? 'main' : 'multiplayer'),
 });
 
@@ -1894,7 +2127,7 @@ let matchResultsShown = false;
  * końca). Ekranu NIE pokazujemy od razu (życzenie usera 2026-06-28): póki gracz spada własnym wrakiem
  * ('dying'), zasłaniałby upadek; po uderzeniu w ziemię/wodę odczekujemy RESULTS_AFTER_IMPACT_S. W całym
  * tym oknie tabelę można podejrzeć Tabem (matchResultsShown=false). maybeRevealResults pilnuje timingu. */
-let matchEndData: { msg: MatchEndedMessage; localId: number | null; localFaction: number } | null = null;
+let matchEndData: { msg: MatchEndedMessage; localId: number | null; localFaction: number | null } | null = null;
 /**
  * Czas [s] od ostatniego LOKALNEGO uderzenia w teren/wodę (życie 'dead'); null = w powietrzu (alive/dying,
  * brak świeżego upadku do odliczania). Świat zamarza serwerowo w 'ended', ale klient predykuje wrak dalej
@@ -1909,19 +2142,18 @@ const RESULTS_AFTER_IMPACT_S = 5;
 let matchMode: MatchMode = 'ffa';
 /** Frakcja per id z ostatnich standings (FFA: frakcja = id; drużynowy: 0/1). */
 const factionById = new Map<number, number>();
-/** Frakcja własnego samolotu (z wiersza standings o własnym id). FFA: = własne id. */
-let localFaction = 0;
+/** Frakcja własnego samolotu (z wiersza standings o własnym id). FFA: = własne id. null = widz albo jeszcze nie wiadomo. */
+let localFaction: number | null = null;
 
 /** Przebudowuje mapę frakcji i własną frakcję z wierszy tabeli wyników (każdy broadcast). */
 function rebuildFactions(rows: readonly StandingRow[]): void {
   factionById.clear();
-  const localId = net?.localPlayerId ?? null;
-  localFaction = 0;
+  const localId = myId();
+  localFaction = null;
   for (const r of rows) {
     factionById.set(r.id, r.faction);
     if (r.id === localId) localFaction = r.faction;
   }
-  assignColorSlots(ffaColorById, rows.map((r) => r.id).filter((id) => id !== localId));
 }
 
 /** Czy gracz ma w tym meczu sojuszników (slot tej samej frakcji) — tylko tryb drużynowy. */
@@ -2095,7 +2327,7 @@ let connectedNick = '';
 let pendingAction: ((c: NetClient) => void) | null = null;
 
 function createNet(nick: string, token: string | null): NetClient {
-  const c = new NetClient(defaultServerUrl(PORT), nick, token);
+  const c = new NetClient(defaultServerUrl(PORT), nick, token, loadPilotKey());
   c.onSnapshot = handleSnapshot;
   c.onEvents = handleEvents;
   c.onWelcome = (msg) => {
@@ -2106,22 +2338,32 @@ function createNet(nick: string, token: string | null): NetClient {
     if (!attemptingResume) saveToken(msg.sessionToken);
     // inny token niż wysłany = serwer nie znalazł naszego slotu; po zerwaniu w trakcie meczu ponowi watchdog
     else if (!reconnecting && msg.sessionToken !== token && !menu.visible) enterMenu('title');
-    if (!roomView) c.requestRoomList();
+    if (!roomView) {
+      c.requestRoomList();
+      c.requestReplays(); // ekran powtórek mógł się otworzyć przed połączeniem
+    }
     attemptingResume = false;
     const queued = pendingAction;
     pendingAction = null;
     queued?.(c);
   };
   c.onRoomList = (msg) => menu.setRooms(msg.rooms);
+  c.onReplayList = (msg) => menu.setReplays(msg);
+  c.onReplayStart = (msg) => {
+    if (replayDownload?.summary.id === msg.id) replayDownload.file = new Uint8Array(msg.bytes);
+  };
+  c.onReplayChunk = (chunk) => receiveReplay(chunk);
   c.onRoomJoined = (msg) => onRoomJoined(msg);
   c.onChat = (msg) => menu.appendChat(msg); // czat poczekalni (historia + broadcast)
   c.onRoomUpdate = (msg) => {
     if (!roomView) return;
+    if (phase === 'playing' && msg.state === 'playing') noteNewObservers(roomView, msg.observers);
     roomView = {
       ...roomView,
       state: msg.state,
       mode: msg.mode,
       players: msg.players,
+      observers: msg.observers,
       hostId: msg.hostId,
     };
     if (msg.state === 'playing') {
@@ -2151,14 +2393,7 @@ function createNet(nick: string, token: string | null): NetClient {
     if (matchResultsShown || matchEndData) phase = 'lobby';
     enterPlaying();
   };
-  c.onStandings = (msg) => {
-    latestStandings = msg;
-    matchMode = msg.mode;
-    rebuildFactions(msg.rows);
-    scoreboard.update(msg.rows, msg.mode, localFaction, buildStandingExtras(msg.rows));
-    // synchronizacja stanu stanowisk (v6) — dla późno dołączających i na wypadek zgubionego eventu
-    for (let i = 0; i < msg.aaDestroyed.length; i++) setEmplacementDestroyed(i, msg.aaDestroyed[i] ?? false);
-  };
+  c.onStandings = (msg) => applyStandings(msg);
   c.onMatchEnded = (msg) => onMatchEnded(msg);
   c.onServerShutdown = () => {
     // serwer się zamyka — auto-reconnect nie ma do czego wracać; pokaż komunikat (nie banner wznawiania)
@@ -2173,10 +2408,23 @@ function createNet(nick: string, token: string | null): NetClient {
   };
   c.onLobbyError = (code, message) => {
     soloStarting = false;
+    if (code === 'noReplay') {
+      failReplay();
+      return;
+    }
     menu.showNotice(localizeLobbyError(code, message));
   };
   c.onClose = () => handleUnexpectedClose(); // niezamierzone zerwanie → spróbuj wznowić w trakcie meczu
   return c;
+}
+
+function applyStandings(msg: StandingsMessage): void {
+  latestStandings = msg;
+  matchMode = msg.mode;
+  rebuildFactions(msg.rows);
+  scoreboard.update(msg.rows, msg.mode, localFaction, buildStandingExtras(msg.rows));
+  // synchronizacja stanu stanowisk (v6) — dla późno dołączających i na wypadek zgubionego eventu
+  for (let i = 0; i < msg.aaDestroyed.length; i++) setEmplacementDestroyed(i, msg.aaDestroyed[i] ?? false);
 }
 
 // --- auto-reconnect: po niezamierzonym zerwaniu w trakcie meczu wznawiamy sesję tokenem BEZ
@@ -2188,6 +2436,7 @@ function createNet(nick: string, token: string | null): NetClient {
  *  meczu (poczekalnia/lobby → istniejąca nakładka ręczna). Próby reconnectu, które padają, NIE
  *  retriggerują tego — pętlę napędza watchdog (reconnectTimer). */
 function handleUnexpectedClose(): void {
+  if (replayDownload) failReplay();
   if (serverWentAway) return; // serwer zgłosił zamknięcie — nie ma do czego wracać
   if (reconnecting) return; // próba w toku — watchdog ponowi
   if (phase !== 'playing') return; // auto-powrót tylko z trwającego meczu
@@ -2244,7 +2493,7 @@ function onMatchEnded(msg: MatchEndedMessage): void {
   if (phase !== 'playing') return;
   pause.hide(); // gracz mógł mieć otwartą pauzę
   updateMouseAimEnabled();
-  const localId = net?.localPlayerId ?? null;
+  const localId = myId();
   // własna frakcja z finalnej tabeli (robustnie — gdyby standings nie dotarły tuż przed końcem)
   const localFac = msg.rows.find((r) => r.id === localId)?.faction ?? localFaction;
   // Nie pokazujemy ekranu od razu: maybeRevealResults odsłoni go, gdy gracz nie spada już własnym wrakiem
@@ -2298,6 +2547,7 @@ function onRoomJoined(msg: RoomJoinedMessage): void {
     state: msg.state,
     mode: msg.mode, // render poczekalni: drużynowy pokazuje selektor drużyny (samolot wybierany niezależnie)
     players: msg.players,
+    observers: msg.observers,
     hostId: msg.hostId,
     youId: msg.youId,
   };
@@ -2347,7 +2597,7 @@ function stopRoomPolling(): void {
 }
 
 /** Menu poza pokojem. */
-function enterMenu(screen: MenuScreen = 'main'): void {
+function enterMenu(screen: MenuScreen = 'main', item?: string): void {
   phase = 'lobby';
   roomView = null;
   soloStarting = false;
@@ -2357,7 +2607,7 @@ function enterMenu(screen: MenuScreen = 'main'): void {
   openMenuScene();
   scoreboard.hide();
   results.hide();
-  menu.open(screen);
+  menu.open(screen, item);
   startRoomPolling();
 }
 
@@ -2398,9 +2648,280 @@ function enterPlaying(): void {
   scoreboard.hide();
   results.hide();
   menu.hide();
-  // na czas pobierania modeli 3D (znika w maybeHideLoading, gdy wszystkie gotowe)
-  loading.startMatch(inSoloRoom() ? t('menu.solo') : t('room.title', { code: roomView?.code ?? '' }));
-  loading.setModels(modelsReady, modelsTotal);
+  applyWantedQuality(); // zmiana poziomu tuż przed meczem
+  startLoading();
+  if (roomView && isObserver(roomView)) startWatching();
+  else scoreboard.setLocalId(myId());
+}
+
+// --- obserwator (docs/obserwator-i-5v5.md): mecz na żywo bez własnego samolotu, w panelu widza jak powtórka ---
+
+function startWatching(): void {
+  const view = new LiveView();
+  live = view;
+  liveBar = new LiveBar({
+    changePilot: (step) => view.changePilot(step),
+    toggleCamera: toggleWatchCamera,
+    click: () => audio.uiClick(),
+    exit: openPause,
+  });
+  openWatchView((id) => (view.viewedId = id));
+  updateMouseAimEnabled(); // widz potrzebuje kursora
+}
+
+/** Idempotentne: woła je każde wyjście z meczu. */
+function stopWatching(): void {
+  if (!live) return;
+  live = null;
+  liveBar?.dispose();
+  liveBar = null;
+  closeWatchView();
+}
+
+/** Wspólne dla meczu na żywo i powtórki: kamera pod myszą z wolnym kursorem i lista pilotów do klikania. */
+function openWatchView(onPick: (id: number) => void): void {
+  orbit.lockPointer = false;
+  orbit.enabled = true; // pierwsze przeciągnięcie myszą samo włącza swobodną kamerę
+  roster.onPick = onPick;
+  scoreboard.setLocalId(myId());
+}
+
+function closeWatchView(): void {
+  orbit.lockPointer = true;
+  orbit.enabled = false;
+  roster.onPick = null;
+  for (const m of markers) m.setCaption('');
+}
+
+/** Pilot ma wiedzieć, że ktoś mu się przygląda. */
+function noteNewObservers(before: RoomView, now: RoomView['observers']): void {
+  for (const { id, nick } of now) {
+    if (id !== before.youId && !before.observers.some((o) => o.id === id)) pushKillFeed(t('observe.joined', { nick }));
+  }
+}
+
+function updateLive(frameDtS: number): void {
+  if (!live || !liveBar) return;
+  live.update(frameDtS, (id) => lifeById.get(id) === 'alive');
+  const { viewedId, viewed } = live;
+  if (interpolator.sample(viewedId, watchedPose)) followWatched(frameDtS);
+  if (viewedId >= 0) liveBar.update(updateWatchView(viewed, viewedId));
+}
+
+// --- powtórki (docs/bot-as-v3.md, T6): plik przychodzi od serwera, a scenę rysuje ten sam kod co w meczu ---
+
+function downloadReplay(summary: ReplaySummary): void {
+  if (!net || net.status !== 'connected') {
+    menu.showNotice(t('menu.offline'));
+    return;
+  }
+  replayDownload = { summary, file: null, got: 0 };
+  startLoading();
+  net.requestReplay(summary.id);
+}
+
+function receiveReplay(chunk: Uint8Array): void {
+  const download = replayDownload;
+  if (!download?.file) return;
+  try {
+    download.file.set(chunk, download.got);
+    download.got += chunk.length;
+    loading.setProgress((download.got / download.file.length) * 0.5); // druga połowa paska to scena
+    if (download.got < download.file.length) return;
+    replayDownload = null;
+    enterReplay(download.summary, download.file);
+  } catch (err) {
+    console.error('[powtórka]', err);
+    failReplay();
+  }
+}
+
+function failReplay(): void {
+  replayDownload = null;
+  loading.hide();
+  if (replay) exitReplay();
+  menu.showNotice(t('replays.failed'));
+}
+
+function enterReplay(summary: ReplaySummary, file: Uint8Array): void {
+  const session = new ReplaySession(readRecording(file), summary, { restage: restageReplay, step: stepReplay, silence: silencePlanes });
+  stopRoomPolling();
+  phase = 'replay';
+  closeMenuScene();
+  resetGameState();
+  menu.hide();
+  replay = session;
+  startLoading(); // pasek idzie dalej od miejsca, w którym skończyło się pobieranie
+  openWatchView((id) => (session.viewedId = id));
+  replayBar = new ReplayBar(
+    {
+      togglePlay: () => session.togglePlay(),
+      seek: (timeS, settle) => session.seek(timeS, settle),
+      changeSpeed: (step) => session.changeSpeed(step),
+      changePilot: (step) => session.changePilot(step),
+      toggleCamera: toggleWatchCamera,
+      click: () => audio.uiClick(),
+      exit: exitReplay,
+    },
+    session.line.durationS,
+    replayMarks(session),
+  );
+}
+
+function exitReplay(): void {
+  const id = replay?.summary.id;
+  replayBar?.dispose();
+  replayBar = null;
+  replay = null;
+  closeWatchView();
+  enterMenu('replays', `replay${id ?? ''}`);
+}
+
+/** Straty na osi czasu, z punktu widzenia gracza: zielone po stronie wroga, czerwone po własnej; u widza bez barw. */
+function replayMarks({ line, summary }: ReplaySession): ReplayMark[] {
+  const factions = new Map(summary.pilots.map((p) => [p.id, p.faction]));
+  const nick = (id: number): string => {
+    const pilot = summary.pilots.find((p) => p.id === id);
+    return pilot ? pilotNameOf(pilot.nick, pilot.isBot) : `#${String(id)}`;
+  };
+  const own = summary.youId === null ? undefined : factions.get(summary.youId);
+  return line.kills.map(({ timeS, kill }) => {
+    const ownLoss = own !== undefined && factions.get(kill.victimId) === own;
+    const byUs = own !== undefined && kill.cause === 'air' && factions.get(kill.killerId) === own;
+    const label =
+      kill.cause === 'air'
+        ? t('feed.kill', { killer: nick(kill.killerId), victim: nick(kill.victimId), teamkill: '' })
+        : t('feed.death', { victim: nick(kill.victimId), reason: deathReason(kill.cause) });
+    return { timeS, label, tone: ownLoss ? 'bad' : byUs ? 'good' : 'plain' };
+  });
+}
+
+function stepReplay(dtS: number, quiet: boolean): void {
+  if (!replay) return;
+  const { line } = replay;
+  quietStep = quiet;
+  const before = line.standings;
+  line.advance(dtS, handleEvents);
+  if (line.standings && line.standings !== before) applyStandings(line.standings);
+  showReplayPlanes();
+  updatePlanes(dtS);
+  updateWorldVisuals(dtS);
+  updateEmplacements(dtS);
+  quietStep = false;
+}
+
+function showReplayPlanes(): void {
+  presentIds.clear();
+  for (const e of replay!.line.entities) applyEntity(e);
+  dropMissingPlanes();
+}
+
+/** Scena po skoku w czasie: cofa wraki i uszkodzenia, a rozbite wcześniej samoloty kładzie bez wybuchu. */
+function restageReplay(): void {
+  if (!replay) return;
+  const { line } = replay;
+  forgetPlanes();
+  for (const m of meshes.values()) m.hideWreck();
+  showReplayPlanes();
+  if (line.standings) applyStandings(line.standings);
+  const destroyed = line.destroyedEmplacements();
+  for (let i = 0; i < emplacements.length; i++) setEmplacementDestroyed(i, destroyed.has(i));
+  for (const e of line.entities) {
+    const m = meshes.get(e.id);
+    if (e.life !== 'dead' || !m) continue;
+    m.object.position.copy(e.position);
+    m.object.quaternion.copy(e.orientation);
+    m.setDamage(e.damage.levels);
+    if (terrain.heightAt(e.position.x, e.position.z) > SEA_LEVEL_M) layWreck(e.id, m);
+    lifeById.set(e.id, 'dead');
+  }
+  chaseCamera.reset();
+}
+
+/** Położenie oglądanego samolotu, w powtórce i na żywo. */
+const watchedPose = createInterpolatedState();
+
+function setWatchCamera(mode: typeof cameraMode): void {
+  cameraMode = mode;
+  if (mode === 'orbitalna') orbit.startFrom(watchedPose.position);
+  else chaseCamera.reset();
+}
+function toggleWatchCamera(): void {
+  setWatchCamera(cameraMode === 'orbitalna' ? 'pościgowa' : 'orbitalna');
+}
+window.addEventListener(
+  'pointermove',
+  (e) => {
+    const dragged = (e.buttons & 1) !== 0 && e.target === renderer.domElement;
+    if ((replay || live) && cameraMode === 'pościgowa' && dragged) setWatchCamera('orbitalna');
+  },
+  { capture: true }, // przed OrbitCamera, żeby ten sam ruch już obracał
+);
+
+function updateReplay(frameDtS: number): void {
+  if (!replay || !replayBar) return;
+  const dtS = replay.frame(loading.visible ? 0 : frameDtS);
+  const { line, viewedId } = replay;
+  if (line.sample(viewedId, watchedPose)) followWatched(frameDtS);
+  updateCombatVisuals(dtS);
+  replayBar.update({
+    ...updateWatchView(line.entity(viewedId) ?? null, viewedId),
+    timeS: line.timeS,
+    playing: replay.playing,
+    ended: line.ended,
+    speed: replay.speed,
+  });
+}
+
+function followWatched(frameDtS: number): void {
+  const { position, orientation, velocity, onGround, life } = watchedPose;
+  // rozbity samolot kamera ogląda z poziomu, jak stojący: z góry patrzyłaby prosto w jego dym
+  followPlane(frameDtS, position, orientation, velocity, 0, onGround || life === 'dead');
+}
+
+/** Znaczniki, lista pilotów, strefa i przyrządy oglądanego samolotu; oddaje treść panelu widza. */
+function updateWatchView(entity: EntitySnapshot | null, viewedId: number): WatchState {
+  const w = app.clientWidth;
+  const h = app.clientHeight;
+  camera.updateMatrixWorld(); // znaczniki liczą się z kamery ustawionej przed chwilą
+  let used = 0;
+  for (const [id, m] of meshes) {
+    if (id === viewedId || lifeById.get(id) !== 'alive') continue;
+    const marker = markers[used++];
+    if (!marker) break;
+    marker.setCaption(playerName(id));
+    marker.setColorHex(entityColorHex(id));
+    marker.update(m.object.position, watchedPose.position, camera, w, h, showOffscreenArrows);
+    marker.setOpacity(1);
+  }
+  for (; used < markers.length; used++) markers[used]!.hide();
+  roster.update(rosterRows(viewedId), matchMode, localFaction);
+  updateZoneBar();
+
+  const pilot = pilots().find((p) => p.id === viewedId);
+  const flying = watchedPose.life !== 'dead';
+  const plane = planeConfigOf(planeTypeOf(viewedId));
+  damageHud.update(entity && flying ? entity.damage : null, entity?.healthFrac ?? 0);
+  const iasMs = tasToIasMs(watchedPose.velocity.length(), airDensityKgM3(watchedPose.position.y));
+  const percent = (frac: number): number => Math.round(frac * 100);
+  return {
+    camera: cameraMode === 'orbitalna' ? 'replay.camera.orbit' : 'replay.camera.chase',
+    pilot: playerName(viewedId),
+    plane: [planeLabelOf(planeTypeOf(viewedId)), ...(pilot?.botDifficulty ? [difficultyLabelOf(pilot.botDifficulty)] : [])].join(', '),
+    colorCss: cssColor(entityColorHex(viewedId)),
+    data:
+      entity && flying
+        ? [
+            t('replay.speedKmh', { n: Math.round(iasMs * MS_TO_KMH) }),
+            t('replay.altitude', { n: Math.round(watchedPose.position.y) }),
+            `${(loadFactorById.get(viewedId)?.loadG ?? 1).toFixed(1)} G`,
+            t('replay.ammo', {
+              n: secondaryAmmoMaxOf(plane) > 0 ? `${String(percent(entity.ammoFrac))}% / ${String(percent(entity.ammoSecondaryFrac))}` : percent(entity.ammoFrac),
+            }),
+            t('replay.fuel', { n: percent(entity.fuelFrac) }),
+          ]
+        : [t('replay.lost')],
+  };
 }
 
 // --- pętla wejścia (60 Hz, niezależnie od fps renderu) ---
@@ -2653,11 +3174,12 @@ function hudExtraRows(): HudRow[] {
 }
 
 function updateConnMessage(): void {
-  if (webglLost) return;
+  if (webglLost || phase === 'replay') return;
   if (reconnecting) {
     // auto-powrót do meczu w toku: odliczanie zamiast „Rozłączono"
     const leftS = Math.max(0, Math.ceil((reconnectDeadlineMs - performance.now()) / 1000));
-    message.set({ title: t('conn.reconnecting'), text: t('conn.reconnectingMsg', { s: leftS }) });
+    const text = t(live ? 'conn.reconnectingWatching' : 'conn.reconnectingMsg', { s: leftS });
+    message.set({ title: t('conn.reconnecting'), text });
     return;
   }
   // samo menu działa bez serwera i pokazuje stan na dolnym pasku; komunikat dopiero, gdy gracz czegoś chciał
@@ -2705,8 +3227,9 @@ function worldAnchor(bodyAnchor: Vector3, mesh: { position: Vector3; quaternion:
 
 // --- render wizualiów świata (faza 14 + uszkodzenia 22 cz.4): wybuchy, dym/ogień, strzelanie ---
 function updateEffects(dtS: number): void {
-  debris.update(dtS, effectSprites, QUALITY_PRESETS[graphicsQuality].effectDensity);
-  effectSprites.update(dtS, camera);
+  debris.update(dtS, effects);
+  effects.update(dtS, camera);
+  groundMarks.update(dtS);
   gunfire.step(dtS, camera.position);
   gunfire.update(dtS, camera, app.clientHeight);
   wingVapor.update(dtS, camera);
@@ -2730,28 +3253,36 @@ function updateWorldVisuals(frameDtS: number): void {
     const parked = life === 'alive' && velocityOf(id).length() < DAMAGE_SMOKE_MIN_SPEED_MS;
 
     // smuga kadłuba (cofnięta za ogon — mesh już zinterpolowany)
-    let bodyTier: SmokeTier | null = null;
+    let bodyTier: TrailLook | null = null;
     if (life === 'dying') bodyTier = WRECK_TIER;
     else if (life === 'alive') {
       const engineLevel = dmg?.onFire ? 3 : (dmg?.levels[ENGINE_ZONE] ?? 0); // pożar → czarny dym
       bodyTier = parked ? null : livingSmokeTier(healthFracById.get(id) ?? 1, engineLevel);
-    } else if (burningWreckIds.has(id)) bodyTier = GROUND_FIRE_TIER;
-    // wrak leży: dym idzie z silnika, a nie zza ogona
-    getForward(m.object.quaternion, scratchSmokeDir).multiplyScalar(life === 'dead' ? 1.5 : -SMOKE_BACK_OFFSET_M);
-    scratchSmokePos.copy(m.object.position).add(scratchSmokeDir);
-    from.body.update(effectSprites, bodyTier, scratchSmokePos, frameDtS, density);
+    } else if (burningWreckIds.has(id)) {
+      bodyTier = GROUND_FIRE_TIER;
+      wreckAgeS.set(id, (wreckAgeS.get(id) ?? 0) + frameDtS);
+    }
+    const anchors = zoneAnchorsOf(planeTypeById.get(id) ?? DEFAULT_PLANE_TYPE);
+    if (life === 'dying' || life === 'dead' || dmg?.onFire) {
+      worldAnchor(anchors.engine, m.object); // pali się silnik, więc stamtąd idzie dym
+      scratchSmokePos.copy(scratchAnchor);
+    } else {
+      getForward(m.object.quaternion, scratchSmokeDir).multiplyScalar(-SMOKE_BACK_OFFSET_M);
+      scratchSmokePos.copy(m.object.position).add(scratchSmokeDir);
+    }
+    from.body.update(effects, bodyTier, scratchSmokePos, frameDtS);
 
     // ogień u silnika + dym z końcówek skrzydeł — z DOKŁADNYCH kotwic stref (ten sam JSON co serwer)
-    const anchors = zoneAnchorsOf(planeTypeById.get(id) ?? DEFAULT_PLANE_TYPE);
-    const emitAt = (source: SmokeEmitter, tier: SmokeTier | null, anchor: Vector3): void => {
+    const emitAt = (source: SmokeEmitter, tier: TrailLook | null, anchor: Vector3): void => {
       worldAnchor(anchor, m.object);
-      source.update(effectSprites, tier, scratchAnchor, frameDtS, density);
+      source.update(effects, tier, scratchAnchor, frameDtS);
     };
-    emitAt(from.fire, dmg?.onFire ? FIRE_TIER : null, anchors.engine);
+    const burningOnGround = burningWreckIds.has(id) && (wreckAgeS.get(id) ?? 0) < WRECK_FLAMES_S;
+    emitAt(from.fire, dmg?.onFire || life === 'dying' ? FIRE_TIER : burningOnGround ? GROUND_FLAME_TIER : null, anchors.engine);
     emitAt(from.wingL, dmg && !parked ? zoneSmokeTier(dmg.levels[WING_L_ZONE] ?? 0) : null, anchors.wingL);
     emitAt(from.wingR, dmg && !parked ? zoneSmokeTier(dmg.levels[WING_R_ZONE] ?? 0) : null, anchors.wingR);
 
-    if (life === 'alive') landingOf(id).emit(effectSprites, m, velocityOf(id), frameDtS, density);
+    if (life === 'alive') landingOf(id).emit(effects, m, velocityOf(id), frameDtS, density);
 
     // para z końcówek skrzydeł przy dużym przeciążeniu
     const velocity = velocityOf(id);
@@ -2766,6 +3297,16 @@ function updateWorldVisuals(frameDtS: number): void {
       }
   }
   updateEffects(frameDtS);
+}
+
+/** Gorące powietrze za wydechami pracujących silników. */
+function heatExhausts(): void {
+  for (const [id, m] of meshes) {
+    if (!m.object.visible || lifeById.get(id) !== 'alive') continue;
+    worldAnchor(zoneAnchorsOf(planeTypeOf(id)).engine, m.object);
+    getForward(m.object.quaternion, scratchSmokeDir).multiplyScalar(-EXHAUST.lengthM).add(scratchAnchor);
+    addHotAir(scratchAnchor, scratchSmokeDir, EXHAUST.radiusM, EXHAUST.strength, camera.position);
+  }
 }
 
 // --- nakładki HUD (faza 14): markery+spotting, celownik/nos, alert granicy, szarzenie, roster ---
@@ -2814,9 +3355,8 @@ function updateHudOverlays(): void {
     if (m.object.position.distanceToSquared(viewPos) > spotSqM || mi >= markers.length) continue;
     const marker = markers[mi]!;
     mi++;
-    // drużynowy: czerwony wróg / zielony sojusznik (paleta foe/friend); FFA: unikatowy kolor per id
-    if (matchMode === 'team') marker.setFoe(factionById.get(id) !== localFaction);
-    else marker.setColorHex(entityColorHex(id, false));
+    marker.setCaption(`${playerName(id)}\n${planeLabelOf(planeTypeOf(id))}`);
+    marker.setFoe(factionById.get(id) !== localFaction);
     marker.update(m.object.position, viewPos, camera, w, h, showOffscreenArrows);
     // cel schowany w chmurze → znacznik przygasa (faza 20: taktyczne krycie się)
     marker.setOpacity(1 - 0.8 * world.cloudCoverAt(m.object.position));
@@ -2936,6 +3476,10 @@ function updateZoneBar(): void {
     zoneBar.setVisible(false);
     return;
   }
+  if (localFaction === null) {
+    updateNeutralZoneBar(zoneStatus);
+    return;
+  }
   // fronty po FRAKCJI: własna drużyna vs najlepsza wroga (drużynowy: skrzydłowi współdzielą
   // czas strefy; FFA: frakcja = id, więc redukuje się do „własny vs najlepszy wróg" jak w f17).
   let mySec = 0;
@@ -2956,10 +3500,21 @@ function updateZoneBar(): void {
   zoneBar.update(state, mySec, enemySec);
 }
 
+/** Pasek strefy u widza: drużyny A i B, a w walce każdy z każdym dwaj piloci, którzy mają najwięcej czasu. */
+function updateNeutralZoneBar({ controlling, occupied }: ZoneStatus): void {
+  const secondsOf = new Map(latestStandings!.rows.map((r) => [r.faction, r.zoneSeconds]));
+  const [left, right] =
+    matchMode === 'team' ? [0, 1] : [...secondsOf.keys()].sort((a, b) => secondsOf.get(b)! - secondsOf.get(a)! || a - b);
+  const free = occupied ? 'contested' : 'neutral';
+  const state: ZoneBarState = controlling === null ? free : controlling === left ? 'enemy' : 'own';
+  zoneBar.setVisible(true);
+  zoneBar.update(state, secondsOf.get(right ?? -1) ?? 0, secondsOf.get(left ?? -1) ?? 0, true);
+}
+
 /** Wiersze listy pilotów z autorytatywnej tabeli wyników (standings) serwera; `viewId` = z czyjego samolotu patrzymy. */
 function rosterRows(viewId: number | null): readonly RosterRow[] {
   if (!latestStandings) return [];
-  const localId = net?.localPlayerId ?? null;
+  const localId = myId();
   return latestStandings.rows.map((r: StandingRow): RosterRow => {
     const isPlayer = r.id === localId;
     // P1 (2026-06-19): OBA tryby eliminacyjne → wyeliminowany wg isRowLost (współdzielone z tabelą wyników).
@@ -2971,7 +3526,7 @@ function rosterRows(viewId: number | null): readonly RosterRow[] {
       plane: planeLabelOf(planeTypeById.get(r.id) ?? DEFAULT_PLANE_TYPE),
       kills: r.kills,
       assists: r.assists,
-      colorCss: cssColor(entityColorHex(r.id, isPlayer)),
+      colorCss: cssColor(entityColorHex(r.id)),
       isPlayer,
       isViewed: r.id === viewId,
       isLost: isRowLost(r),
@@ -3015,10 +3570,6 @@ let inputAccumS = 0;
 // ping w HUD odświeżany rzadko (mniej migotania liczby) — wartość pokazywana, nie surowy net.rttMs
 const PING_REFRESH_S = 1;
 let displayedPingMs = 0;
-/** Menu z samolotem poszło już na ekran pod grafiką tytułową. */
-let menuPainted = false;
-/** Najdłużej tyle [ms] od wczytania strony grafika czeka na samolot; potem menu pokazuje się bez niego. */
-const MENU_LOADING_MAX_MS = 12_000;
 let pingRefreshAccumS = PING_REFRESH_S; // pierwsza klatka od razu ustawia świeżą wartość
 // ekran ładowania (decyzja użytkownika 2026-06-21): trzyma się, aż wczytają się modele 3D
 // WSZYSTKICH samolotów meczu (teren generuje się natychmiast; sekundy zajmuje pobranie .glb,
@@ -3039,6 +3590,132 @@ let fpsValue = 0;
 // liczba migotałaby co klatkę). Stała czasowa ~0,4 s.
 let varioSmoothedMs = 0;
 const VARIO_SMOOTH_TAU_S = 0.4;
+
+/** Samoloty na scenie: położenie, uszkodzenia, wraki, dźwięk. W meczu i w powtórce to samo. */
+function updatePlanes(frameDtS: number): void {
+  remoteCount = 0;
+  extrapolatingCount = 0;
+  const localId = replay ? null : (net?.localPlayerId ?? null);
+  const spectateId = isSpectating() ? currentSpectateId() : null;
+  spectatedValid = false;
+  for (const [id, m] of meshes) {
+    let newLife: LifePhase;
+    let aThrottle: number; // gaz i prędkość do dźwięku silnika (źródło zależne od gałęzi local/obcy)
+    let aSpeed: number;
+    if (id === localId) {
+      if (!predictor.ready) continue;
+      const s = predictor.sim.state;
+      m.object.position.copy(predictor.renderPosition);
+      m.object.quaternion.copy(predictor.renderOrientation);
+      newLife = s.life;
+      // zwęglony wrak na lądzie ('dead' + burningWreck) zostaje widoczny, zamrożony w miejscu
+      m.object.visible = newLife !== 'dead' || burningWreckIds.has(id) || sinkingWrecks.has(id);
+      m.update(frameDtS, s.throttle, newLife === 'alive', s.onGround);
+      landingOf(id).update(m, s, terrain, frameDtS, localPlane.gear.extendTimeS);
+      if (newLife === 'alive') m.setControls(controlsOf(id).fromPilot(frameDtS, predictor.sim, localPlane, predictor.demands, inputFrame));
+      aThrottle = s.throttle;
+      aSpeed = velocityOf(id).copy(s.velocity).length();
+    } else if (replay ? replay.line.sample(id, interpOut) : interpolator.sample(id, interpOut)) {
+      remoteCount++;
+      if (interpOut.extrapolated) extrapolatingCount++;
+      m.object.position.copy(interpOut.position);
+      m.object.quaternion.copy(interpOut.orientation);
+      newLife = interpOut.life;
+      m.object.visible = newLife !== 'dead' || burningWreckIds.has(id) || sinkingWrecks.has(id);
+      m.update(frameDtS, interpOut.throttle, newLife === 'alive', interpOut.onGround);
+      const plane = planeConfigOf(planeTypeOf(id));
+      landingOf(id).update(m, interpOut, terrain, frameDtS, plane.gear.extendTimeS);
+      if (newLife === 'alive')
+        m.setControls(controlsOf(id).fromMotion(frameDtS, interpOut.orientation, interpOut.velocity, interpOut.position.y, plane));
+      aThrottle = interpOut.throttle;
+      aSpeed = velocityOf(id).copy(interpOut.velocity).length();
+      if (id === spectateId) {
+        spectatedPos.copy(interpOut.position);
+        spectatedQuat.copy(interpOut.orientation);
+        spectatedVel.copy(interpOut.velocity);
+        spectatedOnGround = interpOut.onGround;
+        spectatedValid = true;
+      }
+    } else {
+      continue;
+    }
+    // przejście w 'dead' (uderzenie wraku w powierzchnię ALBO bezpośrednie rozbicie alive→dead) →
+    // efekt zależny od podłoża: plusk wody / ognisty wybuch + zwęglony wrak na lądzie (parytet z SP).
+    const prevLife = lifeById.get(id);
+    // poziomy stref na poszycie; skrzydło, które właśnie doszło do 0 HP, traci końcówkę
+    for (const side of m.setDamage(damageById.get(id)?.levels ?? null)) {
+      if (prevLife === undefined || newLife === 'dead') continue; // np. powrót do gry: odpadła, zanim patrzyliśmy
+      const piece = m.looseWing(side);
+      if (!piece) continue;
+      worldAnchor(piece.offset, m.object);
+      piece.object.position.copy(scratchAnchor);
+      piece.object.quaternion.copy(m.object.quaternion);
+      debris.addWing(piece.object, velocityOf(id), side === 'L' ? 1 : -1);
+    }
+    if (newLife === 'dead' && prevLife !== undefined && prevLife !== 'dead') {
+      handleSurfaceImpact(id, m);
+    } else if (newLife === 'alive' && (burningWreckIds.has(id) || sinkingWrecks.has(id))) {
+      // (gdyby wrócił respawn) świeże życie zdejmuje zwęglenie/tonięcie — przywróć barwy i widoczność
+      m.hideWreck();
+      wreckPoseById.delete(id);
+      groundMarks.remove(id);
+      burningWreckIds.delete(id);
+      sinkingWrecks.delete(id);
+    }
+    const pose = wreckPoseById.get(id);
+    if (pose) {
+      m.object.position.copy(pose.position);
+      m.object.quaternion.copy(pose.quaternion);
+    }
+    // dźwięk silnika+broni encji (faza 21): pętla pozycyjna dla obcych (host=mesh), centralna dla
+    // własnego. Martwy/wrak → cisza silnika (eksplozję/łomot robią osobne ścieżki). Broń gra, gdy
+    // świeże eventy MUZZLE odświeżają licznik (gun.note); tu tylko decay i ew. dudnienie działka.
+    if (audio.ready && !quietStep) {
+      const plane = planeTypeById.get(id) ?? DEFAULT_PLANE_TYPE;
+      if (newLife === 'alive') {
+        const ea = ensureEntityAudio(id, plane, id === localId ? undefined : m.object);
+        // paliwo gasi silnik tylko lokalnie (zdalnych nie ma w snapshocie — grają, póki żyją)
+        const engineOn = id === localId ? predictor.sim.state.fuelFrac > 0.001 : true;
+        // WEP słyszalny tylko dla własnego samolotu (bit WEP nie jest w snapshocie obcych)
+        const wepOn = id === localId && predictor.sim.state.wepActive;
+        // przerywanie przy ujemnym G też: zapasu w gaźniku obcych nie ma w snapshocie
+        const feed = id === localId ? feedPowerFrac(predictor.sim.state) : 1;
+        ea.engine.update(frameDtS, aThrottle, aSpeed, engineOn, wepOn, feed);
+        ea.gun.update(frameDtS, m.object.position);
+        ea.landing.update(frameDtS, m.object.position, landingOf(id));
+      } else {
+        disposeEntityAudio(id);
+      }
+    }
+    // tonięcie wraku na wodzie: po krótkim holdzie opuszczaj mesh pod taflę, po WATER_SINK_TOTAL_S znika
+    const sinkAge = sinkingWrecks.get(id);
+    if (sinkAge !== undefined) {
+      const t = sinkAge + frameDtS;
+      if (t >= WATER_SINK_TOTAL_S) {
+        sinkingWrecks.delete(id);
+        m.object.visible = false;
+      } else {
+        sinkingWrecks.set(id, t);
+        m.object.visible = true;
+        m.object.position.y -= Math.max(0, t - WATER_SINK_HOLD_S) * WATER_SINK_SPEED_MS;
+      }
+    }
+    lifeById.set(id, newLife);
+  }
+}
+
+/** Kamera za wskazanym samolotem albo swobodna wokół niego. */
+function followPlane(dtS: number, pos: Vector3, quat: Quaternion, vel: Vector3, buffet: number, onGround: boolean): void {
+  // zawinięcie torusa / przeskok na innego obserwowanego = teleport → reset kamery (bez smużenia)
+  if (hasPrevLocal && prevLocalPos.distanceTo(pos) > TELEPORT_JUMP_M) chaseCamera.reset();
+  prevLocalPos.copy(pos);
+  hasPrevLocal = true;
+  if (cameraMode === 'orbitalna') orbit.update(pos);
+  else chaseCamera.update(dtS, pos, quat, vel, buffet, onGround);
+  // kamera nigdy pod powierzchnią (wrak/orbita nisko nad ziemią wbijały ją w teren)
+  const cameraFloorM = drawnSurfaceM(camera.position.x, camera.position.z) + 3;
+  if (camera.position.y < cameraFloorM) camera.position.y = cameraFloorM;
+}
 
 renderer.setAnimationLoop(() => {
   const now = performance.now();
@@ -3075,110 +3752,7 @@ renderer.setAnimationLoop(() => {
     predictor.updateRender(frameDtS, inputAccumS / INPUT_DT_S);
     interpolator.update(frameDtS);
 
-    remoteCount = 0;
-    extrapolatingCount = 0;
-    const localId = net?.localPlayerId ?? null;
-    const spectateId = isSpectating() ? currentSpectateId() : null;
-    spectatedValid = false;
-    for (const [id, m] of meshes) {
-      let newLife: LifePhase;
-      let aThrottle: number; // gaz i prędkość do dźwięku silnika (źródło zależne od gałęzi local/obcy)
-      let aSpeed: number;
-      if (id === localId) {
-        if (!predictor.ready) continue;
-        const s = predictor.sim.state;
-        m.object.position.copy(predictor.renderPosition);
-        m.object.quaternion.copy(predictor.renderOrientation);
-        newLife = s.life;
-        // zwęglony wrak na lądzie ('dead' + burningWreck) zostaje widoczny, zamrożony w miejscu
-        m.object.visible = newLife !== 'dead' || burningWreckIds.has(id) || sinkingWrecks.has(id);
-        m.update(frameDtS, s.throttle, newLife === 'alive', s.onGround);
-        landingOf(id).update(m, s, terrain, frameDtS, localPlane.gear.extendTimeS);
-        aThrottle = s.throttle;
-        aSpeed = velocityOf(id).copy(s.velocity).length();
-      } else if (interpolator.sample(id, interpOut)) {
-        remoteCount++;
-        if (interpOut.extrapolated) extrapolatingCount++;
-        m.object.position.copy(interpOut.position);
-        m.object.quaternion.copy(interpOut.orientation);
-        newLife = interpOut.life;
-        m.object.visible = newLife !== 'dead' || burningWreckIds.has(id) || sinkingWrecks.has(id);
-        m.update(frameDtS, interpOut.throttle, newLife === 'alive', interpOut.onGround);
-        landingOf(id).update(m, interpOut, terrain, frameDtS, planeConfigOf(planeTypeOf(id)).gear.extendTimeS);
-        aThrottle = interpOut.throttle;
-        aSpeed = velocityOf(id).copy(interpOut.velocity).length();
-        if (id === spectateId) {
-          spectatedPos.copy(interpOut.position);
-          spectatedQuat.copy(interpOut.orientation);
-          spectatedVel.copy(interpOut.velocity);
-          spectatedOnGround = interpOut.onGround;
-          spectatedValid = true;
-        }
-      } else {
-        continue;
-      }
-      // przejście w 'dead' (uderzenie wraku w powierzchnię ALBO bezpośrednie rozbicie alive→dead) →
-      // efekt zależny od podłoża: plusk wody / ognisty wybuch + zwęglony wrak na lądzie (parytet z SP).
-      const prevLife = lifeById.get(id);
-      // poziomy stref na poszycie; skrzydło, które właśnie doszło do 0 HP, traci końcówkę
-      for (const side of m.setDamage(damageById.get(id)?.levels ?? null)) {
-        if (prevLife === undefined || newLife === 'dead') continue; // np. powrót do gry: odpadła, zanim patrzyliśmy
-        const piece = m.looseWing(side);
-        if (!piece) continue;
-        worldAnchor(piece.offset, m.object);
-        piece.object.position.copy(scratchAnchor);
-        piece.object.quaternion.copy(m.object.quaternion);
-        debris.addWing(piece.object, velocityOf(id), side === 'L' ? 1 : -1);
-      }
-      if (newLife === 'dead' && prevLife !== undefined && prevLife !== 'dead') {
-        handleSurfaceImpact(id, m);
-      } else if (newLife === 'alive' && (burningWreckIds.has(id) || sinkingWrecks.has(id))) {
-        // (gdyby wrócił respawn) świeże życie zdejmuje zwęglenie/tonięcie — przywróć barwy i widoczność
-        m.hideWreck();
-        wreckPoseById.delete(id);
-        burningWreckIds.delete(id);
-        sinkingWrecks.delete(id);
-      }
-      const pose = wreckPoseById.get(id);
-      if (pose) {
-        m.object.position.copy(pose.position);
-        m.object.quaternion.copy(pose.quaternion);
-      }
-      // dźwięk silnika+broni encji (faza 21): pętla pozycyjna dla obcych (host=mesh), centralna dla
-      // własnego. Martwy/wrak → cisza silnika (eksplozję/łomot robią osobne ścieżki). Broń gra, gdy
-      // świeże eventy MUZZLE odświeżają licznik (gun.note); tu tylko decay i ew. dudnienie działka.
-      if (audio.ready) {
-        const plane = planeTypeById.get(id) ?? DEFAULT_PLANE_TYPE;
-        if (newLife === 'alive') {
-          const ea = ensureEntityAudio(id, plane, id === localId ? undefined : m.object);
-          // paliwo gasi silnik tylko lokalnie (zdalnych nie ma w snapshocie — grają, póki żyją)
-          const engineOn = id === localId ? predictor.sim.state.fuelFrac > 0.001 : true;
-          // WEP słyszalny tylko dla własnego samolotu (bit WEP nie jest w snapshocie obcych)
-          const wepOn = id === localId && predictor.sim.state.wepActive;
-          // przerywanie przy ujemnym G też: zapasu w gaźniku obcych nie ma w snapshocie
-          const feed = id === localId ? feedPowerFrac(predictor.sim.state) : 1;
-          ea.engine.update(frameDtS, aThrottle, aSpeed, engineOn, wepOn, feed);
-          ea.gun.update(frameDtS, m.object.position);
-          ea.landing.update(frameDtS, m.object.position, landingOf(id));
-        } else {
-          disposeEntityAudio(id);
-        }
-      }
-      // tonięcie wraku na wodzie: po krótkim holdzie opuszczaj mesh pod taflę, po WATER_SINK_TOTAL_S znika
-      const sinkAge = sinkingWrecks.get(id);
-      if (sinkAge !== undefined) {
-        const t = sinkAge + frameDtS;
-        if (t >= WATER_SINK_TOTAL_S) {
-          sinkingWrecks.delete(id);
-          m.object.visible = false;
-        } else {
-          sinkingWrecks.set(id, t);
-          m.object.visible = true;
-          m.object.position.y -= Math.max(0, t - WATER_SINK_HOLD_S) * WATER_SINK_SPEED_MS;
-        }
-      }
-      lifeById.set(id, newLife);
-    }
+    updatePlanes(frameDtS);
     updateDeathState();
 
     // odliczanie od lokalnego uderzenia w teren/wodę (steruje opóźnieniem ekranu wyników): 'dead' →
@@ -3196,22 +3770,9 @@ renderer.setAnimationLoop(() => {
       const viewPos = spectate ? spectatedPos : predictor.renderPosition;
       const viewQuat = spectate ? spectatedQuat : predictor.renderOrientation;
       const viewVel = spectate ? spectatedVel : s.velocity;
-      // zawinięcie torusa / przeskok na innego obserwowanego = teleport → reset kamery (bez smużenia)
-      if (hasPrevLocal && prevLocalPos.distanceTo(viewPos) > TELEPORT_JUMP_M) chaseCamera.reset();
-      prevLocalPos.copy(viewPos);
-      hasPrevLocal = true;
-      if (cameraMode === 'orbitalna') orbit.update(viewPos);
-      else {
-        // trzęsienie kamery przy buffecie tylko z perspektywy własnego samolotu (parytet z SP —
-        // main.ts: viewC === player ? buffet : 0); przy obserwacji cudzego = 0. Dane lokalne
-        // z predykcji (predictor.sim), więc zero-koszt i bez zmiany protokołu.
-        const buffet = spectate ? 0 : predictor.sim.stallEffects.buffetIntensity;
-        chaseCamera.update(frameDtS, viewPos, viewQuat, viewVel, buffet, spectate ? spectatedOnGround : s.onGround);
-      }
-      // kamera nigdy pod powierzchnią (wrak/orbita nisko nad ziemią wbijały ją w teren)
-      const cameraFloorM = surfaceHeightM(terrain, camera.position.x, camera.position.z) + 3;
-      if (camera.position.y < cameraFloorM) camera.position.y = cameraFloorM;
-      maybeHideLoading(); // znika dopiero, gdy wczytają się modele wszystkich samolotów
+      // trzęsienie kamery przy buffecie tylko z perspektywy własnego samolotu (dane lokalne z predykcji)
+      const buffet = spectate ? 0 : predictor.sim.stallEffects.buffetIntensity;
+      followPlane(frameDtS, viewPos, viewQuat, viewVel, buffet, spectate ? spectatedOnGround : s.onGround);
       // świst opływu (rośnie z IAS) + buffet przeciągnięcia — z WŁASNej maszyny (obserwacja/wrak → gaśnie)
       if (audio.ready) {
         wind ??= audio.createWind();
@@ -3228,33 +3789,35 @@ renderer.setAnimationLoop(() => {
     updateCombatVisuals(frameDtS);
     updateWorldVisuals(frameDtS);
     updateEmplacements(frameDtS); // stanowiska naziemne: głosy broni + dym zniszczonych
-    updateHud(frameDtS);
-    updateHudOverlays();
+    if (live) updateLive(frameDtS);
+    else {
+      updateHud(frameDtS);
+      updateHudOverlays();
+    }
+  } else if (phase === 'replay') {
+    updateReplay(frameDtS);
   } else {
     const mine = roomView?.players.find((p) => p.id === roomView?.youId);
     if (mine && !soloStarting) menuScene.show(mine.planeType);
     menuScene.update(frameDtS);
-    if (loading.visible && menu.visible) {
-      // grafika tytułowa znika, gdy samolot stoi na lotnisku i był już raz narysowany
-      if (menuPainted) loading.hide();
-      menuPainted = menuScene.settled || now > MENU_LOADING_MAX_MS;
-    }
   }
+
+  updateConnMessage();
+  updateMenuStatus();
+  if (loading.visible && !advanceLoading(now)) return;
 
   if (import.meta.env.DEV) {
     gfxDirector?.();
     if (gfxEffectsStaged) updateEffects(0); // czas stoi, ale sortowanie i wstęgi zależą od kamery ujęcia
   }
-  const viewedId = (isSpectating() ? currentSpectateId() : null) ?? net?.localPlayerId ?? -1;
+  const viewedId = replay?.viewedId ?? live?.viewedId ?? (isSpectating() ? currentSpectateId() : null) ?? net?.localPlayerId ?? -1;
   const viewedPos = meshes.get(viewedId)?.object.position ?? menuScene.planePosition;
-  world.update(camera, viewedPos, effectSprites.center);
+  world.update(camera, viewedPos, effects.center);
   for (const [id, m] of meshes) {
     const strength = m.object.visible && lifeById.get(id) !== 'dead' ? shadowGround(terrain, m.object.position, shadowPlane) : 0;
     m.setGroundShadow(shadowPlane, strength);
   }
   updateGroundShadows(camera, renderer.getDrawingBufferSize(scratchBufferSize));
-  updateConnMessage();
-  updateMenuStatus();
   if (net) {
     overlay.update({
       status: net.status,
@@ -3267,7 +3830,11 @@ renderer.setAnimationLoop(() => {
       extrapolatingCount,
     });
   }
-  renderer.render(scene, camera);
+  // przy lunecie obraz ma być ostry, bo wtedy się celuje
+  pipeline.motionBlur = motionBlur && phase !== 'lobby' && camera.fov === BASE_FOV;
+  pipeline.wetness = phase === 'lobby' ? 0 : world.wetness;
+  if (phase !== 'lobby') heatExhausts();
+  pipeline.render(scene, camera);
 });
 
 const applyPageLang = (): void => {
@@ -3282,7 +3849,6 @@ connectedNick = loadNick();
 if (savedToken) {
   // ekran ładowania zostaje do odpowiedzi serwera: `onRoomJoined` prowadzi do meczu, `onWelcome` z nowym tokenem do menu
   attemptingResume = true;
-  loading.setStatus(t('loading.connecting'));
   net = createNet(connectedNick, savedToken);
   setTimeout(() => {
     if (phase === 'lobby' && !roomView && !menu.visible) enterMenu('title'); // serwer milczy
