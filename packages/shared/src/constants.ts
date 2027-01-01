@@ -148,11 +148,6 @@ export const MRAD_TO_RAD = 1e-3;
  */
 export const CANNON_DAMAGE_THRESHOLD = 10;
 
-// --- mecz offline (faza 6) ---
-
-/** Liczba zestrzeleń kończąca pojedynek 1v1 (punkty do N, z respawnami). */
-export const MATCH_SCORE_TO_WIN = 3;
-
 // --- wykrywanie wrogów / „spotting" (faza 7) ---
 
 /**
@@ -173,9 +168,6 @@ export const SPOT_RANGE_M = 2_000;
  * jedna śmierć eliminuje uczestnika (brak respawnów w meczu).
  */
 export const MATCH_LIVES = 1;
-
-/** Maksymalna liczba botów obok gracza w trybach multi (budżet wydajności/HUD). */
-export const MAX_BOTS = 5;
 
 // --- kontrola strefy (faza 7: główny cel — „przeciąganie liny" nad górą) ---
 

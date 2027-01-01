@@ -18,8 +18,3 @@ export interface FfaScore {
 export function compareFfa(a: FfaScore, b: FfaScore): number {
   return b.kills - a.kills || a.deaths - b.deaths || a.id - b.id;
 }
-
-/** Kopia tablicy posortowana rankingiem FFA (najlepszy pierwszy). Nie mutuje wejścia. */
-export function rankFfa(scores: readonly FfaScore[]): FfaScore[] {
-  return [...scores].sort(compareFfa);
-}

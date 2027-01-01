@@ -5,7 +5,6 @@ import {
   angleBetweenRad,
   computeGeometry,
   createGeometry,
-  isTargetOnMyTail,
 } from './geometry';
 
 const FWD = new Vector3(0, 0, 1);
@@ -36,7 +35,6 @@ describe('computeGeometry', () => {
     expect(g.targetOffBoresightRad).toBeCloseTo(Math.PI, 6); // cel nie celuje we mnie
     expect(g.closureMs).toBeCloseTo(50, 6); // 200 − 150, zbliżanie
     expect(amIOnTargetTail(g, 0.3, 400)).toBe(true);
-    expect(isTargetOnMyTail(g, 0.3, Math.PI / 2, 400)).toBe(false);
   });
 
   it('czołowo: oba lecą na siebie', () => {
@@ -69,7 +67,6 @@ describe('computeGeometry', () => {
     );
     expect(g.attackerOffBoresightRad).toBeCloseTo(Math.PI, 6); // cel za mną
     expect(g.targetOffBoresightRad).toBeCloseTo(0, 6); // cel celuje we mnie
-    expect(isTargetOnMyTail(g, 0.5, Math.PI / 2, 400)).toBe(true);
     expect(amIOnTargetTail(g, 0.5, 400)).toBe(false);
   });
 

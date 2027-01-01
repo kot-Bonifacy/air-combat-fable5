@@ -10,8 +10,7 @@
   },
   "dependencies": {
     "three": "^0.184.0",
-    "tweakpane": "^4.0.5",
-    "uplot": "^1.6.32"
+    "tweakpane": "^4.0.5"
   },
   "devDependencies": {
     "@tweakpane/core": "^2.0.5",

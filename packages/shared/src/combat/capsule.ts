@@ -108,14 +108,3 @@ export function segmentCapsuleHitT(
   const dist2 = closestSegmentSegment(p0, p1, a, b, scratchSeg);
   return dist2 <= radius * radius ? scratchSeg.s : -1;
 }
-
-/** Czy tor pocisku p0→p1 przecina kapsułę (oś a→b, promień). */
-export function segmentCapsuleHit(
-  p0: Vector3,
-  p1: Vector3,
-  a: Vector3,
-  b: Vector3,
-  radius: number,
-): boolean {
-  return segmentCapsuleHitT(p0, p1, a, b, radius) >= 0;
-}

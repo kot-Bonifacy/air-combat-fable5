@@ -1,24 +1,16 @@
 import { Vector3 } from 'three';
-import { ARENA_SIZE_M, ARENA_WARNING_DISTANCE_M } from '../constants';
+import { ARENA_SIZE_M } from '../constants';
 
 // Granice areny (faza 4 → 7): kwadrat ARENA_SIZE_M × ARENA_SIZE_M wokół (0,0).
 // Świat jest TORUSEM: po przekroczeniu krawędzi w X/Z pozycja zawija się na
 // przeciwległą stronę (lot kontynuowany w tym samym kierunku — patrz wrapToArena).
-// Strefa `warning` służy tylko do ostrzeżenia HUD przed nadchodzącym przeniesieniem.
+// HUD ostrzega przed nadchodzącym przeniesieniem od ARENA_WARNING_DISTANCE_M.
 
 const HALF_ARENA_M = ARENA_SIZE_M / 2;
-
-export type ArenaZone = 'inside' | 'warning' | 'outside';
 
 /** Odległość do najbliższej granicy areny [m]; ujemna = poza areną. */
 export function distanceToArenaEdgeM(xM: number, zM: number): number {
   return Math.min(HALF_ARENA_M - Math.abs(xM), HALF_ARENA_M - Math.abs(zM));
-}
-
-export function arenaZone(xM: number, zM: number): ArenaZone {
-  const edgeM = distanceToArenaEdgeM(xM, zM);
-  if (edgeM < 0) return 'outside';
-  return edgeM <= ARENA_WARNING_DISTANCE_M ? 'warning' : 'inside';
 }
 
 /** Zawija współrzędną do [−HALF, HALF): wartość na/za krawędzią ląduje po drugiej stronie. */

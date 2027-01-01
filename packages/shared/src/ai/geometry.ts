@@ -93,20 +93,3 @@ export function amIOnTargetTail(
     g.attackerOffBoresightRad < coneRad && g.aspectRad < coneRad && g.rangeM < maxRangeM
   );
 }
-
-/**
- * Czy cel jest na MOIM ogonie (zagrożenie): celuje we mnie (mały off-boresight
- * celu) i siedzi za mną (duży mój off-boresight = cel poza linią 3-9), w zasięgu.
- */
-export function isTargetOnMyTail(
-  g: AirCombatGeometry,
-  coneRad: number,
-  behindRad: number,
-  maxRangeM: number,
-): boolean {
-  return (
-    g.targetOffBoresightRad < coneRad &&
-    g.attackerOffBoresightRad > behindRad &&
-    g.rangeM < maxRangeM
-  );
-}

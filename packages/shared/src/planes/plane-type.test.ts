@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NetError } from '../errors';
-import { A6M2_ZERO, BF109_E, SPITFIRE_MK2, wingspanM } from './loader';
+import { A6M2_ZERO, BF109_E, SPITFIRE_MK2 } from './loader';
 import {
   DEFAULT_PLANE_TYPE,
   PLANE_TYPES,
@@ -46,14 +46,6 @@ describe('rejestr typów samolotów', () => {
     expect(clampPlaneType('messerschmitt')).toBe(DEFAULT_PLANE_TYPE);
     expect(clampPlaneType(undefined)).toBe(DEFAULT_PLANE_TYPE);
     expect(clampPlaneType(7)).toBe(DEFAULT_PLANE_TYPE);
-  });
-
-  it('rozpiętość z geometrii zgodna z historią (Spit ≈ 11,2 m, 109 ≈ 9,9 m, Zero ≈ 12,0 m)', () => {
-    expect(wingspanM(SPITFIRE_MK2)).toBeCloseTo(11.2, 1);
-    expect(wingspanM(BF109_E)).toBeCloseTo(9.9, 1);
-    expect(wingspanM(A6M2_ZERO)).toBeCloseTo(12.0, 1);
-    // asymetria geometrii (mniejsze skrzydło 109) widoczna w rozpiętości
-    expect(wingspanM(BF109_E)).toBeLessThan(wingspanM(SPITFIRE_MK2));
   });
 
   it('DEFAULT_PLANE_TYPE jest poprawnym typem z listy', () => {
