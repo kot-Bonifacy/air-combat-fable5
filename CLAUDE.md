@@ -232,6 +232,10 @@ z kim walczyć, jest od razu zaznaczona (`firstRoomItem`), a pod startem stoi po
 `panel-v1.avif`). Swoi są zieloni, wszyscy wrogowie czerwoni, na liście i na niebie; osobnych kolorów pilotów już nie ma (decyzja usera). Znacznik samolotu nie leży na nim: nick, model i kropka są nad samolotem, odległość pod nim (`enemy-marker.ts`). „Wróć” i „Opuść pokój” to wszędzie Esc, Backspace już nie wraca; w Firefoksie, gdzie Esc zamyka pełny ekran i do strony nie dociera, gra traktuje to jak naciśnięty Esc (`closedByEsc` w `fullscreen.ts`).
 Szczegóły: `docs/menu-v2.md` §5 i §7. ⏳ user: akceptacja zrzutów, Esc na pełnym ekranie w Firefoksie.
 
+**Refaktoryzacja v2 (`docs/refaktoryzacja-v2.md`, etapy S0–S8), projekt 2027-01-01, czeka na akceptację usera.** Podział `online-main.ts` i `game-room.ts`, krótki `CLAUDE.md`
+(historia do osobnego pliku), potem miejsce w kodzie na nowe samoloty, warianty uzbrojenia i nową mapę. Protokół, fizyka i boty bez zmian. Zastępuje `docs/refaktoring.md`.
+Decyzja usera: najpierw wypchnięcie, wdrożenie i gra (S0), potem praca na kodzie.
+
 **Fizyka v3 (`docs/fizyka-v3-poprawki.md`, etapy L0–L6), L0 2026-12-24 (974 testy zielone, BEZ zmian fizyki i protokołu — v10,
 nic do wdrożenia):** sondy i testy utrwalające błędy U1–U11 sprzed poprawek: `shared/testing/v3-probes.ts`, `client/net/reconcile-probe.ts`,
 `server/duel-probe.ts`. Nazwa testu podaje etap, który ma go przestawić. Kryterium celności botów z L3 wymaga najpierw nowej miary
