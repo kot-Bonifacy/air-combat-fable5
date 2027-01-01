@@ -52,6 +52,9 @@ const STANDINGS_INTERVAL_S = 1 / STANDINGS_BROADCAST_HZ;
 /** Bufor snapshotu mieści maksymalny pokój (zero alokacji per tick). */
 const SNAPSHOT_CAPACITY = MAX_PLAYERS_PER_ROOM;
 
+/** Największa wiadomość od klienta (`ws` domyślnie przyjmuje 100 MB). Uczciwe maksimum to usunięcie całej listy powtórek, ok. 25 KB. */
+export const MAX_MESSAGE_BYTES = 64 * 1024;
+
 const SHUTDOWN_MESSAGE = 'Serwer jest restartowany — odśwież stronę za chwilę.';
 
 const consoleLogger: Logger = {
@@ -75,7 +78,7 @@ export function createGameServer(port: number, options: GameServerOptions = {}):
 
   // HTTP tylko dla healthchecku; cała gra leci po WebSocket zamontowanym na tym serwerze.
   const httpServer = createServer(handleHttp);
-  const wss = new WebSocketServer({ server: httpServer });
+  const wss = new WebSocketServer({ server: httpServer, maxPayload: MAX_MESSAGE_BYTES });
 
   // rejestr żywych połączeń — potrzebny do rozgłoszenia komunikatu o zamknięciu (faza 13)
   const connections = new Set<Connection>();

@@ -27,7 +27,7 @@ import {
   type Snapshot,
   type WelcomeMessage,
 } from '@air-combat/shared';
-import { createGameServer, type GameServer } from './server';
+import { MAX_MESSAGE_BYTES, createGameServer, type GameServer } from './server';
 import type { Logger } from './connection';
 import { GameRoom } from './game-room';
 import { ReplayStore } from './replay-store';
@@ -238,6 +238,22 @@ describe('integracja klient↔serwer (faza 10: lobby + gra)', () => {
     expect(client.latestSnapshot!.ackSeq).toBeGreaterThan(0); // poprawne inputy po śmieciach przeszły
   });
 
+  it('za duża wiadomość zamyka tylko to połączenie, które ją wysłało', async () => {
+    const port = await startServer();
+    const honest = new TestClient(port);
+    const flooder = new TestClient(port);
+    await Promise.all([honest.open(), flooder.open()]);
+    await honest.hostMatch();
+
+    const closed = new Promise<number>((resolve) => flooder.ws.once('close', resolve));
+    flooder.ws.send('x'.repeat(MAX_MESSAGE_BYTES + 1));
+    expect(await closed).toBe(1009); // kod WebSocket „wiadomość za duża”
+
+    honest.latestSnapshot = undefined;
+    await sleep(150);
+    expect(honest.latestSnapshot).toBeDefined();
+  });
+
   it('rozłączenie klienta trzyma slot na reconnect, ale lobby nie wycieka', async () => {
     const port = await startServer();
     const client = new TestClient(port);
@@ -309,6 +325,17 @@ describe('powtórki przez połączenie gry', () => {
 
     client.send({ t: 'deleteReplays', ids: [id] });
     await sleep(100);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('usunięcie całej listy powtórek mieści się w limicie wiadomości', async () => {
+    const key = '0123456789abcdef'.repeat(2);
+    const id = record(key);
+    const client = await connect(key);
+    // 300 MB nagrań po ok. 335 KB to ok. 940 numerów; prawdziwy jest na końcu, więc dojść musi cała wiadomość
+    const others = Array.from({ length: 1000 }, (_, i) => `2026-12-27_20-11-56_${String(i).padStart(4, '0')}`);
+    client.send({ t: 'deleteReplays', ids: [...others, id] });
+    expect((await client.waitControl('replayList')).replays).toEqual([]);
     expect(readdirSync(dir)).toEqual([]);
   });
 
