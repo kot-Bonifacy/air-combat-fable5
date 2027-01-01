@@ -329,6 +329,22 @@ docker compose up -d --build
 NPM i certyfikat zostają bez zmian. `docker compose up -d --build` przebudowuje oba serwisy
 (frontend + backend) i podmienia tylko te, których obraz się zmienił.
 
+Przed wdrożeniem oznacz działające obrazy, żeby dało się je przywrócić (`przed-s0` to nazwa przykładowa):
+
+```bash
+docker tag $(docker inspect -f '{{.Image}}' dogfight) deploy-frontend:przed-s0
+docker tag $(docker inspect -f '{{.Image}}' dogfight-backend) deploy-backend:przed-s0
+```
+
+Po wdrożeniu porównaj `CREATED` w `docker compose ps`. Gdy wymienił się tylko backend, odtwórz też frontend, bo nginx
+pamięta stary adres backendu:
+
+```bash
+docker compose up -d --no-deps --force-recreate frontend
+```
+
+Z PC usera łączy się `C:\Windows\System32\OpenSSH\ssh.exe vps`; `ssh` z Git Basha nie widzi klucza.
+
 > **Wersja protokołu (faza 14: `PROTOCOL_VERSION = 3`; fazy 15–18 BEZ bumpu — wciąż v3).** Frontend
 > i backend MUSZĄ iść z tej samej wersji kodu — klient v3 nie połączy się z serwerem v2 (handshake
 > zwróci „niezgodna wersja protokołu"). Fazy 15–18 dokładały tylko addytywne pola JSON (model śmierci,

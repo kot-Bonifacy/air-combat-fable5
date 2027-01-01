@@ -1,6 +1,6 @@
 # Refaktoryzacja v2: dwa największe pliki, `CLAUDE.md` i miejsce na nowe samoloty, mapę i uzbrojenie
 
-**Status: projekt z 2027-01-01, czeka na akceptację użytkownika.** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
+**Status: projekt z 2027-01-01; S0 wdrożone, czeka na grę użytkownika według dodatku B.** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
 Zastępuje `docs/refaktoring.md` (plan RF0–RF11 z lipca 2026). Protokół zostaje **v12**, fizyka i boty bez zmian.
 
 ---
@@ -58,7 +58,7 @@ księguje siedem prawie identycznych funkcji.
 
 | # | Błąd | Etap |
 | - | ---- | ---- |
-| B1 | Serwer nie ogranicza rozmiaru wiadomości, więc biblioteka `ws` przyjmie do 100 MB naraz | S0 |
+| B1 | Serwer nie ogranicza rozmiaru wiadomości, więc biblioteka `ws` przyjmie do 100 MB naraz | S0 ✅ |
 | B2 | Nie ma limitu pokoi ani połączeń z jednego adresu. Pokój żyje 60 s po zerwaniu, więc skrypt może ich nazbierać setki, a każdy liczy fizykę | S6 |
 | B3 | Serwer nie sprawdza, czy milczące połączenie jeszcze żyje (brak ping/pong) | S6 |
 | B4 | Angielska wersja gry pokazuje po polsku „✕ stanowisko ogniowe” po zniszczeniu działka | S5 |
@@ -158,6 +158,17 @@ refaktoryzacji.
 4. User gra według listy z dodatku B. Poprawki z tej gry robimy **przed** S1 i przesuwamy tag.
 
 **Gotowe, gdy** user powie, że gra działa dobrze, albo świadomie zostawi listę znanych usterek.
+
+#### Wynik S0 (2027-01-01, punkty 1–3 zrobione, 1780 testów zielonych, BEZ zmiany protokołu — v12)
+
+- **Limit (B1):** `MAX_MESSAGE_BYTES` (64 KB) w `server/src/server.ts`. Za duża wiadomość zamyka kodem 1009 tylko to połączenie, które ją wysłało. Dwa testy w `integration.test.ts`:
+  zamknięcie nadawcy przy trwającym meczu kogoś innego oraz usunięcie 1001 powtórek naraz. Średnie nagranie ma 335 KB, więc 300 MB to ok. 940 numerów, czyli 25 KB.
+- **Zmiana zachowania:** tylko ten limit.
+- **Git:** `feat/lotnisko` wypchnięta i scalona z `master` (`80e4702`), tag `przed-refaktoryzacja` stoi na wdrożonym commicie.
+- **Produkcja:** front i back z tego commitu. Sprawdzone od zewnątrz: strona, handshake v12, wiadomość 60 KB przyjęta, 65 537 bajtów odrzucone; 36 plików nagrań przetrwało wdrożenie.
+  Cofnięcie: obrazy `deploy-frontend:przed-s0` i `deploy-backend:przed-s0` na VPS.
+- **Sprostowanie:** commity nie były tylko na jednym komputerze. VPS miał je z wdrożeń paczką gita przez SSH, więc user grał już w wersję z 30 grudnia; serwer się od tamtej pory nie zmienił poza limitem.
+- **Pułapka:** `docker compose up -d --build` zbudował nowy obraz frontu, ale zostawił stary kontener. Nginx trzyma wtedy poprzedni adres backendu i `/ws` może dawać 502; komenda w `WDROZENIE-NA-VPS.md`.
 
 ### S1. Krótki `CLAUDE.md` i porządki
 
@@ -343,7 +354,7 @@ Po każdym etapie gra nadaje się do wdrożenia. **Największy zysk dają S1–S
 
 | Etap | Temat | Stan |
 | ---- | ----- | ---- |
-| S0 | Wypchnięcie, wdrożenie, gra, limit wiadomości | ⬜ |
+| S0 | Wypchnięcie, wdrożenie, gra, limit wiadomości | 🟡 zostaje gra usera |
 | S1 | `CLAUDE.md`, martwy kod, `npm run check` | ⬜ |
 | S2 | Złote mecze i przejście przez grę w przeglądarce | ⬜ |
 | S3 | Klient: samolot jako jeden obiekt | ⬜ |
