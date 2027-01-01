@@ -1,6 +1,6 @@
 # Refaktoryzacja v2: dwa największe pliki, `CLAUDE.md` i miejsce na nowe samoloty, mapę i uzbrojenie
 
-**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
+**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1 i S2 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
 Zastępuje `docs/refaktoring.md` (plan RF0–RF11 z lipca 2026). Protokół zostaje **v12**, fizyka i boty bez zmian.
 
 ---
@@ -228,6 +228,23 @@ scenariusze, każdy w osobnym Chromie, równolegle, razem do 2 minut:
 
 **Gotowe, gdy** oba narzędzia wykrywają celowo wprowadzony błąd (np. usunięte czyszczenie dźwięku, zamieniona kolejność dwóch kroków w `step()`). **Wdrożenie:** niepotrzebne.
 
+#### Wynik S2 (2027-01-02, 1775 testów zielonych, BEZ zmiany protokołu — v12, nic do wdrożenia)
+
+- **Złote mecze:** `golden-match.test.ts` gra cztery mecze w ok. 3 s, a `golden-rig.ts` prowadzi w nich ludzi z ziarna i liczy skrót. Do skrótu wchodzi wszystko, co dostają gracze, obserwator i rejestrator, logi pokoju
+  oraz dokładny stan samolotów co snapshot, bo na łączu wytrzymałość jest zaokrąglona do kilku poziomów. Skrót jest po każdym etapie meczu, więc pierwszy różny mówi, gdzie szukać.
+- **Lista zdarzeń z planu:** wszystkie wystąpiły, pilnuje tego osobny test. Ponad plan: strażnik NaN, zawinięcie mapy, przejęcie slotu przy wiszącym starym łączu, zasługa za pożar, 5 na 5 na dużym pierścieniu.
+- **Próba na zepsutym `game-room.ts`:** 78 zmian, wykryte 67. Z pozostałych 11 dziewięć nie ma praktycznego skutku (sąsiednie kroki od siebie niezależne, zerowanie tego, co i tak jest puste).
+  Dwie mogłyby coś zmienić tylko przy zbiegu zdarzeń w jednym ticku i test ich **nie pilnuje**: role skrzydłowych po ruchu zamiast przed nim oraz urwanie klap po zderzeniu zamiast przed nim. W S6 nie zmieniać ich miejsca w `step()`.
+- **`npm run smoke`:** pięć scenariuszy w ok. 55 s, po cztery naraz, na własnym serwerze i Vite (porty 5183 i 3011), więc działa obok `npm run dev` i nie zostawia nagrań. Jeden scenariusz: `npm run smoke -- --only powrot`.
+  Po każdym sprawdza konsolę oraz liczbę samolotów, modeli na scenie, pętli dźwięku i elementów strony względem menu. Po błędzie zapisuje zrzut i podaje jego ścieżkę.
+- **Próba na zepsutym `online-main.ts`:** siedem błędów, wszystkie wykryte (dwa dopiero po uzupełnieniu scenariuszy): niewyłączone silniki, niewyłączony wiatr, samoloty zostawione na scenie, panel powtórki zostawiony na stronie, wycofany gracz wciągany z powrotem do meczu,
+  powrót po zerwaniu bez czystej sceny, tylko jedna próba powrotu.
+- **`tools/browser.mjs`:** obsługa Chrome'a i procesów gry wyjęta z `gfx-shots.mjs`, który działa jak wcześniej.
+- **Zmiany zachowania:** brak, kod gry nietknięty.
+- **Czego to nie obejmuje:** Firefoksa, prawdziwej myszy (blokada kursora, luneta, Alt), pełnego ekranu, wyglądu obrazu i warstwy `Connection` z `Lobby` (tej pilnuje `integration.test.ts`).
+- **Pułapki:** skróty liczone na Node 24; inna wersja może inaczej liczyć `Math.sin` i zmienić je bez winy kodu, tak jak w `frozen-levels.test.ts`. Liczba wszystkich obiektów sceny po meczu rośnie, bo pula odłamków powstaje
+  przy pierwszym użyciu i zostaje, dlatego `smoke` liczy tylko modele.
+
 ### S3. Klient: samolot jako jeden obiekt
 
 16 map zamienia się w klasę `PlaneView`, a zbiór samolotów w `Fleet`. Znika `dropMissingPlanes` z listą kasowań: usunięcie samolotu to jedno `dispose()`.
@@ -373,7 +390,7 @@ Po każdym etapie gra nadaje się do wdrożenia. **Największy zysk dają S1–S
 | ---- | ----- | ---- |
 | S0 | Wypchnięcie, wdrożenie, gra, limit wiadomości | 🟡 zostaje gra usera |
 | S1 | `CLAUDE.md`, martwy kod, `npm run check` | ✅ |
-| S2 | Złote mecze i przejście przez grę w przeglądarce | ⬜ |
+| S2 | Złote mecze i przejście przez grę w przeglądarce | ✅ |
 | S3 | Klient: samolot jako jeden obiekt | ⬜ |
 | S4 | Klient: sesja, fazy, stan meczu | ⬜ |
 | S5 | Klient: sterowanie, HUD, reszta | ⬜ |

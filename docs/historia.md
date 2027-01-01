@@ -9,6 +9,10 @@ Zaległe punkty „⏳ user” z tych wpisów zbiera dodatek B w [`refaktoryzacj
 
 ## 2027-01-02
 
+**Refaktoryzacja v2, S2 (2027-01-02, 1775 testów zielonych, BEZ zmiany protokołu — v12, nic do wdrożenia):** siatka bezpieczeństwa przed podziałem dwóch największych plików. Cztery „złote mecze” liczą skrót wszystkiego, co wysyła pokój
+(`golden-match.test.ts`), a `npm run smoke` przechodzi przez grę w przeglądarce w pięciu scenariuszach. Oba sprawdzone na celowo zepsutym kodzie. Kod gry bez zmian. Szczegóły: „Wynik S2” w `docs/refaktoryzacja-v2.md`.
+⏳ user: nic nowego; nadal gra według dodatku B.
+
 **Refaktoryzacja v2, S1 (2027-01-02, 1770 testów zielonych, BEZ zmiany protokołu — v12, nic do wdrożenia):** `CLAUDE.md` ma 12,7 zamiast 139 KB, a historia etapów jest w tym pliku. Usunięty martwy kod po trybie
 jednoosobowym (pliki produkcyjne bez zmian co do bajtu), typy sprawdzane także w `scripts/` i `tools/`, nowe `npm run check`. Szczegóły: „Wynik S1” w `docs/refaktoryzacja-v2.md`.
 ⏳ user: w nowej sesji zapytać o trzy reguły z `CLAUDE.md`; gra według dodatku B.

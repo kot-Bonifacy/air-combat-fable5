@@ -15,6 +15,7 @@
     "taktyka": "esbuild packages/server/src/tactics-cli.ts --bundle --platform=node --format=esm --target=node20 --log-level=warning --outfile=packages/server/build/tactics-cli.js && node packages/server/build/tactics-cli.js",
     "nagrania": "esbuild packages/server/src/recording-cli.ts --bundle --platform=node --format=esm --target=node20 --log-level=warning --outfile=packages/server/build/recording-cli.js && node packages/server/build/recording-cli.js",
     "test": "vitest run",
+    "smoke": "node tools/smoke.mjs",
     "typecheck": "npm run typecheck --workspaces && npm run typecheck:scripts",
     "typecheck:scripts": "tsc -p tsconfig.scripts.json",
     "lint": "eslint .",

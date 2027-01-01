@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Refaktoryzacja v2 S2 — decyzje](project_refaktoryzacja_s2_decisions.md) — siatkę testów sprawdzać psuciem kodu, podmiana pliku w pamięci przez wtyczkę vitest, luki złotych meczów, wyścig po odświeżeniu strony
 - [Refaktoryzacja v2 S1 — decyzje](project_refaktoryzacja_s1_decisions.md) — martwy kod sprawdzać porównaniem plików produkcyjnych, CRLF po przełączeniu gałęzi psuje testy czytające pliki
 - [Grafika v3 W17 — odbicia i domknięcie](project_grafika_v3_w17_decisions.md) — odbicia sprawdzać na samolocie z chromu, wolny start to kompilacja shaderów po kolei, jak mierzyć wczytywanie i pamięć
 - [Grafika v3 W16 — decyzje](project_grafika_v3_w16_decisions.md) — Zero: wszystkie stery wycięte z jednolitej skorupy, grubość nosków mierzona przed cięciem, prosty zawias steru wysokości, podział skrzydła 2,59 m, zbliżenia na różowym tle

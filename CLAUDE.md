@@ -28,6 +28,7 @@ Serwer jest autorytatywny, także w „Walce z botami”; trybu bez serwera nie 
 npm run dev          # klient (Vite :5173) i serwer (WS :3001); walki nagrywa do nagrania/
 npm run check        # typy, lint, testy i build naraz, ok. 65 s; zielone przed każdym commitem
 npm test             # same testy; jeden plik: npx vitest run <ścieżka>
+npm run smoke        # przejście przez grę w Chromie, ok. 1 min; zielone po każdej zmianie w kliencie
 npm run typecheck    # pakiety oraz scripts/ i tools/*.ts
 npm run lint
 npm run build        # klient → packages/client/dist/, serwer → packages/server/build/

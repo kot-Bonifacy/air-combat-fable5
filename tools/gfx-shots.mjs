@@ -1,6 +1,6 @@
 // Zrzuty i liczniki grafiki (docs/grafika-v2-blender.md, etap G0): headless Chrome przez CDP, stałe
 // ujęcia, trójkąty i draw calle z renderer.info, pamięć karty, opcjonalnie
-// czas klatki. Bez zależności — Node 22+ ma WebSocket.
+// czas klatki. Chrome i procesy gry obsługuje `browser.mjs`.
 //
 //   node tools/gfx-shots.mjs --out <katalog> [--planes spitfire,bf109,zero] [--bots 1]
 //        [--quality low|medium|high|ultra] [--ms] [--brzeg] [--igpu] [--size 1600x900] [--dpr 1]
@@ -21,16 +21,13 @@
 // Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
 // `window.__acDebug.gfx` z online-main.ts (tylko DEV): samolot gracza stoi w stałym punkcie świata, więc
 // ujęcia „przed" i „po" pokrywają się co do piksela mimo trwającego meczu.
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { connect } from 'node:net';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-
-const ROOT = resolve(import.meta.dirname, '..');
-const CLIENT_PORT = 5173;
-const SERVER_PORT = 3001;
+import {
+  CLIENT_PORT, clickItem, closePage, forestPlanted, openLobby as openGame, openPage, screenshot as saveScreenshot, sleep, startGame, until,
+} from './browser.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -64,52 +61,6 @@ const { values: args } = parseArgs({
   },
 });
 const [WIDTH, HEIGHT] = args.size.split('x').map(Number);
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function portOpen(port) {
-  return new Promise((done) => {
-    const s = connect({ port, host: 'localhost' });
-    s.once('connect', () => (s.destroy(), done(true)));
-    s.once('error', () => done(false));
-  });
-}
-
-async function until(what, probe, timeoutMs = 30_000) {
-  const t0 = Date.now();
-  for (;;) {
-    const v = await probe();
-    if (v) return v;
-    if (Date.now() - t0 > timeoutMs) throw new Error(`timeout: ${what}`);
-    await sleep(150);
-  }
-}
-
-function chromePath() {
-  const found = [
-    process.env.CHROME_PATH,
-    'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  ].find((p) => p && existsSync(p));
-  if (!found) throw new Error('nie znaleziono Chrome — ustaw CHROME_PATH');
-  return found;
-}
-
-/** Uruchamia brakujące procesy gry wprost przez node (bez npm — wtedy kill trafia we właściwy proces). */
-async function startGame() {
-  const started = [];
-  const run = (cwd, argv) =>
-    started.push(spawn(process.execPath, argv, { cwd: join(ROOT, cwd), stdio: 'ignore' }));
-  if (!(await portOpen(SERVER_PORT))) run('packages/server', ['--import', 'tsx', 'src/index.ts']);
-  if (!(await portOpen(CLIENT_PORT)))
-    run('packages/client', [join(ROOT, 'node_modules/vite/bin/vite.js'), '--strictPort']);
-  await until('serwer gry', () => portOpen(SERVER_PORT));
-  await until('Vite', () => portOpen(CLIENT_PORT));
-  return started;
-}
 
 /**
  * Dolicza pamięć karty zajętą przez tekstury i bufory obrazu (bez buforów siatek): działa w stronie przed skryptami gry
@@ -171,124 +122,8 @@ function countGpuMemory() {
   }
 }
 
-/** Minimalny klient CDP: jedno połączenie z kartą, wywołania po id. */
-async function openPage(profileDir) {
-  const flags = [
-    '--headless=new',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${profileDir}`,
-    `--window-size=${WIDTH},${HEIGHT}`,
-    '--no-first-run',
-    '--mute-audio',
-    '--disable-background-timer-throttling',
-    '--disable-renderer-backgrounding',
-    '--ignore-gpu-blocklist',
-  ];
-  if (args.igpu) flags.push('--force_low_power_gpu');
-  const chrome = spawn(chromePath(), [...flags, 'about:blank'], {
-    stdio: ['ignore', 'ignore', 'pipe'],
-  });
-  let log = '';
-  chrome.stderr.on('data', (d) => (log += d));
-  const port = await until('Chrome', () => /ws:\/\/[^:]+:(\d+)\//.exec(log)?.[1]);
-  const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-  const ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
-  await new Promise((r) => (ws.onopen = r));
-  const pending = new Map();
-  const errors = [];
-  let nextId = 1;
-  ws.onmessage = ({ data }) => {
-    const m = JSON.parse(data);
-    if (m.id) {
-      const p = pending.get(m.id);
-      pending.delete(m.id);
-      if (m.error) p.reject(new Error(m.error.message));
-      else p.resolve(m.result);
-    } else if (m.method === 'Runtime.exceptionThrown') {
-      errors.push(
-        m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text,
-      );
-    } else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
-      errors.push(
-        m.params.args
-          .map((a) => a.value ?? a.description)
-          .join(' ')
-          .slice(0, 1500),
-      );
-    }
-  };
-  const send = (method, params = {}) =>
-    new Promise((res, rej) => {
-      const id = nextId++;
-      pending.set(id, { resolve: res, reject: rej });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  /** Wykonuje funkcję w stronie; argumenty i wynik przez JSON. */
-  const evaluate = async (fn, ...a) => {
-    const r = await send('Runtime.evaluate', {
-      expression: `(${fn})(...${JSON.stringify(a)})`,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
-    return r.result.value;
-  };
-  await send('Page.enable');
-  await send('Runtime.enable');
-  if (args.quality)
-    await send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `localStorage.setItem('air-combat:quality', '${args.quality}')`,
-    });
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${countGpuMemory})()` });
-  await send('Emulation.setDeviceMetricsOverride', {
-    width: WIDTH,
-    height: HEIGHT,
-    deviceScaleFactor: Number(args.dpr),
-    mobile: false,
-  });
-  return { send, evaluate, errors, chrome, close: () => ws.close() };
-}
-
-async function screenshot(page, file) {
-  const { data } = await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 88 });
-  writeFileSync(join(outDir, file), Buffer.from(data, 'base64'));
-}
-
-/** Klika pozycję menu (`data-item` z menu-ui.ts). */
-const clickItem = (page, id) =>
-  page.evaluate((item) => document.querySelector(`.menu [data-item="${item}"]`).click(), id);
-
-/** Wczytuje grę od nowa i przechodzi przez ekran tytułowy do menu głównego. */
-async function openLobby(page) {
-  // czysty zapis przeglądarki PRZED wczytaniem strony: stary token wznowiłby poprzedni mecz
-  const origin = `http://localhost:${CLIENT_PORT}`;
-  await page.send('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' });
-  await page.send('Page.navigate', { url: `${origin}/?${args.query}` });
-  await until('lobby', async () => {
-    // błąd kompilacji (nakładka Vite) albo wyjątek w skrypcie: strona już nie wstanie
-    const broken = await page.evaluate(
-      () =>
-        document.querySelector('vite-error-overlay')?.shadowRoot?.textContent.slice(0, 800) ?? '',
-    );
-    if (broken) throw new Error(broken);
-    return page.evaluate(
-      () =>
-        !!document.querySelector('.menu.show') &&
-        !!window.__acDebug?.gfx &&
-        document.getElementById('loading').classList.contains('hidden'), // pod grafiką tytułową menu nie słucha
-    );
-  });
-  await page.evaluate(() => document.fonts.ready.then(() => window.dispatchEvent(new Event('pointerdown'))));
-  await sleep(300);
-}
-
-const forestPlanted = () => {
-  let trees = 0;
-  window.__acDebug.gfx.scene.traverse((o) => {
-    if (o.name.startsWith('forest_')) trees++;
-  });
-  return trees > 0;
-};
+const openLobby = (page) => openGame(page, { query: args.query });
+const screenshot = (page, file) => saveScreenshot(page, join(outDir, file));
 
 /** Ukrywa HUD i nakładki: w kadrze zostają same piksele gry. */
 const hideUi = (page) =>
@@ -1764,7 +1599,13 @@ const profileDir = mkdtempSync(join(tmpdir(), 'gfx-shots-'));
 const game = await startGame();
 let page;
 try {
-  page = await openPage(profileDir);
+  page = await openPage(profileDir, {
+    width: WIDTH,
+    height: HEIGHT,
+    dpr: Number(args.dpr),
+    lowPower: args.igpu,
+    scripts: [...(args.quality ? [`localStorage.setItem('air-combat:quality', '${args.quality}')`] : []), `(${countGpuMemory})()`],
+  });
   const report = { opcje: args, gpu: null, wyniki: {} };
   if (args.rosliny) {
     await page.send('Page.navigate', { url: `http://localhost:${CLIENT_PORT}/flora.html` });
@@ -1896,17 +1737,8 @@ try {
   if (page?.errors.length) console.error('BŁĘDY KONSOLI:', page.errors.slice(0, 3).join('\n'));
   process.exitCode = 1;
 } finally {
-  // Chrome potrafi zamknąć gniazdo bez odpowiedzi
-  await Promise.race([page?.send('Browser.close').catch(() => {}), sleep(2000)]);
-  if (page?.chrome.exitCode === null) await sleep(500);
-  if (page?.chrome.exitCode === null) page.chrome.kill();
   for (const p of game) p.kill();
-  await sleep(500);
-  try {
-    rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
-  } catch {
-    /* Chrome bywa jeszcze w trakcie zamykania — katalog tymczasowy posprząta system */
-  }
+  await closePage(page, profileDir);
 }
 // potomek Chrome (crashpad) trzyma otwarty potok stderr, więc sam proces by się nie skończył
 process.exit();
