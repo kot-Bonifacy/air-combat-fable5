@@ -10,10 +10,12 @@ import { readGlb, root } from './read-glb';
 
 const NAMES = Object.keys(BLASTS) as BlastName[];
 const asset = (path: string): string => resolve(root, 'assets', path);
+/** Na Windows git zapisuje pliki z CRLF, a wzorce poniżej kończą się na `\n`. */
+const scriptText = (name: string): string => readFileSync(resolve(root, 'tools/blender', name), 'utf8').replaceAll('\r\n', '\n');
 const sizeOf = (...paths: string[]): number => paths.reduce((sum, p) => sum + statSync(asset(p)).size, 0);
 
 describe('klatki wybuchów', () => {
-  const script = readFileSync(resolve(root, 'tools/blender/blasts.py'), 'utf8');
+  const script = scriptText('blasts.py');
 
   it('gra i skrypt mają tę samą tabelę', () => {
     const rows = [...script.matchAll(/"(\w+)": dict\(first=(\d+), count=(\d+), last=\d+, pace=([\d.]+), light=([\d.]+), upright=(\w+)/g)];
@@ -27,7 +29,7 @@ describe('klatki wybuchów', () => {
         upright: upright === 'True',
       });
     expect(script).toContain(`COLS, ROWS = ${String(BLAST_GRID.cols)}, ${String(BLAST_GRID.rows)}\n`);
-    expect(readFileSync(resolve(root, 'tools/blender/scankit.py'), 'utf8')).toContain(`SPARE = ${String(SPARE_255)} / 255\n`);
+    expect(scriptText('scankit.py')).toContain(`SPARE = ${String(SPARE_255)} / 255\n`);
     expect(script).toContain(`MOTION_MAX = ${String(BLAST_MOTION_MAX)} `);
   });
 

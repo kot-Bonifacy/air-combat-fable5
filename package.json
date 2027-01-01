@@ -15,9 +15,11 @@
     "taktyka": "esbuild packages/server/src/tactics-cli.ts --bundle --platform=node --format=esm --target=node20 --log-level=warning --outfile=packages/server/build/tactics-cli.js && node packages/server/build/tactics-cli.js",
     "nagrania": "esbuild packages/server/src/recording-cli.ts --bundle --platform=node --format=esm --target=node20 --log-level=warning --outfile=packages/server/build/recording-cli.js && node packages/server/build/recording-cli.js",
     "test": "vitest run",
-    "typecheck": "npm run typecheck --workspaces",
+    "typecheck": "npm run typecheck --workspaces && npm run typecheck:scripts",
+    "typecheck:scripts": "tsc -p tsconfig.scripts.json",
     "lint": "eslint .",
-    "build": "npm run build -w @air-combat/client -w @air-combat/server"
+    "build": "npm run build -w @air-combat/client -w @air-combat/server",
+    "check": "concurrently --group -n typy,lint,testy,build -c cyan,magenta,yellow,green \"npm:typecheck\" \"npm:lint\" \"npm:test\" \"npm:build\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
