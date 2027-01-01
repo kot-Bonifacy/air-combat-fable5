@@ -1,6 +1,6 @@
 # Refaktoryzacja v2: dwa największe pliki, `CLAUDE.md` i miejsce na nowe samoloty, mapę i uzbrojenie
 
-**Status: projekt z 2027-01-01; S0 wdrożone, czeka na grę użytkownika według dodatku B.** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
+**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
 Zastępuje `docs/refaktoring.md` (plan RF0–RF11 z lipca 2026). Protokół zostaje **v12**, fizyka i boty bez zmian.
 
 ---
@@ -184,6 +184,23 @@ refaktoryzacji.
 
 **Sprawdzenie:** każda reguła z dodatku A jest w nowym pliku; w nowej sesji od `/clear` zapytać o trzy losowe reguły. **Wdrożenie:** niepotrzebne.
 
+#### Wynik S1 (2027-01-02, 1770 testów zielonych, BEZ zmiany protokołu — v12, nic do wdrożenia)
+
+- **`CLAUDE.md`: 139 → 12,7 KB.** Każda reguła z dodatku A sprawdzona skryptem. Nowe w porównaniu z dodatkiem: niezmiennik 12 (zmiana na łączu podnosi `PROTOCOL_VERSION`), mapa katalogów
+  i lista dokumentów. Limit 20 000 bajtów pilnuje `scripts/claude-md.test.ts`.
+- **`docs/historia.md`:** cała sekcja „Status faz” (117 wpisów, 1012 linii) ułożona od najnowszych; skrypt potwierdził, że linie są te same. Tabela faz 0–22 i znaczenie numerów protokołu są na końcu.
+- **Martwy kod (B7):** usunięte wszystko z listy oraz typy, które służyły tylko tym funkcjom (`ScoreInput`, `PilotScore`, `TeamScore`, `Scoreboard` w `shared`, `ArenaZone`). Skrypt szukający
+  nieużywanych eksportów nie znalazł nic więcej; zostały eksporty potrzebne testom i sondom. Pliki produkcyjne klienta i serwera są co do bajtu takie same jak przed usunięciem.
+- **Testy:** 1780 − 11 (testy usuniętych funkcji) + 1 (rozmiar `CLAUDE.md`). Testy kapsuły i rankingu sprawdzają teraz wprost `segmentCapsuleHitT` i `compareFfa`, z tymi samymi oczekiwaniami.
+- **Typy (B6):** `tsconfig.scripts.json` obejmuje `scripts/` i `tools/*.ts`, wchodzi w `npm run typecheck`.
+- **`npm run check`:** ok. 65 s, tyle co same testy.
+- **Zmiany zachowania:** brak.
+- **Pułapka:** przełączenie gałęzi w S0 zapisało pliki na dysku z CRLF (`core.autocrlf=true`) i `blasts.test.ts` przestał przechodzić, bo szukał tekstu z `\n`. Poprawiony odczyt. Testy, które czytają pliki
+  tekstowe, mają ujednolicać końce linii; w S2 dotyczy to też skrótów liczonych z plików.
+- **Na później:** czas testów wyznacza jeden plik, `head-on.test.ts` (60 s, a vitest nie dzieli pliku między procesy). Podział na dwa skróciłby całość do ok. 50 s.
+- **Zostaje userowi:** w nowej sesji od `/clear` zapytać o trzy dowolne reguły. S1 zrobione na prośbę usera przed grą z dodatku B, więc poprawki z tej gry wejdą po S1, a tag `przed-refaktoryzacja` zostaje na
+  wdrożonym commicie.
+
 ### S2. Siatka bezpieczeństwa
 
 Testy, które wykryją zmianę zachowania. Kod gry bez zmian.
@@ -355,7 +372,7 @@ Po każdym etapie gra nadaje się do wdrożenia. **Największy zysk dają S1–S
 | Etap | Temat | Stan |
 | ---- | ----- | ---- |
 | S0 | Wypchnięcie, wdrożenie, gra, limit wiadomości | 🟡 zostaje gra usera |
-| S1 | `CLAUDE.md`, martwy kod, `npm run check` | ⬜ |
+| S1 | `CLAUDE.md`, martwy kod, `npm run check` | ✅ |
 | S2 | Złote mecze i przejście przez grę w przeglądarce | ⬜ |
 | S3 | Klient: samolot jako jeden obiekt | ⬜ |
 | S4 | Klient: sesja, fazy, stan meczu | ⬜ |

@@ -1267,7 +1267,7 @@ function landingOf(id: number): LandingFx {
 const shadowPlane = new Vector4();
 /**
  * Encje rozbite o LĄD — zwęglone wraki ZOSTAJĄ widoczne (zamrożone, lekko dymią) do końca meczu
- * (parytet z SP: Combatant.burningWreck). Uderzenie w wodę tu NIE trafia (mesh znika). Czyszczone
+ * Uderzenie w wodę tu NIE trafia (mesh znika). Czyszczone
  * przy resecie meczu; pojedynczy respawn (gdyby kiedyś wrócił) przywraca materiały (render loop).
  */
 const burningWreckIds = new Set<number>();
