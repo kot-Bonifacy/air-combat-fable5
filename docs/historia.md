@@ -9,9 +9,9 @@ Zaległe punkty „⏳ user” z tych wpisów zbiera dodatek B w [`refaktoryzacj
 
 ## 2027-01-02
 
-**Refaktoryzacja v2, S6 (2027-01-02, 1905 testów zielonych, BEZ zmiany protokołu — v12, do wdrożenia front i back):** pokój na serwerze jest podzielony na moduły `room/` i `combat/`, a `game-room.ts` ma 671 linii zamiast 2693; gra wysyła te same bajty.
+**Refaktoryzacja v2, S6 (2027-01-02, 1905 testów zielonych, BEZ zmiany protokołu — v12, wdrożone front+back razem z S3–S5):** pokój na serwerze jest podzielony na moduły `room/` i `combat/`, a `game-room.ts` ma 671 linii zamiast 2693; gra wysyła te same bajty.
 Nowe limity: 50 pokoi, 10 połączeń z jednego adresu i rozłączanie połączeń, które milczą przez 30–45 s. Do tego nagłówki bezpieczeństwa w nginx oraz `ws` i `mysql2` bez znanych luk. Szczegóły: „Wynik S6” w `docs/refaktoryzacja-v2.md`.
-⏳ user: zgoda na wdrożenie; po nim jedna walka z botami i jedna z drugą osobą, z wyłączeniem Wi-Fi na minutę; poza tym nadal gra według dodatku B.
+⏳ user: jedna walka z botami i jedna z drugą osobą, z wyłączeniem Wi-Fi na minutę; poza tym nadal gra według dodatku B.
 
 **Refaktoryzacja v2, S5 (2027-01-02, 1895 testów zielonych, BEZ zmiany protokołu — v12, do wdrożenia sam front):** sterowanie i kamera są w `controls/`, napisy na obrazie w `hud/`, grafika, wczytywanie i menu w `app/`, widz i pole walki w `game/`,
 a hak dla narzędzi w `debug/`. `online-main.ts` ma 482 linie zamiast 2408. Poprawione: angielski napis o zniszczonym stanowisku, strzelanie po Alt+Tab z wciśniętą Spacją, liczba iskier po zmianie poziomu grafiki. Szczegóły: „Wynik S5” w `docs/refaktoryzacja-v2.md`.

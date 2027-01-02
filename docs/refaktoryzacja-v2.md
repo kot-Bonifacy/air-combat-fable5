@@ -407,7 +407,7 @@ je przebudować; rejestrator dostaje to samo co gracze.
   gdy połączenie przychodzi z sieci prywatnej, i przekazuje go w `X-Client-Address`. Przy starszym froncie serwer bierze przedostatni wpis, więc kolejność wdrożenia jest dowolna.
 - **nginx:** `X-Content-Type-Options`, `Content-Security-Policy: frame-ancestors 'self'`, `Referrer-Policy`, `Permissions-Policy`, bez numeru wersji. Cache ustala `map`, bo `add_header` w bloku `location` kasowałby nagłówki bezpieczeństwa.
   Sprawdzone na prawdziwym nginx 1.28 z serwerem gry za nim: typy plików, cache, 404, limit przez „NPM” i wprost, z podrobionymi nagłówkami.
-- **`npm audit --omit=dev`:** 0 (było 2 wysokie: `ws` → 8.23.4, `mysql2` → 3.27.0). Zapisu do prawdziwej bazy MySQL po aktualizacji nie sprawdzałem.
+- **`npm audit --omit=dev`:** 0 (było 2 wysokie: `ws` → 8.23.4, `mysql2` → 3.27.0). Zapis sesji do MySQL sprawdzony na produkcji.
 - **Zmiany zachowania:**
   - przy 50 pokojach gracz dostaje komunikat, że nowego pokoju teraz nie założy; do istniejących wchodzi normalnie;
   - jedenaste połączenie z jednego adresu dostaje komunikat o zbyt wielu połączeniach z tej sieci;
@@ -415,8 +415,8 @@ je przebudować; rejestrator dostaje to samo co gracze.
   - dziennik sesji zapisuje adres sprawdzony przez nginx, a nie pierwszy wpis, który mógł podać klient.
 - **Czego limity nie załatwiają:** jeden adres może w ciągu minuty założyć i porzucić wszystkie 50 pokoi, bo porzucony pokój czeka 60 s na powrót gracza. Serwer to wytrzyma, ale inni nie założą wtedy nowego. Lekarstwem byłby limit nowych pokoi
   na adres; nie ma go w planie, więc go nie dodałem.
-- **Do zrobienia przy wdrożeniu:** front i back (`nginx.conf` jest w obrazie frontu), potem `curl -I https://dogfight.tatanga.eu` ma pokazać `X-Content-Type-Options`, a w logach backendu `remote` ma być publicznym adresem, nie `172.x`.
-  Po wdrożeniu poprawić w `C:\AI\vps_home_pl_konfiguracja.md` zdanie, że backend czyta pierwszy wpis `X-Forwarded-For`.
+- **Wdrożone 2027-01-02 razem z S3–S5** (front i back, poprzednie obrazy: `przed-s3-s6`). Sprawdzone na produkcji: nagłówki, 20 s walki z botami przez `wss` (598 ramek), limit przez NPM i wprost przez 8087 z podrobionymi nagłówkami,
+  menu w Chromie bez błędów w konsoli. Zostaje poprawić w `C:\AI\vps_home_pl_konfiguracja.md` zdanie, że backend czyta pierwszy wpis `X-Forwarded-For`.
 - **Zauważone, niezmienione:** narzędzia deweloperskie mają 21 zgłoszeń w `npm audit` (głównie Vite), nie trafiają na serwer. `npm run smoke` puszczony razem z `check` i pomiarem pamięci raz nie usunął katalogu tymczasowego i zwrócił błąd, choć wszystkie scenariusze
   przeszły; sam, na spokojnej maszynie, jest zielony.
 
@@ -496,7 +496,7 @@ Po każdym etapie gra nadaje się do wdrożenia. **Największy zysk dają S1–S
 | S3 | Klient: samolot jako jeden obiekt | ✅ |
 | S4 | Klient: sesja, fazy, stan meczu | ✅ zostaje gra z drugą osobą i zerwaniem łącza |
 | S5 | Klient: sterowanie, HUD, reszta | ✅ zostaje próba myszy, Alt, lunety i Esc w Chromie i w Firefoksie |
-| S6 | Serwer: podział pokoju, limity | ✅ zostaje wdrożenie (front i back) |
+| S6 | Serwer: podział pokoju, limity | ✅ S3–S6 wdrożone; zostaje gra usera |
 | S7 | Samoloty i uzbrojenie w jednym miejscu | ⬜ |
 | S8 | Mapa jako obiekt | ⬜ |
 
