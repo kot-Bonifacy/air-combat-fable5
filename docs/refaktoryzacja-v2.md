@@ -1,6 +1,6 @@
 # Refaktoryzacja v2: dwa największe pliki, `CLAUDE.md` i miejsce na nowe samoloty, mapę i uzbrojenie
 
-**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1–S8 ✅ (2027-01-02), S8 jeszcze niewdrożone.** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
+**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1–S8 ✅ i wdrożone (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
 Zastępuje `docs/refaktoring.md` (plan RF0–RF11 z lipca 2026). Protokół zostaje **v12**, fizyka i boty bez zmian.
 
 ---
@@ -480,7 +480,7 @@ nowa mapa będzie naprawdę następna w kolejce.**
 
 **Gotowe, gdy** złote mecze się nie zmieniły, a test uruchamia mecz na małej sztucznej mapie z przesuniętą strefą i lotniskiem. **Wdrożenie:** front i back razem.
 
-#### Wynik S8 (2027-01-02, 1924 testy zielone, BEZ zmiany protokołu — v12, do wdrożenia front i back)
+#### Wynik S8 (2027-01-02, 1924 testy zielone, BEZ zmiany protokołu — v12, wdrożone front i back)
 
 - **Mapa ma w `shared` jedno miejsce:** `GameMap` (`world/game-map.ts`, 40 linii) to `Terrain` z nazwą, ziarnem, strefą, lotniskiem, miejscami stanowisk, pierścieniem startowym i pułapem krążenia botów.
   Liczby wyspy są w `world/island.ts` (39 linii); ze stałych zniknęły `ZONE_CENTER_*`, `ZONE_RADIUS_M`, `ZONE_LOITER_ALT_M`, `EMPLACEMENT_COUNT` i `RUNWAY_HALF_*`.
@@ -492,6 +492,7 @@ nowa mapa będzie naprawdę następna w kolejce.**
 - **Zgodność ze starym kodem:** złote mecze, `frozen-levels.test.ts` i skrót mechaniki powtórek bez zmian, `npm run smoke` zielony.
 - **Czas klatki** w granicach szumu. „Ultra” na RTX 5070 Ti: `osiemlot` 1,10 → 1,04 ms, `gestwina` 3,93 → 3,71 ms; „niska” na Radeonie z procesora: 12,07 → 12,35 i 10,38 → 10,29 ms.
 - **Zmiany zachowania:** brak. Jedyna nowość na dysku to pole `map` w nagłówku nagrania.
+- **Wdrożone 2027-01-02** (front i back, poprzednie obrazy: `przed-s8`). Sprawdzone na produkcji: pliki mapy, menu i 10 s walki z botami w Chromie bez błędów w konsoli, nazwa mapy w nagraniu.
 - **Poza zakresem, czyli co jeszcze zatrzyma drugą mapę:**
   - klient i serwer biorą zawsze `DEFAULT_MAP`. Wybór mapy to jej nazwa w wiadomościach pokoju i nowy numer protokołu;
   - świat klienta powstaje raz, przy wczytaniu strony, więc zmiana mapy wymaga budowania go od nowa. Odtwarzacz powtórek nie czyta jeszcze nazwy mapy z nagrania;
@@ -535,7 +536,7 @@ Po każdym etapie gra nadaje się do wdrożenia. **Największy zysk dają S1–S
 | S5 | Klient: sterowanie, HUD, reszta | ✅ zostaje próba myszy, Alt, lunety i Esc w Chromie i w Firefoksie |
 | S6 | Serwer: podział pokoju, limity | ✅ S3–S6 wdrożone; zostaje gra usera |
 | S7 | Samoloty i uzbrojenie w jednym miejscu | ✅ wdrożone; zostaje gra usera |
-| S8 | Mapa jako obiekt | ✅ do wdrożenia front i back |
+| S8 | Mapa jako obiekt | ✅ wdrożone; zostaje gra usera |
 
 ---
 
