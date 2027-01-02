@@ -1,6 +1,6 @@
 # Refaktoryzacja v2: dwa największe pliki, `CLAUDE.md` i miejsce na nowe samoloty, mapę i uzbrojenie
 
-**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1–S5 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
+**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1–S6 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
 Zastępuje `docs/refaktoring.md` (plan RF0–RF11 z lipca 2026). Protokół zostaje **v12**, fizyka i boty bez zmian.
 
 ---
@@ -59,8 +59,8 @@ księguje siedem prawie identycznych funkcji.
 | # | Błąd | Etap |
 | - | ---- | ---- |
 | B1 | Serwer nie ogranicza rozmiaru wiadomości, więc biblioteka `ws` przyjmie do 100 MB naraz | S0 ✅ |
-| B2 | Nie ma limitu pokoi ani połączeń z jednego adresu. Pokój żyje 60 s po zerwaniu, więc skrypt może ich nazbierać setki, a każdy liczy fizykę | S6 |
-| B3 | Serwer nie sprawdza, czy milczące połączenie jeszcze żyje (brak ping/pong) | S6 |
+| B2 | Nie ma limitu pokoi ani połączeń z jednego adresu. Pokój żyje 60 s po zerwaniu, więc skrypt może ich nazbierać setki, a każdy liczy fizykę | S6 ✅ |
+| B3 | Serwer nie sprawdza, czy milczące połączenie jeszcze żyje (brak ping/pong) | S6 ✅ |
 | B4 | Angielska wersja gry pokazuje po polsku „✕ stanowisko ogniowe” po zniszczeniu działka | S5 ✅ |
 | B5 | Loader przyjmuje trzy i więcej grup broni, choć snapshot i zdarzenie strzału niosą tylko dwie; trzecia znikałaby bez słowa | S7 |
 | B6 | `scripts/` i `tools/*.ts` nie przechodzą kontroli typów (dziś są czyste, sprawdzone osobno) | S1 |
@@ -112,10 +112,14 @@ packages/client/src/
 
 packages/server/src/
   game-room.ts          # pola, kolejność kroków i publiczne metody, najwyżej 700 linii
-  room/                 # S6
+  client-address.ts     # S6: adres gracza za proxy, do limitu i dziennika sesji
+  room/                 # S6: nie zna GameRoom ani sieci
+    server-player.ts    #   typy miejsca i samolotu, tworzenie samolotu
     seats.ts            #   miejsca, tokeny, powrót po zerwaniu, gospodarz
-    lineup.ts           #   drużyny, samoloty, gotowość, boty gospodarza
-    match-flow.ts       #   start, przerwanie, zwłoka końca, zwycięzca, tabela
+    lineup.ts           #   wejście pilota i bota, drużyny, samoloty, gotowość, boty gospodarza
+    match-flow.ts       #   strefa, rozstrzygnięcie, zwłoka końca, zwycięzca, tabela
+    broadcast.ts        #   JSON, snapshoty i zdarzenia do graczy, obserwatorów i rejestratora
+    chat.ts             #   czat i jego ostatnie wiadomości
     spawn.ts            #   pierścień startowy, sloty, odrodzenie
     pilots.ts           #   krok człowieka, bota i wraku, autopilot rozłączonego
     bot-situation.ts    #   co bot widzi, role lidera i skrzydłowego
@@ -388,6 +392,34 @@ je przebudować; rejestrator dostaje to samo co gracze.
 
 **Gotowe, gdy** `game-room.ts` ma najwyżej 700 linii, a skróty złotych meczów i `frozen-levels.test.ts` się nie zmieniły. **Wdrożenie:** sam backend i konfiguracja nginx.
 
+#### Wynik S6 (2027-01-02, 1905 testów zielonych, BEZ zmiany protokołu — v12, do wdrożenia front i back)
+
+- **`game-room.ts`: 2693 → 671 linii.** Zostały pola, kolejność kroków w `step()`, start, przerwanie i koniec meczu oraz publiczne metody, te same co przedtem. Żaden test ani sonda nie wymagały zmiany.
+- **`room/`:** `seats.ts` (180), `lineup.ts` (319), `match-flow.ts` (229), `spawn.ts` (211), `pilots.ts` (262), `bot-situation.ts` (217), a ponad plan `server-player.ts` (255, głównie opis pól), `broadcast.ts` (120) i `chat.ts` (49).
+- **`combat/`:** `gunnery.ts` (365), `wear.ts` (155), `losses.ts` (48). Stratę księguje jedna funkcja `recordLoss(ofiara, przyczyna, sprawca)`.
+- **Granice:** moduły dostają mapę samolotów i to, czego potrzebują, a nie cały pokój. ESLint nie pozwala im importować `game-room`, `connection`, `lobby` ani `server`.
+- **Porównanie ze starym kodem:** stary i nowy pokój dostały te same losowe polecenia i wysłały co do bajtu to samo: 180 sesji po 160 operacji (wejścia, zerwania, powroty, boty, drużyny, mecze, trafienia, pożary, NaN), powtórzone na 112 sesjach
+  po scaleniu strat. Sześć celowych błędów porównanie wykryło. Było jednorazowe i nie ma go w repo. Złote mecze i `frozen-levels.test.ts` bez zmian.
+- **Koszt:** pokój z 10 botami liczy się tyle samo co przed podziałem (0,021 ms na tick).
+- **Limity (B2, B3):** najwyżej 50 pokoi (`MAX_ROOMS`) i 10 połączeń z jednego adresu (`MAX_CONNECTIONS_PER_ADDRESS`); ping co 15 s i rozłączenie po dwóch brakach odpowiedzi, czyli po 30–45 s. 50 pełnych pokoi to na komputerze dewelopera 1,2 ms z 16,7 ms na tick
+  i 13 MB żywych danych. Na VPS (pół rdzenia, 256 MB) tego nie mierzyłem.
+- **Adres do limitu inaczej niż w planie.** Przedostatni wpis `X-Forwarded-For` nie wystarcza: port 8087 jest otwarty na świat, a wchodzący tamtędy, z pominięciem NPM, wpisuje w nim, co chce. Dlatego nginx frontu wierzy w adres podany przez NPM tylko wtedy,
+  gdy połączenie przychodzi z sieci prywatnej, i przekazuje go w `X-Client-Address`. Przy starszym froncie serwer bierze przedostatni wpis, więc kolejność wdrożenia jest dowolna.
+- **nginx:** `X-Content-Type-Options`, `Content-Security-Policy: frame-ancestors 'self'`, `Referrer-Policy`, `Permissions-Policy`, bez numeru wersji. Cache ustala `map`, bo `add_header` w bloku `location` kasowałby nagłówki bezpieczeństwa.
+  Sprawdzone na prawdziwym nginx 1.28 z serwerem gry za nim: typy plików, cache, 404, limit przez „NPM” i wprost, z podrobionymi nagłówkami.
+- **`npm audit --omit=dev`:** 0 (było 2 wysokie: `ws` → 8.23.4, `mysql2` → 3.27.0). Zapisu do prawdziwej bazy MySQL po aktualizacji nie sprawdzałem.
+- **Zmiany zachowania:**
+  - przy 50 pokojach gracz dostaje komunikat, że nowego pokoju teraz nie założy; do istniejących wchodzi normalnie;
+  - jedenaste połączenie z jednego adresu dostaje komunikat o zbyt wielu połączeniach z tej sieci;
+  - gracz, któremu padło łącze bez zamknięcia połączenia, po 30–45 s jest w pokoju oznaczony jako rozłączony, a jego samolot przejmuje autopilot. Dotąd trwało to, aż zauważył system, nawet kilkanaście minut;
+  - dziennik sesji zapisuje adres sprawdzony przez nginx, a nie pierwszy wpis, który mógł podać klient.
+- **Czego limity nie załatwiają:** jeden adres może w ciągu minuty założyć i porzucić wszystkie 50 pokoi, bo porzucony pokój czeka 60 s na powrót gracza. Serwer to wytrzyma, ale inni nie założą wtedy nowego. Lekarstwem byłby limit nowych pokoi
+  na adres; nie ma go w planie, więc go nie dodałem.
+- **Do zrobienia przy wdrożeniu:** front i back (`nginx.conf` jest w obrazie frontu), potem `curl -I https://dogfight.tatanga.eu` ma pokazać `X-Content-Type-Options`, a w logach backendu `remote` ma być publicznym adresem, nie `172.x`.
+  Po wdrożeniu poprawić w `C:\AI\vps_home_pl_konfiguracja.md` zdanie, że backend czyta pierwszy wpis `X-Forwarded-For`.
+- **Zauważone, niezmienione:** narzędzia deweloperskie mają 21 zgłoszeń w `npm audit` (głównie Vite), nie trafiają na serwer. `npm run smoke` puszczony razem z `check` i pomiarem pamięci raz nie usunął katalogu tymczasowego i zwrócił błąd, choć wszystkie scenariusze
+  przeszły; sam, na spokojnej maszynie, jest zielony.
+
 ### S7. Samoloty i uzbrojenie w jednym miejscu
 
 **Nowy samolot dotyka dziś 12 plików:** `loader.ts`, `plane-type.ts`, `plane-mesh.ts`, `audio-manager.ts`, `voices.ts`, `menu-ui.ts`, `plane-facts.ts`, `menu-camera.ts`,
@@ -464,7 +496,7 @@ Po każdym etapie gra nadaje się do wdrożenia. **Największy zysk dają S1–S
 | S3 | Klient: samolot jako jeden obiekt | ✅ |
 | S4 | Klient: sesja, fazy, stan meczu | ✅ zostaje gra z drugą osobą i zerwaniem łącza |
 | S5 | Klient: sterowanie, HUD, reszta | ✅ zostaje próba myszy, Alt, lunety i Esc w Chromie i w Firefoksie |
-| S6 | Serwer: podział pokoju, limity | ⬜ |
+| S6 | Serwer: podział pokoju, limity | ✅ zostaje wdrożenie (front i back) |
 | S7 | Samoloty i uzbrojenie w jednym miejscu | ⬜ |
 | S8 | Mapa jako obiekt | ⬜ |
 

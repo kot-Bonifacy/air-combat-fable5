@@ -48,7 +48,7 @@ packages/shared/src/     # bez Node API i bez DOM
   planes/                #   *.json z parametrami samolotów, loader, plane-type
   net/                   #   protokół i format nagrań
   testing/               #   sondy i manewry dla testów
-packages/server/src/     # game-room.ts (symulacja pokoju), lobby, connection, bot-manager, replay-store, db-logger
+packages/server/src/     # game-room.ts (kolejność kroków i publiczne metody; tematy w room/ i combat/), lobby, connection, bot-manager, replay-store, db-logger
                          #   *-probe.ts, tactics-*.ts, frozen-ace.ts: pomiary botów, nie gra
 packages/client/src/     # online-main.ts skleja całość i trzyma pętlę klatki; obok pliki grafiki i elementy, z których korzystają katalogi
   session/               #   połączenie, pokój i przejścia między ekranami; nie zna sceny
