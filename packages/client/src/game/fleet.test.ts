@@ -1,6 +1,6 @@
 import { Group, Quaternion, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { createTerrain, type EntitySnapshot, type LifePhase, type PlaneType, SEA_LEVEL_M } from '@air-combat/shared';
+import { createGameMap, type EntitySnapshot, type LifePhase, type PlaneType, SEA_LEVEL_M } from '@air-combat/shared';
 import type { InterpolatedState } from '../net/interpolation';
 import type { Predictor } from '../net/prediction';
 import type { PlaneModel } from '../plane-mesh';
@@ -8,7 +8,7 @@ import { wreckPose } from '../wreck-pose';
 import { Fleet } from './fleet';
 import type { OwnPilot, PlaneStage } from './plane-view';
 
-const terrain = createTerrain();
+const map = createGameMap();
 const LAND = new Vector3(700, 0, -900);
 const SEA = new Vector3(8000, 0, 8000);
 const DT = 1 / 60;
@@ -57,7 +57,7 @@ function setUp() {
   const scene = new Scene();
   const stage = {
     scene,
-    terrain,
+    map,
     audio: { ready: true, createEngine: voice, createGun: voice, createLanding: voice, playAt: note('huk') },
     effects: {
       startTrail: () => {
@@ -98,7 +98,7 @@ function plane(life: LifePhase, at = LAND, change: Partial<EntitySnapshot> = {})
   return {
     id: 1,
     life,
-    position: at.clone().setY(terrain.heightAt(at.x, at.z) + 2),
+    position: at.clone().setY(map.heightAt(at.x, at.z) + 2),
     orientation: new Quaternion(),
     velocity: new Vector3(0, -20, 100),
     throttle: 1,
@@ -127,7 +127,7 @@ describe('rozbicie samolotu', () => {
       frame([plane(life)]);
       const { object } = fleet.get(1)!;
       expect(object.visible).toBe(true);
-      expect(object.position.y).toBe(wreckPose(terrain, LAND, new Quaternion()).position.y);
+      expect(object.position.y).toBe(wreckPose(map, LAND, new Quaternion()).position.y);
       expect(smoking()).toBe(2); // dym i płomienie
     }
     for (let s = 0; s < 42; s++) frame([plane('dead')], { dtS: 1 });
@@ -137,7 +137,7 @@ describe('rozbicie samolotu', () => {
   it('na wodzie pluska, tonie i znika', () => {
     const { fleet, frame } = setUp();
     const at = SEA.clone();
-    expect(terrain.heightAt(at.x, at.z)).toBeLessThan(SEA_LEVEL_M);
+    expect(map.heightAt(at.x, at.z)).toBeLessThan(SEA_LEVEL_M);
     frame([plane('dying', at)]);
     expect(frame([plane('dead', at)])).toEqual(['uszkodzenia', 'plusk', 'huk']);
     const { object } = fleet.get(1)!;

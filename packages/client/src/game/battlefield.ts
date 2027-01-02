@@ -15,7 +15,7 @@ import { setPlaneTextures } from '../plane-mesh';
 import type { RenderPipeline } from '../render-pipeline';
 import { WingVapor } from '../wing-vapor';
 import type { World } from '../world';
-import { drawnTerrainHeightM, type DrawnTerrain } from '../wreck-pose';
+import { drawnTerrainHeightM, type DrawnMap } from '../wreck-pose';
 import type { Fleet } from './fleet';
 import { GunSites } from './gun-sites';
 import type { PlaneStage } from './plane-view';
@@ -32,7 +32,7 @@ export interface BattlefieldHost {
   readonly renderer: WebGLRenderer;
   readonly pipeline: RenderPipeline;
   readonly world: World;
-  readonly terrain: DrawnTerrain;
+  readonly map: DrawnMap;
   readonly audio: AudioManager;
   /** Element z obrazem gry. */
   readonly screen: HTMLElement;
@@ -42,7 +42,7 @@ export interface BattlefieldHost {
 
 export class Battlefield implements PlaneStage {
   readonly scene: Scene;
-  readonly terrain: DrawnTerrain;
+  readonly map: DrawnMap;
   readonly audio: AudioManager;
   readonly effects: Effects;
   readonly debris: Debris;
@@ -59,25 +59,25 @@ export class Battlefield implements PlaneStage {
     private readonly host: BattlefieldHost,
     quality: GraphicsQuality,
   ) {
-    const { scene, renderer, terrain, audio, world } = host;
+    const { scene, renderer, map, audio, world } = host;
     this.scene = scene;
-    this.terrain = terrain;
+    this.map = map;
     this.audio = audio;
     this.effects = new Effects(scene, renderer, MAX_EFFECTS, QUALITY_PRESETS[quality].depthEffects);
-    this.groundMarks = new GroundMarks(scene, terrain, world.site, (bare) => world.setBurns(bare));
+    this.groundMarks = new GroundMarks(scene, map, world.site, (bare) => world.setBurns(bare));
     this.groundMarks.load().catch((err: unknown) => {
       console.warn('[ground] kratery niewczytane.', err);
     });
     this.debris = new Debris(
       scene,
       host.surfaceM,
-      (x, z) => terrain.heightAt(x, z) <= SEA_LEVEL_M,
+      (x, z) => map.heightAt(x, z) <= SEA_LEVEL_M,
       (at, size) => this.explosions.splash(at, size),
     );
     this.explosions = new Explosions(this.effects, this.debris);
     this.wingVapor = new WingVapor(scene, MAX_PLAYERS_PER_ROOM * 2);
     this.gunfire = this.createGunfire();
-    this.gunSites = new GunSites(buildEmplacements(scene, terrain), this.gunfire, this.effects, audio);
+    this.gunSites = new GunSites(buildEmplacements(scene, map), this.gunfire, this.effects, audio);
     this.setQuality(quality);
   }
 
@@ -131,16 +131,16 @@ export class Battlefield implements PlaneStage {
   }
 
   private createGunfire(): Gunfire {
-    const { scene, terrain } = this.host;
+    const { scene, map } = this.host;
     let highestGroundM = 0; // bez rzeźby, więc niżej z zapasem na nią
-    for (let i = 0; i < terrain.gridN ** 2; i++)
-      highestGroundM = Math.max(highestGroundM, terrain.nodeHeightM(i % terrain.gridN, Math.floor(i / terrain.gridN)));
+    for (let i = 0; i < map.gridN ** 2; i++)
+      highestGroundM = Math.max(highestGroundM, map.nodeHeightM(i % map.gridN, Math.floor(i / map.gridN)));
     const surface = { heightM: 0, water: true };
     return new Gunfire(
       scene,
       loadGunfireAtlas(),
       (x, z) => {
-        const groundM = drawnTerrainHeightM(terrain, x, z);
+        const groundM = drawnTerrainHeightM(map, x, z);
         surface.water = groundM <= SEA_LEVEL_M;
         surface.heightM = Math.max(SEA_LEVEL_M, groundM);
         return surface;

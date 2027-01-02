@@ -12,6 +12,7 @@ import {
   encodeRecordingStart,
   snapshotTick,
   type ControlMessage,
+  type GameMap,
   type ReplayPilot,
   type ReplaySummary,
 } from '@air-combat/shared';
@@ -35,7 +36,7 @@ export interface RecordingInfo extends Omit<ReplaySummary, 'id' | 'youId' | 'byt
 export interface RecorderOptions {
   dir: string;
   roomCode: string;
-  terrainSeed: number;
+  map: Pick<GameMap, 'name' | 'seed'>;
   /** Ludzie połączeni z pokojem: klucz i numer pilota (obserwator: null). Pytane przy starcie i razem z tabelą wyników. */
   owners?: () => Iterable<readonly [pilotId: string, playerId: number | null]>;
   /** Plik jest już cały na dysku. */
@@ -97,7 +98,7 @@ export class FightRecorder implements RoomMember {
 
   private begin(): void {
     this.finish();
-    const { dir, roomCode, terrainSeed } = this.options;
+    const { dir, roomCode, map } = this.options;
     const now = new Date();
     const startedAt = now.toISOString();
     const id = `${fileStamp(now)}_${roomCode}`;
@@ -105,7 +106,8 @@ export class FightRecorder implements RoomMember {
     const start = encodeRecordingStart({
       protocol: PROTOCOL_VERSION,
       replay: REPLAY_VERSION,
-      terrainSeed,
+      map: map.name,
+      terrainSeed: map.seed,
       roomCode,
       startedAt,
     });

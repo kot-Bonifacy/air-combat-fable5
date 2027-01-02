@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import {
+  createIsland,
   FIXED_DT_S,
   PLANE_TYPES,
   createRng,
@@ -45,7 +46,7 @@ export function landingChaseProbe(level: DifficultyLevel, seeds: readonly number
   };
   for (const seed of seeds) {
     const rng = createRng(seed * 6151);
-    const room = new GameRoom('PODEJŚCIE', seed);
+    const room = new GameRoom('PODEJŚCIE', createIsland(seed));
     const pilot = new RoomPilot(room, PLANE_TYPES[seed % PLANE_TYPES.length] ?? 'spitfire');
     const botId = room.addBot(level, PLANE_TYPES[Math.floor(seed / 3) % PLANE_TYPES.length]);
     room.start();

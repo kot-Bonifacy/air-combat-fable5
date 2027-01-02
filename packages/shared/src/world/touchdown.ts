@@ -9,6 +9,7 @@ import { getForward } from '../math/frame';
 import type { PlaneState } from '../physics/state';
 import type { PlaneConfig } from '../planes/loader';
 import { inLandingArea } from './airfield';
+import type { GameMap } from './game-map';
 
 // Jeden punkt decyzji „co znaczy dotknąć ziemi”, wspólny dla serwera i predykcji klienta (docs/lotnisko.md, §4.2).
 
@@ -20,9 +21,9 @@ const scratchEuler = new Euler();
 const scratchNose = new Vector3();
 
 /** Powód, dla którego kontakt z ziemią w tym stanie jest rozbiciem; `null` = samolot może przyziemić. */
-export function landingFault(state: PlaneState, plane: PlaneConfig): LandingFault | null {
+export function landingFault(state: PlaneState, plane: PlaneConfig, map: GameMap): LandingFault | null {
   if (state.gearFrac < 1) return 'gear';
-  if (!inLandingArea(state.position.x, state.position.z)) return 'area';
+  if (!inLandingArea(map, state.position.x, state.position.z)) return 'area';
   const v = state.velocity;
   if (-v.y > plane.gear.maxSinkMs) return 'sink';
   // YXZ = kurs, pochylenie (ujemne X to nos w górę), przechył

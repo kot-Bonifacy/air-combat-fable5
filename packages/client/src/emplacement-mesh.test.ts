@@ -1,7 +1,7 @@
 import { Euler, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  createTerrain,
+  createGameMap,
   EMPLACEMENT_HIT_RADIUS_M,
   EMPLACEMENT_MUZZLE_HEIGHT_M,
   emplacementBasePositions,
@@ -9,8 +9,8 @@ import {
 import { aimAngles, emplacementPose, EmplacementView } from './emplacement-mesh';
 import { drawnTerrainHeightM } from './wreck-pose';
 
-const terrain = createTerrain();
-const bases = emplacementBasePositions(terrain);
+const map = createGameMap();
+const bases = emplacementBasePositions(map);
 
 describe('stanowisko AA', () => {
   it.each([
@@ -27,7 +27,7 @@ describe('stanowisko AA', () => {
   });
 
   it('lufy dochodzą do celu krótszą drogą i po ułamku sekundy są na miejscu', () => {
-    const view = new EmplacementView(terrain, bases[0]!);
+    const view = new EmplacementView(map, bases[0]!);
     const turret = view.object.children[1]!;
     const settle = (dir: Vector3): number[] => {
       view.aim(dir.normalize());
@@ -41,17 +41,17 @@ describe('stanowisko AA', () => {
 
   it('stoi na rysowanym terenie, a serwerowa sfera trafień nadal obejmuje działo', () => {
     for (const base of bases) {
-      const { position } = emplacementPose(terrain, base);
-      expect(position.y).toBeCloseTo(drawnTerrainHeightM(terrain, base.x, base.z), 6);
+      const { position } = emplacementPose(map, base);
+      expect(position.y).toBeCloseTo(drawnTerrainHeightM(map, base.x, base.z), 6);
       expect(Math.abs(position.y - base.y)).toBeLessThan(EMPLACEMENT_HIT_RADIUS_M / 2);
-      const view = new EmplacementView(terrain, base);
+      const view = new EmplacementView(map, base);
       expect(view.pivot.y - view.object.position.y).toBeCloseTo(EMPLACEMENT_MUZZLE_HEIGHT_M, 6);
     }
   });
 
   it('zniszczone pokazuje wrak zamiast działa i wraca do całego', () => {
     const scene = new Scene();
-    const view = new EmplacementView(terrain, bases[0]!);
+    const view = new EmplacementView(map, bases[0]!);
     scene.add(view.object);
     const visible = (): boolean[] => view.object.children.map((c) => c.visible);
     expect(visible()).toEqual([true, true, false]);

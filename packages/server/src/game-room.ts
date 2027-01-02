@@ -2,12 +2,13 @@ import {
   MATCH_LIVES,
   MAX_PLAYERS_PER_ROOM,
   ZONE_COUNT,
-  createTerrain,
+  createGameMap,
   zoneLevels,
   zoneRoleIndex,
   type ChatMessage,
   type ControlMessage,
   type DifficultyLevel,
+  type GameMap,
   type InputFrame,
   type MatchEndReason,
   type MatchMode,
@@ -18,7 +19,6 @@ import {
   type RoomSummary,
   type SnapshotEntitySource,
   type StandingRow,
-  type Terrain,
   type ZoneRole,
 } from '@air-combat/shared';
 import { stepAirfieldService } from './airfield-service';
@@ -50,7 +50,6 @@ export type { RoomMember } from './room/server-player';
 // Tu są pola, kolejność kroków symulacji i publiczne metody; tematy mają własne pliki w room/ i combat/.
 
 export class GameRoom {
-  readonly terrain: Terrain;
   state: RoomState = 'waiting';
   /** Tryb meczu (faza 18): 'ffa' (deathmatch + respawn, faza 13) albo 'team' (drużynowy,
    *  eliminacja jak SP). Ustawiany przez lobby przy tworzeniu pokoju; stały przez życie pokoju. */
@@ -69,27 +68,32 @@ export class GameRoom {
   lastEndReason: MatchEndReason | null = null;
 
   private readonly seats = new Seats();
-  private readonly botManager = new BotManager();
+  private readonly botManager: BotManager;
   private readonly broadcast = new Broadcast(this.seats);
   private readonly chat = new Chat(this.seats, this.broadcast);
   private readonly losses = new Losses(this.seats.players, this.broadcast);
-  private readonly situation = new BotSituation(this.seats.players, this.botManager, this);
-  private readonly spawner = new Spawner(this.seats.players, this.botManager, this, () => this.broadcast.rebuildSources());
-  private readonly lineup = new Lineup(this.seats, this.botManager, this.spawner, this);
-  private readonly flow = new MatchFlow(this.seats.players, this);
+  private readonly situation: BotSituation;
+  private readonly spawner: Spawner;
+  private readonly lineup: Lineup;
+  private readonly flow: MatchFlow;
   private readonly gunnery: Gunnery;
   private readonly pilots: Pilots;
 
   constructor(
     readonly code: string,
-    seed?: number,
+    readonly map: GameMap = createGameMap(),
     private readonly onError?: (msg: string) => void,
     /** Kanał logów informacyjnych (start/koniec meczu) — konsola serwera. */
     private readonly onInfo?: (msg: string) => void,
   ) {
-    this.terrain = createTerrain(seed);
-    this.gunnery = new Gunnery(this.seats.players, this.botManager, this.terrain, this.broadcast, this.losses);
-    this.pilots = new Pilots(code, this.terrain, this.botManager, this.situation, this.losses, this.spawner);
+    const { players } = this.seats;
+    this.botManager = new BotManager(map);
+    this.spawner = new Spawner(map, players, this.botManager, this, () => this.broadcast.rebuildSources());
+    this.lineup = new Lineup(this.seats, this.botManager, this.spawner, this);
+    this.flow = new MatchFlow(players, this, map);
+    this.gunnery = new Gunnery(players, this.botManager, map, this.broadcast, this.losses);
+    this.situation = new BotSituation(players, this.botManager, this);
+    this.pilots = new Pilots(code, map, this.botManager, this.situation, this.losses, this.spawner);
   }
 
   /** Rejestrator walki (fight-recording.ts): dostaje to samo co gracze; null = wyłączony. */
@@ -463,7 +467,7 @@ export class GameRoom {
   /** Obsługa samolotów stojących na lotnisku; boty nie lądują (docs/lotnisko.md, D1). */
   private stepAirfieldServices(dtS: number): void {
     for (const player of this.seats.players.values()) {
-      if (!player.isBot && stepAirfieldService(player.service, player.sim.state, player, dtS)) restorePlane(player);
+      if (!player.isBot && stepAirfieldService(this.map, player.service, player.sim.state, player, dtS)) restorePlane(player);
     }
   }
 

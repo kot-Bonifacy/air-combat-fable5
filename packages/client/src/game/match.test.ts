@@ -1,7 +1,7 @@
 import { Group, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  createTerrain,
+  createGameMap,
   planeConfigOf,
   type EntitySnapshot,
   type LifePhase,
@@ -19,7 +19,7 @@ import { OwnDeath, RESULTS_AFTER_IMPACT_S, Spectator } from './own-death';
 import { OwnPlane } from './own-plane';
 import type { PlaneStage } from './plane-view';
 
-const terrain = createTerrain();
+const map = createGameMap();
 const ME = 1;
 const DT = 1 / 60;
 const COMMAND: PilotCommand = { throttle: 1, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, gear: false, aimX: 0, aimY: 0, aimZ: 1 };
@@ -65,7 +65,7 @@ function setUp(seat: Seat = { kind: 'pilot', id: ME }) {
   const scene = new Group();
   const stage = {
     scene,
-    terrain,
+    map,
     audio: { ready: true, createEngine: voice, createGun: voice, createLanding: voice, createWind: voice, playAt: nop },
     effects: { startTrail: () => ({ follow: nop, release: nop }) },
     explosions: { burst: nop, crash: nop, splash: nop },
@@ -104,38 +104,38 @@ describe('OwnDeath', () => {
 
   it('zestrzelony steruje wrakiem, a wyniki czekają na uderzenie i 5 s po nim', () => {
     const death = new OwnDeath();
-    expect(death.update(1, at('alive'), config)).toBeNull();
+    expect(death.update(1, at('alive'), config, map)).toBeNull();
     expect(death.settled).toBe(true);
     death.noteKill('air', 'SILNIK');
-    expect(death.update(1, at('dying'), config)).toBe('lost');
+    expect(death.update(1, at('dying'), config, map)).toBe('lost');
     expect(death).toMatchObject({ state: 'wreck', flyableWreck: true, cause: 'air', module: 'SILNIK', settled: false });
-    expect(death.update(1, at('dead'), config)).toBeNull();
+    expect(death.update(1, at('dead'), config, map)).toBeNull();
     for (let s = 1; s < RESULTS_AFTER_IMPACT_S; s++) {
       expect(death.settled).toBe(false);
-      death.update(1, at('dead'), config);
+      death.update(1, at('dead'), config, map);
     }
     expect(death.settled).toBe(true);
   });
 
   it('rozbity prosto o ziemię nie ma wraku, a przyczynę zna, zanim poda ją serwer', () => {
     const death = new OwnDeath();
-    expect(death.update(DT, at('dead'), config)).toBe('lost');
+    expect(death.update(DT, at('dead'), config, map)).toBe('lost');
     expect(death).toMatchObject({ state: 'wreck', flyableWreck: false, cause: 'ground', landingCrash: null });
   });
 
   it('kto zjechał z lotniska po ziemi, dowiaduje się o tym, choć rozbicie kasuje postój na kołach', () => {
     const death = new OwnDeath();
-    death.update(DT, at('alive', { onGround: true }), config);
-    death.update(DT, at('dead'), config);
+    death.update(DT, at('alive', { onGround: true }), config, map);
+    death.update(DT, at('dead'), config, map);
     expect(death.landingCrash).not.toBeNull();
   });
 
   it('nowe życie zapomina poprzednią śmierć', () => {
     const death = new OwnDeath();
     death.noteKill('air', 'SILNIK');
-    death.update(DT, at('dying'), config);
+    death.update(DT, at('dying'), config, map);
     death.state = 'spectating';
-    expect(death.update(DT, at('alive'), config)).toBe('respawned');
+    expect(death.update(DT, at('alive'), config, map)).toBe('respawned');
     expect(death).toMatchObject({ state: 'none', cause: null, module: null, landingCrash: null, settled: true });
   });
 });
@@ -157,7 +157,7 @@ describe('Spectator', () => {
 
 describe('OwnPlane', () => {
   it('typ przychodzi ze snapshotem: nowa predykcja, zapas amunicji i schowane klapy', () => {
-    const own = new OwnPlane(ME, COMMAND, terrain);
+    const own = new OwnPlane(ME, COMMAND, map);
     own.nextFlaps();
     const { predictor } = own;
     expect(own.reconcile(plane(ME, { planeType: 'bf109', gearDown: true }), 0)).toBe(true);
@@ -167,7 +167,7 @@ describe('OwnPlane', () => {
   });
 
   it('podwozie przejmuje z serwera tylko na początku, potem rządzi klawisz', () => {
-    const own = new OwnPlane(ME, COMMAND, terrain);
+    const own = new OwnPlane(ME, COMMAND, map);
     own.reconcile(plane(ME, { gearDown: true }), 0);
     own.gearDown = false;
     expect(own.reconcile(plane(ME, { gearDown: true, ammoFrac: 0.5 }), 0)).toBe(false);
@@ -175,7 +175,7 @@ describe('OwnPlane', () => {
   });
 
   it('klapy chodzą w kółko', () => {
-    const own = new OwnPlane(ME, COMMAND, terrain);
+    const own = new OwnPlane(ME, COMMAND, map);
     const count = own.config.flaps.positions.length;
     for (let i = 0; i < count; i++) own.nextFlaps();
     expect(own.flapIndex).toBe(0);

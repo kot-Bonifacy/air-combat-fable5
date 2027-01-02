@@ -17,13 +17,13 @@ import {
   tasToIasMs,
   toroidalDistanceSqM,
   type EntitySnapshot,
+  type GameMap,
   type HiddenPilotState,
   type LifePhase,
   type PilotCommand,
   type PilotDemands,
   type PlaneConfig,
   type SimPlane,
-  type Terrain,
 } from '@air-combat/shared';
 
 // Predykcja własnego samolotu + reconciliation (faza-09.md kroki 2). Input działa
@@ -127,7 +127,7 @@ export class Predictor {
 
   constructor(
     private readonly plane: PlaneConfig,
-    private readonly terrain: Terrain,
+    private readonly map: GameMap,
   ) {}
 
   /** Czy mamy już pierwszy autorytatywny stan z serwera (zanim — nie predykujemy). */
@@ -160,12 +160,12 @@ export class Predictor {
         this.plane,
         this.demands,
         command,
-        this.terrain,
+        this.map,
         FIXED_DT_S,
         'predykcja',
       );
     } else {
-      stepWreckPiloted(this.sim, this.plane, this.demands, command, this.terrain, FIXED_DT_S, 'predykcja-wrak');
+      stepWreckPiloted(this.sim, this.plane, this.demands, command, this.map, FIXED_DT_S, 'predykcja-wrak');
     }
     if (this.pendingCount === PENDING_CAPACITY) this.dropOldestPending();
     const slot = this.pendingAt(this.pendingCount++);
@@ -262,7 +262,7 @@ export class Predictor {
           this.plane,
           this.demands,
           p.command,
-          this.terrain,
+          this.map,
           FIXED_DT_S,
           'predykcja-replay',
         );
@@ -272,7 +272,7 @@ export class Predictor {
     } else if (continuesDying) {
       for (let i = 0; i < this.pendingCount; i++) {
         const p = this.pendingAt(i);
-        stepWreckPiloted(this.sim, this.plane, this.demands, p.command, this.terrain, FIXED_DT_S, 'predykcja-replay-wrak');
+        stepWreckPiloted(this.sim, this.plane, this.demands, p.command, this.map, FIXED_DT_S, 'predykcja-replay-wrak');
         saveHiddenPilotState(this.sim, this.instructor, p.hiddenAfter);
         if (state.life !== 'dying') break; // wrak uderzył w ziemię w trakcie replay
       }

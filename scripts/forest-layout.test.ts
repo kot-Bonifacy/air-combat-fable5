@@ -17,19 +17,19 @@ import {
 } from '../packages/client/src/forest-layout';
 import { GRAPHICS_QUALITIES, QUALITY_PRESETS } from '../packages/client/src/graphics-quality';
 import { RELIEF_HALF_M, RELIEF_NODES, RELIEF_STEP_M } from '../packages/client/src/island-relief';
-import { type DrawnTerrain, drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
-import { inLandingArea, RUNWAY_HALF_LENGTH_M, worldToAirfield } from '../packages/shared/src/world/airfield';
+import { type DrawnMap, drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
+import { inLandingArea, worldToAirfield } from '../packages/shared/src/world/airfield';
 import { emplacementBasePositions } from '../packages/shared/src/world/emplacement';
-import { createTerrain } from '../packages/shared/src/world/terrain';
+import { createGameMap } from '../packages/shared/src/world/game-map';
 
 // Rozmieszczenie lasu z prawdziwą rzeźbą i mapą skał (grafika v3, W10).
 const assets = resolve(import.meta.dirname, '../assets');
 const unpack = (name: string): Uint8Array => new Uint8Array(inflateSync(readFileSync(resolve(assets, 'textures/terrain', name))));
 const cover = unpack('island-cover-v2.bin');
-const terrain: DrawnTerrain = { ...createTerrain(), relief: { bytes: unpack('island-height-v2.bin'), stepM: 12 } };
+const map: DrawnMap = { ...createGameMap(), relief: { bytes: unpack('island-height-v2.bin'), stepM: 12 } };
 const planted = GRAPHICS_QUALITIES.map((quality) => {
   const { treeCount, plantDetail } = QUALITY_PRESETS[quality];
-  return { treeCount, ...plantIsland(terrain, cover, treeCount, PLANT_DETAIL[plantDetail]) };
+  return { treeCount, ...plantIsland(map, cover, treeCount, PLANT_DETAIL[plantDetail]) };
 });
 const ultra = planted.at(-1)!;
 const everything = [...ultra.trees, ...ultra.bushes, ...ultra.boulders];
@@ -45,7 +45,7 @@ it('mapa skał ma ten sam układ co rzeźba i pokazuje skałę oraz piarg', () =
 describe('rozmieszczenie lasu', () => {
   it('sadzi pełną liczbę drzew z presetu, zawsze te same', () => {
     for (const { trees, treeCount } of planted) expect(trees).toHaveLength(treeCount);
-    expect(plantIsland(terrain, cover, 5_000).trees).toEqual(planted[0]!.trees);
+    expect(plantIsland(map, cover, 5_000).trees).toEqual(planted[0]!.trees);
   });
 
   it('niższy preset to początek tej samej listy drzew i głazów', () => {
@@ -61,7 +61,7 @@ describe('rozmieszczenie lasu', () => {
     const cells = new Map<string, { x: number; z: number }[]>();
     let closest = Infinity;
     for (const t of ultra.trees) {
-      expect(t.y).toBe(drawnTerrainHeightM(terrain, t.x, t.z));
+      expect(t.y).toBe(drawnTerrainHeightM(map, t.x, t.z));
       expect(t.y).toBeGreaterThan(14);
       expect(t.y).toBeLessThan(410);
       expect(t.kind).toBeLessThan(TREE_NAMES.length);
@@ -80,15 +80,15 @@ describe('rozmieszczenie lasu', () => {
       const [ix, iz] = [t.x, t.z].map((v) => Math.round((v + RELIEF_HALF_M) / RELIEF_STEP_M)) as [number, number];
       const byte = cover[iz * RELIEF_NODES + ix]!;
       expect(byte >> 4).toBeLessThanOrEqual(4);
-      if (terrain.heightAt(t.x, t.z) > 60) expect(byte & 15).toBeLessThanOrEqual(4);
+      if (map.heightAt(t.x, t.z) > 60) expect(byte & 15).toBeLessThanOrEqual(4);
     }
   });
 
   it('krzewy i głazy nie wiszą nad stokiem', () => {
     for (const t of [...ultra.bushes, ...ultra.boulders]) {
       expect(PLANT_NAMES[t.kind]).toMatch(/^(bush|boulder)_/);
-      expect(t.y).toBeLessThanOrEqual(drawnTerrainHeightM(terrain, t.x, t.z));
-      expect(t.y).toBeGreaterThan(drawnTerrainHeightM(terrain, t.x, t.z) - 5);
+      expect(t.y).toBeLessThanOrEqual(drawnTerrainHeightM(map, t.x, t.z));
+      expect(t.y).toBeGreaterThan(drawnTerrainHeightM(map, t.x, t.z) - 5);
     }
     const kinds = new Set(ultra.boulders.concat(ultra.bushes).map((t) => t.kind));
     expect(kinds.size).toBe(BUSH_NAMES.length + BOULDER_NAMES.length);
@@ -96,11 +96,11 @@ describe('rozmieszczenie lasu', () => {
 
   it('lotnisko, podejście do niego, port i stanowiska AA zostają wolne', () => {
     const { placed } = JSON.parse(readFileSync(resolve(assets, 'models/ground/ground.json'), 'utf8')) as { placed: { x: number; z: number }[] };
-    const guns = emplacementBasePositions(terrain);
+    const guns = emplacementBasePositions(map);
     for (const t of everything) {
-      expect(inLandingArea(t.x, t.z)).toBe(false);
-      const { along, across } = worldToAirfield(t.x, t.z);
-      if (Math.abs(along) < RUNWAY_HALF_LENGTH_M + 2_000) expect(Math.abs(across)).toBeGreaterThan(75);
+      expect(inLandingArea(map, t.x, t.z)).toBe(false);
+      const { along, across } = worldToAirfield(map, t.x, t.z);
+      if (Math.abs(along) < map.airfield.runwayHalfLengthM + 2_000) expect(Math.abs(across)).toBeGreaterThan(75);
       for (const g of guns) expect(Math.hypot(t.x - g.x, t.z - g.z)).toBeGreaterThan(12);
       expect(Math.max(Math.abs(t.x), Math.abs(t.z))).toBeLessThan(FOREST_SHADOW_HALF_M - 100); // z cieniem w mapie
     }

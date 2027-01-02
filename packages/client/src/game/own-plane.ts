@@ -3,10 +3,10 @@ import {
   planeConfigOf,
   totalAmmo,
   type EntitySnapshot,
+  type GameMap,
   type PilotCommand,
   type PlaneConfig,
   type PlaneType,
-  type Terrain,
 } from '@air-combat/shared';
 import type { PlaneCondition } from '../landing-guide';
 import { ServiceCountdown } from '../landing-hud';
@@ -53,7 +53,7 @@ export class OwnPlane implements OwnPilot {
   constructor(
     readonly id: number,
     readonly command: PilotCommand,
-    private readonly terrain: Terrain,
+    private readonly map: GameMap,
   ) {
     this.setType(DEFAULT_PLANE_TYPE);
   }
@@ -101,6 +101,6 @@ export class OwnPlane implements OwnPilot {
     this.ammoMax = totalAmmo(this.config.armament);
     this.secondaryAmmoMax = secondaryAmmoMaxOf(this.config);
     this.flapIndex = 0; // inny samolot ma inne pozycje klap
-    this.predictor = new Predictor(this.config, this.terrain);
+    this.predictor = new Predictor(this.config, this.map);
   }
 }

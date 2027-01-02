@@ -1,4 +1,5 @@
 import {
+  createIsland,
   BOT_CONFIG,
   FIXED_DT_S,
   GRAVITY_MS2,
@@ -111,7 +112,7 @@ function runPasses(
   const muzzleSpeedMs = Math.min(...planeConfigOf(enemyType).armament.groups.map((g) => g.muzzleVelocityMs));
   for (const seed of seeds) {
     const rng = createRng(seed * 7919);
-    const room = new GameRoom('CZOŁO', seed);
+    const room = new GameRoom('CZOŁO', createIsland(seed));
     const aceId = room.addBot('as', aceType);
     const enemyId = human ? room.addPlayer('gracz', 'token', silentMember) : room.addBot(OLD_HARD_SLOT, enemyType);
     if (human) room.selectPlane(enemyId, enemyType);

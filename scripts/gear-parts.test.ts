@@ -8,13 +8,13 @@ import { drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
 import { wheelContactHeightM } from '../packages/shared/src/physics/gear';
 import { PLANE_TYPES, planeConfigOf } from '../packages/shared/src/planes/plane-type';
 import { airfieldToWorld } from '../packages/shared/src/world/airfield';
-import { createTerrain } from '../packages/shared/src/world/terrain';
+import { createGameMap } from '../packages/shared/src/world/game-map';
 import { readGlb, root, verticesOf } from './read-glb';
 
 // Kontrakt plików z tools/blender/gear_parts.py (docs/lotnisko.md, N3): budżety, zgodność z podwoziem z menu, chowanie
 // w skrzydło i koła na narysowanym gruncie.
 
-const terrain = createTerrain();
+const map = createGameMap();
 const PARTS = {
   spitfire: ['gear_L', 'gear_R'], // kółko ogonowe jest stałe, w modelu samolotu
   bf109: ['gear_L', 'gear_R', 'gear_tail'],
@@ -83,17 +83,17 @@ describe.each(PLANE_TYPES)('%s-gear-parts-v1.glb', (type) => {
     for (const pitchDeg of [2, plane.gear.standPitchDeg])
       for (let along = -880; along <= 1180; along += 103)
         for (const across of [-50, 0, 45]) {
-          const { x, z } = airfieldToWorld(along, across);
+          const { x, z } = airfieldToWorld(map, along, across);
           const pitch = (pitchDeg * Math.PI) / 180;
           quaternion.setFromEuler(new Euler(-pitch, along * 0.01, 0, 'YXZ'));
-          position.set(x, terrain.heightAt(x, z) + wheelContactHeightM(plane, pitch), z);
-          const fit = groundFitM(terrain, model);
+          position.set(x, map.heightAt(x, z) + wheelContactHeightM(plane, pitch), z);
+          const fit = groundFitM(map, model);
           const pose = new Matrix4().compose(position, quaternion, new Vector3(1, 1, 1));
           for (const leg of legs) {
             let gap = Infinity;
             for (const v of leg) {
               const w = v.clone().applyMatrix4(pose);
-              gap = Math.min(gap, w.y - drawnTerrainHeightM(terrain, w.x, w.z));
+              gap = Math.min(gap, w.y - drawnTerrainHeightM(map, w.x, w.z));
             }
             raw = Math.max(raw, Math.abs(gap));
             worst = Math.max(worst, Math.abs(gap + fit));

@@ -15,6 +15,7 @@ import {
 } from '../constants';
 import { createRng } from '../math/rng';
 import { SPITFIRE_MK2 } from '../planes/loader';
+import type { GameMap } from './game-map';
 import type { Terrain } from './terrain';
 
 // Stanowiska ogniowe naziemne (cele naziemne na zboczach góry). Autorytatywnie żyją na
@@ -42,27 +43,12 @@ export const AA_BALLISTICS = {
 /** Odstęp między salwami (wszystkie lufy naraz) z kadencji jednej lufy .303 [s]. */
 const VOLLEY_INTERVAL_S = 60 / DOT303.fireRateRpmPerGun;
 
-const DEG = Math.PI / 180;
-
 /**
- * Miejsca stanowisk: kąt w płaszczyźnie XZ (pozycja = r·[cos, _, sin]) + promień od środka wyspy.
- * Dobrane na RÓŻNYCH bokach góry, POZA sektorem plaży (głębokie −Z, „dół" mapy) i zatoki (głębokie
- * +Z, „góra"). Wysokość bierzemy z terenu w danym punkcie (ten sam seed po obu stronach sieci, więc
- * klient liczy identyczne pozycje bez protokołu). Walidowane testem (na lądzie, rozrzucone).
+ * Pozycje podstaw stanowisk na gruncie. Obie strony sieci mają tę samą mapę, więc klient liczy identyczne pozycje
+ * bez protokołu.
  */
-const EMPLACEMENT_SITES: readonly { angleRad: number; radiusM: number }[] = [
-  { angleRad: 0 * DEG, radiusM: 1900 }, // wschodnie zbocze
-  { angleRad: 150 * DEG, radiusM: 1700 }, // północno-zachodnie
-  { angleRad: 210 * DEG, radiusM: 1800 }, // południowo-zachodnie
-];
-
-/** Pozycje podstaw stanowisk (na gruncie) — wspólne dla serwera i klienta (deterministyczne z seeda). */
-export function emplacementBasePositions(terrain: Terrain): Vector3[] {
-  return EMPLACEMENT_SITES.map((s) => {
-    const x = Math.cos(s.angleRad) * s.radiusM;
-    const z = Math.sin(s.angleRad) * s.radiusM;
-    return new Vector3(x, terrain.heightAt(x, z), z);
-  });
+export function emplacementBasePositions(map: GameMap): Vector3[] {
+  return map.emplacements.map(({ xM, zM }) => new Vector3(xM, map.heightAt(xM, zM), zM));
 }
 
 const losSpan = new Vector3();
@@ -307,7 +293,7 @@ export class Emplacement {
   }
 }
 
-/** Buduje stanowiska z pozycji wyznaczonych z terenu (serwer; klient buduje meshe z tych samych pozycji). */
-export function createEmplacements(terrain: Terrain): Emplacement[] {
-  return emplacementBasePositions(terrain).map((p, i) => new Emplacement(i, p));
+/** Buduje stanowiska mapy (serwer; klient buduje meshe z tych samych pozycji). */
+export function createEmplacements(map: GameMap): Emplacement[] {
+  return emplacementBasePositions(map).map((p, i) => new Emplacement(i, p));
 }

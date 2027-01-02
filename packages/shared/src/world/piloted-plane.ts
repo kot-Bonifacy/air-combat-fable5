@@ -16,8 +16,8 @@ import { stepGear } from '../physics/gear';
 import { groundStep } from '../physics/ground-step';
 import type { PlaneConfig } from '../planes/loader';
 import { wrapToArena } from './arena';
+import type { GameMap } from './game-map';
 import { surfaceHeightM, updateLifecycle, type LifeEvent } from './lifecycle';
-import type { Terrain } from './terrain';
 
 // Autorytatywny tick JEDNEGO sterowanego samolotu (faza 9). Wyciągnięty z serwera
 // (GameRoom.stepPlayer) do `shared`, bo używają go OBA autorytety: serwer (symulacja
@@ -150,7 +150,7 @@ export function stepPilotedPlane(
   plane: PlaneConfig,
   demands: PilotDemands,
   command: PilotCommand | null,
-  terrain: Terrain,
+  map: GameMap,
   dtS: number,
   context: string,
 ): LifeEvent {
@@ -197,16 +197,16 @@ export function stepPilotedPlane(
   }
 
   const { x, y, z } = state.position;
-  const weightOnWheels = state.onGround || y - surfaceHeightM(terrain, x, z) < GEAR_RETRACT_MIN_AGL_M;
+  const weightOnWheels = state.onGround || y - surfaceHeightM(map, x, z) < GEAR_RETRACT_MIN_AGL_M;
   stepGear(state, plane, command ? command.gear : state.gearDown, weightOnWheels, dtS);
 
   // applyPropEffect=true: gracz (obie strony sieci) czuje moment śmigła na małej prędkości i musi go
   // kontrować (instruktor NIE kontruje — §6.5). Boty (stepBot woła pilotStep wprost) mają go wyłączony.
-  if (state.onGround) groundStep(sim, plane, command, terrain, dtS);
+  if (state.onGround) groundStep(sim, plane, command, map, dtS);
   else pilotStep(sim, plane, demands, dtS, true);
   wrapToArena(state.position, scratchWrap);
   validatePlaneState(state, context);
-  return updateLifecycle(state, terrain, dtS, plane);
+  return updateLifecycle(state, map, dtS, plane);
 }
 
 /**
@@ -226,7 +226,7 @@ export function stepWreckPiloted(
   plane: PlaneConfig,
   demands: PilotDemands,
   command: PilotCommand | null,
-  terrain: Terrain,
+  map: GameMap,
   dtS: number,
   context: string,
 ): LifeEvent {
@@ -247,5 +247,5 @@ export function stepWreckPiloted(
   stepWreck(sim, plane, demands, dtS);
   wrapToArena(state.position, scratchWrap);
   validatePlaneState(state, context);
-  return updateLifecycle(state, terrain, dtS, plane);
+  return updateLifecycle(state, map, dtS, plane);
 }

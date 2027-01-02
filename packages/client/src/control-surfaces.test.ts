@@ -8,13 +8,13 @@ import {
   Instructor,
   type PilotCommand,
   planeConfigOf,
-  createTerrain,
+  createGameMap,
   stepPilotedPlane,
 } from '@air-combat/shared';
 import { ControlRig, ControlSurfaces, neutralControls } from './control-surfaces';
 
 const plane = planeConfigOf('spitfire');
-const terrain = createTerrain();
+const map = createGameMap();
 const THROWS = { aileronUp: 26, aileronDown: 19, elevatorUp: 28, elevatorDown: 23, rudder: 28, flaps: 85, slats: 16 };
 const HANDS_OFF: PilotCommand = {
   throttle: 0.8, pitchUp: 0, rollRight: 0, yawRight: 0, wep: false, flaps: 0, gear: false, aimX: 0, aimY: 0, aimZ: 1,
@@ -30,7 +30,7 @@ function fly(command: Partial<PilotCommand>, seconds: number, speedMs = 100) {
   const [own, foreign] = [new ControlSurfaces(), new ControlSurfaces()];
   const input = { ...HANDS_OFF, ...command };
   for (let t = 0; t < seconds; t += FIXED_DT_S) {
-    stepPilotedPlane(sim, instructor, plane, demands, input, terrain, FIXED_DT_S, 'test');
+    stepPilotedPlane(sim, instructor, plane, demands, input, map, FIXED_DT_S, 'test');
     own.fromPilot(FIXED_DT_S, sim, plane, demands, input);
     const { orientation, velocity, position }: Pick<EntitySnapshot, 'orientation' | 'velocity' | 'position'> = sim.state;
     foreign.fromMotion(FIXED_DT_S, orientation, velocity, position.y, plane);

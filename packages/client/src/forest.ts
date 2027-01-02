@@ -41,9 +41,10 @@ import { ForestShadow, type ShadowCaster } from './forest-shadow';
 import type { QualityPreset } from './graphics-quality';
 import { SUN_DIR } from './island-light';
 import { RELIEF_NODES } from './island-relief';
+import { MAP_FILES } from './map-files';
 import { impostorMaterial, PACKED_RANGE_M, plantMaterial, type PlantLight, type PlantSite, type TreeFrames } from './plant-material';
 import { windUniforms } from './wind';
-import { type DrawnTerrain, drawnTerrainHeightM } from './wreck-pose';
+import { type DrawnMap, drawnTerrainHeightM } from './wreck-pose';
 
 // Las na wyspie (docs/grafika-v3-rtx.md, etap W10): drzewa, krzewy i głazy. Modele i atlasy budują tools/blender/flora.py i boulders.py.
 // Bliskie rośliny to po jednym meshu na model i poziom szczegółów, a w ich buforach są tylko te z kafli w kadrze. Obrazki
@@ -201,9 +202,9 @@ function dropOtherAtlases(files: PlantFiles): void {
     );
 }
 
-export async function loadCover(): Promise<GroundCover> {
+export async function loadCover(url: string): Promise<GroundCover> {
   try {
-    const response = await fetch('/textures/terrain/island-cover-v2.bin');
+    const response = await fetch(url);
     if (!response.ok || !response.body) throw new Error(`HTTP ${String(response.status)}`);
     const unpacked = response.body.pipeThrough(new DecompressionStream('deflate'));
     return new Uint8Array(await new Response(unpacked).arrayBuffer());
@@ -302,14 +303,14 @@ interface Grown {
 
 export function createForest(
   scene: Scene,
-  terrain: DrawnTerrain,
+  map: DrawnMap,
   light: PlantLight,
   preset: ForestPreset,
   renderer: WebGLRenderer,
 ): Forest {
   const shadow = new ForestShadow(renderer);
   const site: PlantSite = { uForest: shadow.uniform, uLight: { value: shadow.uniform.value } };
-  const cover = loadCover();
+  const cover = loadCover(MAP_FILES[map.name].cover);
   let grown: Grown | null = null; // null do wczytania plików
   let shadowStale = false;
   let dirty = true;
@@ -345,7 +346,7 @@ export function createForest(
 
   const plant = (files: PlantFiles, rocks: GroundCover, { treeCount, plantDetail }: ForestPreset): Grown => {
     const detail = PLANT_DETAIL[plantDetail];
-    const { trees, bushes, boulders } = plantIsland(terrain, rocks, treeCount, detail);
+    const { trees, bushes, boulders } = plantIsland(map, rocks, treeCount, detail);
     const grove = trees[0];
     const materials: ShaderMaterial[] = [];
     const materialOf = new Map<string, ShaderMaterial>();
@@ -434,7 +435,7 @@ export function createForest(
       return {
         place: new InterleavedBufferAttribute(buffer, 4, 0),
         look: new InterleavedBufferAttribute(buffer, 4, 4),
-        rise: Float32Array.from(plants, (t) => (drawnTerrainHeightM(terrain, t.x + ax * step, t.z + az * step) - t.y) / step),
+        rise: Float32Array.from(plants, (t) => (drawnTerrainHeightM(map, t.x + ax * step, t.z + az * step) - t.y) / step),
       };
     }) as [ShadowCaster, ShadowCaster];
     shadow.paint(shadowPx, trees, small, files.cards.map, files.frames);
@@ -492,7 +493,7 @@ export function createForest(
       if (!grown) return;
       for (const { plants, rows } of grown.crops)
         plants.forEach((t, i) => {
-          rows[i * FLOATS_PER_INSTANCE + 1] = t.y = plantHeightM(terrain, t); // kilka metrów mieści się w zapasie sfer kafli
+          rows[i * FLOATS_PER_INSTANCE + 1] = t.y = plantHeightM(map, t); // kilka metrów mieści się w zapasie sfer kafli
         });
       grown.impostors.data.set(grown.crops[0].rows);
       commitBatch(grown.impostors);

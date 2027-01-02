@@ -1,4 +1,5 @@
 import {
+  createIsland,
   FIXED_DT_S,
   PLANE_TYPES,
   ZONE_ROLES,
@@ -116,7 +117,7 @@ function lineUp(field: BotField): readonly [readonly PlaneType[], readonly Plane
 
 function fightBots(field: BotField, seed: number, aceSide: 0 | 1, scattered: boolean): FightResult {
   let errors = 0;
-  const room = new GameRoom('TAKTYKA', seed, () => errors++);
+  const room = new GameRoom('TAKTYKA', createIsland(seed), () => errors++);
   room.applyRoomSettings({ mode: 'team' });
   const enemySlot = isFrozenLevel(field.level) ? FROZEN_SLOT : field.level;
   const [ownTypes, enemyTypes] = lineUp(field);

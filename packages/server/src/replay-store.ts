@@ -33,11 +33,11 @@ export class ReplayStore {
   }
 
   /** Podpina do pokoju rejestrator, który sam odkłada tu skończone walki. */
-  attach(room: GameRoom, terrainSeed: number): void {
+  attach(room: GameRoom): void {
     room.recorder = new FightRecorder({
       dir: this.dir,
       roomCode: room.code,
-      terrainSeed,
+      map: room.map,
       owners: () => room.connectedPilots(),
       onFinished: (id, info, bytes) => this.guard(() => this.add(id, info, bytes)),
       onInfo: this.onInfo,

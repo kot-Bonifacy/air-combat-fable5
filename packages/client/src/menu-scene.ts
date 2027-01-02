@@ -14,6 +14,7 @@ import {
 import { DEFAULT_PLANE_TYPE, PLANE_TYPES, type PlaneType } from '@air-combat/shared';
 import { GROUND_BOUNCE, loadGroundScene, prepareDecal } from './ground-objects';
 import { loadHangarPlane } from './hangar-plane';
+import type { MapFiles } from './map-files';
 import { MenuCamera, type MenuView } from './menu-camera';
 import { createPlaneMesh } from './plane-mesh';
 import type { RenderPipeline } from './render-pipeline';
@@ -22,7 +23,6 @@ import { createSkyEnvironment } from './world';
 // Scena menu (docs/menu-v2.md, M5): wybrany samolot stoi na lotnisku na wysuniętym podwoziu. Wszystko, co tu dochodzi,
 // istnieje tylko w menu: `exit` zdejmuje to ze sceny, a modeli do lotu nic nie zmienia.
 
-const APRON_URL = '/models/ground/apron-v1.glb';
 /** Kolejność nakładek na gruncie; lotnisko z `ground-objects.ts` ma -1. */
 const LAYER_ORDER = { apron: -0.9, apron_marks: -0.8, shadow: -0.7 };
 
@@ -75,8 +75,8 @@ function prepareLayer(mesh: Mesh, renderOrder: number): void {
   prepareDecal(mesh, renderOrder);
 }
 
-async function loadApron(): Promise<Group> {
-  const apron = await loadGroundScene(APRON_URL);
+async function loadApron(url: string): Promise<Group> {
+  const apron = await loadGroundScene(url);
   prepareLayer(meshOf(apron, 'apron'), LAYER_ORDER.apron);
   (meshOf(apron, 'apron').material as MeshLambertMaterial).color.setRGB(...SAND_TINT);
   prepareLayer(meshOf(apron, 'apron_marks'), LAYER_ORDER.apron_marks);
@@ -111,13 +111,13 @@ export function createMenuScene(
   renderer: WebGLRenderer,
   pipeline: RenderPipeline,
   groundM: (x: number, z: number) => number,
+  { apron: apronUrl, apronAt: at }: Pick<MapFiles, 'apron' | 'apronAt'>,
 ): MenuScene {
   const root = new Group();
   root.name = 'menu_scene';
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const orbit = calm ? new MenuCamera(0) : new MenuCamera();
-  /** Stanowisko w świecie; do czasu wczytania pliku kamera patrzy na to samo miejsce z §3.2. */
-  const stand = new Vector3(25, groundM(25, -3412), -3412);
+  const stand = new Vector3(at.x, groundM(at.x, at.z), at.z);
 
   let active = false;
   let gameEnvironment: Texture | null = null;
@@ -135,7 +135,7 @@ export function createMenuScene(
   const parkedPlane = (type: PlaneType): Promise<ParkedPlane | null> => {
     let p = parked.get(type);
     if (!p) {
-      apron ??= loadApron();
+      apron ??= loadApron(apronUrl);
       p = parkPlane(type, apron).catch((err: unknown) => {
         console.warn(`[menu] ${type} nie wczytany, zostaje poprzedni widok.`, err);
         parked.delete(type); // następny wybór spróbuje ponownie

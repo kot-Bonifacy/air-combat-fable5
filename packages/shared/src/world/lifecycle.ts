@@ -4,6 +4,7 @@ import { wheelContactHeightM } from '../physics/gear';
 import type { PlaneState } from '../physics/state';
 import type { PlaneConfig } from '../planes/loader';
 import { inLandingArea } from './airfield';
+import type { GameMap } from './game-map';
 import type { Terrain } from './terrain';
 import { landingFault, touchDown } from './touchdown';
 
@@ -68,24 +69,24 @@ function crash(state: PlaneState): LifeEvent {
  */
 export function updateLifecycle(
   state: PlaneState,
-  terrain: Terrain,
+  map: GameMap,
   dtS: number,
   plane: PlaneConfig,
 ): LifeEvent {
   if (state.life === 'alive') {
     const { x, y, z } = state.position;
-    if (state.onGround) return inLandingArea(x, z) ? 'none' : crash(state);
-    const surfaceM = surfaceHeightM(terrain, x, z);
+    if (state.onGround) return inLandingArea(map, x, z) ? 'none' : crash(state);
+    const surfaceM = surfaceHeightM(map, x, z);
     if (y > surfaceM + NEAR_GROUND_M) return 'none';
     // z wysuniętym podwoziem nad lotniskiem ziemi dotykają koła, a nie umowny margines kadłuba
-    const onWheels = state.gearFrac === 1 && inLandingArea(x, z);
+    const onWheels = state.gearFrac === 1 && inLandingArea(map, x, z);
     const contactY =
       surfaceM +
       (onWheels
         ? wheelContactHeightM(plane, -scratchEuler.setFromQuaternion(state.orientation, 'YXZ').x)
         : CRASH_MARGIN_M);
     if (y > contactY) return 'none';
-    if (landingFault(state, plane) !== null) return crash(state);
+    if (landingFault(state, plane, map) !== null) return crash(state);
     touchDown(state, contactY);
     return 'touchdown';
   }
@@ -93,7 +94,7 @@ export function updateLifecycle(
     // Wrak spada z włączoną fizyką (caller liczy stepWreck), aż dotknie powierzchni.
     state.lifeTimerS += dtS; // czas spadania (diagnostyka/UI); resetowany przy uderzeniu
     const { x, y, z } = state.position;
-    if (y <= surfaceHeightM(terrain, x, z) + CRASH_MARGIN_M) {
+    if (y <= surfaceHeightM(map, x, z) + CRASH_MARGIN_M) {
       state.life = 'dead';
       state.lifeTimerS = 0;
       return 'wreckImpact';

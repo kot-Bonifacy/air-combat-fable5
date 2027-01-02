@@ -7,7 +7,7 @@ import {
   copyPlaneState,
   createPilotDemands,
   createSimPlane,
-  createTerrain,
+  createGameMap,
   surfaceHeightM,
   validatePlaneState,
 } from '../index';
@@ -26,7 +26,7 @@ import {
 // (losowanie, Date.now, mutowane scratch współdzielone między obiektami) = bug.
 
 const FORWARD_Z = new Vector3(0, 0, 1);
-const terrain = createTerrain();
+const map = createGameMap();
 
 /** Świeży samolot na typowym spawnie (poziomo, 800 m, 120 m/s ku środkowi). */
 function freshSim() {
@@ -49,7 +49,7 @@ function cmd(over: Partial<PilotCommand> = {}): PilotCommand {
 function run(commands: readonly PilotCommand[]) {
   const { sim, instructor, demands } = freshSim();
   for (const c of commands) {
-    stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, c, terrain, 1 / 60, 'test');
+    stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, c, map, 1 / 60, 'test');
   }
   return sim.state;
 }
@@ -57,7 +57,7 @@ function run(commands: readonly PilotCommand[]) {
 describe('WEP (fizyka v2 R2): bramkowanie dopalacza w stepPilotedPlane', () => {
   function wepAfter(plane: typeof SPITFIRE_MK2, throttle: number, wep: boolean): boolean {
     const { sim, instructor, demands } = freshSim();
-    stepPilotedPlane(sim, instructor, plane, demands, cmd({ throttle, wep }), terrain, 1 / 60, 'test');
+    stepPilotedPlane(sim, instructor, plane, demands, cmd({ throttle, wep }), map, 1 / 60, 'test');
     return sim.state.wepActive;
   }
 
@@ -80,9 +80,9 @@ describe('WEP (fizyka v2 R2): bramkowanie dopalacza w stepPilotedPlane', () => {
   it('komenda null (bez pilota) → dopalacz wyłączony', () => {
     const { sim, instructor, demands } = freshSim();
     // najpierw włącz WEP, potem null musi go zdjąć
-    stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, cmd({ throttle: 1, wep: true }), terrain, 1 / 60, 'test');
+    stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, cmd({ throttle: 1, wep: true }), map, 1 / 60, 'test');
     expect(sim.state.wepActive).toBe(true);
-    stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, null, terrain, 1 / 60, 'test');
+    stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, null, map, 1 / 60, 'test');
     expect(sim.state.wepActive).toBe(false);
   });
 });
@@ -102,7 +102,7 @@ describe('stepPilotedPlane — determinizm i replay', () => {
   it('komenda null trzyma lot prosto bez NaN przez długą symulację', () => {
     const { sim, instructor, demands } = freshSim();
     for (let i = 0; i < 600; i++) {
-      stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, null, terrain, 1 / 60, 'null');
+      stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, null, map, 1 / 60, 'null');
     }
     validatePlaneState(sim.state, 'null long');
     // lot prosto: nos zostaje mniej więcej poziomy (neutralne żądania, brak skrętu)
@@ -119,8 +119,8 @@ describe('stepPilotedPlane — determinizm i replay', () => {
     const head = all.slice(0, 60);
     const tail = all.slice(60);
     const { sim, instructor, demands } = freshSim();
-    for (const c of head) stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, c, terrain, 1 / 60, 't');
-    for (const c of tail) stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, c, terrain, 1 / 60, 't');
+    for (const c of head) stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, c, map, 1 / 60, 't');
+    for (const c of tail) stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, c, map, 1 / 60, 't');
 
     expect(sim.state.position.toArray()).toEqual(continuous.position.toArray());
     expect(sim.state.orientation.toArray()).toEqual(continuous.orientation.toArray());
@@ -144,7 +144,7 @@ describe('HiddenPilotState (v3 L1): stan spoza snapshotu do cofnięcia przed rep
     const b = freshSim();
     const saved = createHiddenPilotState();
     const step = (p: ReturnType<typeof freshSim>, t: number): void => {
-      stepPilotedPlane(p.sim, p.instructor, SPITFIRE_MK2, p.demands, commandAt(t), terrain, 1 / 60, 'test');
+      stepPilotedPlane(p.sim, p.instructor, SPITFIRE_MK2, p.demands, commandAt(t), map, 1 / 60, 'test');
     };
     // b ma za sobą inny lot, więc jego ukryty stan jest „brudny”
     for (let t = 0; t < 90; t++) step(b, 0);
@@ -182,7 +182,7 @@ describe('stepWreckPiloted — spadający wrak', () => {
     sim.state.life = 'dying';
     sim.state.lifeTimerS = 0;
     for (const c of commands) {
-      stepWreckPiloted(sim, SPITFIRE_MK2, demands, c, terrain, 1 / 60, 'test-wrak');
+      stepWreckPiloted(sim, SPITFIRE_MK2, demands, c, map, 1 / 60, 'test-wrak');
     }
     return sim.state;
   }
@@ -212,13 +212,13 @@ describe('stepWreckPiloted — spadający wrak', () => {
 
   it('po dotknięciu ziemi zwraca wreckImpact i przechodzi w „dead"', () => {
     const { sim, demands } = freshSim();
-    const surf = surfaceHeightM(terrain, sim.state.position.x, sim.state.position.z);
+    const surf = surfaceHeightM(map, sim.state.position.x, sim.state.position.z);
     sim.state.position.y = surf + 40; // nisko nad ziemią → wrak szybko uderzy
     sim.state.life = 'dying';
     sim.state.lifeTimerS = 0;
     let impact = -1;
     for (let i = 0; i < 600 && impact < 0; i++) {
-      if (stepWreckPiloted(sim, SPITFIRE_MK2, demands, null, terrain, 1 / 60, 't') === 'wreckImpact') impact = i;
+      if (stepWreckPiloted(sim, SPITFIRE_MK2, demands, null, map, 1 / 60, 't') === 'wreckImpact') impact = i;
     }
     expect(impact).toBeGreaterThanOrEqual(0);
     expect(sim.state.life).toBe('dead');

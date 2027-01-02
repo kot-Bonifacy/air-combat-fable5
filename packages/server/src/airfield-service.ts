@@ -1,4 +1,4 @@
-import { inServiceArea, SERVICE_TIME_S, totalAmmo, type DamageState, type FireControl, type Health, type PlaneConfig, type PlaneState } from '@air-combat/shared';
+import { inServiceArea, SERVICE_TIME_S, totalAmmo, type DamageState, type FireControl, type GameMap, type Health, type PlaneConfig, type PlaneState } from '@air-combat/shared';
 
 // Obsługa na lotnisku (docs/lotnisko.md, §4.4): samolot stoi bez ruchu, po SERVICE_TIME_S wszystko wraca naraz.
 // Klient odlicza sam według tej samej zasady (client/landing-hud.ts), więc zmieniać oba miejsca razem.
@@ -31,13 +31,14 @@ function lacksAnything(state: PlaneState, { plane, health, fire, damage }: Servi
 
 /** Jeden tick obsługi. Zwraca true, gdy właśnie się skończyła. Ruszenie zeruje licznik, pożar go zatrzymuje. */
 export function stepAirfieldService(
+  map: GameMap,
   service: AirfieldService,
   state: PlaneState,
   serviced: ServicedPlane,
   dtS: number,
 ): boolean {
   const standing = state.life === 'alive' && state.onGround && state.velocity.lengthSq() === 0;
-  if (!standing || !inServiceArea(state.position.x, state.position.z) || !lacksAnything(state, serviced)) {
+  if (!standing || !inServiceArea(map, state.position.x, state.position.z) || !lacksAnything(state, serviced)) {
     service.servicing = false;
     service.timerS = 0;
     return false;

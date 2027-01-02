@@ -1,4 +1,4 @@
-import type { KillCause, LifePhase, PlaneConfig, PlaneState } from '@air-combat/shared';
+import type { GameMap, KillCause, LifePhase, PlaneConfig, PlaneState } from '@air-combat/shared';
 import { landingCrashReason } from '../landing-guide';
 import { createInterpolatedState } from '../net/interpolation';
 
@@ -29,7 +29,7 @@ export class OwnDeath {
   }
 
   /** Wołać co klatkę po ruchu samolotu. */
-  update(dtS: number, state: PlaneState, plane: PlaneConfig): 'lost' | 'respawned' | null {
+  update(dtS: number, state: PlaneState, plane: PlaneConfig, map: GameMap): 'lost' | 'respawned' | null {
     const before = this.life;
     const { life } = state;
     let change: 'lost' | 'respawned' | null = null;
@@ -37,7 +37,7 @@ export class OwnDeath {
       change = this.lose(true);
     } else if (before === 'alive' && life === 'dead') {
       this.cause ??= 'ground';
-      this.landingCrash = landingCrashReason(state, plane, this.wasOnGround);
+      this.landingCrash = landingCrashReason(state, plane, map, this.wasOnGround);
       change = this.lose(false);
     } else if (life === 'alive' && before !== 'alive') {
       this.state = 'none';

@@ -8,7 +8,6 @@ import {
   PHYSICS_HZ,
   SNAPSHOT_HZ,
   STANDINGS_BROADCAST_HZ,
-  TERRAIN_SEED,
   snapshotByteLength,
   type ErrorMessage,
   type ServerShutdownMessage,
@@ -84,7 +83,7 @@ export function createGameServer(port: number, options: GameServerOptions = {}):
     options.seed,
     (msg) => log.error({ ctx: 'room' }, msg),
     (msg) => log.info({ ctx: 'room' }, msg),
-    (room) => replays?.attach(room, options.seed ?? TERRAIN_SEED),
+    (room) => replays?.attach(room),
   );
 
   // HTTP tylko dla healthchecku; cała gra leci po WebSocket zamontowanym na tym serwerze.

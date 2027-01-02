@@ -104,8 +104,8 @@ export function addShoreRocks(map: Uint8Array, rocks: readonly ShoreRock[]): voi
 }
 
 /** Skały wystające z wody, z listy, którą zapisuje tools/blender/ground.py. */
-export async function loadSeaRocks(): Promise<ShoreRock[]> {
-  const response = await fetch('/models/ground/ground.json');
+export async function loadSeaRocks(url: string): Promise<ShoreRock[]> {
+  const response = await fetch(url);
   if (!response.ok) throw new Error(`lista skał: HTTP ${String(response.status)}`);
   const { placed } = (await response.json()) as { placed: (ShoreRock & { kind: string; top: number; y: number })[] };
   return placed.filter((p) => p.kind === 'rock' && p.y < 0 && p.top > 0);

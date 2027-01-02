@@ -1,5 +1,5 @@
 import { Group, LOD, type Mesh, type Object3D, type Scene, Vector3 } from 'three';
-import { EMPLACEMENT_MUZZLE_HEIGHT_M, emplacementBasePositions, type Terrain } from '@air-combat/shared';
+import { EMPLACEMENT_MUZZLE_HEIGHT_M, emplacementBasePositions, type GameMap, type Terrain } from '@air-combat/shared';
 import { loadGroundScene } from './ground-objects';
 import { drawnTerrainHeightM } from './wreck-pose';
 
@@ -109,8 +109,8 @@ export class EmplacementView {
 }
 
 /** Stanowiska na scenie; modele pojawiają się po wczytaniu (przy błędzie zostają same smugacze). */
-export function buildEmplacements(scene: Scene, terrain: Terrain): EmplacementView[] {
-  const views = emplacementBasePositions(terrain).map((p) => new EmplacementView(terrain, p));
+export function buildEmplacements(scene: Scene, map: GameMap): EmplacementView[] {
+  const views = emplacementBasePositions(map).map((p) => new EmplacementView(map, p));
   for (const v of views) scene.add(v.object);
   loadGroundScene(MODEL_URL).then(
     (model) => {

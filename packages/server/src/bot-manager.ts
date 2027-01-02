@@ -5,14 +5,12 @@ import {
   TargetPicker,
   MAX_PLAYERS_PER_ROOM,
   SPOT_RANGE_M,
-  ZONE_CENTER_X_M,
-  ZONE_CENTER_Z_M,
-  ZONE_LOITER_ALT_M,
   lookaheadSurfaceM,
   selectNearestTarget,
   surfaceHeightM,
   type BotWingOrders,
   type DifficultyLevel,
+  type GameMap,
   type GroupAmmo,
   type PilotDemands,
   type PlaneConfig,
@@ -44,15 +42,6 @@ export const BOT_THINK_INTERVAL = 6;
  * nie obciąża każdej klatki (pułapka faza-12.md).
  */
 const GROUND_LOOKAHEAD_M = [300, 600, 1000, 1500];
-
-/**
- * Waypoint patrolu = środek strefy nad szczytem (jak offline). Bot bez pilnego celu
- * (FSM patrol) ciąży ku centrum → boty kontestują strefę zamiast rozłazić się po mapie.
- * Niemutowalny współdzielony wektor (Bot tylko go czyta).
- */
-const PATROL_WAYPOINTS: readonly Vector3[] = [
-  new Vector3(ZONE_CENTER_X_M, ZONE_LOITER_ALT_M, ZONE_CENTER_Z_M),
-];
 
 // Neutralna pula nicków botów (2026-06-26: koniec historycznego dobierania narodowości do samolotu —
 // drużyna i samolot są rozdzielone, więc skład nie ma „strony narodowej"). Krótkie callsigny lotnicze,
@@ -105,10 +94,10 @@ interface BotRuntime {
   readonly control: BotControl;
 }
 
-function createRuntime(difficulty: DifficultyLevel, seed: number): BotRuntime {
+function createRuntime(difficulty: DifficultyLevel, seed: number, patrol: readonly Vector3[]): BotRuntime {
   const level = BOT_CONFIG.levels[difficulty];
   return {
-    bot: new Bot(BOT_CONFIG.tuning, level, seed, PATROL_WAYPOINTS),
+    bot: new Bot(BOT_CONFIG.tuning, level, seed, patrol),
     picker: level.targetHoldS > 0 ? new TargetPicker(level) : null,
     control: { throttle: BOT_CONFIG.tuning.cruiseThrottle, fire: false, wep: false },
   };
@@ -120,6 +109,15 @@ export class BotManager {
   private readonly runtimes = new Map<number, BotRuntime>();
   /** Kursor nadawania nicków (jedna neutralna pula) — numeracja nadwyżek po wyczerpaniu puli. */
   private nameCursor = 0;
+  /**
+   * Waypoint patrolu = środek strefy. Bot bez pilnego celu (FSM patrol) ciąży ku niemu → boty
+   * kontestują strefę zamiast rozłazić się po mapie. Wspólny dla botów pokoju (Bot tylko go czyta).
+   */
+  private readonly patrol: readonly Vector3[];
+
+  constructor({ zone, botPatrolAltM }: GameMap) {
+    this.patrol = [new Vector3(zone.xM, botPatrolAltM, zone.zM)];
+  }
 
   get count(): number {
     return this.runtimes.size;
@@ -152,7 +150,7 @@ export class BotManager {
 
   /** Tworzy kontroler AI dla istniejącej już encji pokoju. */
   add(id: number, difficulty: DifficultyLevel, seed: number): void {
-    this.runtimes.set(id, createRuntime(difficulty, seed));
+    this.runtimes.set(id, createRuntime(difficulty, seed, this.patrol));
   }
 
   remove(id: number): void {
@@ -164,7 +162,7 @@ export class BotManager {
    *  podaje deterministyczny seed jak przy add). No-op, gdy bota nie ma. Wołane tylko w poczekalni. */
   setDifficulty(id: number, difficulty: DifficultyLevel, seed: number): void {
     if (!this.runtimes.has(id)) return;
-    this.runtimes.set(id, createRuntime(difficulty, seed));
+    this.runtimes.set(id, createRuntime(difficulty, seed, this.patrol));
   }
 
   /** Po (re)spawnie: zeruje filtry kontrolera i celownik na bieżący nos, gasi spust. */

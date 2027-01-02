@@ -78,7 +78,7 @@ export class Match {
     createModel?: (type: PlaneType) => PlaneModel,
   ) {
     this.fleet = new Fleet(stage, createModel);
-    this.own = seat.kind === 'pilot' ? new OwnPlane(seat.id, command, stage.terrain) : null;
+    this.own = seat.kind === 'pilot' ? new OwnPlane(seat.id, command, stage.map) : null;
     this.meId = seat.kind === 'pilot' ? seat.id : seat.kind === 'replay' ? seat.session.summary.youId : null;
     this.others = seat.kind === 'replay' ? seat.session.line : this.interpolator;
     this.spectator = new Spectator(this.fleet, (id) => this.canSpectate(id));
@@ -133,7 +133,7 @@ export class Match {
     this.interpolator.update(dtS);
     this.movePlanes(dtS, false);
     if (!own?.predictor.ready) return null;
-    const change = death.update(dtS, own.predictor.sim.state, own.config);
+    const change = death.update(dtS, own.predictor.sim.state, own.config, this.stage.map);
     if (change) spectator.forget();
     return change;
   }

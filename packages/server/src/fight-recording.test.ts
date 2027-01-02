@@ -2,12 +2,15 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  createIsland,
   FIXED_DT_S,
   MSG_SNAPSHOT,
   PHYSICS_HZ,
   SNAPSHOT_HZ,
   decodeSnapshot,
+  encodeRecordingStart,
   readRecording,
+  type RecordingHeader,
   type ReplaySummary,
   type Snapshot,
 } from '@air-combat/shared';
@@ -48,7 +51,7 @@ function member(sent: string[] = [], pilotId: string | null = null): RoomMember 
 /** Człowiek bez sterów i dwa boty, które walczą ze sobą; zwraca wszystko, co dostał gracz, i końcowe położenia. */
 function play(seconds: number, attach: (room: GameRoom) => void): { sent: string[]; end: number[][]; room: GameRoom } {
   const sent: string[] = [];
-  const room = new GameRoom('ABCD', 5);
+  const room = new GameRoom('ABCD', createIsland(5));
   attach(room);
   room.addPlayer('Ania', 'token', member(sent, ANIA));
   room.addBot('as', 'bf109');
@@ -59,7 +62,7 @@ function play(seconds: number, attach: (room: GameRoom) => void): { sent: string
 }
 
 function record(room: GameRoom): void {
-  room.recorder = new FightRecorder({ dir, roomCode: 'ABCD', terrainSeed: 5 });
+  room.recorder = new FightRecorder({ dir, roomCode: 'ABCD', map: room.map });
 }
 
 function files(extension: string): string[] {
@@ -107,6 +110,16 @@ describe('rejestrator walki', () => {
     expect(kinds).toContain('hit');
   });
 
+  it('zapisuje nazwę mapy, a nagranie sprzed map powstało na wyspie', () => {
+    const { room } = play(1, record);
+    room.abortMatch();
+    const { header } = readRecording(onlyFile());
+    expect(header.map).toBe(room.map.name);
+    const old: Partial<RecordingHeader> = { ...header };
+    delete old.map;
+    expect(readRecording(encodeRecordingStart(old as RecordingHeader)).header).toEqual({ ...old, map: 'island' });
+  });
+
   it('czyta plik urwany w połowie rekordu i odrzuca obcy plik', () => {
     play(10, record);
     const file = onlyFile();
@@ -123,7 +136,7 @@ describe('rejestrator walki', () => {
     const broken = new FightRecorder({
       dir: join(dir, 'zły\0katalog'),
       roomCode: 'ABCD',
-      terrainSeed: 5,
+      map: { name: 'island', seed: 5 },
       onInfo: (msg) => messages.push(msg),
     });
     expect(() => play(3, (room) => (room.recorder = broken))).not.toThrow();
@@ -139,7 +152,7 @@ describe('powtórki na serwerze', () => {
 
   it('skończona walka trafia na listę jej uczestników i nikogo więcej', () => {
     const store = new ReplayStore(dir);
-    const { room } = play(40, (r) => store.attach(r, 5));
+    const { room } = play(40, (r) => store.attach(r));
     expect(store.list(ANIA)).toEqual([]); // trwa
     room.abortMatch();
     const replay = summary(store.list(ANIA));
@@ -156,7 +169,7 @@ describe('powtórki na serwerze', () => {
 
   it('wyjście z pokoju w trakcie walki domyka nagranie razem z ostatnią sekundą', () => {
     const store = new ReplayStore(dir);
-    const lobby = new Lobby(5, undefined, undefined, (room) => store.attach(room, 5));
+    const lobby = new Lobby(5, undefined, undefined, (room) => store.attach(room));
     const { room, playerId } = lobby.createRoom('Ania', 'token', member([], ANIA));
     room.addBot('as');
     room.start();
@@ -169,14 +182,14 @@ describe('powtórki na serwerze', () => {
 
   it('walka przerwana zaraz po starcie nie zostaje', () => {
     const store = new ReplayStore(dir);
-    play(5, (r) => store.attach(r, 5)).room.abortMatch();
+    play(5, (r) => store.attach(r)).room.abortMatch();
     expect(store.list(ANIA)).toEqual([]);
     expect(readdirSync(dir)).toEqual([]);
   });
 
   it('lista przetrwa ponowne uruchomienie serwera, a nagranie z innej wersji gry jest zablokowane', () => {
     const store = new ReplayStore(dir);
-    play(20, (r) => store.attach(r, 5)).room.abortMatch();
+    play(20, (r) => store.attach(r)).room.abortMatch();
     expect(new ReplayStore(dir).list(ANIA)).toEqual(store.list(ANIA));
 
     const path = join(dir, files('.json')[0]!);
@@ -192,8 +205,8 @@ describe('powtórki na serwerze', () => {
 
   it('usunięta powtórka znika u jednego gracza, a plik dopiero po usunięciu u wszystkich', () => {
     const store = new ReplayStore(dir);
-    const room = new GameRoom('ABCD', 5);
-    store.attach(room, 5);
+    const room = new GameRoom('ABCD', createIsland(5));
+    store.attach(room);
     room.addPlayer('Ania', 't1', member([], ANIA));
     room.addPlayer('Jan', 't2', member([], JAN));
     room.start();
@@ -212,8 +225,8 @@ describe('powtórki na serwerze', () => {
   it('po przekroczeniu limitu znikają najstarsze', () => {
     const record20s = (code: string, limit: number): ReplayStore => {
       const store = new ReplayStore(dir, limit);
-      const room = new GameRoom(code, 5);
-      store.attach(room, 5);
+      const room = new GameRoom(code, createIsland(5));
+      store.attach(room);
       room.addPlayer('Ania', 'token', member([], ANIA));
       room.start();
       run(room, 20);

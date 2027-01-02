@@ -42,14 +42,14 @@ import {
 } from '../smoke';
 import type { TrailLook } from '../smoke-trail';
 import { LoadFactorEstimate, vaporStrength, type WingVapor } from '../wing-vapor';
-import { type DrawnTerrain, drawnTerrainHeightM, wreckPose } from '../wreck-pose';
+import { type DrawnMap, drawnTerrainHeightM, wreckPose } from '../wreck-pose';
 
 // Jeden samolot na ekranie: model i wszystko, co klient o nim pamięta. Nie wie, skąd bierze się jego ruch, i nie zna sieci.
 
 /** Scena, efekty i dźwięk wspólne dla wszystkich samolotów. */
 export interface PlaneStage {
   readonly scene: Scene;
-  readonly terrain: DrawnTerrain;
+  readonly map: DrawnMap;
   readonly audio: AudioManager;
   readonly effects: Effects;
   readonly explosions: Explosions;
@@ -213,7 +213,7 @@ export class PlaneView implements Gunner {
     object.quaternion.copy(motion.orientation);
     object.visible = life !== 'dead' || this.wreck !== null;
     model.update(dtS, motion.throttle, alive, motion.onGround);
-    landing.update(model, motion, this.stage.terrain, dtS, config.gear.extendTimeS);
+    landing.update(model, motion, this.stage.map, dtS, config.gear.extendTimeS);
     if (alive) this.moveControls(dtS, motion, own);
     this.velocity.copy(motion.velocity);
 
@@ -278,7 +278,7 @@ export class PlaneView implements Gunner {
   castGroundShadow(): void {
     const { model } = this;
     const shown = model.object.visible && this.life !== 'dead';
-    model.setGroundShadow(shadowPlane, shown ? shadowGround(this.stage.terrain, model.object.position, shadowPlane) : 0);
+    model.setGroundShadow(shadowPlane, shown ? shadowGround(this.stage.map, model.object.position, shadowPlane) : 0);
   }
 
   /** Grzechot broni; gra, dopóki przychodzą kolejne strzały. */
@@ -297,14 +297,14 @@ export class PlaneView implements Gunner {
     model.object.position.copy(position);
     model.object.quaternion.copy(orientation);
     model.setDamage(damage.levels);
-    if (stage.terrain.heightAt(position.x, position.z) > SEA_LEVEL_M) this.layWreck();
+    if (stage.map.heightAt(position.x, position.z) > SEA_LEVEL_M) this.layWreck();
     this.life = 'dead';
   }
 
   /** Zmienił się kształt gruntu: wrak układa się na nim od nowa. */
   settle(): void {
     const { wreck } = this;
-    if (wreck?.on === 'land' && wreck.pose) wreck.pose = wreckPose(this.stage.terrain, wreck.pose.position, wreck.pose.quaternion);
+    if (wreck?.on === 'land' && wreck.pose) wreck.pose = wreckPose(this.stage.map, wreck.pose.position, wreck.pose.quaternion);
   }
 
   /** Zatrzymuje silnik i broń: pętle nie kończą się same. */
@@ -355,11 +355,11 @@ export class PlaneView implements Gunner {
 
   /** Uderzenie w powierzchnię. O wodzie i lądzie decyduje teren z tego samego ziarna co na serwerze. */
   private hitSurface(quiet: boolean): void {
-    const { terrain, explosions, groundMarks, audio } = this.stage;
+    const { map, explosions, groundMarks, audio } = this.stage;
     const { position, quaternion } = this.model.object;
-    if (terrain.heightAt(position.x, position.z) > SEA_LEVEL_M) {
+    if (map.heightAt(position.x, position.z) > SEA_LEVEL_M) {
       // kolizja nie zna rzeźby, więc uderzenie bywa kilka metrów pod rysowanym gruntem
-      position.y = Math.max(SEA_LEVEL_M, drawnTerrainHeightM(terrain, position.x, position.z));
+      position.y = Math.max(SEA_LEVEL_M, drawnTerrainHeightM(map, position.x, position.z));
       explosions.crash(position, this.type, this.velocity);
       groundMarks.put(this.id, position, quaternion); // przed `layWreck`, bo ten kładzie samolot płasko
       if (!quiet) audio.playAt('explosion', position, 1);
@@ -374,7 +374,7 @@ export class PlaneView implements Gunner {
   private layWreck(): void {
     const { model, stage } = this;
     const { object } = model;
-    const pose = model.showWreck() ? wreckPose(stage.terrain, object.position, object.quaternion) : null;
+    const pose = model.showWreck() ? wreckPose(stage.map, object.position, object.quaternion) : null;
     this.wreck = { on: 'land', ageS: 0, pose };
     object.visible = true;
   }

@@ -6,7 +6,7 @@ import {
   airDensityKgM3,
   createPilotDemands,
   createSimPlane,
-  createTerrain,
+  createGameMap,
   resetHiddenPilotState,
   stepPilotedPlane,
   stepWreckPiloted,
@@ -23,7 +23,7 @@ import { Predictor } from './prediction';
 // serwera + nowsze inputy; przy zgodnej fizyce korekty zostają poniżej progu snap.
 // „Serwer" to drugi sim prowadzony tą samą stepPilotedPlane (autorytet).
 
-const terrain = createTerrain();
+const map = createGameMap();
 const FORWARD_Z = new Vector3(0, 0, 1);
 const DT = 1 / 60;
 
@@ -77,7 +77,7 @@ function makeServer() {
   return {
     sim,
     step(c: PilotCommand): void {
-      stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, c, terrain, DT, 'srv');
+      stepPilotedPlane(sim, instructor, SPITFIRE_MK2, demands, c, map, DT, 'srv');
     },
     // zestrzelenie: serwer czyni z samolotu spadający wrak (faza 15) — life 'dying'
     enterWreck(): void {
@@ -85,7 +85,7 @@ function makeServer() {
       sim.state.lifeTimerS = 0;
     },
     stepWreck(c: PilotCommand): void {
-      stepWreckPiloted(sim, SPITFIRE_MK2, demands, c, terrain, DT, 'srv-wrak');
+      stepWreckPiloted(sim, SPITFIRE_MK2, demands, c, map, DT, 'srv-wrak');
     },
     entity(): EntitySnapshot {
       // snapshot niesie autorytatywne poziomy uszkodzeń serwera (v8) — predyktor je przyjmuje
@@ -97,7 +97,7 @@ function makeServer() {
 describe('Predictor — predykcja i reconciliation', () => {
   it('pusty bufor (wszystko potwierdzone): klient przyjmuje stan serwera 1:1', () => {
     const server = makeServer();
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0);
 
     for (let t = 1; t <= 30; t++) {
@@ -115,7 +115,7 @@ describe('Predictor — predykcja i reconciliation', () => {
     const server = makeServer();
     // serwer leci uszkodzony: silnik ciężko (poziom 2), prawe skrzydło lekko (1), ogon lekko (1)
     server.sim.damageLevels = [2, 0, 0, 0, 1, 1];
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0); // klient przyjmuje poziomy + stan
     expect(p.sim.damageLevels).toEqual([2, 0, 0, 0, 1, 1]);
 
@@ -133,7 +133,7 @@ describe('Predictor — predykcja i reconciliation', () => {
 
   it('przyjmuje brak uszkodzeń jako tożsamość (damageLevels=null gdy wszystkie poziomy 0)', () => {
     const server = makeServer();
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0);
     expect(p.sim.damageLevels).toBeNull(); // sprawny → null (ścieżka złotych testów fizyki)
   });
@@ -142,7 +142,7 @@ describe('Predictor — predykcja i reconciliation', () => {
     // temperatury silnika nie ma w snapshocie, a reconcile odtwarza niepotwierdzone inputy: bez cofnięcia
     // ukrytego stanu każdy replay „dopaliłby" ciepło (błąd paliwa sprzed v7). WEP grzeje najmocniej.
     const server = makeServer();
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     const start = server.entity();
     p.reconcile(start, 0);
     const c = cmd({ throttle: 1, wep: true }); // WEP wymaga pełnego gazu
@@ -161,7 +161,7 @@ describe('Predictor — predykcja i reconciliation', () => {
 
   it('przerwa w snapshotach dłuższa niż bufor: predykcja działa dalej i wraca do serwera', () => {
     const server = makeServer();
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0);
     const total = 700; // bufor mieści 256 inputów, więc najstarsze wypadają
     for (let t = 1; t <= total; t++) {
@@ -176,7 +176,7 @@ describe('Predictor — predykcja i reconciliation', () => {
 
   it('mylnie przewidziane rozbicie nie daje świeżego pilota: na serwerze trwa to samo życie', () => {
     const server = makeServer();
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0);
     for (let t = 1; t <= 150; t++) {
       const c = cmd({ throttle: 1, pitchUp: 1 });
@@ -194,7 +194,7 @@ describe('Predictor — predykcja i reconciliation', () => {
 
   it('zestrzelenie i nowe życie: wrak dziedziczy zmęczenie pilota, respawn zaczyna od świeżego', () => {
     const server = makeServer();
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0);
     for (let t = 1; t <= 150; t++) {
       const c = cmd({ throttle: 1, pitchUp: 1 });
@@ -217,7 +217,7 @@ describe('Predictor — predykcja i reconciliation', () => {
 
   it('zamknięta pętla z lagiem 100 ms: korekty < próg snap, klient nadąża za serwerem', () => {
     const server = makeServer();
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0);
 
     const L = 6; // ~100 ms @ 60 Hz
@@ -243,7 +243,7 @@ describe('Predictor — predykcja i reconciliation', () => {
 
   it('zadany dryf jest korygowany: po reconcile stan zbiega do serwera', () => {
     const server = makeServer();
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0);
     // wstrzyknij dryf: klient ostro ciągnie ster, serwer leci prosto (30 ticków = 0,5 s,
     // dość, by tor predykcji wyraźnie odjechał od autorytetu)
@@ -260,7 +260,7 @@ describe('Predictor — predykcja i reconciliation', () => {
 
   it('duży błąd → twardy snap: render zrównany ze stanem fizyki (zerowy offset)', () => {
     const server = makeServer();
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0);
     for (let t = 1; t <= 10; t++) {
       const c = cmd();
@@ -276,7 +276,7 @@ describe('Predictor — predykcja i reconciliation', () => {
 
   it('mała korekta: offset renderu obecny, potem zanika do zera', () => {
     const server = makeServer();
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0);
     for (let t = 1; t <= 8; t++) {
       const c = cmd();
@@ -295,7 +295,7 @@ describe('Predictor — predykcja i reconciliation', () => {
 
   it('render interpoluje pozę między tickami (fps > 60 Hz nie schodkuje)', () => {
     const server = makeServer();
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0); // pierwszy autorytet → snap (offset = 0)
     for (let t = 1; t <= 10; t++) p.predict(cmd(), t); // nabierz prędkości
 
@@ -318,7 +318,7 @@ describe('Predictor — predykcja i reconciliation', () => {
 
   it('zestrzelenie: reconcile przyjmuje „dying", a predykcja steruje spadającym wrakiem', () => {
     const server = makeServer();
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0);
     server.enterWreck();
     p.reconcile(server.entity(), 0); // alive→dying = nieciągłość: przyjmij stan, wyczyść bufor
@@ -345,9 +345,9 @@ describe('Predictor — predykcja i reconciliation', () => {
 
   it('wrak gracza: po uderzeniu w ziemię predykcja przechodzi w „dead" i przestaje liczyć', () => {
     const server = makeServer();
-    const surf = surfaceHeightM(terrain, server.sim.state.position.x, server.sim.state.position.z);
+    const surf = surfaceHeightM(map, server.sim.state.position.x, server.sim.state.position.z);
     server.sim.state.position.y = surf + 60; // nisko → wrak szybko uderzy
-    const p = new Predictor(SPITFIRE_MK2, terrain);
+    const p = new Predictor(SPITFIRE_MK2, map);
     p.reconcile(server.entity(), 0);
     server.enterWreck();
     p.reconcile(server.entity(), 0);

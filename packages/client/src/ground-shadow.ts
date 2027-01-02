@@ -11,10 +11,10 @@ import {
   Vector4,
   ZeroFactor,
 } from 'three';
-import { inLandingArea, type Terrain } from '@air-combat/shared';
+import { inLandingArea } from '@air-combat/shared';
 import { CLOUD_SHADOW_GLSL, cloudShadow } from './cloud-shadow';
 import { SUN_DIR } from './island-light';
-import { drawnTerrainHeightM } from './wreck-pose';
+import { type DrawnMap, drawnTerrainHeightM } from './wreck-pose';
 
 // Cień samolotu na lotnisku (docs/lotnisko.md, N3): bez niego stojący samolot wygląda, jakby wisiał nad piaskiem. Siatka LOD2
 // zrzutowana wzdłuż słońca na płaszczyznę gruntu; tylko nad obszarem lądowania, bo gdzie indziej grunt nie jest płaski.
@@ -43,14 +43,14 @@ export function updateGroundShadows(camera: PerspectiveCamera, bufferSize: Vecto
 }
 
 /** Płaszczyzna gruntu (n·p = w) pod cieniem samolotu ; zwraca siłę cienia 0..1. */
-export function shadowGround(terrain: Terrain, at: Vector3, ground: Vector4): number {
-  if (!inLandingArea(at.x, at.z)) return 0;
-  const heightM = at.y - drawnTerrainHeightM(terrain, at.x, at.z);
+export function shadowGround(map: DrawnMap, at: Vector3, ground: Vector4): number {
+  if (!inLandingArea(map, at.x, at.z)) return 0;
+  const heightM = at.y - drawnTerrainHeightM(map, at.x, at.z);
   const strength = Math.min(1, Math.max(0, (FADE_TO_M - heightM) / (FADE_TO_M - FADE_FROM_M)));
   if (strength === 0) return 0;
   const k = Math.max(0, heightM) / SUN_DIR.y;
   const [x, z] = [at.x - SUN_DIR.x * k, at.z - SUN_DIR.z * k];
-  const h = (dx: number, dz: number): number => drawnTerrainHeightM(terrain, x + dx, z + dz);
+  const h = (dx: number, dz: number): number => drawnTerrainHeightM(map, x + dx, z + dz);
   const [w, e, s, n] = [h(-REACH_M, 0), h(REACH_M, 0), h(0, -REACH_M), h(0, REACH_M)];
   const length = Math.hypot(w - e, 2 * REACH_M, s - n);
   ground.set((w - e) / length, (2 * REACH_M) / length, (s - n) / length, 0);

@@ -5,16 +5,16 @@ import { DoubleSide, type Mesh, MeshBasicMaterial, Quaternion, Raycaster, Vector
 import { describe, expect, it } from 'vitest';
 import { IslandMesh } from '../packages/client/src/island-mesh';
 import { plantIsland } from '../packages/client/src/forest-layout';
-import { type DrawnTerrain, drawnTerrainHeightM, wreckPose } from '../packages/client/src/wreck-pose';
-import { createTerrain } from '../packages/shared/src/world/terrain';
+import { type DrawnMap, drawnTerrainHeightM, wreckPose } from '../packages/client/src/wreck-pose';
+import { createGameMap } from '../packages/shared/src/world/game-map';
 
-const terrain = createTerrain();
+const map = createGameMap();
 const bytes = new Uint8Array(
   inflateSync(readFileSync(resolve(import.meta.dirname, '../assets/textures/terrain/island-height-v2.bin'))),
 );
 
 describe.each([null, 48, 24, 12])('siatka wyspy co %s m', (stepM) => {
-  const drawn: DrawnTerrain = { ...terrain, relief: stepM ? { bytes, stepM } : null };
+  const drawn: DrawnMap = { ...map, relief: stepM ? { bytes, stepM } : null };
   const island = new IslandMesh(new MeshBasicMaterial({ side: DoubleSide }));
   island.build(drawn);
   const tiles = island.object.children as Mesh[];
@@ -53,7 +53,7 @@ describe.each([null, 48, 24, 12])('siatka wyspy co %s m', (stepM) => {
 const cover = new Uint8Array(bytes.length); // bez skał: liczy się tylko wysokość
 
 describe('to, co stoi na gruncie, po zmianie poziomu grafiki', () => {
-  const at = (stepM: number): DrawnTerrain => ({ ...terrain, relief: { bytes, stepM } });
+  const at = (stepM: number): DrawnMap => ({ ...map, relief: { bytes, stepM } });
 
   it('wrak ułożony na nowo leży na gruncie i nie obraca się', () => {
     const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 0.7);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DIFFICULTY_LEVELS } from '@air-combat/shared';
+import { createIsland, DIFFICULTY_LEVELS } from '@air-combat/shared';
 import { BotManager } from './bot-manager';
 import { GameRoom } from './game-room';
 import { CHASE_SEEDS, landingChaseProbe } from './landing-chase-probe';
@@ -39,7 +39,7 @@ describe('bot goni lądującego', () => {
   });
 
   it('kto stoi na lotnisku, przegrywa z botem strefą', () => {
-    const pilot = new RoomPilot(new GameRoom('LOTN', 3), 'spitfire');
+    const pilot = new RoomPilot(new GameRoom('LOTN', createIsland(3)), 'spitfire');
     const { room } = pilot;
     const botId = room.addBot('as', 'bf109');
     room.start();

@@ -8,12 +8,10 @@ import {
   airfieldToWorld,
   inLandingArea,
   inServiceArea,
-  RUNWAY_HALF_LENGTH_M,
-  RUNWAY_HALF_WIDTH_M,
   worldToAirfield,
 } from '../packages/shared/src/world/airfield';
 import { emplacementBasePositions } from '../packages/shared/src/world/emplacement';
-import { createTerrain } from '../packages/shared/src/world/terrain';
+import { createGameMap } from '../packages/shared/src/world/game-map';
 
 // Kontrakt plików z tools/blender/ground.py i aa_gun.py (grafika v2, G6): budżety i oparcie obiektów o grunt.
 interface GlbJson {
@@ -46,7 +44,8 @@ const trianglesOf = (glb: GlbJson, name: string): number => {
   return glb.accessors[prims[0]!.indices]!.count / 3;
 };
 
-const terrain = createTerrain();
+const map = createGameMap();
+const { runwayHalfLengthM: RUNWAY_HALF_LENGTH_M, runwayHalfWidthM: RUNWAY_HALF_WIDTH_M } = map.airfield;
 const { key, skirtM, placed } = JSON.parse(readFileSync(resolve(dir, 'ground.json'), 'utf8')) as {
   key: string;
   skirtM: number;
@@ -55,7 +54,7 @@ const { key, skirtM, placed } = JSON.parse(readFileSync(resolve(dir, 'ground.jso
 
 describe('obiekty na wyspie', () => {
   it('ustawione na bieżącym terenie', () => {
-    expect(key, 'teren się zmienił — uruchom tools/blender/ground.py').toBe(islandLightKey(terrain));
+    expect(key, 'teren się zmienił — uruchom tools/blender/ground.py').toBe(islandLightKey(map));
   });
 
   it('mieszczą się w budżecie W6', () => {
@@ -74,7 +73,7 @@ describe('obiekty na wyspie', () => {
     expect(placed.length).toBeGreaterThan(100);
     for (const p of placed) {
       const label = `${p.kind} (${String(p.x)}, ${String(p.z)})`;
-      const centre = drawnTerrainHeightM(terrain, p.x, p.z);
+      const centre = drawnTerrainHeightM(map, p.x, p.z);
       if (p.on === 'rock') {
         expect(p.y, `${label} wisi`).toBeLessThan(Math.max(centre, 0));
         expect(p.top, `${label} utonęła`).toBeGreaterThan(Math.max(centre, 0) + 0.3);
@@ -84,7 +83,7 @@ describe('obiekty na wyspie', () => {
       const [w, d] = p.half!;
       const ground = [-1, 0, 1].flatMap((i) =>
         [-1, 0, 1].map((j) =>
-          drawnTerrainHeightM(terrain, p.x + i * w * ax - j * d * az, p.z + i * w * az + j * d * ax),
+          drawnTerrainHeightM(map, p.x + i * w * ax - j * d * az, p.z + i * w * az + j * d * ax),
         ),
       );
       const [low, high] = [Math.min(...ground), Math.max(...ground)];
@@ -99,16 +98,16 @@ describe('obiekty na wyspie', () => {
   });
 
   it('leżą z dala od stanowisk AA (przelatuje się przez nie bez kolizji)', () => {
-    const guns = emplacementBasePositions(terrain);
+    const guns = emplacementBasePositions(map);
     for (const p of placed)
       for (const g of guns)
         expect(Math.hypot(p.x - g.x, p.z - g.z), `${p.kind} (${String(p.x)}, ${String(p.z)})`).toBeGreaterThan(800);
   });
 });
 
-describe('lotnisko w fizyce (shared/world/airfield.ts)', () => {
+describe('lotnisko w fizyce (shared/world/island.ts)', () => {
   it('pas leży tam, gdzie narysowany: znaczniki stoją wzdłuż obu krawędzi', () => {
-    const markers = placed.filter((p) => p.kind === 'marker').map((p) => worldToAirfield(p.x, p.z));
+    const markers = placed.filter((p) => p.kind === 'marker').map((p) => worldToAirfield(map, p.x, p.z));
     expect(markers.length).toBeGreaterThan(30);
     for (const m of markers) expect(Math.abs(m.across)).toBeCloseTo(RUNWAY_HALF_WIDTH_M + 3, 1);
     // skrajne znaczniki stoją 20 m od końców pasa
@@ -119,26 +118,26 @@ describe('lotnisko w fizyce (shared/world/airfield.ts)', () => {
   it('hangary i namioty stoją od strony lądu, poza obszarem lądowania', () => {
     const buildings = placed.filter((p) => ['hangar', 'tent', 'hut'].includes(p.kind));
     expect(buildings.length).toBeGreaterThan(5);
-    for (const p of buildings) expect(inLandingArea(p.x, p.z), `${p.kind} (${String(p.x)}, ${String(p.z)})`).toBe(false);
+    for (const p of buildings) expect(inLandingArea(map, p.x, p.z), `${p.kind} (${String(p.x)}, ${String(p.z)})`).toBe(false);
   });
 
   it('cały obszar lądowania jest płaski, nad wodą i zgodny z rysowanym terenem', () => {
     for (let along = -900; along <= 1200; along += 15)
       for (let across = -60; across <= 60; across += 10) {
-        const { x, z } = airfieldToWorld(along, across);
+        const { x, z } = airfieldToWorld(map, along, across);
         const label = `${String(along)}, ${String(across)}`;
-        const h = terrain.heightAt(x, z);
+        const h = map.heightAt(x, z);
         expect(h, label).toBeGreaterThan(8);
-        expect(Math.abs(h - drawnTerrainHeightM(terrain, x, z)), label).toBeLessThan(0.07);
-        const ahead = airfieldToWorld(along + 10, across);
-        expect(Math.abs(terrain.heightAt(ahead.x, ahead.z) - h) / 10, label).toBeLessThan(0.015);
+        expect(Math.abs(h - drawnTerrainHeightM(map, x, z)), label).toBeLessThan(0.07);
+        const ahead = airfieldToWorld(map, along + 10, across);
+        expect(Math.abs(map.heightAt(ahead.x, ahead.z) - h) / 10, label).toBeLessThan(0.015);
       }
   });
 
   it('granice obszarów', () => {
     const at = (along: number, across: number) => {
-      const { x, z } = airfieldToWorld(along, across);
-      return [inLandingArea(x, z), inServiceArea(x, z)];
+      const { x, z } = airfieldToWorld(map, along, across);
+      return [inLandingArea(map, x, z), inServiceArea(map, x, z)];
     };
     expect(at(0, 0)).toEqual([true, true]);
     expect(at(-599, -59)).toEqual([true, true]);

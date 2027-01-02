@@ -10,13 +10,13 @@ import {
   saveHiddenPilotState,
   stepPilotedPlane,
 } from '../world/piloted-plane';
-import { createTerrain } from '../world/terrain';
+import { createGameMap } from '../world/game-map';
 import { stepGear } from './gear';
 import { createSimPlane, pilotStep } from './pilot-step';
 import { createPlaneState } from './state';
 
 const { extendTimeS, maxExtendKmh } = plane.gear;
-const terrain = createTerrain();
+const map = createGameMap();
 
 function stateAt(iasKmh: number) {
   const state = createPlaneState();
@@ -96,7 +96,7 @@ describe('ruch podwozia', () => {
       const [instructor, demands, command] = [new Instructor(), createPilotDemands(), createPilotCommand()];
       for (let i = 0; i < 300; i++) {
         Object.assign(command, { gear, throttle: 1, rollRight: i < 60 ? 0.5 : 0, aimX: 0.2, aimZ: 0.98 });
-        stepPilotedPlane(sim, instructor, plane, demands, command, terrain, FIXED_DT_S, 'test');
+        stepPilotedPlane(sim, instructor, plane, demands, command, map, FIXED_DT_S, 'test');
       }
       return [...sim.state.position.toArray(), ...sim.state.velocity.toArray(), ...sim.state.orientation.toArray()];
     };

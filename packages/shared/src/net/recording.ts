@@ -1,6 +1,7 @@
 import type { DifficultyLevel } from '../ai/difficulty';
 import { NetError } from '../errors';
 import type { PlaneType } from '../planes/plane-type';
+import type { MapName } from '../world/game-map';
 import type { MatchMode } from '../world/team';
 import { MSG_EVENT, PROTOCOL_VERSION, decodeEvents, type ControlMessage, type GameEvent, type MatchEndReason } from './protocol';
 
@@ -22,6 +23,7 @@ export interface RecordingHeader {
   protocol: number;
   /** Brak w nagraniach sprzed `REPLAY_VERSION`. */
   replay?: number;
+  map: MapName;
   terrainSeed: number;
   roomCode: string;
   startedAt: string;
@@ -67,6 +69,8 @@ const SIGNATURE = 'ACWALKA1';
 export const RECORD_JSON = 1;
 export const RECORD_FRAME = 2;
 const RECORD_HEADER_BYTES = 5;
+/** Nagrania sprzed map (do 2027-01-02) nie mają nazwy: powstały na wyspie. */
+const MAPLESS_HEADER: Pick<RecordingHeader, 'map'> = { map: 'island' };
 
 export function encodeRecord(kind: number, body: Uint8Array): Uint8Array {
   const out = new Uint8Array(RECORD_HEADER_BYTES + body.byteLength);
@@ -132,7 +136,7 @@ export function readRecording(file: Uint8Array): Recording {
         controls.push({ at, value: value as ControlMessage });
         continue;
       }
-      header = value as RecordingHeader;
+      header = { ...MAPLESS_HEADER, ...(value as RecordingHeader) };
       if (header.protocol !== PROTOCOL_VERSION) {
         throw new NetError(`nagranie w protokole v${String(header.protocol)}, ta wersja czyta v${String(PROTOCOL_VERSION)}`);
       }

@@ -584,7 +584,7 @@ export interface KillEvent {
  */
 export interface AaFireEvent {
   kind: 'aaFire';
-  /** Indeks stanowiska (0..EMPLACEMENT_COUNT−1). */
+  /** Indeks stanowiska na mapie. */
   index: number;
   /** Seed rozrzutu wizualnego (deterministyczny strumień tracerów u klienta). */
   seed: number;

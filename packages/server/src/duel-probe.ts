@@ -1,4 +1,5 @@
 import {
+  createIsland,
   FIXED_DT_S,
   PLANE_TYPES,
   ZONE_ROLES,
@@ -109,7 +110,7 @@ export interface AceMeleeStats {
 export function aceMelee(teams: boolean, seeds: readonly number[], level: DifficultyLevel): AceMeleeStats {
   const stats: AceMeleeStats = { planes: 0, lost: 0, healthyCrashes: 0 };
   for (const seed of seeds) {
-    const room = new GameRoom('SZEŚĆ', seed);
+    const room = new GameRoom('SZEŚĆ', createIsland(seed));
     if (teams) room.applyRoomSettings({ mode: 'team' });
     for (let i = 0; i < 6; i++) room.addBot(level, PLANE_TYPES[i % 3], teams ? Math.floor(i / 3) : undefined);
     room.start();
@@ -137,7 +138,7 @@ export function aceDuels(a: PlaneType, b: PlaneType, seeds: readonly number[], l
   const watched: Partial<Record<PlaneType, { alive: number; shown: number }>> = {};
   for (const seed of seeds) {
     for (const types of [[a, b], [b, a]] as const) {
-      const room = new GameRoom('ASY', seed);
+      const room = new GameRoom('ASY', createIsland(seed));
       for (const type of types) room.addBot(level, type);
       room.start();
       const planes = room.snapshotEntities();

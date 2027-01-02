@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import {
+  DEFAULT_MAP,
   RECONNECT_WINDOW_MS,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
   clampMatchMode,
+  createGameMap,
   isValidRoomCode,
   type DifficultyLevel,
   type MatchMode,
@@ -111,7 +113,7 @@ export class Lobby {
     hidden = false,
   ): { room: GameRoom; playerId: number } {
     if (this.rooms.size >= MAX_ROOMS) throw new ServerFullError();
-    const room = new GameRoom(this.uniqueCode(), this.seed, this.onRoomError, this.onRoomInfo);
+    const room = new GameRoom(this.uniqueCode(), createGameMap(DEFAULT_MAP, this.seed), this.onRoomError, this.onRoomInfo);
     this.onRoomCreated?.(room);
     // tryb meczu MUSI być ustawiony PRZED addPlayer: enterWorld przydziela frakcję wg trybu (faza 18)
     room.mode = clampMatchMode(mode);

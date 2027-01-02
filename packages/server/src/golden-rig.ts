@@ -1,5 +1,6 @@
 import { createHash, type Hash } from 'node:crypto';
 import {
+  createIsland,
   FIXED_DT_S,
   MAX_PLAYERS_PER_ROOM,
   MSG_EVENT,
@@ -66,7 +67,7 @@ export class GoldenMatch {
 
   constructor(seed: number) {
     const log = (channel: string) => (text: string) => this.write(channel, text);
-    this.room = new GameRoom('ZLOT', seed, (msg) => (this.errors.push(msg), log('błąd')(msg)), log('log'));
+    this.room = new GameRoom('ZLOT', createIsland(seed), (msg) => (this.errors.push(msg), log('błąd')(msg)), log('log'));
     this.room.recorder = this.member('rejestrator');
   }
 

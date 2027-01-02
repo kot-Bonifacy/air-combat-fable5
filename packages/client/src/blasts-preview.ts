@@ -1,4 +1,4 @@
-import { createTerrain, PLANE_TYPES, type PlaneType } from '@air-combat/shared';
+import { createGameMap, PLANE_TYPES, type PlaneType } from '@air-combat/shared';
 import {
   Color,
   CustomBlending,
@@ -32,7 +32,7 @@ import { createRenderPipeline } from './render-pipeline';
 import { fogUniforms } from './sky-shader';
 import { createSkyEnvironment, createWorld, GROUND_AMBIENT, PAPER_WHITE } from './world';
 import { craterMaterial, debrisMaterial } from './wreckage-material';
-import { type DrawnTerrain, drawnTerrainHeightM } from './wreck-pose';
+import { type DrawnMap, drawnTerrainHeightM } from './wreck-pose';
 
 // Próbna strona z wybuchami, odłamkami i kraterem z etapu W12 w świetle z gry (docs/grafika-v3-rtx.md): `npm run dev`, potem
 // http://localhost:5173/blasts.html. Nie wchodzi do wersji produkcyjnej. Animacje lecą w kółko; strzałki zmieniają ujęcie,
@@ -48,8 +48,8 @@ document.body.appendChild(renderer.domElement);
 const pipeline = createRenderPipeline(renderer, quality);
 const scene = new Scene();
 const camera = new PerspectiveCamera(50, innerWidth / innerHeight, 0.5, 66_000);
-const terrain: DrawnTerrain = createTerrain();
-const world = createWorld(scene, terrain, { ...quality, treeCount: 0, undergrowth: 0 }, renderer);
+const map: DrawnMap = createGameMap();
+const world = createWorld(scene, map, { ...quality, treeCount: 0, undergrowth: 0 }, renderer);
 
 scene.environment = createSkyEnvironment(renderer); // jak w grze: bez niej strona w cieniu jest czarna
 
@@ -188,18 +188,18 @@ function clearing(): [number, number] {
   let at: [number, number] = [0, 0];
   for (let x = -3000; x <= 3000; x += 60)
     for (let z = -3000; z <= 3000; z += 60) {
-      const h = terrain.heightAt(x, z);
+      const h = map.heightAt(x, z);
       if (h < 40 || h > 260) continue;
       let rough = 0;
       for (const [dx, dz] of [[90, 0], [-90, 0], [0, 90], [0, -90], [60, 60], [-60, -60]] as const)
-        rough = Math.max(rough, Math.abs(terrain.heightAt(x + dx, z + dz) - h));
+        rough = Math.max(rough, Math.abs(map.heightAt(x + dx, z + dz) - h));
       if (rough < best) [best, at] = [rough, [x, z]];
     }
   return at;
 }
 const [CX, CZ] = clearing();
 const SEA: [number, number] = [-6500, 1500];
-const groundAt = (x: number, z: number): number => drawnTerrainHeightM(terrain, x, z);
+const groundAt = (x: number, z: number): number => drawnTerrainHeightM(map, x, z);
 let placed: (Mesh | Group)[] = [];
 const put = (o: Mesh | Group): void => {
   scene.add(o);

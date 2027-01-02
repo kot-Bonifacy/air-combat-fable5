@@ -3,16 +3,17 @@ import { join } from 'node:path';
 import {
   PHYSICS_HZ,
   PLANE_TYPES,
-  createTerrain,
+  createGameMap,
   decodeSnapshot,
   planeLabelOf,
   readRecording,
   surfaceHeightM,
+  type GameMap,
   type KillCause,
   type Recording,
+  type RecordingHeader,
   type RoomPlayer,
   type StandingRow,
-  type Terrain,
 } from '@air-combat/shared';
 import { reviewAce, totalReview, type AceLoss, type AceReview } from './ace-review';
 import { RECORDING_EXTENSION } from './fight-recording';
@@ -41,16 +42,17 @@ function clock(seconds: number): string {
   return `${String(Math.floor(seconds / 60))}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
 
-const terrains = new Map<number, Terrain>();
+const maps = new Map<string, GameMap>();
 
-function terrainOf(seed: number): Terrain {
-  const known = terrains.get(seed) ?? createTerrain(seed);
-  terrains.set(seed, known);
+function mapOf({ map, terrainSeed }: RecordingHeader): GameMap {
+  const key = `${map} ${String(terrainSeed)}`;
+  const known = maps.get(key) ?? createGameMap(map, terrainSeed);
+  maps.set(key, known);
   return known;
 }
 
 function describe({ header, snapshots, events, controls }: Recording): string[] {
-  const terrain = terrainOf(header.terrainSeed);
+  const map = mapOf(header);
   const roster = new Map<number, RoomPlayer>();
   const notes = new Map<number, PlaneNotes>();
   const deaths: string[] = [];
@@ -81,7 +83,7 @@ function describe({ header, snapshots, events, controls }: Recording): string[] 
     for (const e of decodeSnapshot(view).entities) {
       if (e.life !== 'alive' || e.onGround) continue;
       const own = notesOf(e.id);
-      own.lowestM = Math.min(own.lowestM, e.position.y - surfaceHeightM(terrain, e.position.x, e.position.z));
+      own.lowestM = Math.min(own.lowestM, e.position.y - surfaceHeightM(map, e.position.x, e.position.z));
     }
   }
   for (const { at, value } of events) {

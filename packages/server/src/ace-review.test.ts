@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FIXED_DT_S, PHYSICS_HZ, SNAPSHOT_HZ, readRecording, type Recording, type StandingRow } from '@air-combat/shared';
+import { createIsland, FIXED_DT_S, PHYSICS_HZ, SNAPSHOT_HZ, readRecording, type Recording, type StandingRow } from '@air-combat/shared';
 import { Vector3 } from 'three';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { attackSide, reviewAce, totalReview } from './ace-review';
@@ -21,8 +21,8 @@ afterEach(() => {
 const MAX_S = 240;
 
 function record(setUp: (room: GameRoom) => void, seed: number): { recording: Recording; rows: StandingRow[] } {
-  const room = new GameRoom('ABCD', seed);
-  room.recorder = new FightRecorder({ dir, roomCode: 'ABCD', terrainSeed: seed });
+  const room = new GameRoom('ABCD', createIsland(seed));
+  room.recorder = new FightRecorder({ dir, roomCode: 'ABCD', map: room.map });
   let rows: StandingRow[] = [];
   const viewer: RoomMember = {
     sendControl: (msg) => {

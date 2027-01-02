@@ -20,6 +20,7 @@ import type { QualityPreset } from './graphics-quality';
 import { type Clearing, GroundSurvey, MAX_BURNS, MAX_CLEARINGS, MAX_HOUSES } from './ground-survey';
 import type { IslandMaterial } from './island-material';
 import { RELIEF_HALF_M, SHORE_PLANTS_BELOW_M } from './island-relief';
+import { MAP_FILES } from './map-files';
 import type { PlantLight } from './plant-material';
 import {
   bandEdges,
@@ -33,7 +34,7 @@ import {
   visibleFrom,
 } from './undergrowth-layout';
 import { undergrowthMaterial } from './undergrowth-material';
-import { type DrawnTerrain, drawnTerrainHeightM } from './wreck-pose';
+import { type DrawnMap, drawnTerrainHeightM } from './wreck-pose';
 
 // Trawa, paprocie i kamyki wokół kamery (docs/grafika-v3-rtx.md, etap W11). Procesor wybiera tylko kwadraty 8 × 8 m w kadrze, a co
 // w nich rośnie, rozstrzyga shader wierzchołków. Kwadraty stoją w stałej siatce świata, więc lot niczego nie przesuwa.
@@ -129,9 +130,9 @@ function patchGeometry(sprouts: readonly Sprout[], models: readonly BufferGeomet
 }
 
 /** Budynki poza lotniskiem i stanowiska AA; na lotnisku grunt i tak jest goły. */
-async function loadClearings(terrain: DrawnTerrain): Promise<Clearing[]> {
-  const guns = emplacementBasePositions(terrain).map(({ x, z }) => ({ x, z, r: 7 }));
-  const response = await fetch('/models/ground/ground.json');
+async function loadClearings(map: DrawnMap): Promise<Clearing[]> {
+  const guns = emplacementBasePositions(map).map(({ x, z }) => ({ x, z, r: 7 }));
+  const response = await fetch(MAP_FILES[map.name].groundList);
   if (!response.ok) return guns;
   const { placed, skirtM } = (await response.json()) as {
     skirtM: number;
@@ -160,7 +161,7 @@ interface Grown {
 
 export function createUndergrowth(
   scene: Scene,
-  terrain: DrawnTerrain,
+  map: DrawnMap,
   light: PlantLight,
   ground: IslandMaterial,
   preset: Pick<QualityPreset, 'undergrowth'>,
@@ -172,7 +173,7 @@ export function createUndergrowth(
   const view = { eye: new Vector3(Infinity, 0, 0), ahead: new Vector3(), halfAngle: 0 };
   const ahead = new Vector3();
   const clearings = { value: Array.from({ length: MAX_CLEARINGS }, () => new Vector4(0, 0, -10, 0)) };
-  loadClearings(terrain).then(
+  loadClearings(map).then(
     (list) => {
       list.forEach(({ x, z, r }, i) => clearings.value[i]!.set(x, z, r, 0));
       grown?.survey.invalidate();
@@ -185,13 +186,13 @@ export function createUndergrowth(
   /** Wysokość środka każdego kwadratu wyspy [m]; liczona przy pierwszym użyciu. */
   const side = (2 * RELIEF_HALF_M) / PATCH_M;
   let rocks: GroundCover | null = null;
-  const cover = loadCover();
+  const cover = loadCover(MAP_FILES[map.name].cover);
   const heights = new Float32Array(side * side).fill(NaN);
   const heightOf = (i: number, j: number): number => {
     const k = j * side + i;
     const known = heights[k]!;
     if (known === known) return known; // NaN = jeszcze nie liczona
-    return (heights[k] = drawnTerrainHeightM(terrain, (i + 0.5) * PATCH_M - RELIEF_HALF_M, (j + 0.5) * PATCH_M - RELIEF_HALF_M));
+    return (heights[k] = drawnTerrainHeightM(map, (i + 0.5) * PATCH_M - RELIEF_HALF_M, (j + 0.5) * PATCH_M - RELIEF_HALF_M));
   };
 
   /** Czy na kwadracie może leżeć trawa (`GREEN`) i kamienie (`STONY`); resztę sprawdza karta. */
@@ -232,7 +233,7 @@ export function createUndergrowth(
       if (found.length === 0) throw new Error(`brak modeli ${prefix}* w undergrowth-v1.glb`);
       return found;
     };
-    const survey = new GroundSurvey(renderer, terrain, ground, clearings, detail.grass.reachM);
+    const survey = new GroundSurvey(renderer, map, ground, clearings, detail.grass.reachM);
     const edges = bandEdges(detail);
     const lists = (): PatchList[] =>
       edges.map((_, band) => {

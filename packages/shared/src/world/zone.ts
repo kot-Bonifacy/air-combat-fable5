@@ -1,12 +1,7 @@
-import {
-  ZONE_CAPTURE_SECONDS,
-  ZONE_CENTER_X_M,
-  ZONE_CENTER_Z_M,
-  ZONE_RADIUS_M,
-} from '../constants';
+import { ZONE_CAPTURE_SECONDS } from '../constants';
 
-// Kontrola strefy (faza 7: główny cel — „przeciąganie liny" nad górą w centrum
-// wyspy). CZYSTA logika (bez Three, bez stanu klienta) — jak match.ts: każdą
+// Kontrola strefy (faza 7: główny cel — „przeciąganie liny" w miejscu, które
+// podaje mapa). CZYSTA logika (bez Three, bez stanu klienta) — jak match.ts: każdą
 // regułę da się przetestować tablicą okupantów + dt.
 //
 // Model: King-of-the-Hill BEZ cofania (decyzja briefingu). Każda FRAKCJA
@@ -16,7 +11,12 @@ import {
 // ZONE_CAPTURE_SECONDS, przejmuje strefę = zwycięstwo. Działa w każdym trybie:
 // FFA → N niezależnych liczników; drużynowy → 2 frakcje.
 
-const ZONE_RADIUS_SQ_M2 = ZONE_RADIUS_M * ZONE_RADIUS_M;
+/** Strefa kontroli na mapie: POZIOMY walec bez limitu wysokości. */
+export interface Zone {
+  readonly xM: number;
+  readonly zM: number;
+  readonly radiusM: number;
+}
 
 /** Minimum stanu uczestnika potrzebne do rozstrzygnięcia kontroli strefy. */
 export interface ZoneOccupant {
@@ -26,11 +26,11 @@ export interface ZoneOccupant {
   zM: number;
 }
 
-/** Czy punkt (x,z) leży w poziomym walcu strefy (środek = szczyt góry, bez limitu wysokości). */
-export function isInZone(xM: number, zM: number): boolean {
-  const dx = xM - ZONE_CENTER_X_M;
-  const dz = zM - ZONE_CENTER_Z_M;
-  return dx * dx + dz * dz <= ZONE_RADIUS_SQ_M2;
+/** Czy punkt (x,z) leży w poziomym walcu strefy. */
+export function isInZone(zone: Zone, xM: number, zM: number): boolean {
+  const dx = xM - zone.xM;
+  const dz = zM - zone.zM;
+  return dx * dx + dz * dz <= zone.radiusM * zone.radiusM;
 }
 
 export interface ZoneOccupancy {
@@ -47,6 +47,7 @@ export interface ZoneOccupancy {
  * od pustej; obie jednakowo zatrzymują liczniki).
  */
 export function zoneOccupancy(
+  zone: Zone,
   occupants: readonly ZoneOccupant[],
   count = occupants.length,
 ): ZoneOccupancy {
@@ -55,7 +56,7 @@ export function zoneOccupancy(
   let contested = false;
   for (let i = 0; i < count; i++) {
     const o = occupants[i];
-    if (!o || !o.alive || !isInZone(o.xM, o.zM)) continue;
+    if (!o || !o.alive || !isInZone(zone, o.xM, o.zM)) continue;
     occupied = true;
     if (controlling === null) controlling = o.faction;
     else if (controlling !== o.faction) contested = true;
@@ -82,6 +83,8 @@ export class ZoneControl {
   /** Frakcja, która przejęła strefę, albo null (mecz trwa). */
   captured: number | null = null;
 
+  constructor(private readonly zone: Zone) {}
+
   reset(): void {
     this.secondsByFaction.clear();
     this.captured = null;
@@ -98,7 +101,7 @@ export class ZoneControl {
   }
 
   update(occupants: readonly ZoneOccupant[], dtS: number, count = occupants.length): ZoneTick {
-    const occ = zoneOccupancy(occupants, count);
+    const occ = zoneOccupancy(this.zone, occupants, count);
     if (this.captured === null && occ.controlling !== null) {
       const next = this.seconds(occ.controlling) + dtS;
       this.secondsByFaction.set(occ.controlling, next);

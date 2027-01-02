@@ -7,7 +7,7 @@ import {
   nearestToroidalImage,
   planeLabelOf,
   surfaceHeightM,
-  type Terrain,
+  type GameMap,
 } from '@air-combat/shared';
 import { EnemyMarker } from '../enemy-marker';
 import type { Match } from '../game/match';
@@ -21,7 +21,7 @@ export interface MarkersHost {
   readonly camera: PerspectiveCamera;
   /** Element z obrazem gry; znaczniki leżą na nim w pikselach. */
   readonly screen: HTMLElement;
-  readonly terrain: Terrain;
+  readonly map: GameMap;
   readonly pilots: Pilots;
   /** Strzałki do samolotów poza ekranem. */
   readonly settings: { readonly offscreenArrows: boolean };
@@ -39,8 +39,8 @@ export class PlaneMarkers {
 
   constructor(private readonly host: MarkersHost) {
     this.airfield.setColorHex(0x9fd8ff);
-    const { x, z } = airfieldToWorld(0, 0);
-    this.airfieldPos = new Vector3(x, surfaceHeightM(host.terrain, x, z), z);
+    const { x, z } = airfieldToWorld(host.map, 0, 0);
+    this.airfieldPos = new Vector3(x, surfaceHeightM(host.map, x, z), z);
   }
 
   /**
@@ -82,11 +82,11 @@ export class PlaneMarkers {
 
   /** Lotnisko: gdy jest po co lądować albo podwozie jest wysunięte; nad samym lotniskiem znika. */
   showAirfield(own: OwnPlane, condition: PlaneCondition, viewPos: Vector3): void {
-    const { camera, screen } = this.host;
+    const { camera, screen, map } = this.host;
     const { life, position } = own.predictor.sim.state;
     const reasons = landingReasons(condition);
     const wanted = reasons.length > 0 || own.gearDown;
-    if (life !== 'alive' || !wanted || inServiceArea(position.x, position.z)) {
+    if (life !== 'alive' || !wanted || inServiceArea(map, position.x, position.z)) {
       this.airfield.hide();
       return;
     }

@@ -114,7 +114,7 @@ function everyoneForThemselves(): GoldenMatch {
 function everyLoss(): GoldenMatch {
   const m = new GoldenMatch(11);
   const { room } = m;
-  const guns = emplacementBasePositions(room.terrain);
+  const guns = emplacementBasePositions(room.map);
   let [ania, ola, jan, piotr] = [0, 0, 0, 0];
   let [ours, theirs]: [number[], number[]] = [[], []];
   m.stage('start', () => {
@@ -199,7 +199,7 @@ function everyLoss(): GoldenMatch {
     scratch(m, jan, ola, sky(6));
     m.free(ola);
     const [x, z] = [300, -2300];
-    const ground = new Vector3(x, surfaceHeightM(room.terrain, x, z), z);
+    const ground = new Vector3(x, surfaceHeightM(room.map, x, z), z);
     m.place(ola, ground.clone().add(new Vector3(0, 60, -60)), ground);
     m.play(3, dead(m, ola));
   });
@@ -250,7 +250,7 @@ function zoneAndPeople(): GoldenMatch {
     m.free(id);
     m.unshield(id);
     m.steer(id, () => ({ throttle: 0, gear: true, fire: true })); // na ziemi broń milczy
-    placeOnRunway(m.state(id), planeConfigOf('spitfire'), room.terrain, alongM);
+    placeOnRunway(m.state(id), planeConfigOf('spitfire'), room.map, alongM);
   };
   m.stage('wycofanie', () => {
     onRunway(ania, 0);
@@ -294,7 +294,7 @@ function zoneAndPeople(): GoldenMatch {
     // obsługa kasuje dawne trafienia, więc Jan nie ma już asysty
     const assists = room.assistsOf(jan);
     Object.assign(m.state(iza), { onGround: false, gearDown: false, gearFrac: 0 });
-    const ground = new Vector3(300, surfaceHeightM(room.terrain, 300, -2300), -2300);
+    const ground = new Vector3(300, surfaceHeightM(room.map, 300, -2300), -2300);
     m.place(iza, ground.clone().add(new Vector3(0, 60, -60)), ground);
     m.play(3, dead(m, iza));
     expect(room.assistsOf(jan)).toBe(assists);

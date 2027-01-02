@@ -14,11 +14,11 @@ import {
   snapshotByteLength,
   stepPilotedPlane,
   stepWreckPiloted,
+  type GameMap,
   type EntitySnapshot,
   type PilotCommand,
   type PlaneConfig,
   type PlaneState,
-  type Terrain,
 } from '@air-combat/shared';
 import { landingCommand, placeOnApproach, takeoffCommand } from '../../../shared/src/testing/landing-probe';
 import { rollDelayMs, type NetConditionsConfig } from './net-conditions';
@@ -158,7 +158,7 @@ function takeArrived<T>(link: InFlight<T>[], tick: number): T[] {
 export function reconcileProbe(
   scenario: ProbeScenario,
   net: NetConditionsConfig,
-  terrain: Terrain,
+  map: GameMap,
   durationS = 12,
   netSeed = 0x51ab,
   overWire = false,
@@ -177,7 +177,7 @@ export function reconcileProbe(
     },
     command: (timeS, _client, out) => commandAt(scenario, timeS, out),
   };
-  return runProbe(flight, net, terrain, durationS, netSeed, overWire);
+  return runProbe(flight, net, map, durationS, netSeed, overWire);
 }
 
 export interface AirfieldProbeResult extends ReconcileProbeResult {
@@ -192,7 +192,7 @@ export interface AirfieldProbeResult extends ReconcileProbeResult {
 export function airfieldReconcileProbe(
   plane: PlaneConfig,
   net: NetConditionsConfig,
-  terrain: Terrain,
+  map: GameMap,
   overWire: boolean,
 ): AirfieldProbeResult {
   const seen = { touchdowns: 0, liftoffs: 0, standingS: 0 };
@@ -201,10 +201,10 @@ export function airfieldReconcileProbe(
   const flight: ProbeFlight = {
     plane,
     levels: [0, 0, 0, 0, 0, 0],
-    start: placeOnApproach,
+    start: (s) => placeOnApproach(s, map),
     command: (_timeS, client, out) => {
       if (client.onGround && client.velocity.lengthSq() === 0) clientStandingS += FIXED_DT_S;
-      return clientStandingS < 5 ? landingCommand(client, plane, terrain, out) : takeoffCommand(client, out);
+      return clientStandingS < 5 ? landingCommand(client, plane, map, out) : takeoffCommand(client, map, out);
     },
     onServerTick: (s) => {
       if (s.onGround && !onGround) seen.touchdowns++;
@@ -213,7 +213,7 @@ export function airfieldReconcileProbe(
       if (onGround && s.velocity.lengthSq() === 0) seen.standingS += FIXED_DT_S;
     },
   };
-  return { ...runProbe(flight, net, terrain, AIRFIELD_CYCLE_S, 1, overWire), ...seen };
+  return { ...runProbe(flight, net, map, AIRFIELD_CYCLE_S, 1, overWire), ...seen };
 }
 
 /** Najdłuższy cykl (Bf 109): podejście i dobieg ok. 90 s, postój, rozbieg 21 s i kilka sekund lotu. */
@@ -222,7 +222,7 @@ const AIRFIELD_CYCLE_S = 135;
 function runProbe(
   { plane, levels, start, command: fly, onServerTick }: ProbeFlight,
   net: NetConditionsConfig,
-  terrain: Terrain,
+  map: GameMap,
   durationS: number,
   netSeed: number,
   overWire: boolean,
@@ -233,7 +233,7 @@ function runProbe(
   if (levels.some((l) => l > 0)) server.damageLevels = levels;
   const instructor = new Instructor();
   const demands = createPilotDemands();
-  const predictor = new Predictor(plane, terrain);
+  const predictor = new Predictor(plane, map);
   predictor.reconcile(snapshotOf(s, levels), 0);
 
   const rng = createRng(netSeed);
@@ -278,8 +278,8 @@ function runProbe(
     }
     // przed pierwszym inputem serwer czeka: sonda porównuje ten sam przebieg, nie różne starty
     if (last) {
-      if (s.life === 'dying') stepWreckPiloted(server, plane, demands, last, terrain, FIXED_DT_S, 'sonda-wrak');
-      else stepPilotedPlane(server, instructor, plane, demands, last, terrain, FIXED_DT_S, 'sonda-serwer');
+      if (s.life === 'dying') stepWreckPiloted(server, plane, demands, last, map, FIXED_DT_S, 'sonda-wrak');
+      else stepPilotedPlane(server, instructor, plane, demands, last, map, FIXED_DT_S, 'sonda-serwer');
       serverBlackout[ack] = server.gLoadEffects.blackoutFactor;
       onServerTick?.(s);
     }

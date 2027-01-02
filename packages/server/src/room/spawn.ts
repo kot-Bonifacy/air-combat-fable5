@@ -12,20 +12,16 @@ import {
   resetHealth,
   resetHiddenPilotState,
   tasToIasMs,
+  type GameMap,
 } from '@air-combat/shared';
 import type { BotManager } from '../bot-manager';
 import type { Players, RoomRules, ServerPlayer } from './server-player';
 
 // Start i odrodzenie: pierścień slotów, wybór slotu i świeży stan samolotu na nowe życie.
 
-const SPAWN_ALTITUDE_M = 800;
 const SPAWN_THROTTLE = 0.8;
-/** Promień pierścienia spawnów [m] (jak w kliencie: start na obrzeżach, nosem do środka). */
-const SPAWN_RING_RADIUS_M = 8000;
 /** Tyle slotów ma pierścień do 8 samolotów; na nim stoją wszystkie pomiary botów, więc się nie zmienia. */
 const SPAWN_RING_SLOTS = 8;
-/** Różnica wysokości sąsiednich slotów [m]. */
-const SPAWN_SLOT_CLIMB_M = 60;
 
 const FORWARD_Z = new Vector3(0, 0, 1);
 
@@ -35,20 +31,20 @@ interface SpawnSlot {
 }
 
 /**
- * Buduje pierścień slotów startowych: pozycja na obrzeżach areny, nos poziomo ku środkowi
- * (strefa kontroli w centrum). Wysokość rośnie ze slotem, żeby spawny się nie nakładały w
+ * Buduje pierścień slotów startowych: pozycja daleko od strefy kontroli, nos poziomo ku jej środkowi.
+ * Wysokość rośnie ze slotem, żeby spawny się nie nakładały w
  * pionie; na większym pierścieniu każda połowa ma te same wysokości, więc w 5 na 5 żadna strona
  * nie zaczyna wyżej. Sloty są jednocześnie kandydatami wyboru miejsca respawnu (shared/world/spawn).
  */
-function buildSpawnRing(slots: number): SpawnSlot[] {
+function buildSpawnRing({ zone, spawnRing }: GameMap, slots: number): SpawnSlot[] {
   const ring: SpawnSlot[] = [];
   for (let slot = 0; slot < slots; slot++) {
     const angle = (slot / slots) * Math.PI * 2;
     const step = slots > SPAWN_RING_SLOTS ? slot % Math.ceil(slots / 2) : slot;
     const pos = new Vector3(
-      Math.cos(angle) * SPAWN_RING_RADIUS_M,
-      SPAWN_ALTITUDE_M + step * SPAWN_SLOT_CLIMB_M,
-      Math.sin(angle) * SPAWN_RING_RADIUS_M,
+      zone.xM + Math.cos(angle) * spawnRing.radiusM,
+      spawnRing.altitudeM + step * spawnRing.slotClimbM,
+      zone.zM + Math.sin(angle) * spawnRing.radiusM,
     );
     const dir = new Vector3(-Math.cos(angle), 0, -Math.sin(angle)).normalize();
     ring.push({ pos, dir });
@@ -73,19 +69,23 @@ export function restorePlane(player: ServerPlayer): void {
 
 export class Spawner {
   /** Pierścień slotów startowych (pozycja + nos ku środkowi) — kandydaci wyboru spawnu. */
-  private spawnRing = buildSpawnRing(SPAWN_RING_SLOTS);
-  private spawnRingPositions = this.spawnRing.map((s) => s.pos);
+  private spawnRing: SpawnSlot[];
+  private spawnRingPositions: Vector3[];
   /** Scratch pozycji żywych wrogów do wyboru spawnu (zero alokacji per respawn). */
   private readonly occupantScratch: Vector3[] = [];
   private nextSlot = 0;
 
   constructor(
+    private readonly map: GameMap,
     private readonly players: Players,
     private readonly botManager: BotManager,
     private readonly rules: RoomRules,
     /** Samolot dostał nową konfigurację, HP i broń, więc stare referencje do nich są nieaktualne. */
     private readonly planeChanged: () => void,
-  ) {}
+  ) {
+    this.spawnRing = buildSpawnRing(map, SPAWN_RING_SLOTS);
+    this.spawnRingPositions = this.spawnRing.map((s) => s.pos);
+  }
 
   /** Wstępny slot nowej encji; start meczu i tak przydziela sloty od nowa (assignStartSlots). */
   takeSlot(): number {
@@ -189,7 +189,7 @@ export class Spawner {
     const n = this.players.size;
     const slots = Math.max(SPAWN_RING_SLOTS, n);
     if (slots !== this.spawnRing.length) {
-      this.spawnRing = buildSpawnRing(slots);
+      this.spawnRing = buildSpawnRing(this.map, slots);
       this.spawnRingPositions = this.spawnRing.map((s) => s.pos);
     }
     const order = [...this.players.values()];

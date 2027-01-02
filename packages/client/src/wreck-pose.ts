@@ -1,11 +1,13 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { getForward, SEABED_M, type Terrain } from '@air-combat/shared';
+import { type GameMap, getForward, SEABED_M, type Terrain } from '@air-combat/shared';
 import { type GroundRelief, reliefHeightM } from './island-relief';
 
 /** Teren gry z rzeźbą, którą się rysuje; bez niej (przed wczytaniem pliku) rysowane są gołe trójkąty 48 m. */
 export interface DrawnTerrain extends Terrain {
   relief?: GroundRelief | null;
 }
+
+export type DrawnMap = GameMap & DrawnTerrain;
 
 /**
  * Wysokość RYSOWANEGO terenu: trójkąty siatki 48 m i dodana do nich rzeźba. Kolizja (`heightAt`) interpoluje oczko

@@ -1,4 +1,5 @@
 import {
+  createIsland,
   FIXED_DT_S,
   computeGeometry,
   createGeometry,
@@ -66,7 +67,7 @@ function runPursuits(
   const attackerFwd = new Vector3();
   for (const seed of seeds) {
     const rng = createRng(seed * 7919);
-    const room = new GameRoom('OGON', seed);
+    const room = new GameRoom('OGON', createIsland(seed));
     const defenderId = room.addBot(defenderLevel, defenderType);
     const attackerId = room.addBot(OLD_HARD_SLOT, attackerType);
     room.start();

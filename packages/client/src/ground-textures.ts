@@ -14,6 +14,7 @@ import {
 import { createRng, type Terrain } from '@air-combat/shared';
 import type { QualityPreset } from './graphics-quality';
 import { RELIEF_HALF_M } from './island-relief';
+import type { MapFiles } from './map-files';
 
 // Tekstury wyspy (docs/grafika-v3-rtx.md, etapy W4 i W5): mapy całej wyspy i tablice materiałów z bliska. Pliki budują
 // tools/blender/island_relief.py i ground_textures.py; górny wiersz obrazu = najmniejsze z, więc wszędzie `flipY = false`.
@@ -86,16 +87,16 @@ export function disposeGround(textures: Partial<GroundTextures>): void {
   for (const texture of Object.values(textures) as (Texture | null)[]) texture?.dispose();
 }
 
-async function decode(file: string): Promise<ImageBitmap> {
-  const response = await fetch(`/textures/${file}.avif`);
-  if (!response.ok) throw new Error(`${file}: HTTP ${String(response.status)}`);
+async function decode(url: string): Promise<ImageBitmap> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: HTTP ${String(response.status)}`);
   // to dane, a nie zdjęcia: przeglądarka nie może ruszać barw ani mnożyć ich przez alfę
   return createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 }
 
 /** Obraz idzie od razu na kartę, a kopia w pamięci znika (mapa 8192² to 256 MB). */
-async function islandMap(renderer: WebGLRenderer, file: string, anisotropy: number, onFile: () => void): Promise<Texture> {
-  const image = await decode(file);
+async function islandMap(renderer: WebGLRenderer, url: string, anisotropy: number, onFile: () => void): Promise<Texture> {
+  const image = await decode(url);
   const texture = smooth(new Texture(image), NoColorSpace, anisotropy);
   renderer.initTexture(texture);
   image.close();
@@ -114,7 +115,7 @@ async function materialArray(
   // pobieranie i rozpakowanie z wyprzedzeniem o jeden obraz: osiem obrazów 4K naraz to pół gigabajta
   const open = (layer: number): Promise<ImageBitmap> | null => {
     const material = GROUND_MATERIALS[layer];
-    const image = material ? decode(`ground/${material.name}-${part}-v1`) : null;
+    const image = material ? decode(`/textures/ground/${material.name}-${part}-v1.avif`) : null;
     image?.catch(() => {}); // błąd zgłosi `await` niżej
     return image;
   };
@@ -146,6 +147,7 @@ export const groundFileCount = ({ groundBumps }: GroundPreset): number => 3 + GR
 /** Rzeźba, maski i światło całej wyspy: najmniejsze pliki, a dają prawie cały wygląd z daleka. */
 export async function loadIslandMaps(
   renderer: WebGLRenderer,
+  files: Pick<MapFiles, 'normals' | 'masks' | 'light'>,
   { groundTextures: size }: GroundPreset,
   onFile: () => void,
 ): Promise<IslandMaps> {
@@ -153,9 +155,9 @@ export async function loadIslandMaps(
   const mapPx = Math.min(2 * size, renderer.capabilities.maxTextureSize / 1024 >= 8 ? 8 : 4);
   const sharp = size > 1 ? 8 : 1; // odczyty pod małym kątem na zintegrowanej karcie dużo kosztują
   const [normal, masks, light] = await Promise.all([
-    islandMap(renderer, `terrain/island-normal-${String(mapPx)}k-v3`, sharp, onFile),
-    islandMap(renderer, 'terrain/island-masks-v3', sharp, onFile),
-    islandMap(renderer, 'terrain/island-light-v4', sharp, onFile),
+    islandMap(renderer, files.normals(mapPx), sharp, onFile),
+    islandMap(renderer, files.masks, sharp, onFile),
+    islandMap(renderer, files.light, sharp, onFile),
   ]);
   return { normal, masks, light };
 }

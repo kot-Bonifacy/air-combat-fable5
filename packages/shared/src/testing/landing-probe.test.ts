@@ -6,9 +6,9 @@ import { getForward } from '../math/frame';
 import { wheelContactHeightM } from '../physics/gear';
 import { createSimPlane } from '../physics/pilot-step';
 import { A6M2_ZERO, BF109_E, SPITFIRE_MK2, type PlaneConfig } from '../planes/loader';
-import { airfieldToWorld, RUNWAY_HALF_LENGTH_M, RUNWAY_HALF_WIDTH_M, worldToAirfield } from '../world/airfield';
+import { airfieldToWorld, worldToAirfield } from '../world/airfield';
+import { createGameMap } from '../world/game-map';
 import { stepPilotedPlane, type PilotCommand } from '../world/piloted-plane';
-import { createTerrain } from '../world/terrain';
 import { landingFault } from '../world/touchdown';
 import {
   createPilotCommand,
@@ -20,7 +20,8 @@ import {
 
 // Kryteria etapu N1 (docs/lotnisko.md, §5) dla trzech samolotów.
 
-const terrain = createTerrain();
+const map = createGameMap();
+const { runwayHalfLengthM: RUNWAY_HALF_LENGTH_M, runwayHalfWidthM: RUNWAY_HALF_WIDTH_M } = map.airfield;
 const PLANES: [string, PlaneConfig][] = [
   ['Spitfire', SPITFIRE_MK2],
   ['Bf 109', BF109_E],
@@ -33,10 +34,10 @@ function pilot(plane: PlaneConfig) {
   const demands = createPilotDemands();
   const command = createPilotCommand();
   command.gear = true;
-  const [from, to] = [airfieldToWorld(0, 0), airfieldToWorld(1, 0)];
+  const [from, to] = [airfieldToWorld(map, 0, 0), airfieldToWorld(map, 1, 0)];
   [command.aimX, command.aimZ] = [to.x - from.x, to.z - from.z]; // celownik wzdłuż pasa
   const step = (over: Partial<PilotCommand> = {}) =>
-    stepPilotedPlane(sim, instructor, plane, demands, Object.assign(command, over), terrain, FIXED_DT_S, 'test');
+    stepPilotedPlane(sim, instructor, plane, demands, Object.assign(command, over), map, FIXED_DT_S, 'test');
   return { sim, state: sim.state, step };
 }
 
@@ -46,14 +47,14 @@ function overRunway(
   { alongM = 0, acrossM = 0, sinkMs = 1, bankDeg = 0, noseDeg = 5, driftDeg = 0, wheelsM = -0.05 } = {},
 ) {
   const p = pilot(plane);
-  placeOnApproach(p.state); // kurs wzdłuż pasa
+  placeOnApproach(p.state, map); // kurs wzdłuż pasa
   const dir = getForward(p.state.orientation, new Vector3());
   const rad = Math.PI / 180;
   p.state.orientation
     .multiply(new Quaternion().setFromAxisAngle(new Vector3(-1, 0, 0), noseDeg * rad))
     .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), bankDeg * rad));
-  const { x, z } = airfieldToWorld(alongM, acrossM);
-  p.state.position.set(x, terrain.heightAt(x, z) + wheelContactHeightM(plane, noseDeg * rad) + wheelsM, z);
+  const { x, z } = airfieldToWorld(map, alongM, acrossM);
+  p.state.position.set(x, map.heightAt(x, z) + wheelContactHeightM(plane, noseDeg * rad) + wheelsM, z);
   p.state.velocity.copy(dir).applyAxisAngle(new Vector3(0, 1, 0), driftDeg * rad).multiplyScalar(55);
   p.state.velocity.y = -sinkMs;
   p.state.iasMs = 55;
@@ -64,7 +65,7 @@ function overRunway(
 
 describe.each(PLANES)('lądowanie i start: %s', (_name, plane) => {
   it('prosty pilot z 350 km/h i 500 m zatrzymuje się na pasie', () => {
-    const r = landingProbe(plane, terrain);
+    const r = landingProbe(plane, map);
     expect(r.crash).toBeNull();
     expect(r.touchdownKmh).toBeLessThanOrEqual(220);
     expect(r.touchdownSinkMs).toBeLessThanOrEqual(2.5);
@@ -74,7 +75,7 @@ describe.each(PLANES)('lądowanie i start: %s', (_name, plane) => {
   });
 
   it('start z miejsca najwyżej 500 m, bez powrotu kół na ziemię', () => {
-    const r = takeoffProbe(plane, terrain);
+    const r = takeoffProbe(plane, map);
     expect(r.runM).toBeLessThanOrEqual(500);
     expect(r.touchedAgain).toBe(false);
     expect(r.heightAfter10sM).toBeGreaterThan(15);
@@ -83,7 +84,7 @@ describe.each(PLANES)('lądowanie i start: %s', (_name, plane) => {
   it('start samą klawiaturą: S trzymane w rozbiegu i jeszcze sekundę po oderwaniu', () => {
     let airborneS = 0;
     const nose = new Vector3();
-    const r = takeoffProbe(plane, terrain, (state, out) => {
+    const r = takeoffProbe(plane, map, (state, out) => {
       if (!state.onGround) airborneS += FIXED_DT_S;
       out.throttle = 1;
       out.gear = true;
@@ -116,15 +117,15 @@ describe.each(PLANES)('lądowanie i start: %s', (_name, plane) => {
     ['lot bokiem 20°', { driftDeg: 20 }, 'drift'],
   ] as const)('rozbicie: %s', (_label, over, fault) => {
     const p = overRunway(plane, over);
-    expect(landingFault(p.state, plane)).toBe(fault);
+    expect(landingFault(p.state, plane, map)).toBe(fault);
     expect(p.step()).toBe('crashed');
     expect(p.state.onGround).toBe(false);
   });
 
   it('rozbicie poza obszarem lądowania, już na dotychczasowym marginesie kadłuba', () => {
     const p = overRunway(plane, { alongM: -950 });
-    p.state.position.y = terrain.heightAt(p.state.position.x, p.state.position.z) + 1.9;
-    expect(landingFault(p.state, plane)).toBe('area');
+    p.state.position.y = map.heightAt(p.state.position.x, p.state.position.z) + 1.9;
+    expect(landingFault(p.state, plane, map)).toBe('area');
     expect(p.step()).toBe('crashed');
   });
 
@@ -134,8 +135,8 @@ describe.each(PLANES)('lądowanie i start: %s', (_name, plane) => {
   ])('rozbicie z podwoziem: %s', (_label, frac) => {
     const p = overRunway(plane);
     p.state.gearFrac = frac;
-    p.state.position.y = terrain.heightAt(p.state.position.x, p.state.position.z) + 1.9;
-    expect(landingFault(p.state, plane)).toBe('gear');
+    p.state.position.y = map.heightAt(p.state.position.x, p.state.position.z) + 1.9;
+    expect(landingFault(p.state, plane, map)).toBe('gear');
     expect(p.step()).toBe('crashed');
   });
 
@@ -173,14 +174,14 @@ describe.each(PLANES)('lądowanie i start: %s', (_name, plane) => {
 
   it('na postoju opiera się na ogonie, w rozbiegu unosi ogon, a koła cały czas dotykają ziemi', () => {
     const p = pilot(plane);
-    placeOnRunway(p.state, plane, terrain, -580);
+    placeOnRunway(p.state, plane, map, -580);
     const noseDeg = () => (Math.asin(getForward(p.state.orientation).y) * 180) / Math.PI;
     expect(noseDeg()).toBeCloseTo(plane.gear.standPitchDeg, 6);
     for (let i = 0; i < 20 * 60 && p.state.iasMs < 30; i++) {
       p.step({ throttle: 1 });
       const { x, y, z } = p.state.position;
       const contact = wheelContactHeightM(plane, (noseDeg() * Math.PI) / 180);
-      expect(y - terrain.heightAt(x, z)).toBeCloseTo(contact, 6);
+      expect(y - map.heightAt(x, z)).toBeCloseTo(contact, 6);
     }
     expect(p.state.iasMs).toBeGreaterThan(29);
     expect(noseDeg()).toBeLessThan(3);
@@ -189,7 +190,7 @@ describe.each(PLANES)('lądowanie i start: %s', (_name, plane) => {
   it('skręca klawiaturą i myszą, przy dużej prędkości słabo', () => {
     const turnDegS = (speedMs: number, over: Partial<PilotCommand>) => {
       const p = pilot(plane);
-      placeOnRunway(p.state, plane, terrain, 0);
+      placeOnRunway(p.state, plane, map, 0);
       const nose = getForward(p.state.orientation, new Vector3()).setY(0).normalize();
       p.state.velocity.copy(nose).multiplyScalar(speedMs);
       p.step({ throttle: 0.3, ...over });
@@ -197,8 +198,8 @@ describe.each(PLANES)('lądowanie i start: %s', (_name, plane) => {
       // kurs rośnie w lewo, więc skręt w prawo ma tu znak dodatni
       return ((nose.x * after.z - nose.z * after.x) / FIXED_DT_S) * (180 / Math.PI);
     };
-    const right = airfieldToWorld(0, -100);
-    const centre = airfieldToWorld(0, 0);
+    const right = airfieldToWorld(map, 0, -100);
+    const centre = airfieldToWorld(map, 0, 0);
     const aimRight = { aimX: (right.x - centre.x) / 100, aimY: 0, aimZ: (right.z - centre.z) / 100 };
     expect(turnDegS(6, { rollRight: 1 })).toBeGreaterThan(15);
     expect(turnDegS(6, { yawRight: -1 })).toBeLessThan(-15);
@@ -209,11 +210,11 @@ describe.each(PLANES)('lądowanie i start: %s', (_name, plane) => {
 
   it('wyjazd poza obszar lądowania to rozbicie', () => {
     const p = pilot(plane);
-    placeOnRunway(p.state, plane, terrain, 0);
+    placeOnRunway(p.state, plane, map, 0);
     let event = 'none';
     for (let i = 0; i < 60 * 60 && event !== 'crashed'; i++) event = p.step({ throttle: 0.5, yawRight: i < 240 ? 1 : 0, aimY: 0 });
     expect(event).toBe('crashed');
-    const { along, across } = worldToAirfield(p.state.position.x, p.state.position.z);
+    const { along, across } = worldToAirfield(map, p.state.position.x, p.state.position.z);
     expect(along < -900 || along > 1200 || Math.abs(across) > 60).toBe(true);
   });
 });

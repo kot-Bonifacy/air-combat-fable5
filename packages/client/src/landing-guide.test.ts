@@ -7,14 +7,13 @@ import {
   BF109_E,
   createPilotDemands,
   createSimPlane,
-  createTerrain,
+  createGameMap,
   dynamicPressurePa,
   FIXED_DT_S,
   getForward,
   Instructor,
   MS_TO_KMH,
   nAvailG,
-  RUNWAY_HALF_LENGTH_M,
   SPITFIRE_MK2,
   stepPilotedPlane,
   surfaceHeightM,
@@ -32,7 +31,7 @@ import {
 import { setLang, type MessageKey } from './i18n';
 import { airfieldCaption, landingCrashReason, landingHint, landingReasons, type PlaneCondition } from './landing-guide';
 
-const terrain = createTerrain();
+const map = createGameMap();
 const PLANES: [string, PlaneConfig][] = [
   ['Spitfire', SPITFIRE_MK2],
   ['Bf 109', BF109_E],
@@ -55,10 +54,11 @@ interface Moment {
 function hint(state: PlaneState, plane: PlaneConfig, m: Moment = {}): MessageKey | null {
   const { x, y, z } = state.position;
   return landingHint({
+    map,
     state,
     plane,
     condition: m.condition ?? FIT,
-    surfaceM: surfaceHeightM(terrain, x, z),
+    surfaceM: surfaceHeightM(map, x, z),
     wantDown: m.wantDown ?? true,
     servicing: m.servicing ?? false,
     onFire: m.onFire ?? false,
@@ -81,9 +81,9 @@ function approaching({
   gearFrac = 1,
 } = {}): PlaneState {
   const { state } = createSimPlane();
-  placeOnApproach(state);
-  const { x, z } = airfieldToWorld(along, across);
-  state.position.set(x, surfaceHeightM(terrain, x, z) + aglM, z);
+  placeOnApproach(state, map);
+  const { x, z } = airfieldToWorld(map, along, across);
+  state.position.set(x, surfaceHeightM(map, x, z) + aglM, z);
   const up = new Vector3(0, 1, 0);
   state.orientation.premultiply(new Quaternion().setFromAxisAngle(up, turnDeg * DEG));
   getForward(state.orientation, state.velocity).multiplyScalar(kmh / MS_TO_KMH);
@@ -174,7 +174,7 @@ function hintsDuring(plane: PlaneConfig, place: (s: PlaneState) => void, fly: (s
   const seen = new Set<MessageKey>();
   for (let t = 0; t < seconds; t += FIXED_DT_S) {
     fly(sim.state, command);
-    stepPilotedPlane(sim, instructor, plane, demands, command, terrain, FIXED_DT_S, 'test');
+    stepPilotedPlane(sim, instructor, plane, demands, command, map, FIXED_DT_S, 'test');
     const h = hint(sim.state, plane, { wantDown: command.gear });
     if (h) seen.add(h);
   }
@@ -184,12 +184,12 @@ function hintsDuring(plane: PlaneConfig, place: (s: PlaneState) => void, fly: (s
 
 describe.each(PLANES)('dobry pilot: %s', (_, plane) => {
   it('ląduje bez ani jednej uwagi', () => {
-    expect(hintsDuring(plane, placeOnApproach, (s, out) => landingCommand(s, plane, terrain, out), 110)).toEqual([]);
+    expect(hintsDuring(plane, (s) => placeOnApproach(s, map), (s, out) => landingCommand(s, plane, map, out), 110)).toEqual([]);
   });
 
   it('startuje bez ani jednej uwagi poza „nos w górę”', () => {
-    const place = (s: PlaneState): void => placeOnRunway(s, plane, terrain, -RUNWAY_HALF_LENGTH_M + 20);
-    const seen = hintsDuring(plane, place, takeoffCommand, 40);
+    const place = (s: PlaneState): void => placeOnRunway(s, plane, map, -map.airfield.runwayHalfLengthM + 20);
+    const seen = hintsDuring(plane, place, (s, out) => takeoffCommand(s, map, out), 40);
     expect(seen.filter((h) => h !== 'landing.hint.pullUp')).toEqual([]);
   });
 });
@@ -197,7 +197,7 @@ describe.each(PLANES)('dobry pilot: %s', (_, plane) => {
 describe('podpowiedzi na ziemi', () => {
   const parked = (alongM = 0, over: Partial<PlaneState> = {}): PlaneState => {
     const { state } = createSimPlane();
-    placeOnRunway(state, SPITFIRE_MK2, terrain, alongM);
+    placeOnRunway(state, SPITFIRE_MK2, map, alongM);
     return Object.assign(state, { throttle: 0 }, over);
   };
   const on = (state: PlaneState, m: Moment): MessageKey | null => hint(state, SPITFIRE_MK2, m);
@@ -229,13 +229,13 @@ describe('podpowiedzi na ziemi', () => {
 
 describe('przyczyna nieudanego lądowania', () => {
   const crash = (flight: Parameters<typeof approaching>[0], wasOnGround = false): string | null =>
-    landingCrashReason(approaching({ along: 0, aglM: 1, kmh: 140, ...flight }), SPITFIRE_MK2, wasOnGround);
+    landingCrashReason(approaching({ along: 0, aglM: 1, kmh: 140, ...flight }), SPITFIRE_MK2, map, wasOnGround);
 
   it('nazywa złamany warunek', () => {
     expect(crash({ gearFrac: 0 })).toBe('PODWOZIE SCHOWANE');
     expect(crash({ gearFrac: 0.6 })).toBe('PODWOZIE NIE WYSZŁO DO KOŃCA');
     const retracting = Object.assign(approaching({ along: 0, aglM: 1, kmh: 140, gearFrac: 0.6 }), { gearDown: false });
-    expect(landingCrashReason(retracting, SPITFIRE_MK2, false)).toBe('PODWOZIE SCHOWANE');
+    expect(landingCrashReason(retracting, SPITFIRE_MK2, map, false)).toBe('PODWOZIE SCHOWANE');
     expect(crash({ sinkMs: 6.24 })).toBe('ZA DUŻE OPADANIE: 6,2 m/s, LIMIT 4,0');
     expect(crash({ noseDeg: 24 })).toBe('NOS ZA WYSOKO');
     expect(crash({ noseDeg: -9 })).toBe('NOS ZA NISKO');

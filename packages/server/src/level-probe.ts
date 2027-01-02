@@ -1,4 +1,5 @@
 import {
+  createIsland,
   FIXED_DT_S,
   GRAVITY_MS2,
   PLANE_TYPES,
@@ -68,7 +69,7 @@ export function levelProbe(match: LevelMatch, seeds: readonly number[]): LevelSt
   };
   for (const seed of seeds) {
     for (const firstSide of [0, 1] as const) {
-      const room = new GameRoom('POZIOMY', seed);
+      const room = new GameRoom('POZIOMY', createIsland(seed));
       room.applyRoomSettings({ mode: 'team' });
       const sideOf = new Map<number, 0 | 1>();
       for (const side of [firstSide, firstSide === 0 ? 1 : 0] as const) {

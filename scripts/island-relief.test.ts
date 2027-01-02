@@ -17,13 +17,13 @@ import {
 import { drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
 import { airfieldToWorld } from '../packages/shared/src/world/airfield';
 import { emplacementBasePositions } from '../packages/shared/src/world/emplacement';
-import { createTerrain } from '../packages/shared/src/world/terrain';
+import { createGameMap } from '../packages/shared/src/world/game-map';
 
 // Kontrakt plików z tools/blender/island_relief.py i ground_textures.py (grafika v3, W4).
 const assets = resolve(import.meta.dirname, '../assets');
 const terrainDir = resolve(assets, 'textures/terrain');
 const groundDir = resolve(assets, 'textures/ground');
-const terrain = createTerrain();
+const terrain = createGameMap();
 const bytes = inflateSync(readFileSync(resolve(terrainDir, 'island-height-v2.bin')));
 const offsetAt = (ix: number, iz: number): number => reliefFromByte(bytes[iz * RELIEF_NODES + ix]!);
 
@@ -95,7 +95,7 @@ describe('rzeźba wyspy', () => {
     expect(points.length).toBeGreaterThan(900);
     for (let along = -900; along <= 1200; along += 10)
       for (let across = -60; across <= 60; across += 10) {
-        const p = airfieldToWorld(along, across);
+        const p = airfieldToWorld(terrain, along, across);
         points.push(['lądowisko', p.x, p.z]);
       }
     for (const p of emplacementBasePositions(terrain))

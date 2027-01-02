@@ -41,13 +41,13 @@ export class RoomPilot {
 
   placeOnApproach(): void {
     this.clearInertia();
-    placeOnApproach(this.state);
+    placeOnApproach(this.state, this.room.map);
   }
 
   /** Ustawia stojący samolot na pasie; steruj potem `stand`. */
   park(alongM = 0): void {
     this.clearInertia();
-    placeOnRunway(this.state, planeConfigOf(this.entity.planeType), this.room.terrain, alongM);
+    placeOnRunway(this.state, planeConfigOf(this.entity.planeType), this.room.map, alongM);
     this.stand();
   }
 
@@ -56,11 +56,11 @@ export class RoomPilot {
   }
 
   land(): void {
-    landingCommand(this.state, planeConfigOf(this.entity.planeType), this.room.terrain, this.command);
+    landingCommand(this.state, planeConfigOf(this.entity.planeType), this.room.map, this.command);
   }
 
   takeOff(): void {
-    takeoffCommand(this.state, this.command);
+    takeoffCommand(this.state, this.room.map, this.command);
   }
 
   /** Wysyła bieżącą komendę jako kolejny input. */

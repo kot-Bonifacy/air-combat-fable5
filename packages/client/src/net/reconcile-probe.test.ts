@@ -1,4 +1,4 @@
-import { A6M2_ZERO, BF109_E, SPITFIRE_MK2, createTerrain } from '@air-combat/shared';
+import { A6M2_ZERO, BF109_E, SPITFIRE_MK2, createGameMap } from '@air-combat/shared';
 import { describe, expect, it } from 'vitest';
 import type { NetConditionsConfig } from './net-conditions';
 import { airfieldReconcileProbe, reconcileProbe, type ProbeScenario } from './reconcile-probe';
@@ -7,7 +7,7 @@ import { airfieldReconcileProbe, reconcileProbe, type ProbeScenario } from './re
 // wynika ze stanu samolotu, więc klient i serwer liczą to samo. Każdy nowy akumulator w fizyce
 // pominięty w HiddenPilotState wróci tu jako korekta na łączu bez strat.
 
-const terrain = createTerrain();
+const map = createGameMap();
 const SCENARIOS: readonly ProbeScenario[] = ['zakręt', 'przeciągnięcie', 'mysz', 'wypchnięcie', 'uszkodzony', 'korkociąg'];
 const RTTS_MS = [50, 100, 150];
 const DURATION_S = 12;
@@ -28,14 +28,14 @@ describe('zgodność klient–serwer', () => {
     it.each(SCENARIOS.flatMap((s) => RTTS_MS.map((rtt) => [s, rtt] as const)))(
       '%s, RTT %d ms: największa korekta orientacji < 0,05°',
       (scenario, rttMs) => {
-        const r = reconcileProbe(scenario, lossless(rttMs), terrain, DURATION_S, 1, overWire);
+        const r = reconcileProbe(scenario, lossless(rttMs), map, DURATION_S, 1, overWire);
         expect(r.maxOrientationDeg).toBeLessThan(0.05);
         expect(r.maxPositionM).toBeLessThan(0.05);
       },
     );
 
     it.each(RTTS_MS)('RTT %d ms: zaciemnienie klienta równe serwerowemu dla tego samego inputu', (rttMs) => {
-      const r = reconcileProbe('zakręt', lossless(rttMs), terrain, DURATION_S, 1, overWire);
+      const r = reconcileProbe('zakręt', lossless(rttMs), map, DURATION_S, 1, overWire);
       for (let t = 0.5; t < DURATION_S - 0.5; t += 0.5) {
         expect(r.clientBlackoutAt(t), `po ${String(t)} s`).toBeCloseTo(r.serverBlackoutAt(t), 4);
       }
@@ -54,7 +54,7 @@ describe('zgodność klient–serwer', () => {
       [100, false],
       [150, true],
     ] as const) {
-      const r = airfieldReconcileProbe(plane, lossless(rttMs), terrain, overWire);
+      const r = airfieldReconcileProbe(plane, lossless(rttMs), map, overWire);
       expect(r.maxPositionM).toBeLessThan(0.05);
       expect(r.maxOrientationDeg).toBeLessThan(overWire ? 1 : 0.05);
       expect([r.touchdowns, r.liftoffs]).toEqual([1, 1]);
@@ -70,7 +70,7 @@ describe('zgodność klient–serwer', () => {
     ['mysz', 0.05, 0.145],
   ])('%s, RTT 100 ms, jitter 20 ms, straty 2 %%: korekta poniżej %d° i %d m', (scenario, deg, m) => {
     const runs = Array.from({ length: 10 }, (_, i) =>
-      reconcileProbe(scenario, LOSSY, terrain, DURATION_S, i + 1),
+      reconcileProbe(scenario, LOSSY, map, DURATION_S, i + 1),
     );
     const mean = (values: number[]): number => values.reduce((a, b) => a + b, 0) / values.length;
     expect(mean(runs.map((r) => r.meanOrientationDeg))).toBeLessThan(deg);

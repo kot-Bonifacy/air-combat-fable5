@@ -28,6 +28,8 @@ export * from './aero/thrust';
 export * from './planes/loader';
 export * from './planes/plane-type';
 export * from './world/terrain';
+export * from './world/game-map';
+export * from './world/island';
 export * from './world/arena';
 export * from './world/airfield';
 export * from './world/touchdown';

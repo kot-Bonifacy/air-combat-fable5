@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { BOT_CONFIG, FIXED_DT_S, PLANE_TYPES, type BotDifficulty } from '@air-combat/shared';
+import { createIsland, BOT_CONFIG, FIXED_DT_S, PLANE_TYPES, type BotDifficulty } from '@air-combat/shared';
 import { expect, it } from 'vitest';
 import { frozenAce, withLevels } from './frozen-ace';
 import { GameRoom } from './game-room';
@@ -20,7 +20,7 @@ function fingerprint(level: BotDifficulty): string {
   const hash = createHash('sha256');
   withLevels({ as: level }, () => {
     for (const seed of [1, 2]) {
-      const room = new GameRoom('SKRÓT', seed);
+      const room = new GameRoom('SKRÓT', createIsland(seed));
       room.applyRoomSettings({ mode: 'team' });
       for (const team of [0, 1]) for (const type of PLANE_TYPES) room.addBot('as', type, team);
       room.start();

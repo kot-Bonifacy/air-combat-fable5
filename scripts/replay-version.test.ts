@@ -5,7 +5,7 @@ import {
   REPLAY_VERSION,
   ZONE_ROLES,
   airfieldToWorld,
-  createTerrain,
+  createGameMap,
   emplacementBasePositions,
   planeConfigOf,
 } from '../packages/shared/src';
@@ -17,17 +17,17 @@ const FINGERPRINTS: Record<number, string> = {
 
 /** Wszystko, co powtórka bierze z bieżącej gry, a nie z nagrania. */
 function mechanics(): string {
-  const terrain = createTerrain();
+  const map = createGameMap();
   const hash = createHash('sha256');
-  for (let iz = 0; iz < terrain.gridN; iz++)
-    for (let ix = 0; ix < terrain.gridN; ix++) hash.update(terrain.nodeHeightM(ix, iz).toFixed(1));
+  for (let iz = 0; iz < map.gridN; iz++)
+    for (let ix = 0; ix < map.gridN; ix++) hash.update(map.nodeHeightM(ix, iz).toFixed(1));
   const planes = PLANE_TYPES.map((type) => {
     const { zones, armament, gear } = planeConfigOf(type);
     const guns = armament.groups.map((g) => [g.muzzles, g.muzzleVelocityMs]);
     return { type, zones, guns, gear };
   });
-  const sites = emplacementBasePositions(terrain).map((p) => p.toArray().map(Math.round));
-  hash.update(JSON.stringify([ZONE_ROLES, planes, sites, airfieldToWorld(0, 0), airfieldToWorld(1000, 0)]));
+  const sites = emplacementBasePositions(map).map((p) => p.toArray().map(Math.round));
+  hash.update(JSON.stringify([ZONE_ROLES, planes, sites, airfieldToWorld(map, 0, 0), airfieldToWorld(map, 1000, 0)]));
   return hash.digest('hex').slice(0, 16);
 }
 

@@ -4,8 +4,7 @@ import {
   MATCH_END_VIEW_DELAY_S,
   PHYSICS_HZ,
   ZONE_CAPTURE_SECONDS,
-  ZONE_CENTER_X_M,
-  ZONE_CENTER_Z_M,
+  createGameMap,
   type ControlMessage,
   type StandingsMessage,
 } from '@air-combat/shared';
@@ -60,7 +59,8 @@ function lastStandings(member: ReturnType<typeof recordingMember>): StandingsMes
   return undefined;
 }
 
-const CENTER: [number, number, number] = [ZONE_CENTER_X_M, 5000, ZONE_CENTER_Z_M];
+const { zone } = createGameMap();
+const CENTER: [number, number, number] = [zone.xM, 5000, zone.zM];
 
 describe('KotH na serwerze — przejęcie strefy', () => {
   it('wyłączna kontrola przez ZONE_CAPTURE_SECONDS kończy mecz (reason zone, zwycięzca = okupant)', () => {
@@ -113,8 +113,8 @@ describe('KotH na serwerze — strefa sporna i standings', () => {
 
     // obaj w strefie, ale 500 m od siebie (bez kolizji samolot↔samolot) → sporna pauza
     for (let i = 0; i < 300; i++) {
-      repose(room, a, [ZONE_CENTER_X_M, 5000, ZONE_CENTER_Z_M]);
-      repose(room, b, [ZONE_CENTER_X_M, 5000, ZONE_CENTER_Z_M + 500]);
+      repose(room, a, [zone.xM, 5000, zone.zM]);
+      repose(room, b, [zone.xM, 5000, zone.zM + 500]);
       room.step(FIXED_DT_S);
     }
 

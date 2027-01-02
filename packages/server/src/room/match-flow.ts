@@ -7,6 +7,7 @@ import {
   ZoneControl,
   compareFfa,
   factionsInPlay,
+  type GameMap,
   type MatchEndReason,
   type MatchMember,
   type StandingRow,
@@ -35,7 +36,7 @@ export class MatchFlow {
   /** Scratch uczestników do oceny eliminacji (faza 18 / P1; factionsInPlay, zero alokacji). */
   private readonly teamMembersScratch: MatchMember[] = [];
   /** Autorytatywny stan przejmowania strefy (KotH bez cofania); reset przy starcie meczu. */
-  private readonly zone = new ZoneControl();
+  private readonly zone: ZoneControl;
   /** Bufor okupantów strefy wielokrotnego użytku (zero alokacji per tick). */
   private readonly zoneOccupantScratch: ZoneOccupant[] = Array.from(
     { length: MAX_PLAYERS_PER_ROOM },
@@ -49,7 +50,10 @@ export class MatchFlow {
   constructor(
     private readonly players: Players,
     private readonly rules: RoomRules,
-  ) {}
+    map: GameMap,
+  ) {
+    this.zone = new ZoneControl(map.zone);
+  }
 
   /** Zero rozstrzygnięć i pusta strefa: przed nowym meczem i po przerwaniu. */
   reset(): void {

@@ -27,7 +27,8 @@ import { drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
 import { createRng } from '../packages/shared/src/math/rng';
 import { airfieldToWorld } from '../packages/shared/src/world/airfield';
 import { emplacementBasePositions } from '../packages/shared/src/world/emplacement';
-import { createTerrain, type Terrain } from '../packages/shared/src/world/terrain';
+import { createGameMap, type GameMap } from '../packages/shared/src/world/game-map';
+import type { Terrain } from '../packages/shared/src/world/terrain';
 
 /** Siatka rzeźby i światła [m] oraz bok mapy wypukłości [px]. */
 const STEP = 4;
@@ -460,7 +461,7 @@ interface GlbJson {
 }
 
 /** Punkty gęsto pokrywające wszystko, co stoi na wyspie: obiekty i ich ścieżki, stanowisko menu, lądowisko, AA. */
-function groundedPoints(terrain: Terrain): [number, number][] {
+function groundedPoints(map: GameMap): [number, number][] {
   const points: [number, number][] = [];
   const dir = resolve(import.meta.dirname, '../assets/models/ground');
   const fill = (lo: [number, number], hi: [number, number], place: (a: number, b: number) => [number, number]): void => {
@@ -485,11 +486,12 @@ function groundedPoints(terrain: Terrain): [number, number][] {
       ]);
     }
   }
-  fill([-900, -60], [1200, 60], (along, across) => {
-    const p = airfieldToWorld(along, across);
+  const { alongMin, alongMax, acrossMin, acrossMax } = map.airfield.landingArea;
+  fill([alongMin, acrossMin], [alongMax, acrossMax], (along, across) => {
+    const p = airfieldToWorld(map, along, across);
     return [p.x, p.z];
   });
-  for (const p of emplacementBasePositions(terrain)) fill([-10, -10], [10, 10], (a, b) => [p.x + a, p.z + b]);
+  for (const p of emplacementBasePositions(map)) fill([-10, -10], [10, 10], (a, b) => [p.x + a, p.z + b]);
   return points;
 }
 
@@ -596,7 +598,7 @@ async function main(out: string | undefined): Promise<void> {
   if (out) mkdirSync(out, { recursive: true });
   const t0 = performance.now();
   const say = (what: string): void => console.log(`INFO ${((performance.now() - t0) / 1000).toFixed(1)} s: ${what}`);
-  const terrain = createTerrain();
+  const terrain = createGameMap();
   const flat = flatCells(terrain, groundedPoints(terrain));
   const base = smoothBase(terrain, terrain.gridSpacingM / STEP);
   const n8 = (N + 1) / 2;

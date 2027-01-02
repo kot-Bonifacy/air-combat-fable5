@@ -32,6 +32,7 @@ import { createIslandMaterial } from './island-material';
 import { IslandMesh } from './island-mesh';
 import { loadRelief } from './island-relief';
 import { lensWetness } from './lens-drops';
+import { MAP_FILES } from './map-files';
 import type { PlantLight, PlantSite } from './plant-material';
 import { createPlaneShadow } from './plane-shadow';
 import { createShoreMap, loadSeaRocks } from './shore-map';
@@ -43,7 +44,7 @@ import { installSurroundings, showInReflections, Surroundings } from './surround
 import { DITHER_GLSL } from './tone-mapping';
 import { createUndergrowth } from './undergrowth';
 import { createOceanWater, OCEAN_COLOR } from './water';
-import type { DrawnTerrain } from './wreck-pose';
+import type { DrawnMap } from './wreck-pose';
 
 // Składa świat: wyspa (island-mesh.ts, island-material.ts), las, morze, chmury, niebo i światło słońca. Tarczę słońca
 // rysuje kopuła nieba, a odblaski sun-flare.ts.
@@ -201,7 +202,8 @@ export interface World {
   redrawReflections(): void;
 }
 
-export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: QualityPreset, renderer: WebGLRenderer): World {
+export function createWorld(scene: Scene, map: DrawnMap, preset: QualityPreset, renderer: WebGLRenderer): World {
+  const files = MAP_FILES[map.name];
   installFog();
   installCloudShadow();
   installSurroundings();
@@ -224,19 +226,19 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     sunDir: SUN_DIR,
   };
   const foam = loadFoam();
-  const shore = createShoreMap(terrain);
-  let textures = plainGround(terrain);
-  const forest = createForest(scene, terrain, light, preset, renderer);
+  const shore = createShoreMap(map);
+  let textures = plainGround(map);
+  const forest = createForest(scene, map, light, preset, renderer);
   forest.useGroundLight(textures.light);
   const ground = createIslandMaterial(light, forest.shadow, textures, { foam, shore: shore.texture });
   const island = new IslandMesh(ground.material, DRAW_ORDER.ground);
   const buildIsland = (): void => {
-    island.build(terrain);
+    island.build(map);
     showInReflections(island.object);
   };
   buildIsland();
   scene.add(island.object);
-  const undergrowth = createUndergrowth(scene, terrain, light, ground, preset, renderer);
+  const undergrowth = createUndergrowth(scene, map, light, ground, preset, renderer);
   forest.onShadow = undergrowth.groundChanged;
   /** Każda zmiana poziomu unieważnia wczytywanie poprzedniego. */
   let request = 0;
@@ -263,7 +265,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       disposeGround(Object.fromEntries(Object.keys(loaded).map((k) => [k, old[k as keyof GroundTextures]])));
     };
     try {
-      put(await loadIslandMaps(renderer, wanted, onFile));
+      put(await loadIslandMaps(renderer, files, wanted, onFile));
       if (own === request) put(await loadGroundLook(renderer, wanted, onFile));
     } catch (err) {
       console.warn('[island] tekstury gruntu niewczytane, zostają poprzednie.', err);
@@ -271,8 +273,8 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
     if (own === request) texturesLoaded = 1;
   };
   const reshape = (): void => {
-    if (!terrain.relief || terrain.relief.stepM === preset.terrainStepM) return;
-    terrain.relief = { ...terrain.relief, stepM: preset.terrainStepM };
+    if (!map.relief || map.relief.stepM === preset.terrainStepM) return;
+    map.relief = { ...map.relief, stepM: preset.terrainStepM };
     buildIsland();
     forest.settle();
     undergrowth.groundChanged(true);
@@ -280,9 +282,9 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
   };
   ground.setRich(preset.groundTextures > 1);
   void loadTextures();
-  loadRelief().then(
+  loadRelief(files.relief).then(
     (bytes) => {
-      terrain.relief = { bytes, stepM: 0 };
+      map.relief = { bytes, stepM: 0 };
       reshape();
       reliefReady = true;
     },
@@ -296,7 +298,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
   water.setDetail(preset.waterDetail);
   water.mesh.renderOrder = DRAW_ORDER.sea;
   scene.add(water.mesh);
-  loadSeaRocks().then(shore.addRocks, (err: unknown) => {
+  loadSeaRocks(files.groundList).then(shore.addRocks, (err: unknown) => {
     console.warn('[water] lista skał niewczytana, nie ma przy nich piany.', err);
   });
 
@@ -310,7 +312,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
   sky.renderOrder = DRAW_ORDER.sky;
   scene.add(sky);
 
-  const clouds = createCloudField(scene, terrain, {
+  const clouds = createCloudField(scene, map, {
     sun: light.sun.clone().multiplyScalar(CLOUD_SUN_GAIN),
     sky: CLOUD_SKY,
     sunDir: SUN_DIR,
@@ -358,7 +360,7 @@ export function createWorld(scene: Scene, terrain: DrawnTerrain, preset: Quality
       },
     },
     reload: () => {
-      textures = plainGround(terrain); // poprzednie przepadły razem z kontekstem
+      textures = plainGround(map); // poprzednie przepadły razem z kontekstem
       ground.use(textures);
       forest.useGroundLight(textures.light);
       forest.reload();

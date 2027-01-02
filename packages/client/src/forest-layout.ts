@@ -1,13 +1,13 @@
 import {
   createRng,
   emplacementBasePositions,
-  RUNWAY_HALF_LENGTH_M,
+  type GameMap,
   SEA_LEVEL_M,
   type Terrain,
   worldToAirfield,
 } from '@air-combat/shared';
 import { RELIEF_HALF_M, RELIEF_NODES, RELIEF_STEP_M } from './island-relief';
-import { type DrawnTerrain, drawnTerrainHeightM } from './wreck-pose';
+import { type DrawnMap, type DrawnTerrain, drawnTerrainHeightM } from './wreck-pose';
 
 // Rozmieszczenie drzew, krzewów i głazów oraz progi szczegółów (docs/grafika-v3-rtx.md, etap W10) — czysta logika bez WebGL,
 // rysuje `forest.ts`. Rośliny są ozdobą po stronie klienta: bez kolizji i bez synchronizacji w sieci.
@@ -140,20 +140,20 @@ function slopeAt(terrain: Terrain, x: number, z: number): number {
   return Math.hypot(dhx, dhz) / (2 * d);
 }
 
-function underApproach(x: number, z: number): boolean {
-  const { along, across } = worldToAirfield(x, z);
-  const beyond = Math.abs(along) - RUNWAY_HALF_LENGTH_M;
+function underApproach(map: GameMap, x: number, z: number): boolean {
+  const { along, across } = worldToAirfield(map, x, z);
+  const beyond = Math.abs(along) - map.airfield.runwayHalfLengthM;
   return beyond < APPROACH.lengthM && Math.abs(across) < APPROACH.halfWidthM + APPROACH.spread * Math.max(0, beyond);
 }
 
 /** Warunki dla drzew i krzewów, od najtańszego. */
-function plantable(terrain: Terrain, cover: GroundCover, x: number, z: number): boolean {
-  const h = terrain.heightAt(x, z);
+function plantable(map: GameMap, cover: GroundCover, x: number, z: number): boolean {
+  const h = map.heightAt(x, z);
   if (h < MIN_TERRAIN_H || h > MAX_TERRAIN_H) return false;
   const { bare, scree } = coverAt(cover, x, z);
   // poniżej 60 m n.p.m. „piarg” z maski to rośliny na piasku, więc nie przeszkadza
   if (bare + (h > 60 ? scree : 0) > MAX_BARE) return false;
-  return slopeAt(terrain, x, z) <= MAX_SLOPE && !underApproach(x, z);
+  return slopeAt(map, x, z) <= MAX_SLOPE && !underApproach(map, x, z);
 }
 
 /** Zajęte miejsca: pole o boku odstęp/√2 mieści najwyżej jeden pień, więc wystarczy zwykła tablica. */
@@ -224,27 +224,27 @@ export function plantHeightM(terrain: DrawnTerrain, plant: Pick<Plant, 'x' | 'z'
  * las). Miejsca wybiera teren gry, a rysowany daje tylko wysokość: las jest taki sam na każdym poziomie.
  */
 export function plantIsland(
-  terrain: DrawnTerrain,
+  map: DrawnMap,
   cover: GroundCover,
   treeCount: number,
   { bushesPerTree, boulders: boulderCount }: Pick<PlantDetail, 'bushesPerTree' | 'boulders'> = PLANT_DETAIL[0],
 ): Planting {
   const rng = createRng(SEED);
-  const guns = emplacementBasePositions(terrain);
+  const guns = emplacementBasePositions(map);
   const byGun = (x: number, z: number): boolean => guns.some((g) => Math.hypot(g.x - x, g.z - z) < CLEARING_M);
   const trunks = new Trunks();
   const groves: Grove[] = [];
   const trees: Plant[] = [];
   const planted = (x: number, z: number, rotY: number, scale: number, tint: number, kind: number): Plant => {
     const plant = { x, y: 0, z, rotY, scale, tint, kind };
-    plant.y = plantHeightM(terrain, plant);
+    plant.y = plantHeightM(map, plant);
     return plant;
   };
 
   for (let guard = 0; trees.length < treeCount && guard < 20_000; guard++) {
     const x0 = (rng() * 2 - 1) * PLACEMENT_HALF_M;
     const z0 = (rng() * 2 - 1) * PLACEMENT_HALF_M;
-    if (!plantable(terrain, cover, x0, z0)) continue;
+    if (!plantable(map, cover, x0, z0)) continue;
     const size = GROVE_TREES_MIN + rng() * rng() * (GROVE_TREES_MAX - GROVE_TREES_MIN);
     const grove = {
       x: x0,
@@ -255,7 +255,7 @@ export function plantIsland(
       dir: rng() * Math.PI,
     };
     groves.push(grove);
-    const broadleafShare = terrain.heightAt(x0, z0) > BROADLEAF_MAX_H ? 0.06 : rng() * 0.6;
+    const broadleafShare = map.heightAt(x0, z0) > BROADLEAF_MAX_H ? 0.06 : rng() * 0.6;
     for (let k = 0; k < size && trees.length < treeCount; k++) {
       const [x, z] = inGrove(grove, rng() * Math.PI * 2, grove.radius * rng() ** 0.6); // gęściej w środku, postrzępiony brzeg
       const rotY = rng() * Math.PI * 2;
@@ -266,7 +266,7 @@ export function plantIsland(
         ? CONIFER_COUNT + Math.floor(rng() * (TREE_NAMES.length - CONIFER_COUNT))
         : Math.floor(rng() * CONIFER_COUNT);
       if (Math.max(Math.abs(x), Math.abs(z)) > PLACEMENT_HALF_M) continue;
-      if (trunks.near(x, z, MIN_SPACING_M) || !plantable(terrain, cover, x, z) || byGun(x, z)) continue;
+      if (trunks.near(x, z, MIN_SPACING_M) || !plantable(map, cover, x, z) || byGun(x, z)) continue;
       const tree = planted(x, z, rotY, scale, tint, kind);
       trees.push(tree);
       trunks.add(tree);
@@ -282,7 +282,7 @@ export function plantIsland(
         const [rotY, scale, tint] = [own() * Math.PI * 2, 0.7 + 0.7 * own(), 0.85 + 0.3 * own()];
         const kind = FIRST_BUSH + Math.floor(own() * BUSH_NAMES.length);
         if (Math.max(Math.abs(x), Math.abs(z)) > PLACEMENT_HALF_M) continue;
-        if (trunks.near(x, z, 1.8) || !plantable(terrain, cover, x, z) || byGun(x, z)) continue;
+        if (trunks.near(x, z, 1.8) || !plantable(map, cover, x, z) || byGun(x, z)) continue;
         bushes.push(planted(x, z, rotY, scale, tint, kind));
       }
     });
@@ -293,12 +293,12 @@ export function plantIsland(
     const x0 = (roll() * 2 - 1) * PLACEMENT_HALF_M;
     const z0 = (roll() * 2 - 1) * PLACEMENT_HALF_M;
     const chance = roll();
-    const h0 = terrain.heightAt(x0, z0);
+    const h0 = map.heightAt(x0, z0);
     if (h0 < MIN_TERRAIN_H) continue;
     const { bare, scree } = coverAt(cover, x0, z0);
     // leżą na piargu i pod ścianami, a na łące pojedyncze; na samej skale nie widać ich na tle
     if (chance > (h0 > 60 ? 0.06 * scree : 0) + (bare > 1 && bare < 11 ? 0.5 : 0) + 0.02) continue;
-    const slope = slopeAt(terrain, x0, z0);
+    const slope = slopeAt(map, x0, z0);
     if (slope < 0.12 || slope > 0.95) continue;
     const biggest = 0.8 + 2 * roll() ** 3;
     for (let k = Math.floor(1 + 7 * roll() ** 2); k > 0 && boulders.length < boulderCount; k--) {
@@ -306,7 +306,7 @@ export function plantIsland(
       const [x, z] = [x0 + Math.cos(angle) * r, z0 + Math.sin(angle) * r];
       const [rotY, scale, tint] = [roll() * Math.PI * 2, biggest * (0.35 + 0.65 * roll()), 0.85 + 0.3 * roll()];
       const kind = FIRST_BOULDER + Math.floor(roll() * BOULDER_NAMES.length);
-      if (terrain.heightAt(x, z) < MIN_TERRAIN_H || underApproach(x, z) || byGun(x, z)) continue;
+      if (map.heightAt(x, z) < MIN_TERRAIN_H || underApproach(map, x, z) || byGun(x, z)) continue;
       boulders.push(planted(x, z, rotY, scale, tint, kind));
     }
   }

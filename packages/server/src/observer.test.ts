@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  createIsland,
   FIXED_DT_S,
   MAX_OBSERVERS_PER_ROOM,
   MAX_PLAYERS_PER_ROOM,
@@ -55,7 +56,7 @@ function fiveOnFive(room: GameRoom): void {
 
 describe('obserwator w pokoju', () => {
   it('gospodarz bez samolotu ogląda 5 na 5 botów i dostaje wszystkie samoloty jako cudze', () => {
-    const room = new GameRoom('ABCD', 5);
+    const room = new GameRoom('ABCD', createIsland(5));
     const host = watcher();
     const id = room.addObserver('Ania', 'tok', host);
     expect(room.hostId).toBe(id);
@@ -72,7 +73,7 @@ describe('obserwator w pokoju', () => {
 
   it('jego obecność niczego nie zmienia w walce', () => {
     const fly = (observed: boolean): number[][] => {
-      const room = new GameRoom('ABCD', 5);
+      const room = new GameRoom('ABCD', createIsland(5));
       room.addPlayer('Ania', 'tok', watcher());
       for (let i = 0; i < 4; i++) room.addBot('as');
       if (observed) room.addObserver('Jan', 'tok2', watcher());
@@ -172,8 +173,8 @@ describe('powtórka dla obserwatora', () => {
     const dir = mkdtempSync(join(tmpdir(), 'widz-'));
     try {
       const store = new ReplayStore(dir);
-      const room = new GameRoom('ABCD', 5);
-      store.attach(room, 5);
+      const room = new GameRoom('ABCD', createIsland(5));
+      store.attach(room);
       const pilot = room.addPlayer('Ania', 'a', watcher('ania'));
       for (let i = 0; i < 3; i++) room.addBot('as');
       room.start();
@@ -196,7 +197,7 @@ describe('powtórka dla obserwatora', () => {
 
 describe('start 5 na 5', () => {
   it('każda drużyna zaczyna na swojej połowie, a żadna wyżej', () => {
-    const room = new GameRoom('ABCD', 5);
+    const room = new GameRoom('ABCD', createIsland(5));
     room.addObserver('Ania', 'tok', watcher());
     fiveOnFive(room); // dodawane na przemian, więc kolejność w pokoju miesza drużyny
     room.start();

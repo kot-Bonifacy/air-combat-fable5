@@ -13,7 +13,6 @@ import {
   PHYSICS_HZ,
   PROTOCOL_VERSION,
   SNAPSHOT_HZ,
-  TERRAIN_SEED,
   decodeEvents,
   decodeSnapshot,
   encodeInput,
@@ -343,7 +342,7 @@ describe('powtórki przez połączenie gry', () => {
   function record(pilotKey: string): string {
     const store = new ReplayStore(dir);
     const room = new GameRoom('ABCD');
-    store.attach(room, TERRAIN_SEED);
+    store.attach(room);
     const pilotId = createHash('sha256').update(pilotKey).digest('hex').slice(0, 32);
     room.addPlayer('Ania', 'token', { pilotId, sendControl: () => {}, sendSnapshotBytes: () => {} });
     room.addBot('as');

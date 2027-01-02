@@ -29,7 +29,7 @@ import { savePlane } from '../player-settings';
 import type { RenderPipeline } from '../render-pipeline';
 import type { Session } from '../session/session';
 import type { World } from '../world';
-import { wreckPose, type DrawnTerrain } from '../wreck-pose';
+import { wreckPose, type DrawnMap } from '../wreck-pose';
 
 // Hak `window.__acDebug` dla narzędzi (`tools/gfx-shots.mjs`, `tools/smoke.mjs`) i pomiarów w przeglądarce: odczyt lotu, skryptowe
 // stery, stałe kadry. Tylko DEV: `online-main.ts` woła `installAcDebug` pod `import.meta.env.DEV`, więc w produkcji nie ma ani linii stąd.
@@ -47,7 +47,7 @@ export interface DebugGame {
   camera: PerspectiveCamera;
   renderer: WebGLRenderer;
   pipeline: RenderPipeline;
-  terrain: DrawnTerrain;
+  map: DrawnMap;
   world: World;
   field: Battlefield;
   surfaceM(x: number, z: number): number;
@@ -167,7 +167,7 @@ interface AcDebug {
   /** Pilot w pętli zwrotnej (np. lądowanie z `landing-probe.ts`); null oddaje stery. */
   pilot: (fn: PilotHook | null) => void;
   /** Teren i samolot gracza, potrzebne takiemu pilotowi. */
-  world: () => { terrain: DrawnTerrain; plane: PlaneConfig };
+  world: () => { map: DrawnMap; plane: PlaneConfig };
   /** Dostęp do sceny dla narzędzia zrzutów (`tools/gfx-shots.mjs`): stałe ujęcia i liczniki. */
   gfx: {
     scene: Scene;
@@ -380,7 +380,7 @@ class ScriptedPilot implements InputProbe {
 
 /** Zakłada hak i oddaje funkcję do wołania tuż przed rysowaniem klatki, po grze i kamerze. */
 export function installAcDebug(game: DebugGame): () => void {
-  const { play, session, input, view, menu, menuScene, scene, camera, renderer, pipeline, terrain, world, field } = game;
+  const { play, session, input, view, menu, menuScene, scene, camera, renderer, pipeline, map, world, field } = game;
   const { mouseAim } = view;
   const { gunSites } = field;
   const telemetry = new Telemetry();
@@ -425,7 +425,7 @@ export function installAcDebug(game: DebugGame): () => void {
     pilot: (fn) => {
       pilot.hook = fn;
     },
-    world: () => ({ terrain, plane: play.match?.own?.config ?? planeConfigOf(DEFAULT_PLANE_TYPE) }),
+    world: () => ({ map, plane: play.match?.own?.config ?? planeConfigOf(DEFAULT_PLANE_TYPE) }),
     gfx: {
       scene,
       camera,
@@ -433,7 +433,7 @@ export function installAcDebug(game: DebugGame): () => void {
       pipeline,
       localMesh: () => play.match?.ownView?.model.object ?? null,
       groundHeightM: game.surfaceM,
-      wreckPose: (at, turn) => wreckPose(terrain, at, turn),
+      wreckPose: (at, turn) => wreckPose(map, at, turn),
       grove: () => scene.getObjectByName('forest_impostor')?.userData.grove as { x: number; z: number },
       direct: (fn) => {
         director = fn;

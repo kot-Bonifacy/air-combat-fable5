@@ -1,6 +1,6 @@
 import { Group, Vector3, Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { airfieldToWorld, createTerrain, FIXED_DT_S } from '@air-combat/shared';
+import { airfieldToWorld, createGameMap, FIXED_DT_S } from '@air-combat/shared';
 import type { Effects } from './effects';
 import { followGear, gearPartExtension } from './gear-rig';
 import { shadowGround } from './ground-shadow';
@@ -9,7 +9,7 @@ import type { PlaneModel } from './plane-mesh';
 import { SmokeTrail } from './smoke-trail';
 import { drawnTerrainHeightM } from './wreck-pose';
 
-const terrain = createTerrain();
+const map = createGameMap();
 
 /** Tyle z modelu, ile dotyka `LandingFx`. */
 function fakeModel(wheels: PlaneModel['wheels'] = [new Vector3(1, -1.7, 2.1), new Vector3(-1, -1.7, 2.1)]) {
@@ -42,7 +42,7 @@ describe('ruch podwozia', () => {
 describe('LandingFx', () => {
   const state = { onGround: false, gearDown: true, velocity: new Vector3(0, -2, 40) };
   const step = (fx: LandingFx, model: PlaneModel, over: Partial<typeof state>, times = 1) => {
-    for (let i = 0; i < times; i++) fx.update(model, { ...state, ...over }, terrain, FIXED_DT_S, 5);
+    for (let i = 0; i < times; i++) fx.update(model, { ...state, ...over }, map, FIXED_DT_S, 5);
   };
 
   it('przyziemienie zgłasza raz; nie zgłasza go po dołączeniu do meczu ani po krótkim odbiciu', () => {
@@ -93,14 +93,14 @@ describe('LandingFx', () => {
 describe('shadowGround', () => {
   it('cień: pełny na postoju, słabnie z wysokością, poza lotniskiem go nie ma', () => {
     const ground = new Vector4();
-    const { x, z } = airfieldToWorld(0, 0);
-    const y = drawnTerrainHeightM(terrain, x, z);
-    expect(shadowGround(terrain, new Vector3(x, y + 1.2, z), ground)).toBe(1);
+    const { x, z } = airfieldToWorld(map, 0, 0);
+    const y = drawnTerrainHeightM(map, x, z);
+    expect(shadowGround(map, new Vector3(x, y + 1.2, z), ground)).toBe(1);
     expect(ground.x * x + ground.y * y + ground.z * z - ground.w).toBeCloseTo(0, 1);
-    const high = shadowGround(terrain, new Vector3(x, y + 40, z), ground);
+    const high = shadowGround(map, new Vector3(x, y + 40, z), ground);
     expect(high).toBeGreaterThan(0);
     expect(high).toBeLessThan(0.6);
-    expect(shadowGround(terrain, new Vector3(x, y + 80, z), ground)).toBe(0);
-    expect(shadowGround(terrain, new Vector3(0, terrain.heightAt(0, 0) + 1, 0), ground)).toBe(0);
+    expect(shadowGround(map, new Vector3(x, y + 80, z), ground)).toBe(0);
+    expect(shadowGround(map, new Vector3(0, map.heightAt(0, 0) + 1, 0), ground)).toBe(0);
   });
 });

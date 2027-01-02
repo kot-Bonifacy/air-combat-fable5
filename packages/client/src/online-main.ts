@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Scene, Vector2, type WebGLRenderer } from 'three';
-import { SEA_LEVEL_M, createTerrain, type Snapshot, type StandingsMessage } from '@air-combat/shared';
+import { SEA_LEVEL_M, createGameMap, type Snapshot, type StandingsMessage } from '@air-combat/shared';
 import { QualitySwitch, createRenderer } from './app/graphics';
 import { LoadingFlow } from './app/loading-flow';
 import { listenToMatchKeys } from './app/match-keys';
@@ -26,6 +26,7 @@ import { HudOverlays } from './hud/overlays';
 import { Pilots, standingExtras } from './hud/standings-view';
 import { getLang, onLangChange, t } from './i18n';
 import { LoadingScreen } from './loading-screen';
+import { MAP_FILES } from './map-files';
 import { createMenuScene } from './menu-scene';
 import { DownedOverlay } from './menu/downed-overlay';
 import { MenuUI } from './menu/menu-ui';
@@ -41,7 +42,7 @@ import { createRenderPipeline } from './render-pipeline';
 import { LiveView } from './replay/live-view';
 import { Session, type SessionScreens } from './session/session';
 import { CAMERA_FAR_M, createSkyEnvironment, createWorld } from './world';
-import { drawnTerrainHeightM, type DrawnTerrain } from './wreck-pose';
+import { drawnTerrainHeightM, type DrawnMap } from './wreck-pose';
 
 // Skleja grę w przeglądarce i trzyma pętlę klatki. Połączeniem, pokojem i przejściami między ekranami rządzi `session/`, tym, co żyje
 // jeden mecz, `game/`, sterowaniem i kamerą `controls/`, a napisami na obrazie `hud/`. Serwer jest autorytetem: klient przewiduje
@@ -105,17 +106,18 @@ const camera = new PerspectiveCamera(BASE_FOV, 1, 1, CAMERA_FAR_M);
 camera.position.set(0, 1500, -1000);
 camera.lookAt(0, 800, 0);
 
-// teren z TYM SAMYM seedem co serwer (TERRAIN_SEED) — świat zgodny po obu stronach
-const terrain: DrawnTerrain = createTerrain();
+// ta sama mapa co na serwerze
+const map: DrawnMap = createGameMap();
+const mapFiles = MAP_FILES[map.name];
 /** Rysowana powierzchnia pod punktem: grunt z rzeźbą albo tafla morza. */
-const surfaceM = (x: number, z: number): number => Math.max(SEA_LEVEL_M, drawnTerrainHeightM(terrain, x, z));
+const surfaceM = (x: number, z: number): number => Math.max(SEA_LEVEL_M, drawnTerrainHeightM(map, x, z));
 const view = new ViewControl(camera, canvas, play, surfaceM);
 const input = new PilotInput(view, camera, play);
-const world = createWorld(scene, terrain, QUALITY_PRESETS[quality.current], renderer);
+const world = createWorld(scene, map, QUALITY_PRESETS[quality.current], renderer);
 // Ozdoby wyspy (etap G6): lotnisko, port, latarnia, skały — bez kolizji.
-addGroundObjects(scene);
+addGroundObjects(scene, mapFiles.groundModel);
 // Tło menu i poczekalni: samolot na lotnisku. Poza menu nie ma go w scenie.
-const menuScene = createMenuScene(scene, camera, renderer, pipeline, (x, z) => drawnTerrainHeightM(terrain, x, z));
+const menuScene = createMenuScene(scene, camera, renderer, pipeline, (x, z) => drawnTerrainHeightM(map, x, z), mapFiles);
 // Słońce (światło kierunkowe) tworzy createWorld; światło rozproszone i odbicia dodaje mapa z nieba.
 scene.environment = createSkyEnvironment(renderer);
 
@@ -138,7 +140,7 @@ function resize(): void {
 window.addEventListener('resize', resize);
 resize();
 
-const field = new Battlefield({ scene, camera, renderer, pipeline, world, terrain, audio, screen: app, surfaceM }, quality.current);
+const field = new Battlefield({ scene, camera, renderer, pipeline, world, map, audio, screen: app, surfaceM }, quality.current);
 world.onGroundMoved = () => {
   match?.fleet.settle();
   field.groundMarks.settle();
@@ -332,7 +334,7 @@ const stats = new FrameStats();
 const overlays = new HudOverlays({
   camera,
   screen: app,
-  terrain,
+  map,
   world,
   pilots,
   settings,
@@ -438,7 +440,7 @@ function updateMenu(dtS: number): void {
 
 const beforeRender = import.meta.env.DEV
   ? installAcDebug({
-      play, session, input, view, menu, menuScene, scene, camera, renderer, pipeline, terrain, world, field, surfaceM,
+      play, session, input, view, menu, menuScene, scene, camera, renderer, pipeline, map, world, field, surfaceM,
       setQuality: (next) => quality.apply(next),
     })
   : null;

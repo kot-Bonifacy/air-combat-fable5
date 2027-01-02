@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Scene, Texture } from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { allMuzzles, createTerrain, type PlaneConfig, totalAmmo } from '@air-combat/shared';
+import { allMuzzles, createGameMap, type PlaneConfig, totalAmmo } from '@air-combat/shared';
 import { spitfireVariants } from '../../../shared/src/testing/fixtures';
 import { createPilotCommand } from '../../../shared/src/testing/landing-probe';
 import { Gunfire } from '../gunfire';
@@ -48,7 +48,7 @@ describe('samolot z innym uzbrojeniem', () => {
   it('gracz ma osobny licznik działka', () => {
     const ammo = (loadout: number) => {
       flown = loadout;
-      const own = new OwnPlane(1, createPilotCommand(), createTerrain());
+      const own = new OwnPlane(1, createPilotCommand(), createGameMap());
       return [own.ammoMax, own.secondaryAmmoMax];
     };
     expect(ammo(0)).toEqual([totalAmmo(variants[0]!.armament), 0]);

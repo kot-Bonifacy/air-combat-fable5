@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import {
+  createIsland,
   FIXED_DT_S,
   createRng,
   MSG_EVENT,
@@ -115,7 +116,7 @@ export function gunneryProbe(
   const maxTicks = Math.round(timeLimitS / FIXED_DT_S);
   for (const seed of seeds) {
     const rng = createRng(seed * 7919);
-    const room = new GameRoom('CEL', 1);
+    const room = new GameRoom('CEL', createIsland(1));
     let shooterId = -1;
     let ticks = 0;
     const member: RoomMember = {

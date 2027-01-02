@@ -10,9 +10,9 @@ import {
   updateLifecycle,
   validatePlaneState,
   wrapToArena,
+  type GameMap,
   type InputFrame,
   type PilotCommand,
-  type Terrain,
 } from '@air-combat/shared';
 import { BOT_THINK_INTERVAL, type BotManager } from '../bot-manager';
 import type { Losses } from '../combat/losses';
@@ -143,7 +143,7 @@ function fixWrapPrev(player: ServerPlayer): void {
 export class Pilots {
   constructor(
     private readonly code: string,
-    private readonly terrain: Terrain,
+    private readonly map: GameMap,
     private readonly botManager: BotManager,
     private readonly situation: BotSituation,
     private readonly losses: Losses,
@@ -173,7 +173,7 @@ export class Pilots {
         player.plane,
         player.demands,
         input,
-        this.terrain,
+        this.map,
         dtS,
         `serwer ${this.code}: gracz ${String(player.id)}`,
       );
@@ -191,12 +191,12 @@ export class Pilots {
         player.plane,
         player.demands,
         input,
-        this.terrain,
+        this.map,
         dtS,
         `serwer ${this.code}: wrak ${String(player.id)}`,
       );
       fixWrapPrev(player);
-    } else if (updateLifecycle(state, this.terrain, dtS, player.plane) === 'respawnReady' && canRespawn(player)) {
+    } else if (updateLifecycle(state, this.map, dtS, player.plane) === 'respawnReady' && canRespawn(player)) {
       this.spawner.spawn(player, true);
     }
   }
@@ -221,7 +221,7 @@ export class Pilots {
           state,
           player.plane,
           this.situation.collectTargets(player),
-          this.terrain,
+          this.map,
           player.demands,
           dtS * BOT_THINK_INTERVAL,
           critical,
@@ -241,7 +241,7 @@ export class Pilots {
       wrapToArena(state.position, scratchBotWrap);
       validatePlaneState(state, `serwer ${this.code}: bot ${String(player.id)}`);
       fixWrapPrev(player);
-      if (updateLifecycle(state, this.terrain, dtS, player.plane) === 'crashed') this.losses.recordLoss(player, 'ground');
+      if (updateLifecycle(state, this.map, dtS, player.plane) === 'crashed') this.losses.recordLoss(player, 'ground');
     } else if (state.life === 'dying') {
       // wrak bota: neutralny opad balistyczny (bez AI) — command null; wreckImpact w środku
       // → 'dead' → odliczanie respawnu. Ta sama ścieżka co wrak gracza (stepWreckPiloted).
@@ -250,12 +250,12 @@ export class Pilots {
         player.plane,
         player.demands,
         null,
-        this.terrain,
+        this.map,
         dtS,
         `serwer ${this.code}: wrak ${String(player.id)}`,
       );
       fixWrapPrev(player);
-    } else if (updateLifecycle(state, this.terrain, dtS, player.plane) === 'respawnReady' && canRespawn(player)) {
+    } else if (updateLifecycle(state, this.map, dtS, player.plane) === 'respawnReady' && canRespawn(player)) {
       this.spawner.spawn(player, true);
     }
   }

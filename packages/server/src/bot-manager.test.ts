@@ -1,3 +1,4 @@
+import { createGameMap } from '@air-combat/shared';
 import { describe, expect, it } from 'vitest';
 import { BotManager } from './bot-manager';
 
@@ -6,7 +7,7 @@ import { BotManager } from './bot-manager';
 // `nextName` + `hasBotName` (to samo, czego używa GameRoom.refreshBotName).
 describe('BotManager — neutralne nazwy', () => {
   it('nadaje callsigny z prefiksem [BOT], rozpoznawane przez hasBotName', () => {
-    const bm = new BotManager();
+    const bm = new BotManager(createGameMap());
     const a = bm.nextName();
     const b = bm.nextName();
 
@@ -20,7 +21,7 @@ describe('BotManager — neutralne nazwy', () => {
   });
 
   it('rozpoznaje nick także w numerowanej nadwyżce puli', () => {
-    const bm = new BotManager();
+    const bm = new BotManager(createGameMap());
     let last = '';
     for (let i = 0; i < 14; i++) last = bm.nextName(); // przekrocz rozmiar puli → numeracja
     expect(/\s\d+$/.test(last)).toBe(true);
@@ -28,7 +29,7 @@ describe('BotManager — neutralne nazwy', () => {
   });
 
   it('notifyHit dla nieznanego id jest no-op (nie rzuca)', () => {
-    const bm = new BotManager();
+    const bm = new BotManager(createGameMap());
     expect(() => bm.notifyHit(12345)).not.toThrow();
   });
 });

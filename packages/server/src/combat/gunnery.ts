@@ -30,7 +30,7 @@ import {
   type AaFire,
   type AaTarget,
   type Emplacement,
-  type Terrain,
+  type GameMap,
 } from '@air-combat/shared';
 import type { BotManager } from '../bot-manager';
 import { isPilotless, type Players, type ServerPlayer } from '../room/server-player';
@@ -57,7 +57,7 @@ export class Gunnery {
   private readonly pool = new BulletPool(BULLET_POOL_CAPACITY);
   /** Historia pozycji do rewindu celów przy hit-detekcji. */
   private readonly history = new PositionHistory(LAGCOMP_HISTORY_TICKS, MAX_PLAYERS_PER_ROOM);
-  /** Stanowiska — pozycje deterministyczne z seeda terenu (klient liczy je sam, bez snapshotu). */
+  /** Stanowiska — pozycje deterministyczne z mapy (klient liczy je sam, bez snapshotu). */
   private readonly emplacements: Emplacement[];
   /** Strumień RNG rozrzutu pocisków AA (osobny od strumieni graczy). */
   private readonly aaRng = createRng(0xa1a1 >>> 0);
@@ -76,11 +76,11 @@ export class Gunnery {
   constructor(
     private readonly players: Players,
     private readonly botManager: BotManager,
-    private readonly terrain: Terrain,
+    private readonly map: GameMap,
     private readonly events: EventSink,
     private readonly losses: Losses,
   ) {
-    this.emplacements = createEmplacements(terrain);
+    this.emplacements = createEmplacements(map);
   }
 
   get activeBulletCount(): number {
@@ -190,7 +190,7 @@ export class Gunnery {
     const targets = this.aaTargetScratch.slice(0, n);
     for (const e of this.emplacements) {
       if (e.destroyed) continue;
-      const fire = e.update(dtS, targets, this.terrain);
+      const fire = e.update(dtS, targets, this.map);
       if (fire) this.spawnAaBullets(e, fire, tick);
     }
   }

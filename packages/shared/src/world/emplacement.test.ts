@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { EMPLACEMENT_BELT_SIZE, EMPLACEMENT_COUNT, EMPLACEMENT_RANGE_M, SEA_LEVEL_M } from '../constants';
+import { EMPLACEMENT_BELT_SIZE, EMPLACEMENT_RANGE_M, SEA_LEVEL_M } from '../constants';
 import { createTerrain } from './terrain';
 import { Emplacement, emplacementBasePositions, hasTerrainLineOfSight, type AaTarget } from './emplacement';
+import { createGameMap } from './game-map';
 import type { Terrain } from './terrain';
 
 const DT = 1 / 60;
@@ -40,15 +41,15 @@ function fireUntilReloading(e: Emplacement, t: AaTarget, terrain: Terrain, maxSe
 }
 
 describe('rozmieszczenie stanowisk', () => {
-  const terrain = createTerrain();
-  const positions = emplacementBasePositions(terrain);
+  const map = createGameMap();
+  const positions = emplacementBasePositions(map);
 
-  it('są EMPLACEMENT_COUNT stanowisk na lądzie (powyżej poziomu morza, nie na plaży)', () => {
-    expect(positions).toHaveLength(EMPLACEMENT_COUNT);
+  it('są trzy stanowiska na lądzie (powyżej poziomu morza, nie na plaży)', () => {
+    expect(positions).toHaveLength(3);
     for (const p of positions) {
       // wysoko na zboczu góry: nie woda, nie niski piaszczysty szelf plaży (~+10 m)
       expect(p.y).toBeGreaterThan(SEA_LEVEL_M + 60);
-      expect(terrain.heightAt(p.x, p.z)).toBeCloseTo(p.y, 3);
+      expect(map.heightAt(p.x, p.z)).toBeCloseTo(p.y, 3);
     }
   });
 

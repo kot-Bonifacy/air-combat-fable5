@@ -135,8 +135,8 @@ describe('stojący samolot jako cel', () => {
     const parked = new RoomPilot(room, 'spitfire', 'stoi');
     const attacker = new RoomPilot(room, 'bf109', 'atakuje');
     room.start();
-    const at = airfieldToWorld(0, 0);
-    const nose = airfieldToWorld(1, 0);
+    const at = airfieldToWorld(room.map, 0, 0);
+    const nose = airfieldToWorld(room.map, 1, 0);
     // napastnika co tick stawiamy 200 m przed celem i 15 m nad nim, żeby test nie zależał od pilotażu
     const pinAttacker = (): void => {
       const s = attacker.state;

@@ -6,7 +6,8 @@ import { createPilotDemands } from '../instructor/instructor';
 import { validatePlaneState } from '../physics/nan-guard';
 import { A6M2_ZERO, BF109_E, SPITFIRE_MK2 } from '../planes/loader';
 import { wrapToArena } from '../world/arena';
-import { createTerrain, type Terrain } from '../world/terrain';
+import { createGameMap } from '../world/game-map';
+import type { Terrain } from '../world/terrain';
 import { lookaheadSurfaceM, surfaceHeightM, updateLifecycle } from '../world/lifecycle';
 import { Bot, selectNearestTarget } from './bot';
 import { BOT_CONFIG, type DifficultyLevel } from './difficulty';
@@ -56,7 +57,7 @@ describe('symulacja 4 botów (flight safety)', () => {
     { label: 'asy, Bf 109', plane: BF109_E, levels: ['as', 'as', 'as', 'as'] },
     { label: 'asy, Zero', plane: A6M2_ZERO, levels: ['as', 'as', 'as', 'as'] },
   ] as const)('10 min lotu bez rozbicia o teren: $label', ({ plane, levels }) => {
-    const terrain = createTerrain();
+    const map = createGameMap();
     const demands = createPilotDemands();
     // mieszanka trudności; pozycje rozrzucone (w tym jeden nad wysokim rdzeniem wyspy)
     const agents: Agent[] = [
@@ -79,7 +80,7 @@ describe('symulacja 4 botów (flight safety)', () => {
         for (const b of agents) if (b !== a) others.push(b);
         const target = selectNearestTarget(a.sim.state.position, others.map((o) => o.sim.state));
 
-        const env = { surfaceHeightM: surfaceAhead(terrain, a.sim.state) };
+        const env = { surfaceHeightM: surfaceAhead(map, a.sim.state) };
         const states = others.map((o) => o.sim.state);
         const situation = { enemies: states, traffic: states };
         const out = a.bot.update(a.sim.state, plane, target, env, FIXED_DT_S, demands, false, situation);
@@ -89,18 +90,18 @@ describe('symulacja 4 botów (flight safety)', () => {
         wrapToArena(a.sim.state.position, wrapDelta); // świat-torus jak po stronie klienta
         validatePlaneState(a.sim.state, `bot tick ${String(tick)}`);
 
-        if (updateLifecycle(a.sim.state, terrain, FIXED_DT_S, plane) === 'crashed') {
+        if (updateLifecycle(a.sim.state, map, FIXED_DT_S, plane) === 'crashed') {
           crashes++;
           const s = a.sim.state;
           console.error(
             `CRASH t=${(tick * FIXED_DT_S).toFixed(1)}s stan=${a.bot.state} ` +
               `pos=(${s.position.x.toFixed(0)},${s.position.y.toFixed(0)},${s.position.z.toFixed(0)}) ` +
-              `agl=${(s.position.y - surfaceHeightM(terrain, s.position.x, s.position.z)).toFixed(0)} ` +
+              `agl=${(s.position.y - surfaceHeightM(map, s.position.x, s.position.z)).toFixed(0)} ` +
               `vy=${s.velocity.y.toFixed(0)} tas=${s.velocity.length().toFixed(0)} stalled=${String(s.stalled)}`,
           );
           a.bot.reset(s); // nie kontynuuj lotu wrakiem (correctness pętli testu)
           s.life = 'alive';
-          s.position.y = surfaceHeightM(terrain, s.position.x, s.position.z) + 1200;
+          s.position.y = surfaceHeightM(map, s.position.x, s.position.z) + 1200;
           s.velocity.set(0, 0, SPAWN_SPEED_MS);
         }
         maxAbsXZ = Math.max(maxAbsXZ, Math.abs(a.sim.state.position.x), Math.abs(a.sim.state.position.z));

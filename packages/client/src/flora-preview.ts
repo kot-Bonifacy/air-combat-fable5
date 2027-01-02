@@ -1,4 +1,4 @@
-import { createTerrain } from '@air-combat/shared';
+import { createGameMap } from '@air-combat/shared';
 import { Color, DataTexture, type Mesh, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, Vector3, WebGLRenderer } from 'three';
 import { atmosphere, tinted } from './atmosphere';
 import { fixReversedDepthSort } from './depth-sort';
@@ -9,7 +9,7 @@ import { SUN_DIR } from './island-light';
 import { impostorMaterial, plantMaterial, type PlantLight, type PlantSite } from './plant-material';
 import { createRenderPipeline } from './render-pipeline';
 import { createWorld, GROUND_AMBIENT, PAPER_WHITE } from './world';
-import { type DrawnTerrain, drawnTerrainHeightM } from './wreck-pose';
+import { type DrawnMap, drawnTerrainHeightM } from './wreck-pose';
 
 // Próbna strona z drzewami, krzewami i głazami z etapu W9 w świetle z gry (docs/grafika-v3-rtx.md): `npm run dev`, potem
 // http://localhost:5173/flora.html. Nie wchodzi do wersji produkcyjnej (buduje się tylko index.html). Zrzuty wszystkich ujęć:
@@ -27,8 +27,8 @@ document.body.appendChild(renderer.domElement);
 const pipeline = createRenderPipeline(renderer, quality);
 const scene = new Scene();
 const camera = new PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 66_000);
-const terrain: DrawnTerrain = createTerrain();
-const world = createWorld(scene, terrain, { ...quality, treeCount: 0, undergrowth: 0 }, renderer);
+const map: DrawnMap = createGameMap();
+const world = createWorld(scene, map, { ...quality, treeCount: 0, undergrowth: 0 }, renderer);
 
 // --- materiały --------------------------------------------------------------------------------------------
 
@@ -55,11 +55,11 @@ function clearing(): [number, number] {
   let at: [number, number] = [0, 0];
   for (let x = -3000; x <= 3000; x += 60)
     for (let z = -3000; z <= 3000; z += 60) {
-      const h = terrain.heightAt(x, z);
+      const h = map.heightAt(x, z);
       if (h < 60 || h > 260) continue;
       let rough = 0;
       for (const [dx, dz] of [[90, 0], [-90, 0], [0, 90], [0, -90], [60, 60], [-60, -60]] as const)
-        rough = Math.max(rough, Math.abs(terrain.heightAt(x + dx, z + dz) - h));
+        rough = Math.max(rough, Math.abs(map.heightAt(x + dx, z + dz) - h));
       if (rough < best) [best, at] = [rough, [x, z]];
     }
   return at;
@@ -76,7 +76,7 @@ function put(name: string, level: Level, spots: readonly { x: number; z: number;
       : makeBatch(name, files.geometry(name, level), materials[name.startsWith('boulder') ? 'stone' : 'leaves'][level === 'far' ? 0 : 1]!, spots.length);
   spots.forEach((s, i) => {
     const [x, z] = [CX + s.x, CZ + s.z];
-    writePlant(batch.data, i, { x, y: drawnTerrainHeightM(terrain, x, z), z, rotY: s.turn ?? 0, scale: s.size ?? 1, tint: 1, kind });
+    writePlant(batch.data, i, { x, y: drawnTerrainHeightM(map, x, z), z, rotY: s.turn ?? 0, scale: s.size ?? 1, tint: 1, kind });
   });
   batch.count = spots.length;
   commitBatch(batch);
@@ -86,7 +86,7 @@ function put(name: string, level: Level, spots: readonly { x: number; z: number;
 
 /** Kamera względem polany: skąd i dokąd [m nad gruntem pod środkiem polany]. */
 function look(from: readonly [number, number, number], to: readonly [number, number, number], fov = 60): void {
-  const h = drawnTerrainHeightM(terrain, CX, CZ);
+  const h = drawnTerrainHeightM(map, CX, CZ);
   camera.fov = fov;
   camera.updateProjectionMatrix();
   camera.position.set(CX + from[0], h + from[1], CZ + from[2]);

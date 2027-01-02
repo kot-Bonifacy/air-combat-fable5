@@ -1,6 +1,7 @@
 import {
+  createIsland,
   FIXED_DT_S,
-  ZONE_RADIUS_M,
+  isInZone,
   createRng,
   getForward,
   planeConfigOf,
@@ -58,7 +59,7 @@ export function zoneWatchProbe(aceType: PlaneType, enemyType: PlaneType, enemy: 
 
 function runFight(aceType: PlaneType, enemyType: PlaneType, enemy: ZoneEnemy, seed: number, stats: ZoneWatchStats): void {
   const rng = createRng(seed * 7919);
-  const room = new GameRoom('STREFA', seed);
+  const room = new GameRoom('STREFA', createIsland(seed));
   const aceId = room.addBot('as', aceType);
   const human = enemy === 'człowiek';
   const foeId = human ? room.addPlayer('gracz', 'token', silentMember) : room.addBot(enemy === 'trudny' ? 'trudny' : 'normalny', enemyType);
@@ -93,7 +94,7 @@ function runFight(aceType: PlaneType, enemyType: PlaneType, enemy: ZoneEnemy, se
     const kmh = ace.iasMs * 3.6;
     stats.watchKmh += kmh / sampleTicks;
     stats.slowestKmh = Math.min(stats.slowestKmh, kmh);
-    if (Math.hypot(ace.position.x, ace.position.z) < ZONE_RADIUS_M) stats.inZoneFrac += 1 / sampleTicks;
+    if (isInZone(room.map.zone, ace.position.x, ace.position.z)) stats.inZoneFrac += 1 / sampleTicks;
   }
 
   const bearingRad = rng() * 2 * Math.PI;

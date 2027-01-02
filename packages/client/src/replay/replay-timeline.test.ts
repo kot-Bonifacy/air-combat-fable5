@@ -45,7 +45,7 @@ const standings = (kills: number): ControlMessage =>
 /** 10 s walki dwóch samolotów; drugi znika po 8 s, w 4. sekundzie pada zestrzelenie, w 6. stanowisko. */
 function recording(): Recording {
   const parts: Uint8Array[] = [
-    encodeRecordingStart({ protocol: PROTOCOL_VERSION, replay: REPLAY_VERSION, terrainSeed: 1, roomCode: 'ABCD', startedAt: '' }),
+    encodeRecordingStart({ protocol: PROTOCOL_VERSION, replay: REPLAY_VERSION, map: 'island', terrainSeed: 1, roomCode: 'ABCD', startedAt: '' }),
     encodeJsonRecord({ t: 'roomUpdate', players: [{ id: 1, nick: 'Ania' }, { id: 2, nick: 'Jan' }] }),
   ];
   const frame = (length: number, write: (view: DataView) => number): void => {

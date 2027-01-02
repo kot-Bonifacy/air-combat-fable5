@@ -172,29 +172,11 @@ export const MATCH_LIVES = 1;
 // --- kontrola strefy (faza 7: główny cel — „przeciąganie liny" nad górą) ---
 
 /**
- * Środek strefy kontroli = szczyt góry w centrum wyspy. Teren ma radialną maskę
- * wokół (0,0) (terrain.ts), więc rdzeń góry leży dokładnie w origin — strefa jest
- * z nim współśrodkowa, bez osobnego „landmarku" do utrzymania w synchronizacji.
- */
-export const ZONE_CENTER_X_M = 0;
-export const ZONE_CENTER_Z_M = 0;
-
-/** Promień strefy kontroli [m] — POZIOMY walec bez limitu wysokości (liczy się nad górą). */
-export const ZONE_RADIUS_M = 3_000;
-
-/**
  * Sekundy WYŁĄCZNEJ kontroli (jedna frakcja sama w strefie) potrzebne do przejęcia
  * strefy = zwycięstwo. 180 s = 3 min (decyzja briefingu). Model KotH bez cofania:
  * sporna/pusta strefa pauzuje liczniki, nic nie zanika (patrz world/zone.ts).
  */
 export const ZONE_CAPTURE_SECONDS = 180;
-
-/**
- * Pułap krążenia botów nad strefą [m] — bezpiecznie nad szczytem (rdzeń ~1010 m
- * + szum do ~400 m), z zapasem ponad margines unikania ziemi bota. To waypoint
- * „patrolu" botów: bez pilnego celu ciążą ku temu punktowi (kontestują strefę).
- */
-export const ZONE_LOITER_ALT_M = 2_000;
 
 // --- punktacja tabeli wyników (faza 7) ---
 
@@ -308,9 +290,6 @@ export const LAGCOMP_HISTORY_TICKS = 20;
 export const LAGCOMP_MAX_REWIND_MS = 250;
 
 // --- stanowiska ogniowe naziemne (AA) — cele naziemne na zboczach góry ---
-
-/** Liczba stanowisk ogniowych na wyspie (rozmieszczone na zboczach góry, poza plażą i zatoką). */
-export const EMPLACEMENT_COUNT = 3;
 
 /**
  * Zasięg wykrycia/ognia stanowiska [m]: strzela do samolotów bliżej niż to (o ile widoczne,

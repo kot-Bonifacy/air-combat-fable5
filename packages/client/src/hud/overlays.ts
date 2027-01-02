@@ -111,7 +111,7 @@ export class HudOverlays {
   }
 
   private alertFor(game: Match, own: OwnPlane, condition: PlaneCondition): CentreAlert | null {
-    const { pilots, downed, terrain } = this.host;
+    const { pilots, downed, map } = this.host;
     const { spectator } = game;
     const { state } = own.predictor.sim;
     const { x, z } = state.position;
@@ -124,10 +124,11 @@ export class HudOverlays {
       edgeM: distanceToArenaEdgeM(x, z),
       landingHint: () =>
         landingHint({
+          map,
           state,
           plane: own.config,
           condition,
-          surfaceM: surfaceHeightM(terrain, x, z),
+          surfaceM: surfaceHeightM(map, x, z),
           wantDown: own.gearDown,
           servicing: own.servicing,
           onFire: game.ownView?.damage.onFire ?? false,

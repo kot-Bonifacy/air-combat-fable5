@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIXED_DT_S, type PlaneType } from '@air-combat/shared';
+import { createIsland, FIXED_DT_S, type PlaneType } from '@air-combat/shared';
 import { GameRoom } from './game-room';
 import { OLD_HARD_SLOT, withOldHard } from './old-hard-level';
 
@@ -22,7 +22,7 @@ interface DuelResult {
 }
 
 function runDuel(seed: number, types: readonly [PlaneType, PlaneType]): DuelResult {
-  const room = new GameRoom(`DUEL`, seed);
+  const room = new GameRoom(`DUEL`, createIsland(seed));
   const idA = room.addBot(OLD_HARD_SLOT, types[0]);
   const idB = room.addBot(OLD_HARD_SLOT, types[1]);
   room.start();

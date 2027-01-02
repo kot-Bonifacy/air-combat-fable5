@@ -6,10 +6,10 @@ import {
   inServiceArea,
   landingFault,
   MS_TO_KMH,
-  RUNWAY_HALF_LENGTH_M,
   TAKEOFF_MIN_THROTTLE,
   TAKEOFF_STALL_SPEED_RATIO,
   worldToAirfield,
+  type GameMap,
   type LandingFault,
   type PlaneConfig,
   type PlaneState,
@@ -105,6 +105,7 @@ const scratchNose = new Vector3();
 
 /** Podpowiedź w podejściu albo null. `needsLanding` = znacznik wskazuje lotnisko z powodu braków. */
 function approachHint(
+  map: GameMap,
   state: PlaneState,
   plane: PlaneConfig,
   surfaceM: number,
@@ -117,14 +118,15 @@ function approachHint(
   const aglM = p.y - surfaceM;
   if (aglM > APPROACH_AGL_M || v.y > CLIMB_MS || (v.y > 0 && state.throttle >= TAKEOFF_MIN_THROTTLE)) return null;
 
-  const { along, across } = worldToAirfield(p.x, p.z, scratchPos);
-  const next = worldToAirfield(p.x + v.x, p.z + v.z, scratchNext);
+  const { along, across } = worldToAirfield(map, p.x, p.z, scratchPos);
+  const next = worldToAirfield(map, p.x + v.x, p.z + v.z, scratchNext);
   const vAlong = next.along - along;
   const vAcross = next.across - across;
   const speedMs = Math.hypot(vAlong, vAcross);
-  const toRunwayAlong = Math.min(RUNWAY_HALF_LENGTH_M, Math.max(-RUNWAY_HALF_LENGTH_M, along)) - along;
+  const { runwayHalfLengthM } = map.airfield;
+  const toRunwayAlong = Math.min(runwayHalfLengthM, Math.max(-runwayHalfLengthM, along)) - along;
   const distM = Math.hypot(toRunwayAlong, across);
-  const overField = inLandingArea(p.x, p.z);
+  const overField = inLandingArea(map, p.x, p.z);
   const closing = toRunwayAlong * vAlong - across * vAcross >= INBOUND_MIN_COS * distM * speedMs;
   if (speedMs === 0 || distM > APPROACH_RANGE_M || (!overField && !closing)) return null;
 
@@ -134,7 +136,7 @@ function approachHint(
   const sinkMs = -v.y;
   if (sinkMs > plane.gear.maxSinkMs && aglM < sinkMs * SINK_WARNING_S) return 'landing.hint.sink';
   if (overField && aglM < FLARE_AGL_M) {
-    const fault = landingFault(state, plane);
+    const fault = landingFault(state, plane, map);
     if (fault === 'pitch') {
       return getForward(state.orientation, scratchNose).y > 0 ? 'landing.hint.noseHigh' : 'landing.hint.noseLow';
     }
@@ -144,7 +146,7 @@ function approachHint(
   if (Math.abs(vAlong) < ALIGNED_MIN_COS * speedMs) {
     return distM < ALIGN_RANGE_M && aglM < ALIGN_AGL_M ? 'landing.hint.align' : null;
   }
-  const runwayLeftM = RUNWAY_HALF_LENGTH_M - along * Math.sign(vAlong);
+  const runwayLeftM = runwayHalfLengthM - along * Math.sign(vAlong);
   if (speedMs * speedMs <= 2 * STOP_DECEL_MS2 * runwayLeftM) return null;
   return nAvailG < SLOW_N_AVAIL_G ? 'landing.hint.tooFar' : 'landing.hint.tooFast';
 }
@@ -154,6 +156,7 @@ const READY_AFTER_S = 0.5;
 
 /** Podpowiedź dla samolotu na kołach albo null. */
 function groundHint(
+  map: GameMap,
   state: PlaneState,
   lacks: boolean,
   servicing: boolean,
@@ -167,7 +170,7 @@ function groundHint(
   }
   if (servicing) return null; // odliczanie pokazuje HUD
   if (lacks) {
-    if (!inServiceArea(state.position.x, state.position.z)) return 'landing.hint.taxi';
+    if (!inServiceArea(map, state.position.x, state.position.z)) return 'landing.hint.taxi';
     if (state.throttle > BRAKE_MAX_THROTTLE) return 'landing.hint.stop';
     return standingS > 0 && onFire ? 'landing.hint.fire' : null;
   }
@@ -175,6 +178,7 @@ function groundHint(
 }
 
 export interface GuideInput {
+  map: GameMap;
   state: PlaneState;
   plane: PlaneConfig;
   condition: PlaneCondition;
@@ -193,18 +197,23 @@ export interface GuideInput {
 /** Jedna podpowiedź na środek ekranu, najpilniejsza; null = nie ma czego podpowiadać. */
 export function landingHint(g: GuideInput): MessageKey | null {
   return g.state.onGround
-    ? groundHint(g.state, lacksAnything(g.condition), g.servicing, g.onFire, g.standingS, g.nAvailG)
-    : approachHint(g.state, g.plane, g.surfaceM, g.wantDown, landingReasons(g.condition).length > 0, g.nAvailG);
+    ? groundHint(g.map, g.state, lacksAnything(g.condition), g.servicing, g.onFire, g.standingS, g.nAvailG)
+    : approachHint(g.map, g.state, g.plane, g.surfaceM, g.wantDown, landingReasons(g.condition).length > 0, g.nAvailG);
 }
 
 /**
  * Przyczyna nieudanego lądowania do komunikatu o rozbiciu; null = to nie było lądowanie. Liczona ze stanu, w którym
  * samolot dotknął ziemi. `wasOnGround`: tuż przed rozbiciem jechał na kołach.
  */
-export function landingCrashReason(state: PlaneState, plane: PlaneConfig, wasOnGround: boolean): string | null {
-  const overField = inLandingArea(state.position.x, state.position.z);
+export function landingCrashReason(
+  state: PlaneState,
+  plane: PlaneConfig,
+  map: GameMap,
+  wasOnGround: boolean,
+): string | null {
+  const overField = inLandingArea(map, state.position.x, state.position.z);
   if (wasOnGround) return overField ? null : t('landing.crash.leftField');
-  const fault = landingFault(state, plane);
+  const fault = landingFault(state, plane, map);
   if (fault === null) return null;
   if (!state.gearDown) {
     // schowane albo właśnie chowane; bez podwozia o lądowaniu świadczy tylko spokojny lot nad lotniskiem; reszta to zwykłe rozbicie
