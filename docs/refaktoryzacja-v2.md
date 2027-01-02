@@ -282,6 +282,7 @@ scenariusze, każdy w osobnym Chromie, równolegle, razem do 2 minut:
   - prędkość samolotu zaczyna od wartości ze snapshotu, a nie od zera albo od pilota o tym samym numerze z poprzedniego meczu (jedna z dwóch nieczyszczonych map); drugą był czas leżenia wraku;
   - pasek wczytywania liczy modele, które są na scenie, a nie wszystkie utworzone od początku meczu;
   - zmiana typu w trakcie meczu daje nowy samolot bez historii. Dziś się nie zdarza, bo w meczu jest jedno życie.
+- **Gra usera (2027-01-02, lokalnie, na kodzie po S3):** „wygląda, że jest ok”. Lista z dodatku B nadal otwarta.
 - **Zostaje w `online-main.ts` na S4 i S5:** predyktor, interpolator, kamera obserwatora (`spectated`), świst wiatru i `quietStep`.
 
 ### S4. Klient: sesja, fazy i stan meczu
