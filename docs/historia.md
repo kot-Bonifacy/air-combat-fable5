@@ -9,9 +9,9 @@ Zaległe punkty „⏳ user” z tych wpisów zbiera dodatek B w [`refaktoryzacj
 
 ## 2027-01-02
 
-**Refaktoryzacja v2, S7 (2027-01-02, 1916 testów zielonych, BEZ zmiany protokołu — v12, do wdrożenia front+back):** wszystko, czym samolot różni się na ekranie i w głośnikach, jest w jednym pliku w `client/src/planes/`, a brak wpisu zatrzymuje kompilację.
+**Refaktoryzacja v2, S7 (2027-01-02, 1916 testów zielonych, BEZ zmiany protokołu — v12, wdrożone front+back):** wszystko, czym samolot różni się na ekranie i w głośnikach, jest w jednym pliku w `client/src/planes/`, a brak wpisu zatrzymuje kompilację.
 Przepis na nowy samolot, sprawdzony na próbnym czwartym: `docs/nowy-samolot.md`. Jest też miejsce na warianty uzbrojenia (`loadouts` w JSON), ale żaden samolot jeszcze go nie ma, a gracz nie ma wyboru. Gra bez zmian. Szczegóły: „Wynik S7” w `docs/refaktoryzacja-v2.md`.
-⏳ user: nic nowego; po wdrożeniu wystarczy jedna zwykła walka, poza tym nadal gra według dodatku B.
+⏳ user: jedna zwykła walka, poza tym nadal gra według dodatku B.
 
 **Refaktoryzacja v2, S6 (2027-01-02, 1905 testów zielonych, BEZ zmiany protokołu — v12, wdrożone front+back razem z S3–S5):** pokój na serwerze jest podzielony na moduły `room/` i `combat/`, a `game-room.ts` ma 671 linii zamiast 2693; gra wysyła te same bajty.
 Nowe limity: 50 pokoi, 10 połączeń z jednego adresu i rozłączanie połączeń, które milczą przez 30–45 s. Do tego nagłówki bezpieczeństwa w nginx oraz `ws` i `mysql2` bez znanych luk. Szczegóły: „Wynik S6” w `docs/refaktoryzacja-v2.md`.

@@ -443,7 +443,7 @@ pyta o nią po samym typie w kilku miejscach i to się zmienia. Wszystkie trzy s
 
 **Gotowe, gdy** próbny czwarty samolot (kopia Spitfire'a na gałęzi roboczej) daje się dodać według przepisu i wystartować w meczu. **Wdrożenie:** front i back razem.
 
-#### Wynik S7 (2027-01-02, 1916 testów zielonych, BEZ zmiany protokołu — v12, do wdrożenia front i back)
+#### Wynik S7 (2027-01-02, 1916 testów zielonych, BEZ zmiany protokołu — v12, wdrożone front i back)
 
 - **Nowy samolot to w kodzie trzy miejsca zamiast 12 plików:** JSON z wpisem w `plane-type.ts`, plik w `client/src/planes/` z linią w `index.ts` i teksty w `i18n.ts`. Przepis, razem ze skryptami Blendera i testami: [`nowy-samolot.md`](nowy-samolot.md).
 - **`client/src/planes/`:** `plane-look.ts` (opis pól, 52 linie), `spitfire.ts`, `bf109.ts`, `zero.ts` (35–40 linii każdy) i `index.ts`. Są tam pliki modelu, wychylenia sterów, lufy, silnik, ton broni, kadr w menu, osiągi i autorzy.
@@ -458,6 +458,7 @@ pyta o nią po samym typie w kilku miejscach i to się zmienia. Wszystkie trzy s
   i o atlasie stanowiska, w którym nie ma już miejsca na czwarty cień. Modelu w Blenderze próba nie obejmowała, poza `apron.py` (58 s).
 - **Zmiany zachowania:** brak. Samolot, którego nie ma na stanowisku w menu, zabierałby menu wszystkim pozostałym; teraz brakuje tylko jego. Dziś nie ma takiego samolotu.
 - **Zauważone, niezmienione:** stałe `SPITFIRE_MK2`, `BF109_E` i `A6M2_ZERO` zostają w `loader.ts`, bo importuje je stamtąd ponad 30 testów. Nowy samolot ich nie potrzebuje.
+- **Wdrożone 2027-01-02** (front i back, poprzednie obrazy: `przed-s7`). Sprawdzone na produkcji: nagłówki, pliki silników i modeli, lista autorów i kilka sekund walki z botami w Chromie bez błędów w konsoli.
 
 ### S8. Mapa jako obiekt
 
@@ -513,7 +514,7 @@ Po każdym etapie gra nadaje się do wdrożenia. **Największy zysk dają S1–S
 | S4 | Klient: sesja, fazy, stan meczu | ✅ zostaje gra z drugą osobą i zerwaniem łącza |
 | S5 | Klient: sterowanie, HUD, reszta | ✅ zostaje próba myszy, Alt, lunety i Esc w Chromie i w Firefoksie |
 | S6 | Serwer: podział pokoju, limity | ✅ S3–S6 wdrożone; zostaje gra usera |
-| S7 | Samoloty i uzbrojenie w jednym miejscu | ✅ do wdrożenia front i back |
+| S7 | Samoloty i uzbrojenie w jednym miejscu | ✅ wdrożone; zostaje gra usera |
 | S8 | Mapa jako obiekt | ⬜ |
 
 ---
