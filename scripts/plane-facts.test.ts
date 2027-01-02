@@ -4,7 +4,7 @@ import { MS_TO_KMH } from '../packages/shared/src/constants';
 import { PLANE_TYPES, planeConfigOf } from '../packages/shared/src/planes/plane-type';
 import { bestSteadyClimbPoint, sustainedTurnTest, topSpeedTest } from '../packages/shared/src/testing/maneuvers';
 
-// Osiągi z ekranu „Samoloty” mają być prawdziwe: po strojeniu fizyki poprawić liczby w plane-facts.ts.
+// Osiągi z ekranu „Samoloty” mają być prawdziwe: po strojeniu fizyki poprawić `facts` w client/src/planes.
 describe.each(PLANE_TYPES)('osiągi na ekranie „Samoloty”: %s', (type) => {
   const facts = planeFactsOf(type);
   const plane = planeConfigOf(type);

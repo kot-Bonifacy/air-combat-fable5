@@ -11,7 +11,7 @@ Przeglądarkowa gra walk powietrznych z 1940 r. (DOGFIGHT): Spitfire Mk IIa, Bf 
 Serwer jest autorytatywny, także w „Walce z botami”; trybu bez serwera nie ma. Działa na `https://dogfight.tatanga.eu`.
 
 - Gotowe: fizyka v3, grafika v3, menu v2, lotnisko, powtórki, obserwator, bot „as” v3 (otwarte zostały walki doświadczonego gracza, etap T7 w `docs/bot-as-v3.md`).
-- **W toku: refaktoryzacja v2, `docs/refaktoryzacja-v2.md`, etapy S0–S8** (stan w §9 tego pliku). Lista do sprawdzenia przez usera: dodatek B tamże.
+- **W toku: refaktoryzacja v2, `docs/refaktoryzacja-v2.md`, etapy S0–S8** (stan w §9 tego pliku; został S8). Lista do sprawdzenia przez usera: dodatek B tamże.
 - **Protokół v12** (`PROTOCOL_VERSION` w `shared/src/net/protocol.ts`, znaczenie numerów na końcu `docs/historia.md`).
 
 ## Stack
@@ -56,6 +56,7 @@ packages/client/src/     # online-main.ts skleja całość i trzyma pętlę klat
   controls/ hud/         #   klawisze, mysz i kamera; przyrządy, znaczniki i napisy na obrazie; nie znają sieci
   app/ debug/            #   grafika, wczytywanie, ustawienia menu, klawisze meczu; hak __acDebug dla narzędzi (tylko DEV)
   menu/ replay/          #   ekrany menu i meczu; odtwarzacz powtórek i panel widza
+  planes/                #   wygląd, dźwięk, osiągi i autorzy: jeden plik na samolot
   net/ audio/            #   NetClient, predykcja, interpolacja; dźwięki
 scripts/                 # testy assetów i zgodności plików między pakietami oraz Blenderem, raporty fizyki
 tools/                   # gfx-shots.mjs, island-relief.ts, export-island.ts; blender/*.py budują assety
@@ -83,7 +84,7 @@ docs/ memory/            # lista dokumentów na końcu tego pliku; decyzje i pu�
 5. **Serwer jest autorytetem**: trafienia, uszkodzenia, zestrzelenia. Klient przewiduje, przy konflikcie wygrywa serwer. Determinizmu co do bitu nie wymagamy.
 6. **Pakiety pętli gry są binarne** (DataView). JSON tylko w lobby i handshake'u.
 7. **Strażnik NaN w dev**: NaN lub Infinity to od razu wyjątek ze stanem wejściowym. Nigdy nie maskować przez clamp.
-8. **Asset CC-BY ma wpis w `assets/LICENSES.md` i `menu/credits.ts` w tym samym commicie.**
+8. **Asset CC-BY ma wpis w `assets/LICENSES.md` i `menu/credits.ts` (samoloty: `client/src/planes/`) w tym samym commicie.**
 9. **`packages/shared` bez Node API i bez DOM** (import `three` dozwolony).
 10. **Produkcja tylko przez `wss://`.**
 11. **Serwer sprawdza każdy input z sieci**: zakresy, rozmiar (`MAX_MESSAGE_BYTES`), częstość.
@@ -103,7 +104,8 @@ Kolumna „Pilnuje”: „test” = złamanie reguły zatrzyma test, „pamięć
 | Mgła wokół kamery (`mist`) | `cloud-shapes.test.ts` | test |
 | Dowolny plik graficzny | nowy numer w nazwie (przeglądarki trzymają stary) | pamięć |
 | Teren, lotnisko, lufy, strefy, podwozie, stanowiska | podbić `REPLAY_VERSION` | test |
-| Strojenie fizyki | `plane-facts.ts`, skróty w `frozen-levels.test.ts` | test |
+| Nowy samolot albo wariant uzbrojenia | przepis w `docs/nowy-samolot.md` | częściowo test |
+| Strojenie fizyki | `facts` w `client/src/planes/`, skróty w `frozen-levels.test.ts` | test |
 | Broń albo `hpPool` | `matchup.test.ts` | test |
 | Teren, stery, unikanie ziemi | `low-chase.test.ts` | test |
 | Nowy stan narastający w fizyce | dopisać do `HiddenPilotState` | pamięć |
@@ -167,6 +169,7 @@ Kolumna „Pilnuje”: „test” = złamanie reguły zatrzyma test, „pamięć
 | `docs/grafika-v3-rtx.md` | obecna grafika: HDR, niebo, wyspa, chmury, las, efekty, budżety czasu klatki |
 | `docs/grafika-v2-blender.md` | samoloty, cienie, uszkodzenia, strzelanie i woda; jak powstają assety |
 | `docs/menu-v2.md` | menu, poczekalnia, ekrany meczu, HUD i ich styl |
+| `docs/nowy-samolot.md` | jak dodać samolot albo wariant uzbrojenia: pliki, kod, testy |
 | `docs/lotnisko.md` | lądowanie, obsługa na ziemi, prowadzenie gracza |
 | `docs/bot-as-v3.md`, `docs/bot-as-v2.md` | obecny as i sposób pomiaru; poziom „trudny” i wcześniejsza historia asa |
 | `docs/taktyki-walki.md` | taktyki i przewagi trzech samolotów w liczbach |

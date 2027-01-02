@@ -1,6 +1,6 @@
 # Refaktoryzacja v2: dwa największe pliki, `CLAUDE.md` i miejsce na nowe samoloty, mapę i uzbrojenie
 
-**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1–S6 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
+**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1–S7 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
 Zastępuje `docs/refaktoring.md` (plan RF0–RF11 z lipca 2026). Protokół zostaje **v12**, fizyka i boty bez zmian.
 
 ---
@@ -62,7 +62,7 @@ księguje siedem prawie identycznych funkcji.
 | B2 | Nie ma limitu pokoi ani połączeń z jednego adresu. Pokój żyje 60 s po zerwaniu, więc skrypt może ich nazbierać setki, a każdy liczy fizykę | S6 ✅ |
 | B3 | Serwer nie sprawdza, czy milczące połączenie jeszcze żyje (brak ping/pong) | S6 ✅ |
 | B4 | Angielska wersja gry pokazuje po polsku „✕ stanowisko ogniowe” po zniszczeniu działka | S5 ✅ |
-| B5 | Loader przyjmuje trzy i więcej grup broni, choć snapshot i zdarzenie strzału niosą tylko dwie; trzecia znikałaby bez słowa | S7 |
+| B5 | Loader przyjmuje trzy i więcej grup broni, choć snapshot i zdarzenie strzału niosą tylko dwie; trzecia znikałaby bez słowa | S7 ✅ |
 | B6 | `scripts/` i `tools/*.ts` nie przechodzą kontroli typów (dziś są czyste, sprawdzone osobno) | S1 |
 | B7 | Martwy kod: `combatant.ts`, zależność `uplot`, stałe i funkcje po trybie jednoosobowym | S1 |
 
@@ -108,7 +108,7 @@ packages/client/src/
   app/                  # S5
     graphics.ts  loading-flow.ts  menu-wiring.ts  match-keys.ts  replays.ts  session-texts.ts
   debug/ac-debug.ts     # S5: hak dla narzędzi, tylko DEV
-  planes/               # S7: wygląd i dźwięk każdego samolotu w jednym pliku
+  planes/               # S7: wygląd i dźwięk każdego samolotu w jednym pliku; przepis w docs/nowy-samolot.md
 
 packages/server/src/
   game-room.ts          # pola, kolejność kroków i publiczne metody, najwyżej 700 linii
@@ -443,6 +443,22 @@ pyta o nią po samym typie w kilku miejscach i to się zmienia. Wszystkie trzy s
 
 **Gotowe, gdy** próbny czwarty samolot (kopia Spitfire'a na gałęzi roboczej) daje się dodać według przepisu i wystartować w meczu. **Wdrożenie:** front i back razem.
 
+#### Wynik S7 (2027-01-02, 1916 testów zielonych, BEZ zmiany protokołu — v12, do wdrożenia front i back)
+
+- **Nowy samolot to w kodzie trzy miejsca zamiast 12 plików:** JSON z wpisem w `plane-type.ts`, plik w `client/src/planes/` z linią w `index.ts` i teksty w `i18n.ts`. Przepis, razem ze skryptami Blendera i testami: [`nowy-samolot.md`](nowy-samolot.md).
+- **`client/src/planes/`:** `plane-look.ts` (opis pól, 52 linie), `spitfire.ts`, `bf109.ts`, `zero.ts` (35–40 linii każdy) i `index.ts`. Są tam pliki modelu, wychylenia sterów, lufy, silnik, ton broni, kadr w menu, osiągi i autorzy.
+- **Brakujący wpis zatrzymuje kompilację:** listę typów wyznacza `PLANE_TYPES`, a klucze tekstów powstają z nazwy samolotu. Testy modelu, podwozia i stanowiska sprawdzają, że obejmują wszystkie samoloty.
+- **Podglądy i narzędzia:** `blasts-preview.ts` i `tactics-cli.ts` przechodzą po `PLANE_TYPES`, a `gfx-shots.mjs` bierze lufy i kadencję z konfiguracji. Wyjątek: domyślna lista `--planes` w `gfx-shots.mjs` nadal wymienia trzy samoloty.
+- **Uzbrojenie:** pole `loadouts` w JSON i `planeConfigOf(typ, wariant)`. Klient pytał o broń po samym typie w czterech miejscach (salwa, dźwięk, licznik oglądanego samolotu, stanowiska AA); teraz czyta ją z `PlaneView` i `OwnPlane`. Serwer robił to już raz, przy odrodzeniu.
+  Żaden samolot nie ma wariantu; Spitfire z działkami istnieje w testach `loadout.test.ts` po obu stronach.
+- **B5:** loader odrzuca trzecią grupę broni, także w wariancie.
+- **Porównanie ze starym kodem:** dane trzech samolotów, osiągi i lista autorów są co do wartości i kolejności takie same (jednorazowy test, nie ma go w repo). Złote mecze i `frozen-levels.test.ts` bez zmian, `npm run smoke` zielony.
+- **Czas klatki:** w granicach szumu. „Ultra” na RTX 5070 Ti: `osiemlot` 1,05 → 1,04 ms, `gestwina` 3,66 → 3,65 ms; „niska” na Radeonie z procesora: 11,85 → 12,03 i 10,39 → 10,52 ms.
+- **Próbny czwarty samolot** (kopia Spitfire'a pod nazwą `hurricane`, na gałęzi, której już nie ma): według przepisu pojawił się w menu na stanowisku z cieniem i podstawkami i leciał w meczu z botami. Wtedy wyszło, co przepis musi mówić o testach
+  i o atlasie stanowiska, w którym nie ma już miejsca na czwarty cień. Modelu w Blenderze próba nie obejmowała, poza `apron.py` (58 s).
+- **Zmiany zachowania:** brak. Samolot, którego nie ma na stanowisku w menu, zabierałby menu wszystkim pozostałym; teraz brakuje tylko jego. Dziś nie ma takiego samolotu.
+- **Zauważone, niezmienione:** stałe `SPITFIRE_MK2`, `BF109_E` i `A6M2_ZERO` zostają w `loader.ts`, bo importuje je stamtąd ponad 30 testów. Nowy samolot ich nie potrzebuje.
+
 ### S8. Mapa jako obiekt
 
 Dziś strefę, lotnisko, stanowiska i punkt krążenia botów czyta wprost ze stałych 12 plików produkcyjnych, a prawie wszędzie obok jest już przekazywany `terrain`.
@@ -497,7 +513,7 @@ Po każdym etapie gra nadaje się do wdrożenia. **Największy zysk dają S1–S
 | S4 | Klient: sesja, fazy, stan meczu | ✅ zostaje gra z drugą osobą i zerwaniem łącza |
 | S5 | Klient: sterowanie, HUD, reszta | ✅ zostaje próba myszy, Alt, lunety i Esc w Chromie i w Firefoksie |
 | S6 | Serwer: podział pokoju, limity | ✅ S3–S6 wdrożone; zostaje gra usera |
-| S7 | Samoloty i uzbrojenie w jednym miejscu | ⬜ |
+| S7 | Samoloty i uzbrojenie w jednym miejscu | ✅ do wdrożenia front i back |
 | S8 | Mapa jako obiekt | ⬜ |
 
 ---
