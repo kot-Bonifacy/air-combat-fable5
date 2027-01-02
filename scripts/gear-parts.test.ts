@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Euler, Group, Matrix4, type Mesh, Quaternion, Raycaster, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { planeFiles } from '../packages/client/src/plane-mesh';
+import { PLANE_LOOKS } from '../packages/client/src/planes';
 import { groundFitM } from '../packages/client/src/landing-fx';
 import { drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
 import { wheelContactHeightM } from '../packages/shared/src/physics/gear';
@@ -58,7 +58,7 @@ describe.each(PLANE_TYPES)('%s-gear-parts-v1.glb', (type) => {
   });
 
   it('schowane koła mieszczą się w skrzydle, a zawias prawej goleni jest odbiciem lewej', () => {
-    const body = readGlb(`${root}/assets${planeFiles(type).url}`).mesh('airframe_lod0');
+    const body = readGlb(`${root}/assets${PLANE_LOOKS[type].url}`).mesh('airframe_lod0');
     const hit = (v: Vector3, up: 1 | -1) =>
       new Raycaster(new Vector3(v.x, -3 * up, v.z), new Vector3(0, up, 0)).intersectObject(body)[0]?.point.y ?? NaN;
     for (const side of ['L', 'R']) {

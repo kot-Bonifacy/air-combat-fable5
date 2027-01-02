@@ -51,11 +51,6 @@ export interface MenuHost {
 }
 
 const LANG_NAMES: Record<Lang, string> = { pl: 'Polski', en: 'English' };
-const PLANE_TEXT_KEY: Record<PlaneType, MessageKey> = {
-  spitfire: 'planes.spitfire',
-  bf109: 'planes.bf109',
-  zero: 'planes.zero',
-};
 const FACTS: readonly { fact: keyof PlaneFacts; label: MessageKey; value: MessageKey; digits: number }[] = [
   { fact: 'speedKmh', label: 'planes.speed', value: 'planes.speed.value', digits: 0 },
   { fact: 'turnS', label: 'planes.turn', value: 'planes.turn.value', digits: 1 },
@@ -454,6 +449,6 @@ function planeSheet(type: PlaneType): HTMLElement[] {
     text('h3', 'menu-plane-name', info.fullName),
     text('span', 'menu-stamp', t('planes.stamp')),
     bars,
-    text('p', 'menu-text', t(PLANE_TEXT_KEY[type])),
+    text('p', 'menu-text', t(`planes.${type}`)),
   ];
 }

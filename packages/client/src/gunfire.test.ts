@@ -2,7 +2,7 @@ import { type Mesh, Object3D, PerspectiveCamera, Scene, Texture, Vector3 } from 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { planeConfigOf, PLANE_TYPES, ZONE_ROLES } from '@air-combat/shared';
 import { Gunfire, hitPointBody, type Shooter } from './gunfire';
-import { visualMuzzles } from './plane-mesh';
+import { PLANE_LOOKS } from './planes';
 
 const DT = 1 / 60;
 const camera = new PerspectiveCamera();
@@ -37,7 +37,7 @@ describe('salwa', () => {
   it.each(['bf109', 'zero'] as const)('%s: samo działko strzela z luf działka, swoją balistyką', (type) => {
     gunfire.volley(1, type, plane(), 7, [0, 2], camera.position);
     const cannon = planeConfigOf(type).armament.groups[1]!;
-    const muzzles = visualMuzzles(type).slice(planeConfigOf(type).armament.groups[0]!.muzzles.length);
+    const muzzles = PLANE_LOOKS[type].muzzlesM.slice(planeConfigOf(type).armament.groups[0]!.muzzles.length);
     expect(flying().map((b) => b.origin.x)).toEqual(muzzles.map((m) => m[0]));
     for (const b of flying()) {
       expect(b.velocity.length()).toBeCloseTo(cannon.muzzleVelocityMs, 3);

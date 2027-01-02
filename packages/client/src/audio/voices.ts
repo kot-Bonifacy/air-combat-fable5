@@ -1,5 +1,7 @@
 import { Audio, Object3D, PositionalAudio, Vector3 } from 'three';
 import { CANNON_DAMAGE_THRESHOLD, planeConfigOf, type PlaneType } from '@air-combat/shared';
+import { PLANE_LOOKS } from '../planes';
+import type { PlaneLook } from '../planes/plane-look';
 import type { AudioManager } from './audio-manager';
 
 // Głosy ciągłe fazy 21. EngineVoice/GunVoice owijają jedno źródło zapętlone (Three.js Audio dla
@@ -23,33 +25,6 @@ const ENGINE_WEP_GAIN_BOOST = 1.12; // i nieco głośniej (napór dopalacza)
 const MISFIRE_STEP_S = 0.07;
 const MISFIRE_GAIN = 0.2;
 const MISFIRE_RATE_DROP = 0.25;
-// Per-model wzmocnienie głośności silnika — wyrównuje percepcyjną energię różnych nagrań źródłowych.
-// Sample Spitfire'a to STAŁY run silnika tłokowego (CC-BY 614788, Piper engine test) — wybrany za płaską
-// obwiednię. Historia (user 2026-06-24): „P51 supercharger" 110736 = PRZELOT → „przelatujący samolot z
-// ziemi"; Merlin static 276597 = operator blipował gazem → pętla „dodawała gazu co 2–4 s". Ten jest
-// stały (≈±0,5 dB) i z bliska. Pętla 4,0 s (wolna od transientów — omija skrzyp w nagraniu), RMS
-// dopasowane do poprzedniego → mnożnik 1,65 utrzymuje
-// głośność na zaakceptowanym poziomie (master 0,7, czysto). Szczegóły/alternatywy w assets/LICENSES.md.
-// zero: gwiazdowiec (idle P-47 R-2800, CC-BY 142900 — rodzina dwurzędowych radialnych jak Sakae);
-// pętla 4,0 s z RMS wyrównanym do sampla Bf 109 przy tworzeniu pliku → mnożnik 1,0
-// (percepcyjna głośność ≠ RMS — strojenie uchem jak przy Spitfire).
-// bf109: 1,0→0,8 (zgł. usera 2026-07-12: „na start głośniejszy niż inne") — sampel DB 601 (autentyczny
-// run-up) ma percepcyjnie więcej energii nisko-średniej niż RMS-równy mu Zero, więc mimo RMS grał głośniej.
-const ENGINE_GAIN_MUL: Record<PlaneType, number> = { spitfire: 1.65, bf109: 0.8, zero: 1.0 };
-// Per-model mnożnik tonu pętli (playbackRate) — koryguje reżim obrotów NAGRANIA źródłowego, nie fizykę.
-// zero: sampel to IDLE gwiazdowca (R-2800) → cała pętla brzmi nisko-obrotowo, więc nawet 100 % gazu
-// „czuło się" jak ~70 % (zgł. usera 2026-07-12). Mnożnik 1,12 przesuwa krzywą w górę: ton dzisiejszego
-// 100 % wypada teraz ~72 % gazu, a pełny gaz przewija wyraźnie wyżej (proxy wyższych obrotów silnika).
-const ENGINE_RATE_MUL: Record<PlaneType, number> = { spitfire: 1.0, bf109: 1.0, zero: 1.12 };
-
-const GUN_RATE_303 = 1.12; // Spitfire: 8× .303 — lekki, szybki grzechot (wyżej)
-const GUN_RATE_MG17 = 0.94; // Bf 109: MG 17 — cięższy ton (niżej)
-const GUN_RATE_TYPE97 = 1.05; // Zero: 2× Typ 97 (7,7 mm jak .303, ale tylko 2 lufy — odrobinę niżej)
-const GUN_RATE_BY_PLANE: Record<PlaneType, number> = {
-  spitfire: GUN_RATE_303,
-  bf109: GUN_RATE_MG17,
-  zero: GUN_RATE_TYPE97,
-};
 const GUN_GAIN = 0.55;
 const GUN_HOLD_S = 0.13; // jak długo pętla gra po ostatnim evencie MUZZLE (spust trzymany → odświeżany)
 const CANNON_INTERVAL_S = 0.16; // dudnienie działka 20 mm Bf 109 (MG FF ~520/min ≈ 0,115 s; rozrzedzone dla czytelności)
@@ -125,10 +100,10 @@ export class EngineVoice {
   private misfireTimerS = 0;
   private firing = true;
 
-  constructor(am: AudioManager, buffer: AudioBuffer | undefined, plane: PlaneType, host?: Object3D) {
+  constructor(am: AudioManager, buffer: AudioBuffer | undefined, { gain, rate }: PlaneLook['engine'], host?: Object3D) {
     this.loop = new LoopVoice(am, buffer, host);
-    this.gainMul = ENGINE_GAIN_MUL[plane];
-    this.rateMul = ENGINE_RATE_MUL[plane];
+    this.gainMul = gain;
+    this.rateMul = rate;
   }
 
   /** `active` = żywy samolot z pracującym silnikiem (paliwo). Martwy/wrak → wyciszenie.
@@ -175,7 +150,7 @@ export class GunVoice {
 
   constructor(am: AudioManager, buffer: AudioBuffer | undefined, plane: PlaneType, local: boolean, host?: Object3D) {
     this.loop = new LoopVoice(am, buffer, host);
-    this.loop.setRate(GUN_RATE_BY_PLANE[plane]);
+    this.loop.setRate(PLANE_LOOKS[plane].gunRate);
     this.am = am;
     this.local = local;
     // działko = grupa o obrażeniach ≥ progu kalibru (ten sam podział co serwer) — dane z JSON,

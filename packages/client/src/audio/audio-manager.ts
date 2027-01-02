@@ -1,13 +1,13 @@
 import { Audio, AudioListener, AudioLoader, Object3D, PerspectiveCamera, PositionalAudio, Vector3 } from 'three';
-import type { PlaneType } from '@air-combat/shared';
+import { PLANE_TYPES, type PlaneType } from '@air-combat/shared';
+import { PLANE_LOOKS } from '../planes';
 import { HitSpacing } from './hit-spacing';
 import { gearLockSamples, gearMotorSamples, rollingSamples, touchdownSamples } from './landing-sounds';
 import { EngineVoice, GunVoice, LandingVoice, WindVoice } from './voices';
 
 // Faza 21 — dźwięk. Web Audio przez klasy Three.js (AudioListener na kamerze → 3D pozycyjne
 // automatycznie z grafu sceny; PositionalAudio na meshu wroga panuje/tłumi się z odległością).
-// Sample dobrane do KONKRETNYCH modeli (życzenie usera): silnik Merlin → Spitfire, Daimler-Benz
-// DB 601 → Bf 109, gwiazdowiec (idle P-47 R-2800, rodzina jak Sakae) → Zero; broń 7,7 mm vs
+// Silnik ma każdy samolot swój (życzenie usera, pliki w planes/); broń 7,7 mm vs
 // działko 20 mm. Dźwięki informacyjne (świst IAS, buffet
 // przeciągnięcia) syntetyzowane proceduralnie — patrz `voices.ts`. Atrybucje w assets/LICENSES.md.
 //
@@ -15,11 +15,8 @@ import { EngineVoice, GunVoice, LandingVoice, WindVoice } from './voices';
 // w localStorage. AudioContext startuje wstrzymany (polityka autoplay) — `unlock()` wznawia go przy
 // pierwszym geście użytkownika (klik w lobby). Przed odblokowaniem `ready=false` i pętle audio milczą.
 
-/** Nazwy buforów jednostrzałowych/pętli ładowanych z /audio/*.ogg (publicDir → assets/audio). */
+/** Nazwy buforów jednostrzałowych/pętli ładowanych z /audio/*.ogg (publicDir → assets/audio); silniki dochodzą z planes/. */
 const SFX_FILES = {
-  'engine-spitfire': 'engine-spitfire.ogg',
-  'engine-bf109': 'engine-bf109.ogg',
-  'engine-zero': 'engine-zero.ogg',
   'guns-mg': 'guns-mg.ogg',
   cannon: 'cannon.ogg',
   explosion: 'explosion.ogg',
@@ -40,7 +37,7 @@ const SFX_SYNTHS = {
   'gear-motor': gearMotorSamples,
   rolling: rollingSamples,
 } as const;
-export type SfxName = keyof typeof SFX_FILES | keyof typeof SFX_SYNTHS;
+export type SfxName = keyof typeof SFX_FILES | keyof typeof SFX_SYNTHS | `engine-${PlaneType}`;
 
 const VOLUME_KEY = 'air-combat:audio-volume';
 const MUTE_KEY = 'air-combat:audio-muted';
@@ -86,7 +83,10 @@ export class AudioManager {
   /** Załaduj wszystkie sample (≈260 KB łącznie). Wywoływać raz przy starcie — niezależnie od unlock. */
   async load(base = '/audio/'): Promise<void> {
     if (this.loaded) return;
-    const entries = Object.entries(SFX_FILES) as [SfxName, string][];
+    const entries = [
+      ...PLANE_TYPES.map((type): [SfxName, string] => [`engine-${type}`, PLANE_LOOKS[type].engine.file]),
+      ...(Object.entries(SFX_FILES) as [SfxName, string][]),
+    ];
     await Promise.all(
       entries.map(
         (entry) =>
@@ -271,8 +271,7 @@ export class AudioManager {
   /** Pętla silnika danego samolotu. `local=true` (brak `host`) → niepozycyjna (centralna, najważniejszy
    *  dźwięk); obcy → pozycyjna, podpięta do `host` (mesh). */
   createEngine(plane: PlaneType, _local: boolean, host?: Object3D): EngineVoice {
-    const buf = this.buffers.get(`engine-${plane}` as SfxName);
-    return new EngineVoice(this, buf, plane, host);
+    return new EngineVoice(this, this.buffers.get(`engine-${plane}`), PLANE_LOOKS[plane].engine, host);
   }
 
   /** Pętla broni danego samolotu (grzechot 7,7 mm); Bf 109 dokłada dudnienie działka 20 mm. */

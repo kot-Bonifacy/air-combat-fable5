@@ -31,91 +31,14 @@ import {
   type WingTips,
   wingTipsOf,
 } from './plane-lod';
-import type { ControlThrows, Deflections } from './control-surfaces';
+import type { Deflections } from './control-surfaces';
 import { markPlane } from './frame-alpha';
 import { type GearScenes, prepareGearScenes } from './gear-rig';
 import { type DamageKit, WING_SIDES, type WingSide } from './plane-damage';
+import { PLANE_LOOKS } from './planes';
 import { debrisMaterial } from './wreckage-material';
 
-// Rejestr modeli 3D per typ samolotu. Wszystkie pochodzą z pipeline'u Blendera (docs/grafika-v2-blender.md, G2a–c):
-// gotowe osie, skala, nazwy węzłów i LOD-y, więc loader niczego nie koryguje ani nie zgaduje.
-// Błąd wczytania KAŻDEGO typu → bryła zastępcza (gra leci dalej).
-interface ModelSpec {
-  /** Ścieżka serwowana przez Vite z `assets/` (publicDir → ../../assets). */
-  url: string;
-  /** Maska (.webp) i siatki (.glb) uszkodzeń z tools/blender/damage.py, bez rozszerzenia. */
-  damageUrl: string;
-  /** Odłamki poszycia z tools/blender/debris.py. */
-  debrisUrl: string;
-  /** Podwozie: materiał, wnęki i postawa z tools/blender/gear.py (`-v1`), ruchome części z gear_parts.py (`-parts-v1`). */
-  gearUrl: string;
-  /** Atlas 4K dla „ultra” w tym samym układzie UV (`<adres>-color-4k.avif`…); bez niego zostaje 2K z modelu. */
-  fineUrl?: string;
-  /** Pełne wychylenia sterów; bez nich stery są nieruchome. */
-  throws?: ControlThrows;
-  /**
-   * Wyloty luf MODELU w body frame [m] (kolejność jak w JSON samolotu) — stąd wychodzą błysk i smugacze.
-   * Fizyka strzela z punktów w JSON; te są tylko dla oka. W pliku to węzły `muzzle_*` (pilnuje test).
-   */
-  visualMuzzlesM: readonly (readonly [number, number, number])[];
-}
-
-const MODEL_SPECS: Record<PlaneType, ModelSpec> = {
-  // Spitfire Mk IIa (bryła i tekstury: barking_dogo) — buduje go tools/blender/spitfire.py z assets-src/spitfire.
-  spitfire: {
-    url: '/models/spitfire/spitfire-v3.glb',
-    damageUrl: '/models/spitfire/spitfire-damage-v2',
-    debrisUrl: '/models/spitfire/spitfire-debris-v2.glb',
-    gearUrl: '/models/spitfire/spitfire-gear',
-    fineUrl: '/models/spitfire/spitfire-v3',
-    throws: { aileronUp: 26, aileronDown: 19, elevatorUp: 28, elevatorDown: 23, rudder: 28, flaps: 85 },
-    visualMuzzlesM: [
-      [2.15, -0.34, 2.636],
-      [2.77, -0.27, 2.614],
-      [3.06, -0.23, 2.598],
-      [3.97, -0.14, 2.504],
-      [-2.15, -0.34, 2.636],
-      [-2.77, -0.27, 2.614],
-      [-3.06, -0.23, 2.598],
-      [-3.97, -0.14, 2.504],
-    ],
-  },
-  // Bf 109 E-3 (bryła: Jankenstein) — buduje go tools/blender/bf109.py z assets-src/bf109.
-  bf109: {
-    url: '/models/bf109/bf109-v3.glb',
-    damageUrl: '/models/bf109/bf109-damage-v2',
-    debrisUrl: '/models/bf109/bf109-debris-v2.glb',
-    gearUrl: '/models/bf109/bf109-gear',
-    fineUrl: '/models/bf109/bf109-v3',
-    throws: { aileronUp: 23, aileronDown: 11, elevatorUp: 30, elevatorDown: 28, rudder: 28, flaps: 42, slats: 16 },
-    visualMuzzlesM: [
-      [0.205, 0.638, 2.85],
-      [-0.205, 0.638, 2.85],
-      [2.0, -0.027, 2.622],
-      [-2.0, -0.027, 2.622],
-    ],
-  },
-  // A6M2 Zero (bryła: Savinien B.) — buduje go tools/blender/zero.py z assets-src/zero.
-  zero: {
-    url: '/models/zero/zero-v3.glb',
-    damageUrl: '/models/zero/zero-damage-v2',
-    debrisUrl: '/models/zero/zero-debris-v2.glb',
-    gearUrl: '/models/zero/zero-gear',
-    fineUrl: '/models/zero/zero-v3',
-    throws: { aileronUp: 25, aileronDown: 18, elevatorUp: 30, elevatorDown: 22, rudder: 30, flaps: 60 },
-    visualMuzzlesM: [
-      [0.2, 0.33, 4.02],
-      [-0.2, 0.33, 4.02],
-      [2.401, -0.505, 2.879],
-      [-2.401, -0.505, 2.879],
-    ],
-  },
-};
-
-/** Ścieżki plików modelu; testy i podglądy biorą je stąd, żeby numer pliku zmieniać w jednym miejscu. */
-export function planeFiles(type: PlaneType): Pick<ModelSpec, 'url' | 'damageUrl' | 'debrisUrl' | 'fineUrl' | 'throws'> {
-  return MODEL_SPECS[type];
-}
+// Model samolotu z plików wymienionych w planes/. Błąd wczytania KAŻDEGO typu → bryła zastępcza (gra leci dalej).
 
 // Obroty śmigła [obr./s] — czysto wizualne. Trzymane wysoko (wrażenie mocy);
 // aliasing (wagon-wheel) maskujemy wygaszaniem łopat do półprzezroczystej tarczy.
@@ -335,7 +258,7 @@ function emptyMask(): Texture {
 function loadPlane(type: PlaneType): Promise<LoadedPlane | null> {
   let p = loaded.get(type);
   if (!p) {
-    const { url, damageUrl, gearUrl, fineUrl } = MODEL_SPECS[type];
+    const { url, damageUrl, gearUrl, fineUrl } = PLANE_LOOKS[type];
     const loader = makeGltfLoader();
     p = Promise.all([
       orNull(`${url} (zostaje bryła zastępcza)`, loader.loadAsync(url)),
@@ -378,7 +301,7 @@ function loadPlane(type: PlaneType): Promise<LoadedPlane | null> {
 async function loadPlaneModel(group: Group, placeholder: Group, refs: ModelRefs, type: PlaneType): Promise<void> {
   const model = await loadPlane(type);
   if (!model) return;
-  const plane = buildLodPlane(model.scene, model.kit, model.gear, MODEL_SPECS[type].throws);
+  const plane = buildLodPlane(model.scene, model.kit, model.gear, PLANE_LOOKS[type].throws);
   group.add(plane.root);
   group.remove(placeholder);
   disposePlaceholder(placeholder);
@@ -402,17 +325,12 @@ export interface DebrisKit {
 }
 /** Null, gdy czegoś nie da się wczytać: wybuch jest wtedy bez odłamków. */
 export async function loadDebrisKit(type: PlaneType): Promise<DebrisKit | null> {
-  const { debrisUrl } = MODEL_SPECS[type];
+  const { debrisUrl } = PLANE_LOOKS[type];
   const [plane, file] = await Promise.all([loadPlane(type), orNull(debrisUrl, makeGltfLoader().loadAsync(debrisUrl))]);
   const skin = plane?.scene.children.find((o) => o.name.startsWith('airframe'));
   if (!file || !(skin instanceof Mesh) || !(skin.material instanceof MeshStandardMaterial)) return null;
   const pieces = file.scene.children.filter((o) => o instanceof Mesh).map((o) => o.geometry as BufferGeometry);
   return { pieces, material: debrisMaterial(skin.material) };
-}
-
-/** Wyloty luf modelu dla oka (błysk, smugacze), w kolejności luf z JSON samolotu. */
-export function visualMuzzles(type: PlaneType): readonly (readonly [number, number, number])[] {
-  return MODEL_SPECS[type].visualMuzzlesM;
 }
 
 /**
@@ -436,7 +354,7 @@ export function createPlaneMesh(type: PlaneType): PlaneModel {
   };
   // loadPlaneModel nigdy nie rzuca (błąd → bryła zastępcza), więc `ready` domyka się
   // też przy nieudanym pobraniu — ekran ładowania nie zawiśnie.
-  const ready = loadPlaneModel(group, placeholder, refs, type in MODEL_SPECS ? type : DEFAULT_PLANE_TYPE);
+  const ready = loadPlaneModel(group, placeholder, refs, type in PLANE_LOOKS ? type : DEFAULT_PLANE_TYPE);
 
   // Bieżące obroty śmigła [obr./s] — dochodzą do celu z bezwładnością (PROP_SPIN_TAU_S),
   // żeby zestrzelony silnik wytracał obroty płynnie, a nie zatrzymywał się skokowo.

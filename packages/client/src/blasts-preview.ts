@@ -1,4 +1,4 @@
-import { createTerrain } from '@air-combat/shared';
+import { createTerrain, PLANE_TYPES, type PlaneType } from '@air-combat/shared';
 import {
   Color,
   CustomBlending,
@@ -27,7 +27,7 @@ import { fixReversedDepthSort } from './depth-sort';
 import { hideBehind } from './frame-alpha';
 import { loadGraphicsQuality, QUALITY_PRESETS } from './graphics-quality';
 import { SUN_DIR } from './island-light';
-import { planeFiles } from './plane-mesh';
+import { PLANE_LOOKS } from './planes';
 import { createRenderPipeline } from './render-pipeline';
 import { fogUniforms } from './sky-shader';
 import { createSkyEnvironment, createWorld, GROUND_AMBIENT, PAPER_WHITE } from './world';
@@ -245,18 +245,17 @@ const draco = async (url: string): Promise<Mesh[]> => {
   });
   return out;
 };
-const PLANES = ['spitfire', 'bf109', 'zero'] as const;
 const debris = Object.fromEntries(
   await Promise.all(
-    PLANES.map(async (plane) => {
-      const [pieces, model] = await Promise.all([draco(planeFiles(plane).debrisUrl), draco(planeFiles(plane).url)]);
+    PLANE_TYPES.map(async (plane) => {
+      const [pieces, model] = await Promise.all([draco(PLANE_LOOKS[plane].debrisUrl), draco(PLANE_LOOKS[plane].url)]);
       const paint = model.find((m) => m.name.startsWith('airframe'))!.material;
       const material = debrisMaterial(paint as MeshStandardMaterial);
       for (const piece of pieces) piece.material = material;
       return [plane, pieces] as const;
     }),
   ),
-) as Record<(typeof PLANES)[number], Mesh[]>;
+) as Record<PlaneType, Mesh[]>;
 
 const ember = { value: 1 };
 const [marks, markColor, markDetail] = await Promise.all([
@@ -285,7 +284,7 @@ const PAINTED: readonly (readonly [string, readonly [number, number, number]])[]
   ['wing_a', [0, 1, 0]], ['wing_b', [0, -1, 0]], ['side', [1, 0, 0]], ['spine', [0, 1, 0]], ['cowl', [0.62, 0.78, 0]],
   ['tip', [0, 1, 0]], ['tail', [0, 1, 0]], ['fin', [1, 0, 0]], ['blade', [0, 0, 1]], ['ribs', [1, 0, 0]],
 ];
-const pieces = (plane: (typeof PLANES)[number], back = false) => (): void => {
+const pieces = (plane: PlaneType, back = false) => (): void => {
   const spots = row([CX, CZ], 5, 2.1, 30, 0);
   const toEye = VIEW.clone().multiplyScalar(back ? 1 : -1).add(new Vector3(0, 0.45, 0)).addScaledVector(SIDE, 0.35).normalize();
   PAINTED.forEach(([name, face], i) => {
@@ -321,9 +320,7 @@ const shots: Record<string, () => void> = {
     const [p] = row([CX, CZ], 1, 60, 0, 13);
     copies = [{ name: 'ground', at: p!, life: 0.24 }];
   },
-  'odlamki-spitfire': pieces('spitfire'),
-  'odlamki-bf109': pieces('bf109'),
-  'odlamki-zero': pieces('zero'),
+  ...Object.fromEntries(PLANE_TYPES.map((plane) => [`odlamki-${plane}`, pieces(plane)])),
   'odlamki-spitfire-tyl': pieces('spitfire', true),
   slady: marksFrom(16, 26),
   'slady-z-gory': marksFrom(60, 20),

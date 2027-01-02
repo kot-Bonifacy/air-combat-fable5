@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { Box3, Quaternion, Vector3 } from 'three';
 import { allMuzzles, planeConfigOf } from '@air-combat/shared';
 import { LOD_DISTANCES_M } from '../packages/client/src/plane-lod';
-import { planeFiles, visualMuzzles } from '../packages/client/src/plane-mesh';
+import { PLANE_LOOKS } from '../packages/client/src/planes';
 
 // Kontrakt plików z tools/blender (grafika v2, §4 i §5): nazwy węzłów, budżety, położenie względem fizyki.
 // Plik z pipeline'u Blendera czytamy wprost z nagłówka JSON — bez dekodera Draco i WebGL.
@@ -184,16 +184,16 @@ describe.each(PLANES)('$file', (plane) => {
   });
 
   it('atlas 4K dla „ultra” jest kompletny i lekki', () => {
-    const { fineUrl } = planeFiles(plane.type);
+    const { fineUrl } = PLANE_LOOKS[plane.type];
     if (!fineUrl) return;
-    expect(`${fineUrl}.glb`).toBe(planeFiles(plane.type).url); // ten sam układ UV, więc ten sam numer
+    expect(`${fineUrl}.glb`).toBe(PLANE_LOOKS[plane.type].url); // ten sam układ UV, więc ten sam numer
     const size = ['color', 'orm', 'normal'].reduce((sum, k) => sum + statSync(resolve(import.meta.dirname, `../assets${fineUrl}-${k}-4k.avif`)).size, 0);
     expect(size).toBeLessThan(8_000_000);
   });
 
   it('błysk z luf wychodzi z luf modelu', () => {
     const inFile = plane.guns.map((n) => node(`muzzle_${n}`).translation ?? []);
-    const visual = visualMuzzles(plane.type);
+    const visual = PLANE_LOOKS[plane.type].muzzlesM;
     expect(visual).toHaveLength(allMuzzles(planeConfigOf(plane.type).armament).length);
     visual.forEach((m, i) => {
       m.forEach((v, k) => {

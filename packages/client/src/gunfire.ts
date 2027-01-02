@@ -17,7 +17,7 @@ import { BulletTracers } from './bullet-tracers';
 import { EffectSprites, screenColor, type SpriteLook } from './effect-sprites';
 import { BARREL_LENGTH_M } from './emplacement-mesh';
 import { GunFlashes } from './gun-flash';
-import { visualMuzzles } from './plane-mesh';
+import { PLANE_LOOKS } from './planes';
 
 // Obraz strzelania (docs/grafika-v2-blender.md, etap G7): płomień i dym z luf, smugacze, trafienia w samoloty, kurz i
 // bryzgi po pudłach. Wszystko odtwarza zdarzenia serwera; tu niczego się nie rozstrzyga. Pociski w puli są więc
@@ -182,7 +182,7 @@ export class Gunfire {
   /** Salwa samolotu (zdarzenie MUZZLE): `groupShots` = pociski grupy głównej i wtórnej. */
   volley(id: number, type: PlaneType, from: Shooter, seed: number, groupShots: readonly [number, number], camera: Vector3): void {
     const rng = createRng(seed);
-    const muzzles = visualMuzzles(type);
+    const muzzles = PLANE_LOOKS[type].muzzlesM;
     let first = 0; // lufy modelu idą po kolei grupami, jak w JSON
     planeConfigOf(type).armament.groups.forEach((group, g) => {
       const barrels = group.muzzles.length;

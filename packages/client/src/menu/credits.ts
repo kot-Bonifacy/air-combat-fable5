@@ -1,4 +1,7 @@
+import { PLANE_TYPES } from '@air-combat/shared';
 import type { MessageKey } from '../i18n';
+import { PLANE_LOOKS } from '../planes';
+import type { PlaneSource } from '../planes/plane-look';
 
 // Ekran „Autorzy”. Licencje CC BY wymagają tych wpisów w każdym wydaniu gry; pełne formuły: assets/LICENSES.md.
 
@@ -11,58 +14,13 @@ const LICENSES = {
 } as const;
 export type LicenseName = keyof typeof LICENSES;
 
-export interface Credit {
+export interface Credit extends PlaneSource {
   what: MessageKey;
-  /** Tytuł dzieła i autor w oryginalnym brzmieniu, bez tłumaczenia. */
-  title: string;
-  author: string;
-  url: string;
-  license: LicenseName;
 }
 
 export const CREDITS: readonly Credit[] = [
-  {
-    what: 'credits.model.spitfire',
-    title: 'Supermarine Spitfire Mk.IIa',
-    author: 'barking_dogo',
-    url: 'https://sketchfab.com/3d-models/supermarine-spitfire-mkiia-a49be5ab6d624e75b55231948a31b1b3',
-    license: 'CC BY 4.0',
-  },
-  {
-    what: 'credits.model.bf109',
-    title: 'Messerschmitt BF 109',
-    author: 'Jankenstein',
-    url: 'https://sketchfab.com/3d-models/messerschmitt-bf-109-5a14d8cc4ee14c9bbd5ba13a38f44f44',
-    license: 'CC BY 4.0',
-  },
-  {
-    what: 'credits.model.zero',
-    title: 'Mitsubishi A6M2 ZERO - zeke',
-    author: 'Savinien B.',
-    url: 'https://sketchfab.com/3d-models/mitsubishi-a6m2-zero-zeke-d701787b75fa4c979792b0c0c14221e2',
-    license: 'CC BY 4.0',
-  },
-  {
-    what: 'credits.engine.spitfire',
-    title: 'Airplane - Piper - Engine Test',
-    author: 'stereostereo',
-    url: 'https://freesound.org/people/stereostereo/sounds/614788/',
-    license: 'CC BY 4.0',
-  },
-  {
-    what: 'credits.engine.bf109',
-    title: 'Bf-109 - Daimler-Benz Run-Up',
-    author: 'Fight2FlyPhoto',
-    url: 'https://freesound.org/people/Fight2FlyPhoto/sounds/142898/',
-    license: 'CC BY 3.0',
-  },
-  {
-    what: 'credits.engine.zero',
-    title: 'P-47 Thunderbolt Startup',
-    author: 'Fight2FlyPhoto',
-    url: 'https://freesound.org/people/Fight2FlyPhoto/sounds/142900/',
-    license: 'CC BY 3.0',
-  },
+  ...PLANE_TYPES.map((type): Credit => ({ what: `credits.model.${type}`, ...PLANE_LOOKS[type].modelSource })),
+  ...PLANE_TYPES.map((type): Credit => ({ what: `credits.engine.${type}`, ...PLANE_LOOKS[type].engineSource })),
   {
     what: 'credits.explosion',
     title: 'Nearby explosion with debris',

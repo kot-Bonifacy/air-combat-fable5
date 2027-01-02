@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { HANGAR, hangarStand } from '../packages/client/src/hangar-plane';
-import { planeFiles } from '../packages/client/src/plane-mesh';
+import { PLANE_LOOKS } from '../packages/client/src/planes';
 import { drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
 import { createTerrain } from '../packages/shared/src/world/terrain';
 import { readGlb, root, verticesOf } from './read-glb';
@@ -21,7 +21,7 @@ const terrain = createTerrain();
 const groundM = (x: number, z: number) => drawnTerrainHeightM(terrain, x, z);
 
 const gear = readGlb(resolve(models, 'zero/zero-gear-v1.glb'));
-const body = readGlb(`${root}/assets${planeFiles('zero').url}`);
+const body = readGlb(`${root}/assets${PLANE_LOOKS['zero'].url}`);
 const stand = hangarStand(groundM);
 const inWorld = (file: typeof gear, node: string, at: Matrix4): Vector3[] =>
   verticesOf(file.mesh(node)).map((v) => v.applyMatrix4(at));

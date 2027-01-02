@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { type Matrix4, type Mesh, Raycaster, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { planeFiles } from '../packages/client/src/plane-mesh';
+import { PLANE_LOOKS } from '../packages/client/src/planes';
 import { planeConfigOf } from '../packages/shared/src/planes/plane-type';
 import { readGlb, root, verticesOf as vertices } from './read-glb';
 
@@ -42,7 +42,7 @@ describe.each(PLANES)('$type-gear-v1.glb', (plane) => {
   beforeAll(() => {
     gear = kit.mesh('gear');
     wells = kit.mesh('wells');
-    body = readGlb(`${root}/assets${planeFiles(plane.type).url}`).mesh('airframe_lod0');
+    body = readGlb(`${root}/assets${PLANE_LOOKS[plane.type].url}`).mesh('airframe_lod0');
     stance = kit.matrix('stance');
   });
 

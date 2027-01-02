@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { planeFiles } from '../packages/client/src/plane-mesh';
+import { PLANE_LOOKS } from '../packages/client/src/planes';
 import { BOUNDS_PX, frameBounds, BLAST_GRID, BLAST_MOTION_MAX, blastFrame, type BlastName, BLASTS, SPARE_255 } from '../packages/client/src/blast-frames';
 import { PLANE_TYPES } from '../packages/shared/src/planes/plane-type';
 import { readGlb, root } from './read-glb';
@@ -58,7 +58,7 @@ it('prostokąt klatki obejmuje wszystko, co na niej widać, i nic ponadto', () =
 });
 
 describe.each(PLANE_TYPES)('odłamki: %s', (plane) => {
-  const file = readGlb(asset(planeFiles(plane).debrisUrl.slice(1)));
+  const file = readGlb(asset(PLANE_LOOKS[plane].debrisUrl.slice(1)));
 
   it('dziesięć kawałków w budżecie, każdy jednym draw callem i wyśrodkowany', () => {
     expect(file.glb.nodes.map((n) => n.name).sort()).toEqual(['blade', 'cowl', 'fin', 'ribs', 'side', 'spine', 'tail', 'tip', 'wing_a', 'wing_b']);
@@ -128,7 +128,7 @@ it('wszystko poza plikami dla „ultra” waży najwyżej 8 MB', () => {
     sizeOf(
       ...['a-2k.avif', 'b-2k.avif', 'motion.png'].map((f) => `textures/fx/blasts-v1-${f}`),
       ...['.glb', '-color.avif', '-detail.avif'].map((f) => `models/ground/crater-v1${f}`),
-      ...PLANE_TYPES.map((p) => planeFiles(p).debrisUrl.slice(1)),
+      ...PLANE_TYPES.map((p) => PLANE_LOOKS[p].debrisUrl.slice(1)),
     ),
   ).toBeLessThan(8_000_000);
   expect(sizeOf('textures/fx/blasts-v1-a-4k.avif', 'textures/fx/blasts-v1-b-4k.avif')).toBeLessThan(20_000_000);

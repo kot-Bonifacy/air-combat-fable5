@@ -1,27 +1,16 @@
 import { planeConfigOf, type PlaneType } from '@air-combat/shared';
+import { PLANE_LOOKS } from '../planes';
+import type { PlaneLook } from '../planes/plane-look';
 
-// Osiągi na ekranie „Samoloty”, na mocy bojowej, z docs/fizyka-v3-raport.md. Po strojeniu fizyki rozjazd z harnessem
-// wykrywa scripts/plane-facts.test.ts.
+// Osiągi na ekranie „Samoloty” i skala ich słupków.
 
-export interface PlaneFacts {
-  /** Prędkość na 3000 m [km/h]. */
-  speedKmh: number;
-  /** Pełny zakręt na 500 m [s]; mniej = lepiej. */
-  turnS: number;
-  /** Wznoszenie przy ziemi [m/s]. */
-  climbMs: number;
+export interface PlaneFacts extends Readonly<PlaneLook['facts']> {
   /** Punkty wytrzymałości płatowca. */
   toughness: number;
 }
 
-const MEASURED: Record<PlaneType, Omit<PlaneFacts, 'toughness'>> = {
-  spitfire: { speedKmh: 528, turnS: 18.4, climbMs: 15.6 },
-  bf109: { speedKmh: 539, turnS: 23.4, climbMs: 13.9 },
-  zero: { speedKmh: 499, turnS: 15.0, climbMs: 14.8 },
-};
-
 export function planeFactsOf(type: PlaneType): PlaneFacts {
-  return { ...MEASURED[type], toughness: planeConfigOf(type).hpPool };
+  return { ...PLANE_LOOKS[type].facts, toughness: planeConfigOf(type).hpPool };
 }
 
 /** Końce słupków [pusty, pełny]: skala wspólna dla samolotów, ucięta, żeby było widać różnice. */

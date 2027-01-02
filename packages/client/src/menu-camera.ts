@@ -1,5 +1,6 @@
 import { MathUtils, type PerspectiveCamera, Vector3 } from 'three';
 import type { PlaneType } from '@air-combat/shared';
+import { PLANE_LOOKS } from './planes';
 
 // Kamera menu (docs/menu-v2.md, M5): krąży wokół stojącego samolotu, a samolot zostaje w prawej części kadru,
 // bo z lewej leży menu. Zakres obrotu pilnuje, żeby nie wjechać w hangar ani w rekwizyty (test: scripts/menu-camera.test.ts).
@@ -20,8 +21,6 @@ const VIEWS: Record<MenuView, Framing> = {
   main: { yawDeg: 125.5, pitchDeg: 1.5, distanceM: 17.2, aside: 0.157 },
   planes: { yawDeg: 142, pitchDeg: 9, distanceM: 15.5, aside: 0.15 },
 };
-/** Zero ma większą rozpiętość i wychodziłoby końcówką skrzydła za kadr. */
-const PLANE_SCALE: Record<PlaneType, number> = { spitfire: 1, bf109: 1, zero: 1.12 };
 
 export const MENU_FOV_DEG = 35;
 /** Kadr ułożony dla 16:9; na węższym ekranie kamera odjeżdża, żeby szerokość kadru została ta sama. */
@@ -70,7 +69,7 @@ export class MenuCamera {
   }
 
   setPlane(type: PlaneType): void {
-    this.planeScale = PLANE_SCALE[type];
+    this.planeScale = PLANE_LOOKS[type].menuDistance;
   }
 
   drag(dxPx: number, dyPx: number): void {

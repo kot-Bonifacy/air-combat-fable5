@@ -1,7 +1,7 @@
 import { fork } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { PLANE_TYPES, type BotDifficulty, type PlaneType } from '@air-combat/shared';
+import { PLANE_TYPES, planeLabelOf, type BotDifficulty } from '@air-combat/shared';
 import { aceWith, frozenAce, frozenAceT3, frozenAceT4, frozenAceT5, withLevels } from './frozen-ace';
 import {
   ENEMY_LEVELS,
@@ -39,7 +39,6 @@ Filtry:   ziarna=1-20   samolot=spitfire,bf109   wrog=zero   poziom=latwy,uparty
           ile=1,2       grupa=0 (albo 2,3)       klawiatura=0
           procesy=6         tabele=1 (przy porownaj: tabele wszystkich wariantów)`;
 
-const PLANE_NAMES: Record<PlaneType, string> = { spitfire: 'Spitfire', bf109: 'Bf 109', zero: 'Zero' };
 const LEVEL_NAMES: Record<EnemyLevel, string> = { latwy: 'łatwy', normalny: 'normalny', trudny: 'trudny', as: 'as', uparty: 'uparty', 'po-t3': 'as po T3' };
 const KINDS = ['bots', 'group', 'keyboard'] as const;
 const KIND_NAMES: Record<TacticsField['kind'], string> = { bots: 'boty', group: 'grupa', keyboard: 'klawiatura' };
@@ -135,13 +134,13 @@ async function runAll(setup: Setup, seeds: readonly number[], processes: number)
 }
 
 function groupName(field: TacticsField & { kind: 'group' }): string {
-  return field.size === 3 ? '3 na 3, po jednym z typu :' : `2 × ${PLANE_NAMES[field.ace]} : 2 × ${PLANE_NAMES[field.enemy]}`;
+  return field.size === 3 ? '3 na 3, po jednym z typu :' : `2 × ${planeLabelOf(field.ace)} : 2 × ${planeLabelOf(field.enemy)}`;
 }
 
 function fieldName(field: TacticsField): string {
-  if (field.kind === 'keyboard') return `${PLANE_NAMES[field.ace]} : cel ${field.maneuver}`;
+  if (field.kind === 'keyboard') return `${planeLabelOf(field.ace)} : cel ${field.maneuver}`;
   if (field.kind === 'group') return `${groupName(field)} ${LEVEL_NAMES[field.level]}`;
-  return `${PLANE_NAMES[field.ace]} : ${field.enemies === 2 ? '2 × ' : ''}${PLANE_NAMES[field.enemy]} ${LEVEL_NAMES[field.level]}`;
+  return `${planeLabelOf(field.ace)} : ${field.enemies === 2 ? '2 × ' : ''}${planeLabelOf(field.enemy)} ${LEVEL_NAMES[field.level]}`;
 }
 
 function cell(s: FieldSummary): string {
@@ -167,7 +166,7 @@ function printTable(setup: Setup, results: VariantResults): void {
           const found = own.find((r) => r.field.level === level);
           return found ? cell(found.summary) : '';
         });
-        console.log(`| ${PLANE_NAMES[ace]} : ${PLANE_NAMES[enemy]} | ${cells.join(' | ')} |`);
+        console.log(`| ${planeLabelOf(ace)} : ${planeLabelOf(enemy)} | ${cells.join(' | ')} |`);
       }
     }
   }
@@ -295,7 +294,7 @@ function printZoneWatch(variantNames: readonly string[], seeds: readonly number[
           const sum = (of: (s: (typeof stats)[number]) => number): number => stats.reduce((total, s) => total + of(s), 0);
           const score = [sum((s) => s.won), sum((s) => s.lost), sum((s) => s.bothLost)].join(' / ');
           const slowest = Math.min(...stats.map((s) => s.slowestKmh));
-          console.log(`| ${name} | ${enemy} | ${PLANE_NAMES[ace]} | ${score} | ${(sum((s) => s.watchKmh) / stats.length).toFixed(0)}, ${slowest.toFixed(0)} |`);
+          console.log(`| ${name} | ${enemy} | ${planeLabelOf(ace)} | ${score} | ${(sum((s) => s.watchKmh) / stats.length).toFixed(0)}, ${slowest.toFixed(0)} |`);
         }
       }
     });

@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { type Mesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { planeFiles } from '../packages/client/src/plane-mesh';
+import { PLANE_LOOKS } from '../packages/client/src/planes';
 import { islandLightKey, SUN_DIR } from '../packages/client/src/island-light';
 import { drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
 import { createTerrain } from '../packages/shared/src/world/terrain';
@@ -74,7 +74,7 @@ describe('stanowisko postojowe', () => {
 describe.each(PLANES)('$type na stanowisku', ({ type, tailZ, tailInGear }) => {
   const planeDir = resolve(root, 'assets/models', type);
   const gear = readGlb(resolve(planeDir, `${type}-gear-v1.glb`));
-  const body = verticesOf(readGlb(`${root}/assets${planeFiles(type).url}`).mesh('airframe_lod0'));
+  const body = verticesOf(readGlb(`${root}/assets${PLANE_LOOKS[type].url}`).mesh('airframe_lod0'));
   const wheels = verticesOf(gear.mesh('gear'));
   const toWorld = kit.matrix(`${type}_stand`).multiply(gear.matrix('stance'));
   const above = (vs: Vector3[]) =>
