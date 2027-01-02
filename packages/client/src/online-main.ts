@@ -128,6 +128,7 @@ import {
 import { CAMERA_FAR_M, createSkyEnvironment, createWorld } from './world';
 import { Gunfire, type Shooter } from './gunfire';
 import { buildEmplacements, type EmplacementView } from './emplacement-mesh';
+import { GunSites } from './game/gun-sites';
 import { addGroundObjects } from './ground-objects';
 import { createMenuScene, type MenuScene } from './menu-scene';
 import { MenuUI } from './menu/menu-ui';
@@ -359,15 +360,6 @@ addGroundObjects(scene);
 
 // Tło menu i poczekalni: samolot na lotnisku. Poza menu nie ma go w scenie.
 const menuScene = createMenuScene(scene, camera, renderer, pipeline, (x, z) => drawnTerrainHeightM(terrain, x, z));
-
-// Naziemne stanowiska ogniowe (Część 2): pozycje z seeda terenu, jak serwer; lufy obracają się za ogniem.
-// Stan zniszczenia + dym + pozycyjny dźwięk serii MG trzymane równolegle do stanowisk; tracery ognia
-// spawnują się z eventów AA_FIRE (`gunfire.ts`). Reset (odbudowa) przy nowym meczu/reconnect.
-const emplacements = buildEmplacements(scene, terrain);
-const emplacementDestroyed: boolean[] = emplacements.map(() => false);
-const emplacementGuns: (GunVoice | null)[] = emplacements.map(() => null);
-const emplacementSmoke = emplacements.map(() => new SmokeEmitter());
-const scratchEmplacementSmoke = new Vector3();
 
 // Dźwięk (faza 21): listener na kamerze (3D pozycyjne obcych z grafu sceny). Sample ładujemy od razu
 // (≈180 KB), AudioContext odblokowujemy pierwszym gestem (autoplay policy) — patrz audio-manager.
@@ -1065,8 +1057,10 @@ if (import.meta.env.DEV) {
       localModel: () => meshes.get(net?.localPlayerId ?? -1) ?? null,
       models: () => [...meshes.values()],
       controls: () => [...controlsById].map(([id, c]) => ({ own: id === net?.localPlayerId, now: { ...c.now } })),
-      emplacements,
-      aaVolley: (index, dir) => spawnAaVolley(index, 1, 6, dir),
+      get emplacements() {
+        return gunSites.views;
+      },
+      aaVolley: (index, dir) => gunSites.volley(index, 1, 6, dir, camera.position),
       effects: () => ({ explosions, sprites: effects, debris, marks: groundMarks, vapor: wingVapor, gunfire }),
       landing: () => landingOf(net?.localPlayerId ?? -1),
       recomputeWaves: world.recomputeWaves,
@@ -1168,6 +1162,7 @@ const gunfire = new Gunfire(
   highestGroundM + RELIEF_MAX_M,
 );
 gunfire.density = QUALITY_PRESETS[graphicsQuality].effectDensity;
+const gunSites = new GunSites(buildEmplacements(scene, terrain), gunfire, effects, audio);
 const greyoutOverlay = new GreyoutOverlay();
 const roster = new RosterOverlay();
 // pasek kontroli strefy KotH (faza 17, parytet z SP) — fronty z autorytatywnych standings
@@ -1417,10 +1412,7 @@ function clearMeshes(): void {
 /** Zatrzymuje silniki i broń samolotów oraz stanowisk: pętle nie kończą się same. */
 function silencePlanes(): void {
   for (const id of [...entityAudioById.keys()]) disposeEntityAudio(id);
-  for (let i = 0; i < emplacementGuns.length; i++) {
-    emplacementGuns[i]?.dispose();
-    emplacementGuns[i] = null;
-  }
+  gunSites.silence();
 }
 
 /** Zapomina, co się z samolotami działo: dym, wraki, podwozie, przeciążenia. */
@@ -1460,11 +1452,7 @@ function resetGameState(): void {
   localFlapIndex = 0; // nowy mecz/reconnect — klapy schowane
   localServicing = false;
   e2eFlapIndex = 0;
-  // odbuduj stanowiska ogniowe na nowy mecz (zdejmij zwęglenie, wyzeruj dym) — serwer też je resetuje
-  for (let i = 0; i < emplacements.length; i++) {
-    emplacements[i]!.setDestroyed(false);
-    emplacementDestroyed[i] = false;
-  }
+  gunSites.rebuild();
   localDeathCause = null; // nowy mecz — zapomnij przyczynę śmierci z poprzedniego
   localDeathModule = null;
   localLandingCrash = null;
@@ -1625,56 +1613,12 @@ function handleEvents(events: GameEvent[]): void {
     } else if (ev.kind === 'kill') {
       onKill(ev.killerId, ev.victimId, ev.cause, localId);
     } else if (ev.kind === 'aaFire') {
-      spawnAaVolley(ev.index, ev.seed, ev.shots, ev.dir);
-      noteAaGun(ev.index); // pozycyjny grzechot serii MG ze stanowiska
+      gunSites.volley(ev.index, ev.seed, ev.shots, ev.dir, camera.position);
+      if (!quietStep) gunSites.rattle(ev.index);
     } else if (ev.kind === 'aaDestroyed') {
-      setEmplacementDestroyed(ev.index, true);
+      gunSites.setDestroyed(ev.index, true);
       if (ev.killerId === localId) pushKillFeed(`✕ stanowisko ogniowe  +${String(EMPLACEMENT_POINTS)}`);
     }
-  }
-}
-
-/** Salwa stanowiska naziemnego (AA): lufy obracają się w kierunku ognia, a smugacze ostrzegają pilota. */
-function spawnAaVolley(index: number, seed: number, shots: number, dir: Vector3): void {
-  const emplacement = emplacements[index];
-  if (!emplacement) return;
-  emplacement.aim(dir);
-  gunfire.emplacementVolley(index, emplacement.pivot, dir, seed, shots, camera.position);
-}
-
-/** Pozycyjny grzechot serii MG ze stanowiska (ten sam sampel co Spitfire); pętla tworzona leniwie. */
-function noteAaGun(index: number): void {
-  if (!audio.ready || quietStep) return;
-  const group = emplacements[index]?.object;
-  if (!group) return;
-  let g = emplacementGuns[index];
-  if (!g) {
-    g = audio.createGun('spitfire', false, group); // .303, pozycyjny (host = mesh stanowiska)
-    emplacementGuns[index] = g;
-  }
-  g.note();
-}
-
-/** Ustawia stan zniszczenia stanowiska: wrak + cisza broni (zniszczone) lub odbudowa. Idempotentne. */
-function setEmplacementDestroyed(index: number, destroyed: boolean): void {
-  const emplacement = emplacements[index];
-  if (!emplacement || emplacementDestroyed[index] === destroyed) return;
-  emplacementDestroyed[index] = destroyed;
-  emplacement.setDestroyed(destroyed);
-  if (destroyed) {
-    emplacementGuns[index]?.dispose();
-    emplacementGuns[index] = null;
-  }
-}
-
-/** Pętla renderu: decay/pozycja głosów broni stanowisk + lekki dym zniszczonych (GROUND_FIRE_TIER). */
-function updateEmplacements(frameDtS: number): void {
-  for (let i = 0; i < emplacements.length; i++) {
-    const emplacement = emplacements[i]!;
-    emplacement.update(frameDtS);
-    emplacementGuns[i]?.update(frameDtS, emplacement.pivot);
-    scratchEmplacementSmoke.copy(emplacement.object.position).y += 1.2; // dym znad szczątków
-    emplacementSmoke[i]!.update(effects, emplacementDestroyed[i] ? GROUND_FIRE_TIER : null, scratchEmplacementSmoke, frameDtS);
   }
 }
 
@@ -2424,7 +2368,7 @@ function applyStandings(msg: StandingsMessage): void {
   rebuildFactions(msg.rows);
   scoreboard.update(msg.rows, msg.mode, localFaction, buildStandingExtras(msg.rows));
   // synchronizacja stanu stanowisk (v6) — dla późno dołączających i na wypadek zgubionego eventu
-  for (let i = 0; i < msg.aaDestroyed.length; i++) setEmplacementDestroyed(i, msg.aaDestroyed[i] ?? false);
+  msg.aaDestroyed.forEach((destroyed, i) => gunSites.setDestroyed(i, destroyed));
 }
 
 // --- auto-reconnect: po niezamierzonym zerwaniu w trakcie meczu wznawiamy sesję tokenem BEZ
@@ -2806,7 +2750,7 @@ function stepReplay(dtS: number, quiet: boolean): void {
   showReplayPlanes();
   updatePlanes(dtS);
   updateWorldVisuals(dtS);
-  updateEmplacements(dtS);
+  gunSites.update(dtS);
   quietStep = false;
 }
 
@@ -2825,7 +2769,7 @@ function restageReplay(): void {
   showReplayPlanes();
   if (line.standings) applyStandings(line.standings);
   const destroyed = line.destroyedEmplacements();
-  for (let i = 0; i < emplacements.length; i++) setEmplacementDestroyed(i, destroyed.has(i));
+  gunSites.views.forEach((_, i) => gunSites.setDestroyed(i, destroyed.has(i)));
   for (const e of line.entities) {
     const m = meshes.get(e.id);
     if (e.life !== 'dead' || !m) continue;
@@ -3788,7 +3732,7 @@ renderer.setAnimationLoop(() => {
     }
     updateCombatVisuals(frameDtS);
     updateWorldVisuals(frameDtS);
-    updateEmplacements(frameDtS); // stanowiska naziemne: głosy broni + dym zniszczonych
+    gunSites.update(frameDtS);
     if (live) updateLive(frameDtS);
     else {
       updateHud(frameDtS);
