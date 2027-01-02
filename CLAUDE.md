@@ -51,7 +51,8 @@ packages/shared/src/     # bez Node API i bez DOM
 packages/server/src/     # game-room.ts (symulacja pokoju), lobby, connection, bot-manager, replay-store, db-logger
                          #   *-probe.ts, tactics-*.ts, frozen-ace.ts: pomiary botów, nie gra
 packages/client/src/     # online-main.ts skleja całość; obok pliki grafiki, HUD-u, kamery i sterowania
-  game/                  #   samoloty i stanowiska AA na ekranie, w meczu i w powtórce
+  session/               #   połączenie, pokój i przejścia między ekranami; nie zna sceny
+  game/                  #   wszystko, co żyje jeden mecz (match.ts), samoloty i stanowiska AA; nie zna sieci
   menu/ replay/          #   ekrany menu i meczu; odtwarzacz powtórek i panel widza
   net/ audio/            #   NetClient, predykcja, interpolacja; dźwięki
 scripts/                 # testy assetów i zgodności plików między pakietami oraz Blenderem, raporty fizyki

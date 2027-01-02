@@ -1,6 +1,6 @@
 # Refaktoryzacja v2: dwa największe pliki, `CLAUDE.md` i miejsce na nowe samoloty, mapę i uzbrojenie
 
-**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1–S3 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
+**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1–S4 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
 Zastępuje `docs/refaktoring.md` (plan RF0–RF11 z lipca 2026). Protokół zostaje **v12**, fizyka i boty bez zmian.
 
 ---
@@ -87,14 +87,15 @@ packages/client/src/
   online-main.ts        # skleja moduły i trzyma pętlę klatki, najwyżej 500 linii
   session/              # S4: nie zna sceny ani HUD-u
     connection.ts       #   NetClient, pseudonim, token, automatyczny powrót po zerwaniu
-    room.ts             #   pokój, walka z botami, wejście, wycofanie, wyjście
+    session.ts          #   pokój, walka z botami, wejście, wycofanie, wyjście
     flow.ts             #   przejścia menu → poczekalnia → mecz → wyniki, powtórka
   game/                 # nie zna sieci
     match.ts            # S4: wszystko, co żyje jeden mecz
+    own-plane.ts        # S4: własny samolot: predykcja, amunicja, klapy i podwozie
     plane-view.ts       # S3: jeden samolot na ekranie
     fleet.ts            # S3: wszystkie samoloty meczu albo powtórki
     gun-sites.ts        # S3: stanowiska AA: model, dźwięk, dym
-    own-death.ts        # S5: śmierć gracza, obserwator, opóźnienie wyników
+    own-death.ts        # S4: śmierć gracza, obserwator, opóźnienie wyników
     watching.ts         # S5: widz na żywo i powtórka
   controls/             # S5
     pilot-input.ts      #   klawiatura i mysz → InputFrame, spust, klapy, podwozie
@@ -309,9 +310,31 @@ ESLint dostaje regułę: `session/` nie importuje z `game/`, `hud/` ani `three`;
 **Gotowe, gdy** scenariusze 1–4 z `npm run smoke` przechodzą, a `online-main.ts` jest krótszy o dalsze 700 linii. **Wdrożenie:** sam front; user gra z drugą osobą
 i zrywa łącze.
 
+#### Wynik S4 (2027-01-02, 1848 testów zielonych, BEZ zmiany protokołu — v12, do wdrożenia sam front)
+
+- **`online-main.ts`: 3309 → 2408 linii** (−901). Z modułu zniknęły wszystkie zmienne o pokoju, połączeniu i trwającym meczu; zostało jedno `match`, puste w menu.
+- **`session/flow.ts` (288 linii):** przejścia jako czysta funkcja: stan i zdarzenie wchodzą, nowy stan i lista czynności wychodzi. Dziewięć zachowań z listy wyżej ma testy.
+- **`session/connection.ts` (84):** pseudonim, token i ponawianie po zerwaniu. **`session/session.ts` (295):** zamienia wiadomości i kliknięcia na zdarzenia i wykonuje czynności; w planie nazywał się `room.ts`. Ekrany podaje mu `online-main.ts`
+  przez `SessionScreens`, więc o scenie nie wie nic.
+- **`game/match.ts` (210):** `Match`, czyli wszystko, co żyje jeden mecz albo jedną powtórkę. Wejście tworzy nowy, wyjście go zamyka (`openMatch`, `closeMatch`). `resetGameState`, `clearPlanes` i częściowe czyszczenie w `enterWaiting` zniknęły.
+- **`game/own-plane.ts` (106)** i **`game/own-death.ts` (106):** własny samolot z predykcją oraz jego strata z wyborem oglądanego. Plan przewidywał `own-death.ts` na S5, ale `Match` potrzebował go już teraz.
+- **ESLint:** `session/` nie zna `three`, `game/` ani `hud/`, a `game/` nie zna `net-client` ani `session/`.
+- **Testy:** 58 nowych. Z 26 celowych błędów wykryły 24; dwa pozostałe nie mają skutku, dopóki w meczu jest jedno życie.
+- **Porównanie ze starym kodem:** stare funkcje wycięte z gita i nowy kod dostały te same losowe zdarzenia: 3000 przebiegów przejść i powrotów po 60 zdarzeń oraz 150 meczów po 420 klatek. Wysyłane wiadomości, ekrany, zapisany token i stan meczu były te same
+  poza dwiema różnicami niewidocznymi dla gracza (pierwsza jest na liście zmian niżej, druga wymagałaby dwóch kliknięć w jednej klatce). Porównania były jednorazowe i nie ma ich w repo.
+- **`npm run smoke`:** pięć scenariuszy zielonych. Scenariusz `widz` raz padł przy pięciu przeglądarkach naraz: czekał 15 s zegara, a serwer zapisuje walki od 15 s czasu gry, który pod obciążeniem płynął wolniej (17,8 s). Teraz liczy snapshoty.
+- **Czas klatki:** w granicach szumu względem S3. „Ultra” na RTX 5070 Ti: `osiemlot` 1,03 → 1,09 ms, `gestwina` 3,70 → 3,73 ms; „niska” na Radeonie z procesora: 12,16 → 12,21 i 10,96 → 10,73 ms.
+- **Zmiany zachowania:**
+  - w czasie zerwania łącza własny samolot leci dalej według predykcji. Dotąd zamierał w miejscu ze znacznikiem nad sobą, a kamera leciała sama, bo gra traciła wtedy numer gracza;
+  - świeży token dostany w trakcie ponawiania nigdy nie zastępuje zapisanego przed wejściem do pokoju. Dotąd zastępował go, gdy gracz w tym czasie sam zaczął nowe połączenie;
+  - gdy ostatni strzał i koniec meczu przyjdą między dwiema klatkami, wyniki też czekają na upadek;
+  - przyrządy (wariometr, licznik obsługi) zaczynają każdy mecz od zera, a zniszczone stanowiska AA wracają już w poczekalni, a nie dopiero na starcie.
+- **Zostawiona usterka, sprzed etapu:** kto w czasie zerwania kliknie „Zakończ”, trafi do menu, ale po powrocie łącza wróci do meczu. Naprawa wymaga decyzji, co zrobić z miejscem trzymanym przez serwer (S6).
+- **Zostaje w `online-main.ts` na S5:** sterowanie, kamera, HUD i napisy, panel widza i powtórki, hak deweloperski, opcje grafiki.
+
 ### S5. Klient: sterowanie, HUD i reszta
 
-- `controls/`, `hud/`, `app/`, `game/own-death.ts`, `game/watching.ts` i `debug/ac-debug.ts` według §4.
+- `controls/`, `hud/`, `app/`, `game/watching.ts` i `debug/ac-debug.ts` według §4.
 - **Komunikat na środku ekranu** wybiera jedna czysta funkcja z jawną kolejnością i testami: obserwator, wrak, zestrzelenie, granica mapy, lądowanie.
 - Napisy i kolory (`deathLabel`, wiersze tabeli, lista pilotów, pasek strefy) to czyste funkcje z testami.
 - Skrypt sterowania z haka deweloperskiego podmienia wejście w jednym miejscu, zamiast siedzieć w środku `sendInputTick`.
@@ -413,7 +436,7 @@ Po każdym etapie gra nadaje się do wdrożenia. **Największy zysk dają S1–S
 | S1 | `CLAUDE.md`, martwy kod, `npm run check` | ✅ |
 | S2 | Złote mecze i przejście przez grę w przeglądarce | ✅ |
 | S3 | Klient: samolot jako jeden obiekt | ✅ |
-| S4 | Klient: sesja, fazy, stan meczu | ⬜ |
+| S4 | Klient: sesja, fazy, stan meczu | ✅ zostaje gra z drugą osobą i zerwaniem łącza |
 | S5 | Klient: sterowanie, HUD, reszta | ⬜ |
 | S6 | Serwer: podział pokoju, limity | ⬜ |
 | S7 | Samoloty i uzbrojenie w jednym miejscu | ⬜ |

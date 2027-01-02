@@ -17,11 +17,15 @@ const { values: args } = parseArgs({
 const CLIENT_PORT = 5183;
 const SERVER_PORT = 3011;
 const PROXY_PORT = 3012;
+// kopie z `shared` i `replay-store.ts`, bo ten plik nie czyta TypeScriptu
+const MSG_SNAPSHOT = 2;
+const SNAPSHOT_HZ = 30;
+const MIN_REPLAY_S = 15;
 const workDir = mkdtempSync(join(tmpdir(), 'smoke-'));
 const outDir = args.out ? resolve(args.out) : join(tmpdir(), 'air-combat-smoke');
 
 /** Działa w stronie przed skryptami gry: liczy grające pętle dźwięku i pamięta, co serwer mówi o pokoju. */
-function spy() {
+function spy(snapshotTag) {
   const playing = new Set();
   const node = window.AudioScheduledSourceNode.prototype;
   const source = window.AudioBufferSourceNode.prototype;
@@ -35,12 +39,13 @@ function spy() {
     playing.delete(this);
     return stop.apply(this, a);
   };
-  const net = { youId: null, state: null, code: null, players: [], joins: 0 };
+  const net = { youId: null, state: null, code: null, players: [], joins: 0, snapshots: 0 };
   const Socket = window.WebSocket;
   window.WebSocket = class extends Socket {
     constructor(...a) {
       super(...a);
       this.addEventListener('message', ({ data }) => {
+        if (data instanceof ArrayBuffer && new Uint8Array(data)[0] === snapshotTag) net.snapshots++;
         if (typeof data !== 'string' || data === 'pong') return;
         const m = JSON.parse(data);
         if (m.t === 'roomJoined') Object.assign(net, { youId: m.youId, code: m.code, joins: net.joins + 1 });
@@ -326,7 +331,9 @@ const SCENARIOS = {
     await until('samoloty na żywo', async () => (await planes()) === 4);
     await ewa.press('KeyE');
     await ewa.press('KeyC');
-    await sleep(15_000); // tyle trwa powtórka
+    // krótszych walk serwer nie zapisuje; liczy czas gry, a ten pod obciążeniem płynie wolniej niż zegar
+    const fightStart = (await ewa.net()).snapshots;
+    await until('walka dość długa na powtórkę', async () => (await ewa.net()).snapshots >= fightStart + MIN_REPLAY_S * SNAPSHOT_HZ, 60_000);
     await ewa.press('Escape');
     await ewa.click('end');
     await ewa.screen('solo');
@@ -373,7 +380,7 @@ async function play(name) {
     browser.page = await openPage(browser.profileDir, {
       width: 800,
       height: 450,
-      scripts: [settings(nick, solo), `(${spy})()`],
+      scripts: [settings(nick, solo), `(${spy})(${MSG_SNAPSHOT})`],
       flags: ['--autoplay-policy=no-user-gesture-required'], // bez kliknięcia Chrome nie puszcza dźwięku
     });
     return openPlayer(browser.page, nick, serverPort);

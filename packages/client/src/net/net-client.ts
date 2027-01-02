@@ -32,7 +32,7 @@ import { t } from '../i18n';
 // binarny INPUT/SNAPSHOT (faza 8) PLUS wbudowany symulator warunków sieci (faza 9):
 // opóźnia/odrzuca wychodzące INPUT i przychodzące SNAPSHOT wg `conditions`. Wiadomości
 // lobby (welcome/roomList/roomJoined/roomUpdate/matchStarted/error) rozdzielane przez
-// callbacki — wyższa warstwa (online-main) trzyma stan ekranu. RTT mierzymy od momentu
+// callbacki — stan ekranu trzyma `session/session.ts`. RTT mierzymy od momentu
 // wywołania sendInput (przed sztucznym opóźnieniem) do przetworzenia acka.
 
 export type NetStatus = 'connecting' | 'handshaking' | 'connected' | 'error' | 'closed';
