@@ -1,3 +1,5 @@
+import { isEditingText } from './dom';
+
 /**
  * Klawiatura jako pełnoprawny fallback sterowania (faza 3): WSAD/QE + strzałki
  * zadają wychylenia −1..1, które main.ts zamienia na żądania PRZEZ kopertę
@@ -5,15 +7,6 @@
  * użytkownika z fazy 2): S / strzałka w dół = nos w górę (drążek do siebie).
  */
 const THROTTLE_PER_S = 0.5;
-
-/** Czy fokus jest w polu edycji tekstu (input/textarea/select/contentEditable) — np. nick lub
- *  czat poczekalni. Wtedy klawisze sterowania lotem mają trafiać do pola, nie do gry. */
-function isEditingText(): boolean {
-  const el = typeof document !== 'undefined' ? document.activeElement : null;
-  if (!el) return false;
-  const tag = el.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable;
-}
 
 const CAPTURED_CODES = new Set([
   'ArrowUp',

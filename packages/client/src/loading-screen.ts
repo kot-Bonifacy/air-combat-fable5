@@ -1,15 +1,10 @@
+import { requireEl } from './dom';
 import { BarLevel } from './loading-progress';
 import { suspendPanels } from './menu/panel';
 
 // Ekran wczytywania z index.html: sam pasek postępu, przy pierwszym wczytaniu strony na grafice tytułowej, a później
 // (początek meczu, powtórka, zmiana jakości grafiki) na blasze. Dopóki postęp nie jest znany, pasek
 // wypełnia się powoli sam (animacja w index.html). Nigdy się nie cofa.
-
-function requireEl(id: string): HTMLElement {
-  const node = document.getElementById(id);
-  if (!node) throw new Error(`brak elementu #${id}`);
-  return node;
-}
 
 export class LoadingScreen {
   private readonly root = requireEl('loading');

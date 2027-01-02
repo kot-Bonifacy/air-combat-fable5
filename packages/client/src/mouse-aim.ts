@@ -103,6 +103,14 @@ export class MouseAim {
     });
   }
 
+  /**
+   * Mysz prowadzi samolot. Samo `locked` nie wystarcza: w kamerze orbitalnej kursor też jest przejęty, ale mysz służy wtedy do
+   * rozglądania się, więc nie wolno z niej liczyć celu ani rysować celownika.
+   */
+  get steering(): boolean {
+    return this.locked && this.enabled;
+  }
+
   /** Przejmij mysz (pointer lock), jeśli aktywne sterowanie myszą i jeszcze nie przejęta. */
   requestLock(): void {
     if (!this.enabled || this.locked) return;
