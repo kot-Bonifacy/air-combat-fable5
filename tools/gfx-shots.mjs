@@ -19,7 +19,7 @@
 //        [--smugi]  (chmury z brył uśredniają klatki: ‰ pikseli innych w ruchu niż w bezruchu)
 //
 // Serwer gry i Vite startują same, jeśli nie działają (i są wtedy gaszone na końcu). Kadry ustawia hak
-// `window.__acDebug.gfx` z online-main.ts (tylko DEV): samolot gracza stoi w stałym punkcie świata, więc
+// `window.__acDebug.gfx` z debug/ac-debug.ts (tylko DEV): samolot gracza stoi w stałym punkcie świata, więc
 // ujęcia „przed" i „po" pokrywają się co do piksela mimo trwającego meczu.
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

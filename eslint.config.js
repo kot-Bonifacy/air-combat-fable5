@@ -39,13 +39,13 @@ export default tseslint.config(
     // późniejsza reguła zastępuje wcześniejszą w całości, więc warstwy trzeba tu powtórzyć
     files: ['packages/client/src/session/**/*.ts'],
     rules: forbidLayerImports(...CLIENT_LAYERS, [
-      { group: ['three', 'three/*', '**/game/*', '**/hud/*'], message: 'session/ nie zna sceny ani HUD-u (ekrany podaje SessionScreens)' },
+      { group: ['three', 'three/*', '**/game/*', '**/hud/*', '**/controls/*', '**/app/*'], message: 'session/ nie zna sceny ani HUD-u (ekrany podaje SessionScreens)' },
     ]),
   },
   {
-    files: ['packages/client/src/game/**/*.ts'],
+    files: ['game', 'hud', 'controls'].map((dir) => `packages/client/src/${dir}/**/*.ts`),
     rules: forbidLayerImports(...CLIENT_LAYERS, [
-      { group: ['**/net/net-client', '**/session/*'], message: 'game/ nie zna sieci' },
+      { group: ['**/net/net-client', '**/session/*', '**/app/*'], message: 'game/, hud/ i controls/ nie znają sieci ani menu (podaje je online-main.ts)' },
     ]),
   },
   {

@@ -23,10 +23,10 @@ export interface MarkersHost {
   readonly screen: HTMLElement;
   readonly terrain: Terrain;
   readonly pilots: Pilots;
-  /** Strzałki do samolotów poza ekranem (ustawienie gracza). */
-  readonly offscreenArrows: boolean;
+  /** Strzałki do samolotów poza ekranem. */
+  readonly settings: { readonly offscreenArrows: boolean };
   /** [0..1] jak bardzo punkt świata jest w chmurze. */
-  cloudCoverAt(point: Vector3): number;
+  readonly world: { cloudCoverAt(point: Vector3): number };
 }
 
 export class PlaneMarkers {
@@ -48,7 +48,7 @@ export class PlaneMarkers {
    * `viewId` = samolot, z którego gracz patrzy.
    */
   showFight(game: Match, viewId: number | null, viewPos: Vector3): void {
-    const { pilots, camera, offscreenArrows, screen } = this.host;
+    const { pilots, camera, settings, screen } = this.host;
     let used = 0;
     for (const { id, type, alive, object } of game.fleet) {
       if (id === viewId || !alive || object.position.distanceToSquared(viewPos) > SPOT_RANGE_M * SPOT_RANGE_M) continue;
@@ -57,15 +57,15 @@ export class PlaneMarkers {
       used++;
       marker.setCaption(`${pilots.nameOf(id)}\n${planeLabelOf(type)}`);
       marker.setFoe(game.factionOf(id) !== game.faction);
-      marker.update(object.position, viewPos, camera, screen.clientWidth, screen.clientHeight, offscreenArrows);
-      marker.setOpacity(1 - 0.8 * this.host.cloudCoverAt(object.position)); // schowany w chmurze przygasa (faza 20)
+      marker.update(object.position, viewPos, camera, screen.clientWidth, screen.clientHeight, settings.offscreenArrows);
+      marker.setOpacity(1 - 0.8 * this.host.world.cloudCoverAt(object.position)); // schowany w chmurze przygasa (faza 20)
     }
     this.hideFrom(used);
   }
 
   /** Panel widza: wszystkie żywe samoloty, w barwach pilotów. */
   showWatched(game: Match, viewId: number, viewPos: Vector3): void {
-    const { pilots, camera, offscreenArrows, screen } = this.host;
+    const { pilots, camera, settings, screen } = this.host;
     let used = 0;
     for (const { id, alive, object } of game.fleet) {
       if (id === viewId || !alive) continue;
@@ -74,7 +74,7 @@ export class PlaneMarkers {
       used++;
       marker.setCaption(pilots.nameOf(id));
       marker.setColorHex(pilotColorHex(game, id));
-      marker.update(object.position, viewPos, camera, screen.clientWidth, screen.clientHeight, offscreenArrows);
+      marker.update(object.position, viewPos, camera, screen.clientWidth, screen.clientHeight, settings.offscreenArrows);
       marker.setOpacity(1);
     }
     this.hideFrom(used);

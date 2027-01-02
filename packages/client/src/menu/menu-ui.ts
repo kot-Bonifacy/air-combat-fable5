@@ -62,7 +62,7 @@ const FACTS: readonly { fact: keyof PlaneFacts; label: MessageKey; value: Messag
   { fact: 'climbMs', label: 'planes.climb', value: 'planes.climb.value', digits: 1 },
   { fact: 'toughness', label: 'planes.toughness', value: 'planes.toughness.value', digits: 0 },
 ];
-/** Sterowanie; źródłem prawdy są `input.ts` i `online-main.ts`. */
+/** Sterowanie; źródłem prawdy są `input.ts`, `controls/` i `app/match-keys.ts`. */
 const CONTROLS: readonly (readonly [action: MessageKey, keys: MessageKey])[] = [
   ['help.act.aim', 'help.key.aim'],
   ['help.act.fire', 'help.key.fire'],

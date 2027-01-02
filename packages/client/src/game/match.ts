@@ -101,6 +101,17 @@ export class Match {
     return this.death.state === 'spectating';
   }
 
+  /** Na który samolot gracz patrzy. */
+  get viewedId(): number | null {
+    return this.replay?.viewedId ?? this.live?.viewedId ?? (this.spectating ? this.spectator.targetId : null) ?? this.own?.id ?? null;
+  }
+
+  /** Ułamek [0..1] samolotów z wczytanym modelem 3D; bez niego widać bryłę zastępczą. */
+  get planesLoaded(): number {
+    const { loadedFrac } = this.fleet;
+    return this.own && !this.own.predictor.ready ? Math.min(loadedFrac, 0.99) : loadedFrac; // nie wiadomo jeszcze, gdzie lecimy
+  }
+
   /** Oddaje stan własnego samolotu, gdy serwer przysłał go pierwszy raz. */
   ingest(snap: Snapshot): EntitySnapshot | null {
     let first: EntitySnapshot | null = null;

@@ -2,7 +2,7 @@ import type { Recording, ReplaySummary } from '@air-combat/shared';
 import { cycleValue } from '../menu/menu-nav';
 import { ReplayTimeline } from './replay-timeline';
 
-// Sterowanie powtórką: pauza, tempo, przewijanie i oglądany samolot. Scenę ustawia `ReplayStage`, czyli `online-main.ts`.
+// Sterowanie powtórką: pauza, tempo, przewijanie i oglądany samolot. Scenę ustawia `ReplayStage`, czyli `game/watching.ts`.
 
 export interface ReplayStage {
   /** Układa scenę od nowa dla bieżącej chwili osi czasu, bez dymu i smugaczy. */

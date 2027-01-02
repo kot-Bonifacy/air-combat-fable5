@@ -5,7 +5,7 @@ import { el, heading, text } from './menu-parts';
 
 // Tabela wyników: podgląd pod Tab i ekran końca meczu. Liczby przychodzą z serwera (standings).
 
-/** Dane wiersza, których nie ma w `StandingRow`; online-main bierze je z listy graczy pokoju. */
+/** Dane wiersza, których nie ma w `StandingRow`; `hud/standings-view.ts` bierze je z listy graczy pokoju. */
 export interface StandingExtra {
   plane: string;
   /** Bot: poziom; człowiek: czy ma włączone strzałki do samolotów poza kadrem. */

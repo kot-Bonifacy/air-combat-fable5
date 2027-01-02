@@ -72,7 +72,7 @@ export class AudioManager {
 
   private loaded = false;
   private unlocked = false;
-  private volume = DEFAULT_VOLUME;
+  private level = DEFAULT_VOLUME;
   private muted = false;
 
   constructor(camera: PerspectiveCamera, scene: Object3D) {
@@ -144,7 +144,7 @@ export class AudioManager {
   private readSettings(): void {
     try {
       const v = localStorage.getItem(VOLUME_KEY);
-      if (v !== null) this.volume = clamp01(parseFloat(v));
+      if (v !== null) this.level = clamp01(parseFloat(v));
       this.muted = localStorage.getItem(MUTE_KEY) === '1';
     } catch {
       /* localStorage niedostępny (tryb prywatny) — domyślne ustawienia */
@@ -152,12 +152,17 @@ export class AudioManager {
   }
 
   private applyMaster(): void {
-    this.listener.setMasterVolume(this.muted ? 0 : this.volume);
+    this.listener.setMasterVolume(this.volume);
   }
 
-  setVolume(v: number): void {
-    this.volume = clamp01(v);
-    if (this.volume > 0) this.muted = false;
+  /** 0..1; wyciszenie (klawisz M) czyta się jako 0. */
+  get volume(): number {
+    return this.muted ? 0 : this.level;
+  }
+
+  set volume(v: number) {
+    this.level = clamp01(v);
+    if (this.level > 0) this.muted = false;
     this.applyMaster();
     this.persist();
   }
@@ -168,16 +173,9 @@ export class AudioManager {
     this.persist();
   }
 
-  get isMuted(): boolean {
-    return this.muted;
-  }
-  get masterVolume(): number {
-    return this.volume;
-  }
-
   private persist(): void {
     try {
-      localStorage.setItem(VOLUME_KEY, this.volume.toFixed(2));
+      localStorage.setItem(VOLUME_KEY, this.level.toFixed(2));
       localStorage.setItem(MUTE_KEY, this.muted ? '1' : '0');
     } catch {
       /* tryb prywatny — pomiń zapis */

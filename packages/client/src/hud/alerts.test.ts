@@ -70,5 +70,6 @@ describe('co stało się z samolotem', () => {
 
   it('zanim serwer poda przyczynę, samolot jest zestrzelony', () => {
     expect(label(null, { module: null })).toBe('ZESTRZELONY');
+    expect(label(null)).toBe('ZESTRZELONY — SILNIK');
   });
 });

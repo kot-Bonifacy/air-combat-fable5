@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import { distanceToArenaEdgeM, getForward, surfaceHeightM } from '@air-combat/shared';
+import type { PlayState } from '../controls/view-control';
 import { requireEl } from '../dom';
 import type { Match } from '../game/match';
 import type { OwnPlane } from '../game/own-plane';
@@ -20,8 +21,7 @@ import { zoneStatus } from './zone-status';
 export interface OverlaysHost extends MarkersHost {
   readonly mouseAim: MouseAim;
   readonly downed: DownedOverlay;
-  /** Na meczu leży pauza albo wyniki. */
-  readonly screenOpen: boolean;
+  readonly play: PlayState;
 }
 
 const nose = new Vector3();
@@ -49,7 +49,7 @@ export class HudOverlays {
 
   /** Klatka gracza, który leci albo stracił samolot. */
   updatePilot(game: Match, own: OwnPlane): void {
-    const { downed, screenOpen } = this.host;
+    const { downed, play } = this.host;
     const { death, spectator } = game;
     const { life } = own.predictor.sim.state;
     const condition = own.condition(game.ownView?.damage.levels ?? []);
@@ -63,7 +63,7 @@ export class HudOverlays {
     this.say(this.alertFor(game, own, condition));
 
     // po końcu meczu pasek znika, żeby widać było upadek: wyniki i tak nadejdą, a wybór już nic nie zmienia
-    if (death.state === 'wreck' && !screenOpen && !game.end) {
+    if (death.state === 'wreck' && !play.screenOpen && !game.end) {
       downed.show(spectator.count > 0, deathLabel(death), !death.flyableWreck ? 'none' : game.ownView?.wingLost ? 'spinning' : 'flyable');
     } else {
       downed.hide();

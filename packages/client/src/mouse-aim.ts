@@ -59,12 +59,12 @@ const scratchFwd = new Vector3();
 export class MouseAim {
   locked = false;
   /**
-   * Czy klik może przejąć pointer lock do celowania myszą. Kamera orbitalna to wyłącza (klawisz C
-   * w online-main): mysz służy wtedy do rozglądania się (orbita), a lot prowadzi tylko klawiatura.
+   * Czy klik może przejąć pointer lock do celowania myszą. Kamera orbitalna to wyłącza (lewy Alt,
+   * `controls/view-control.ts`): mysz służy wtedy do rozglądania się (orbita), a lot prowadzi tylko klawiatura.
    */
   enabled = true;
   /**
-   * Mnożnik czułości celowania (0..1). Przybliżenie PPM (online-main) zmniejsza go proporcjonalnie
+   * Mnożnik czułości celowania (0..1). Przybliżenie PPM (`view-control.ts`) zmniejsza go proporcjonalnie
    * do zawężenia FOV, więc przy zoomie ten sam ruch ręki przesuwa celownik mniej. 1 = brak zoomu.
    */
   aimSensitivityScale = 1;
@@ -87,7 +87,7 @@ export class MouseAim {
     // Przejęcie myszy na `pointerdown` DOWOLNEGO przycisku (nie tylko LPM i nie na `click`): gracz
     // może NAJPIERW przytrzymać PPM (przybliżenie), a potem strzelić LPM — requestPointerLock z
     // późniejszego LPM przy trzymanym PPM jest odrzucany. Pierwsze „czyste" wciśnięcie zakłada lock;
-    // ono nie strzela — bramkuje je `suppressFireUntilRelease` w online-main.
+    // ono nie strzela — bramkuje je `controls/mouse-buttons.ts`.
     dom.addEventListener('pointerdown', () => this.requestLock());
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.dom;

@@ -18,7 +18,7 @@ export class OrbitCamera {
    * i mysz celuje samolotem (MouseAim). KRYTYCZNE: bez tej bramki listener `pointerdown` reagował
    * w KAŻDYM trybie i na wciśnięciu PPM (przybliżenie, zanim mysz przejęta) robił setPointerCapture,
    * co BLOKOWAŁO późniejszy requestPointerLock z LPM → strzał nie wchodził, gdy PPM był pierwszy.
-   * online-main ustawia tę flagę przy zmianie trybu kamery (klawisz C / reset / start meczu).
+   * Flagę ustawia `controls/view-control.ts` przy zmianie trybu kamery.
    */
   enabled = false;
   /** Przeciąganie z uwięzionym kursorem. W powtórce wyłączone: tam kursor ma być zaraz znowu dostępny dla przycisków. */

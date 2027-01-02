@@ -6,7 +6,7 @@ import { PANEL_LAYER, Panel, keyHint } from './panel';
 import { standingsTable, type StandingExtras } from './score-table';
 
 // Koniec meczu: kto wygrał i końcowa tabela. Ekran nie znika sam, każdy gracz zamyka go po swojemu; Tab chowa go
-// i przywraca (online-main.ts).
+// i przywraca (app/match-keys.ts).
 
 export interface ResultsActions {
   /** Poczekalnia tego pokoju, a po walce z botami jej ustawienia. */

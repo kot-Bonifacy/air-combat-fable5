@@ -1,7 +1,7 @@
 import { Pane } from 'tweakpane';
 import { NET_CONDITION_PRESETS, type NetConditionsConfig } from './net-conditions';
 
-// Panel symulatora warunków sieci (faza-09.md krok 1, TYLKO dev build — online-main
+// Panel symulatora warunków sieci (faza-09.md krok 1, TYLKO dev build — `app/match-keys.ts`
 // importuje go dynamicznie za bramką import.meta.env.DEV). Bindowanie mutuje obiekt
 // `conditions` NetClienta w miejscu — sendInput/onMessage czytają go per pakiet, więc
 // zmiany działają natychmiast. Produkcyjny build nie ma panelu i nie symuluje lagu.

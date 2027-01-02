@@ -1,6 +1,6 @@
 import { type DepthTexture, type IUniform, type PerspectiveCamera, Vector2, type WebGLRenderer } from 'three';
 
-// Odczyt głębi sceny we wszystkich trzech trybach bufora (online-main.ts, `pickDepthMode`).
+// Odczyt głębi sceny we wszystkich trzech trybach bufora (app/graphics.ts, `pickDepthMode`).
 
 export interface DepthUniforms {
   uDepth: IUniform<DepthTexture | null>;

@@ -26,7 +26,7 @@ const KEY_OF_CODE: Record<string, MenuKey> = {
   NumpadEnter: 'confirm',
   Space: 'confirm',
   Delete: 'remove',
-  Escape: 'back', // w Firefoksie na pełnym ekranie podaje go dopiero online-main.ts
+  Escape: 'back', // w Firefoksie na pełnym ekranie podaje go dopiero `fullscreen.ts`
 };
 /** W polu tekstowym reszta klawiszy należy do wpisywania. */
 const KEYS_WHILE_TYPING = new Set(['ArrowUp', 'ArrowDown', 'Enter', 'NumpadEnter', 'Escape']);
