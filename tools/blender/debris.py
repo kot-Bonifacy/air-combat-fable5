@@ -27,7 +27,7 @@ from tornkit import deform, noise, section
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 ap = argparse.ArgumentParser()
-ap.add_argument("plane", choices=["bf109", "spitfire", "zero"])
+ap.add_argument("plane", choices=pk.MODEL_FILE)
 ap.add_argument("--preview", default="")
 args = ap.parse_args(sys.argv[sys.argv.index("--") + 1 :])
 MODEL = os.path.join(ROOT, "assets", "models", args.plane, pk.MODEL_FILE[args.plane] + ".glb")

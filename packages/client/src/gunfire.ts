@@ -3,6 +3,7 @@ import {
   AA_BALLISTICS,
   aimDirectionBody,
   applyDispersion,
+  type Armament,
   type Bullet,
   BulletPool,
   CANNON_DAMAGE_THRESHOLD,
@@ -17,7 +18,6 @@ import { BulletTracers } from './bullet-tracers';
 import { EffectSprites, screenColor, type SpriteLook } from './effect-sprites';
 import { BARREL_LENGTH_M } from './emplacement-mesh';
 import { GunFlashes } from './gun-flash';
-import { PLANE_LOOKS } from './planes';
 
 // Obraz strzelania (docs/grafika-v2-blender.md, etap G7): płomień i dym z luf, smugacze, trafienia w samoloty, kurz i
 // bryzgi po pudłach. Wszystko odtwarza zdarzenia serwera; tu niczego się nie rozstrzyga. Pociski w puli są więc
@@ -131,6 +131,13 @@ export interface Shooter {
   velocity: Vector3;
 }
 
+/** Strzelający samolot. Broń jest z jego konfiguracji, a nie z typu, bo jeden typ może mieć kilka wariantów uzbrojenia. */
+export interface Gunner extends Shooter {
+  readonly armament: Armament;
+  /** Wyloty luf dla oka w układzie samolotu [m], po kolei grupami. */
+  readonly muzzlesM: readonly (readonly [number, number, number])[];
+}
+
 const muzzle = new Vector3();
 const dir = new Vector3();
 const spread = new Vector3();
@@ -180,14 +187,13 @@ export class Gunfire {
   }
 
   /** Salwa samolotu (zdarzenie MUZZLE): `groupShots` = pociski grupy głównej i wtórnej. */
-  volley(id: number, type: PlaneType, from: Shooter, seed: number, groupShots: readonly [number, number], camera: Vector3): void {
+  volley(id: number, from: Gunner, seed: number, groupShots: readonly [number, number], camera: Vector3): void {
     const rng = createRng(seed);
-    const muzzles = PLANE_LOOKS[type].muzzlesM;
-    let first = 0; // lufy modelu idą po kolei grupami, jak w JSON
-    planeConfigOf(type).armament.groups.forEach((group, g) => {
+    let first = 0;
+    from.armament.groups.forEach((group, g) => {
       const barrels = group.muzzles.length;
       for (let i = 0; i < (groupShots[g] ?? 0); i++) {
-        const m = muzzles[first + (i % barrels)];
+        const m = from.muzzlesM[first + (i % barrels)];
         if (!m) continue;
         muzzle.fromArray(m);
         aimDirectionBody(muzzle, group.convergenceM, group.convergenceRiseM, dir);

@@ -719,29 +719,34 @@ async function applyShot(page, shot) {
       zaslona: () => across('WRECK_TIER', 2.6),
       zaslonaszara: () => across(null, 0.8),
       zaslonaogien: () => [() => explosions.burst(rot([0, 0, -45]), s.type, zero), ...still(s.atS)],
-      ogien: () => {
+      ogien: async () => {
+        const { planeConfigOf } = await import('/@id/@air-combat/shared');
+        const { PLANE_LOOKS } = await import('/src/planes/index.ts');
+        const { armament } = planeConfigOf(s.type);
+        const { muzzlesM } = PLANE_LOOKS[s.type];
         const [seconds, planes] = s.burst;
         const frames = Math.round(seconds * 60);
         const turn = gfx.localMesh().quaternion.clone();
         const velocity = new V(0, 0, 115).applyQuaternion(turn);
-        const interval = { spitfire: [60 / 1150, 9], bf109: [60 / 1200, 60 / 520], zero: [60 / 700, 60 / 520] }[s.type];
         const shooters = Array.from({ length: planes }, (_, k) => {
           const object = new gfx.scene.constructor(); // sam punkt i obrót; `Object3D` nie jest dostępny z tego miejsca
           object.quaternion.copy(turn);
-          return { object, velocity, at: k ? rot([(k % 4) * 30 - 45, (k >> 2) * 16 - 6, 50 + k * 12]) : plane, wait: [0, 0] };
+          return { object, velocity, armament, muzzlesM, at: k ? rot([(k % 4) * 30 - 45, (k >> 2) * 16 - 6, 50 + k * 12]) : plane, wait: [0, 0] };
         });
         // klatkę przed końcem strzelają wszystkie lufy, żeby kadr trafił w błysk
         return Array.from({ length: frames }, (_, i) => () => {
           shooters.forEach((from, id) => {
             from.object.position.copy(from.at).addScaledVector(velocity, (i + 1 - frames) / 60);
             const shots = from.wait.map((left, g) => {
+              const gun = armament.groups[g];
+              if (!gun) return 0;
               from.wait[g] = left - 1 / 60;
               if (i === frames - 2) from.wait[g] = 0;
               if (from.wait[g] > 0 || i === frames - 1) return 0;
-              from.wait[g] += interval[g];
-              return g ? (s.type === 'spitfire' ? 0 : 2) : s.type === 'spitfire' ? 8 : 2;
+              from.wait[g] += 60 / gun.fireRateRpmPerGun;
+              return gun.muzzles.length;
             });
-            if (shots[0] + shots[1]) gunfire.volley(id + 100, s.type, from, i * 31 + id, shots, gfx.camera.position);
+            if (shots[0] + shots[1]) gunfire.volley(id + 100, from, i * 31 + id, shots, gfx.camera.position);
           });
         });
       },

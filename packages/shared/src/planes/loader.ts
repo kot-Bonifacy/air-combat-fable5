@@ -167,6 +167,8 @@ export interface PlaneConfig {
   gTolerance: GToleranceConfig;
   instructor: InstructorConfig;
   armament: Armament;
+  /** OPCJONALNE inne warianty uzbrojenia; podstawowy to `armament`. Gotową konfigurację daje `planeConfigOf(typ, wariant)`. */
+  loadouts?: readonly Loadout[];
   wreck: WreckConfig;
   /** Strefy trafień (faza 22): 6 brył (kapsuły+sfery) per płatowiec, kanoniczne role ZONE_ROLES. */
   zones: readonly HitZone[];
@@ -398,6 +400,17 @@ export interface Armament {
   groups: readonly WeaponGroup[];
 }
 
+/** Wariant uzbrojenia: zastępuje broń podstawową w całości. */
+export interface Loadout {
+  name: string;
+  armament: Armament;
+  /** Masa samolotu z tym uzbrojeniem [kg]; bez niej zostaje podstawowa. */
+  massKg?: number;
+}
+
+/** Snapshot i zdarzenie strzału niosą dwie grupy broni; trzecia strzelałaby, a klient by o niej nie wiedział. */
+const MAX_WEAPON_GROUPS = 2;
+
 /** Parametry przeciągnięcia (fizyka-lotu.md rozdz. 6.5). */
 export interface StallConfig {
   /** Udział |Cl wymaganego|/clMax, od którego zaczyna się buffet (~0.9 = 10% przed progiem). */
@@ -478,6 +491,7 @@ type NumericKey = Exclude<
   | 'gTolerance'
   | 'instructor'
   | 'armament'
+  | 'loadouts'
   | 'wreck'
   | 'zones'
   | 'damage'
@@ -683,6 +697,7 @@ const KNOWN_KEYS = new Set<string>([
   'gTolerance',
   'instructor',
   'armament',
+  'loadouts',
   'wreck',
   'zones',
   'damage',
@@ -839,21 +854,44 @@ function checkWeaponGroup(raw: unknown, prefix: string, problems: string[]): voi
   }
 }
 
-function checkArmament(obj: Record<string, unknown>, problems: string[]): void {
+function checkArmament(obj: Record<string, unknown>, prefix: string, problems: string[]): void {
+  const label = `${prefix}armament`;
   const section = obj['armament'];
   if (typeof section !== 'object' || section === null || Array.isArray(section)) {
-    problems.push('armament: oczekiwano obiektu z polem groups');
+    problems.push(`${label}: oczekiwano obiektu z polem groups`);
     return;
   }
   const groups = (section as Record<string, unknown>)['groups'];
-  if (!Array.isArray(groups) || groups.length < 1) {
-    problems.push('armament.groups: oczekiwano tablicy ≥1 grupy broni');
+  if (!Array.isArray(groups) || groups.length < 1 || groups.length > MAX_WEAPON_GROUPS) {
+    problems.push(`${label}.groups: oczekiwano 1..${String(MAX_WEAPON_GROUPS)} grup broni (tyle mieści protokół)`);
     return;
   }
-  groups.forEach((g, i) => checkWeaponGroup(g, `armament.groups[${String(i)}].`, problems));
+  groups.forEach((g, i) => checkWeaponGroup(g, `${label}.groups[${String(i)}].`, problems));
   for (const key of Object.keys(section as Record<string, unknown>)) {
-    if (key !== 'groups') problems.push(`armament.${key}: nieznane pole (literówka?)`);
+    if (key !== 'groups') problems.push(`${label}.${key}: nieznane pole (literówka?)`);
   }
+}
+
+function checkLoadouts(loadouts: unknown, problems: string[]): void {
+  if (!Array.isArray(loadouts)) {
+    problems.push('loadouts: oczekiwano tablicy wariantów uzbrojenia');
+    return;
+  }
+  loadouts.forEach((raw: unknown, i) => {
+    const prefix = `loadouts[${String(i)}].`;
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      problems.push(`${prefix.slice(0, -1)}: oczekiwano obiektu`);
+      return;
+    }
+    const loadout = raw as Record<string, unknown>;
+    const name = loadout['name'];
+    if (typeof name !== 'string' || name.trim() === '') problems.push(`${prefix}name: oczekiwano niepustego stringa`);
+    if (loadout['massKg'] !== undefined) checkInRange(loadout['massKg'], NUMERIC_RANGES.massKg, `${prefix}massKg`, problems);
+    checkArmament(loadout, prefix, problems);
+    for (const key of Object.keys(loadout)) {
+      if (key !== 'name' && key !== 'armament' && key !== 'massKg') problems.push(`${prefix}${key}: nieznane pole (literówka?)`);
+    }
+  });
 }
 
 /** Waliduje trójkę współrzędnych [x,y,z] w body frame [m]. */
@@ -1015,7 +1053,8 @@ export function loadPlaneConfig(raw: unknown, source = 'konfiguracja samolotu'):
   checkSection(obj, 'wreck', WRECK_RANGES, problems);
   checkSection(obj, 'damage', DAMAGE_RANGES, problems);
   checkSection(obj, 'engineThermal', ENGINE_THERMAL_RANGES, problems);
-  checkArmament(obj, problems);
+  checkArmament(obj, '', problems);
+  if (obj['loadouts'] !== undefined) checkLoadouts(obj['loadouts'], problems);
   checkZones(obj, problems);
 
   const nMin = obj['nMinG'];

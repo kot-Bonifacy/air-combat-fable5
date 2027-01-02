@@ -28,7 +28,7 @@ export interface PlaneLook {
   /** Pełne wychylenia sterów; bez nich stery są nieruchome. */
   throws?: ControlThrows;
   /**
-   * Wyloty luf MODELU w układzie samolotu [m], w kolejności z JSON: stąd wychodzą błysk i smugacze.
+   * Wyloty luf MODELU w układzie samolotu [m], dla uzbrojenia podstawowego w kolejności z JSON: stąd wychodzą błysk i smugacze.
    * Fizyka strzela z punktów w JSON; te są tylko dla oka. W pliku to węzły `muzzle_*` (pilnuje test).
    */
   muzzlesM: readonly (readonly [number, number, number])[];

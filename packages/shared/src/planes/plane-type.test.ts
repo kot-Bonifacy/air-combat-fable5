@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { NetError } from '../errors';
+import { NetError, PlaneConfigError } from '../errors';
+import { spitfireVariants } from '../testing/fixtures';
 import { A6M2_ZERO, BF109_E, SPITFIRE_MK2 } from './loader';
 import {
   DEFAULT_PLANE_TYPE,
@@ -31,6 +32,20 @@ describe('rejestr typów samolotów', () => {
     expect(planeConfigOf('spitfire')).toBe(SPITFIRE_MK2);
     expect(planeConfigOf('bf109')).toBe(BF109_E);
     expect(planeConfigOf('zero')).toBe(A6M2_ZERO);
+  });
+
+  it('wariant uzbrojenia zmienia tylko broń i masę', () => {
+    const [base, variant] = spitfireVariants();
+    expect(base).toEqual({ ...SPITFIRE_MK2, loadouts: base!.loadouts });
+    expect(variant!.armament.groups.map((g) => [g.name, g.muzzles.length])).toEqual([['.303 Browning', 4], ['Hispano', 2]]);
+    expect(variant).toEqual({ ...base, armament: variant!.armament, massKg: SPITFIRE_MK2.massKg + 60 });
+  });
+
+  it('bez numeru daje uzbrojenie podstawowe, a o nieistniejącym mówi wprost', () => {
+    for (const type of PLANE_TYPES) {
+      expect(planeConfigOf(type, 0)).toBe(planeConfigOf(type));
+      expect(() => planeConfigOf(type, 1)).toThrow(PlaneConfigError);
+    }
   });
 
   it('etykiety krótkie do HUD/lobby', () => {

@@ -1,6 +1,4 @@
 import { Audio, Object3D, PositionalAudio, Vector3 } from 'three';
-import { CANNON_DAMAGE_THRESHOLD, planeConfigOf, type PlaneType } from '@air-combat/shared';
-import { PLANE_LOOKS } from '../planes';
 import type { PlaneLook } from '../planes/plane-look';
 import type { AudioManager } from './audio-manager';
 
@@ -139,7 +137,13 @@ export class EngineVoice {
   }
 }
 
-/** Pętla broni — grzechot 7,7 mm (ton zależny od modelu); Bf 109 dokłada dudnienie działka 20 mm. */
+/** Ton grzechotu karabinów i czy do niego dudni działko. */
+export interface GunSound {
+  rate: number;
+  cannon: boolean;
+}
+
+/** Pętla broni — grzechot 7,7 mm (ton zależny od modelu); działko 20 mm dokłada dudnienie. */
 export class GunVoice {
   private readonly loop: LoopVoice;
   private readonly am: AudioManager;
@@ -148,16 +152,12 @@ export class GunVoice {
   private fireTimer = 0;
   private cannonAccum = 0;
 
-  constructor(am: AudioManager, buffer: AudioBuffer | undefined, plane: PlaneType, local: boolean, host?: Object3D) {
+  constructor(am: AudioManager, buffer: AudioBuffer | undefined, { rate, cannon }: GunSound, local: boolean, host?: Object3D) {
     this.loop = new LoopVoice(am, buffer, host);
-    this.loop.setRate(PLANE_LOOKS[plane].gunRate);
+    this.loop.setRate(rate);
     this.am = am;
     this.local = local;
-    // działko = grupa o obrażeniach ≥ progu kalibru (ten sam podział co serwer) — dane z JSON,
-    // nie hardkod typu (Bf 109 MG FF i Zero Typ 99 łapią się automatycznie)
-    this.hasCannon = planeConfigOf(plane).armament.groups.some(
-      (g) => g.damagePerHit >= CANNON_DAMAGE_THRESHOLD,
-    );
+    this.hasCannon = cannon;
   }
 
   /** Odśwież z eventu MUZZLE — utrzymuje pętlę grającą jeszcze GUN_HOLD_S po ostatnim strzale. */

@@ -80,11 +80,12 @@ async function loadApron(): Promise<Group> {
   prepareLayer(meshOf(apron, 'apron'), LAYER_ORDER.apron);
   (meshOf(apron, 'apron').material as MeshLambertMaterial).color.setRGB(...SAND_TINT);
   prepareLayer(meshOf(apron, 'apron_marks'), LAYER_ORDER.apron_marks);
-  for (const type of PLANE_TYPES) {
-    const shadow = meshOf(apron, `${type}_shadow`);
-    prepareLayer(shadow, LAYER_ORDER.shadow);
-    shadow.visible = meshOf(apron, `${type}_chocks`).visible = false;
-  }
+  // po węzłach z pliku, a nie po typach: nowy samolot bez miejsca na stanowisku nie zabiera menu pozostałym
+  apron.traverse((o) => {
+    if (!(o instanceof Mesh) || !/_(shadow|chocks)$/.test(o.name)) return;
+    if (o.name.endsWith('_shadow')) prepareLayer(o, LAYER_ORDER.shadow);
+    o.visible = false;
+  });
   apron.name = 'menu_apron';
   apron.updateMatrixWorld(true);
   return apron;

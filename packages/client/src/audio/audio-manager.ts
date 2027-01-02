@@ -3,7 +3,7 @@ import { PLANE_TYPES, type PlaneType } from '@air-combat/shared';
 import { PLANE_LOOKS } from '../planes';
 import { HitSpacing } from './hit-spacing';
 import { gearLockSamples, gearMotorSamples, rollingSamples, touchdownSamples } from './landing-sounds';
-import { EngineVoice, GunVoice, LandingVoice, WindVoice } from './voices';
+import { EngineVoice, type GunSound, GunVoice, LandingVoice, WindVoice } from './voices';
 
 // Faza 21 — dźwięk. Web Audio przez klasy Three.js (AudioListener na kamerze → 3D pozycyjne
 // automatycznie z grafu sceny; PositionalAudio na meshu wroga panuje/tłumi się z odległością).
@@ -274,9 +274,9 @@ export class AudioManager {
     return new EngineVoice(this, this.buffers.get(`engine-${plane}`), PLANE_LOOKS[plane].engine, host);
   }
 
-  /** Pętla broni danego samolotu (grzechot 7,7 mm); Bf 109 dokłada dudnienie działka 20 mm. */
-  createGun(plane: PlaneType, local: boolean, host?: Object3D): GunVoice {
-    return new GunVoice(this, this.buffers.get('guns-mg'), plane, local, host);
+  /** Pętla broni (grzechot 7,7 mm); działko dokłada dudnienie. */
+  createGun(sound: GunSound, local: boolean, host?: Object3D): GunVoice {
+    return new GunVoice(this, this.buffers.get('guns-mg'), sound, local, host);
   }
 
   /** Podwozie i koła (docs/lotnisko.md, N3); obcy pozycyjnie, podpięte do `host`. */

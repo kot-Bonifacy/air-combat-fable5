@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Box3, Quaternion, Vector3 } from 'three';
-import { allMuzzles, planeConfigOf } from '@air-combat/shared';
+import { allMuzzles, PLANE_TYPES, planeConfigOf } from '@air-combat/shared';
 import { LOD_DISTANCES_M } from '../packages/client/src/plane-lod';
 import { PLANE_LOOKS } from '../packages/client/src/planes';
 
@@ -73,6 +73,10 @@ function readGlb(file: string): GlbJson {
   const b = readFileSync(file);
   return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')) as GlbJson;
 }
+
+it('sprawdza wszystkie samoloty z gry', () => {
+  expect(PLANES.map((p) => p.type)).toEqual([...PLANE_TYPES]);
+});
 
 describe.each(PLANES)('$file', (plane) => {
   const file = resolve(import.meta.dirname, '../assets/models', plane.file);

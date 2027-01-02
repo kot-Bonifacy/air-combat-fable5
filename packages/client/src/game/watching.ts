@@ -2,7 +2,6 @@ import type { PerspectiveCamera } from 'three';
 import {
   MS_TO_KMH,
   airDensityKgM3,
-  planeConfigOf,
   planeLabelOf,
   readRecording,
   tasToIasMs,
@@ -175,11 +174,12 @@ export class Watching {
     const { position, velocity } = this.pose;
     const iasMs = tasToIasMs(velocity.length(), airDensityKgM3(position.y));
     const ammo = percent(entity.ammoFrac);
-    const twoGroups = secondaryAmmoMaxOf(planeConfigOf(fleet.typeOf(viewedId))) > 0;
+    const plane = fleet.get(viewedId);
+    const twoGroups = plane !== undefined && secondaryAmmoMaxOf(plane.config) > 0;
     return [
       t('replay.speedKmh', { n: Math.round(iasMs * MS_TO_KMH) }),
       t('replay.altitude', { n: Math.round(position.y) }),
-      `${(fleet.get(viewedId)?.loadG ?? 1).toFixed(1)} G`,
+      `${(plane?.loadG ?? 1).toFixed(1)} G`,
       t('replay.ammo', { n: twoGroups ? `${String(ammo)}% / ${String(percent(entity.ammoSecondaryFrac))}` : ammo }),
       t('replay.fuel', { n: percent(entity.fuelFrac) }),
     ];

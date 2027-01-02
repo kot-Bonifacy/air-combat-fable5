@@ -317,6 +317,32 @@ describe('loader konfiguracji samolotu', () => {
     expect(() => loadPlaneConfig(raw)).toThrowError(/armament\.groups\[0\]\.kadencja/);
   });
 
+  it('armament: trzecia grupa broni → PlaneConfigError, bo protokół niesie tylko dwie', () => {
+    const raw = validRaw();
+    const groups = rawGroups(raw);
+    groups.push({ ...groups[0] });
+    expect(() => loadPlaneConfig(raw)).not.toThrow();
+    groups.push({ ...groups[0] });
+    expect(() => loadPlaneConfig(raw)).toThrowError(/armament\.groups: oczekiwano 1\.\.2/);
+  });
+
+  it('loadouts: wariant przechodzi te same kontrole co broń podstawowa', () => {
+    const variant = (change: Record<string, unknown> = {}) => () =>
+      loadPlaneConfig({ ...validRaw(), loadouts: [{ name: 'działka', armament: validRaw()['armament'], ...change }] });
+    expect(variant()).not.toThrow();
+    expect(variant({ massKg: 2700 })).not.toThrow();
+    expect(variant({ massKg: 2.7 })).toThrowError(/loadouts\[0\]\.massKg/); // tony zamiast kilogramów
+    expect(variant({ name: '' })).toThrowError(/loadouts\[0\]\.name/);
+    expect(variant({ masa: 2700 })).toThrowError(/loadouts\[0\]\.masa/);
+    expect(variant({ armament: undefined })).toThrowError(/loadouts\[0\]\.armament/);
+    const groups = rawGroups(validRaw());
+    expect(variant({ armament: { groups: [...groups, ...groups, ...groups] } })).toThrowError(/loadouts\[0\]\.armament\.groups/);
+    expect(variant({ armament: { groups: [{ ...groups[0], ammoPerGun: 0 }] } })).toThrowError(
+      /loadouts\[0\]\.armament\.groups\[0\]\.ammoPerGun/,
+    );
+    expect(() => loadPlaneConfig({ ...validRaw(), loadouts: {} })).toThrowError(/loadouts/);
+  });
+
   it('K = 1/(π·e·AR)', () => {
     const config = loadPlaneConfig(validRaw());
     expect(inducedDragFactor(config)).toBeCloseTo(1 / (Math.PI * 0.8 * 5.6), 12);

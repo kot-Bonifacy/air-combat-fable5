@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { type Matrix4, type Mesh, Raycaster, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PLANE_LOOKS } from '../packages/client/src/planes';
-import { planeConfigOf } from '../packages/shared/src/planes/plane-type';
+import { PLANE_TYPES, planeConfigOf } from '../packages/shared/src/planes/plane-type';
 import { readGlb, root, verticesOf as vertices } from './read-glb';
 
 // Kontrakt plików z tools/blender/gear.py (docs/menu-v2.md, M1–M3): węzły, budżet, a po przyłożeniu `stance` samolot
@@ -31,6 +31,10 @@ const PLANES = [
     tailInGear: true,
   },
 ] as const;
+
+it('sprawdza wszystkie samoloty z gry', () => {
+  expect(PLANES.map((p) => p.type)).toEqual([...PLANE_TYPES]);
+});
 
 describe.each(PLANES)('$type-gear-v1.glb', (plane) => {
   const dir = resolve(root, 'assets/models', plane.type);

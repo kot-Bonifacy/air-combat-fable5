@@ -1,4 +1,5 @@
-import type { PlaneConfig } from '../planes/loader';
+import { BF109_E, loadPlaneConfig, SPITFIRE_MK2, type PlaneConfig } from '../planes/loader';
+import { withLoadouts } from '../planes/plane-type';
 
 /** Ten sam samolot bez bezwładności sterów (v3 L4): pełna odpowiedź w pierwszym ticku, do testów jednego kroku. */
 export function withoutInertia(plane: PlaneConfig): PlaneConfig {
@@ -8,6 +9,21 @@ export function withoutInertia(plane: PlaneConfig): PlaneConfig {
 /** Ten sam samolot z wtryskiem (v3 L6): ujemne G w beczce nie gasi silnika, więc pomiar widzi sam płatowiec. */
 export function withInjection(plane: PlaneConfig): PlaneConfig {
   return { ...plane, carburettor: undefined };
+}
+
+/**
+ * Spitfire z drugim uzbrojeniem, [podstawowe, działka]: 4× .303 i 2× 20 mm, o 60 kg cięższy. W grze żaden samolot nie ma jeszcze
+ * wariantu, więc miejsce na niego sprawdzają testy.
+ */
+export function spitfireVariants(): readonly PlaneConfig[] {
+  const rifles = SPITFIRE_MK2.armament.groups[0]!;
+  const cannon = { ...BF109_E.armament.groups[1]!, name: 'Hispano' };
+  const loadout = {
+    name: '4× .303 i 2× 20 mm',
+    armament: { groups: [{ ...rifles, muzzles: rifles.muzzles.filter((_, i) => i % 2 === 0) }, cannon] },
+    massKg: SPITFIRE_MK2.massKg + 60,
+  };
+  return withLoadouts(loadPlaneConfig({ ...SPITFIRE_MK2, loadouts: [loadout] }));
 }
 
 /**

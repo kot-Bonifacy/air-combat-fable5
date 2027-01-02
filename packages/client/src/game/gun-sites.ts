@@ -4,6 +4,7 @@ import type { GunVoice } from '../audio/voices';
 import type { Effects } from '../effects';
 import type { EmplacementView } from '../emplacement-mesh';
 import type { Gunfire } from '../gunfire';
+import { PLANE_LOOKS } from '../planes';
 import { GROUND_FIRE_TIER, SmokeEmitter } from '../smoke';
 
 // Stanowiska przeciwlotnicze w meczu i w powtórce: model, smugacze, dźwięk serii i dym zniszczonych. Kto strzela i co jest
@@ -12,6 +13,8 @@ import { GROUND_FIRE_TIER, SmokeEmitter } from '../smoke';
 /** Dym wychodzi znad szczątków [m]. */
 const SMOKE_ABOVE_M = 1.2;
 const smokeAt = new Vector3();
+/** Ten sam karabin .303 co w Spitfirze. */
+const GUN_SOUND = { rate: PLANE_LOOKS.spitfire.gunRate, cannon: false };
 
 interface GunSite {
   readonly view: EmplacementView;
@@ -45,7 +48,7 @@ export class GunSites {
   rattle(index: number): void {
     const site = this.sites[index];
     if (!site || !this.audio.ready) return;
-    site.gun ??= this.audio.createGun('spitfire', false, site.view.object); // ten sam kaliber .303
+    site.gun ??= this.audio.createGun(GUN_SOUND, false, site.view.object);
     site.gun.note();
   }
 

@@ -30,7 +30,7 @@ from tornkit import curl, deform, grid_cut, halves, inner_skin, noise, plain, se
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ap = argparse.ArgumentParser()
-ap.add_argument("plane", choices=["bf109", "spitfire", "zero"])
+ap.add_argument("plane", choices=pk.MODEL_FILE)
 ap.add_argument("--only", choices=["mask", "mesh"])
 ap.add_argument("--preview", default="")
 ap.add_argument("--out", default="")

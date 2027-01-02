@@ -1,4 +1,4 @@
-import { NetError } from '../errors';
+import { NetError, PlaneConfigError } from '../errors';
 import { A6M2_ZERO, BF109_E, SPITFIRE_MK2, type PlaneConfig } from './loader';
 
 // Rejestr typów samolotów (faza 19b). Drugi samolot (Bf 109) wymaga, by KAŻDA encja
@@ -6,16 +6,16 @@ import { A6M2_ZERO, BF109_E, SPITFIRE_MK2, type PlaneConfig } from './loader';
 // protokół v4 koduje typ jednym bajtem w snapshocie. Identyfikatory i ich KOLEJNOŚĆ są
 // częścią formatu binarnego — patrz PLANE_TYPES.
 
-/** Typ samolotu wybieralny przez gracza (faza 19). Stabilny identyfikator w protokole. */
-export type PlaneType = 'spitfire' | 'bf109' | 'zero';
-
 /**
  * Kolejność = kod na drucie (bajt typu w snapshocie, protokół v4). NIE zmieniać kolejności
  * ani nie usuwać wpisów bez bumpu protokołu — indeks jest częścią formatu binarnego.
  * 'zero' DOPISANY NA KOŃCU (kod 2) przy bumpie v9 — stary klient nie zna kodu 2 (dekoder
  * rzuciłby NetError w locie), stąd bump wersji zamiast cichego dodania.
  */
-export const PLANE_TYPES: readonly PlaneType[] = ['spitfire', 'bf109', 'zero'];
+export const PLANE_TYPES = ['spitfire', 'bf109', 'zero'] as const;
+
+/** Typ samolotu wybieralny przez gracza (faza 19). Stabilny identyfikator w protokole. */
+export type PlaneType = (typeof PLANE_TYPES)[number];
 
 /** Domyślny typ (Spitfire — pierwszy samolot, parytet z SP); fallback walidacji wejścia z sieci. */
 export const DEFAULT_PLANE_TYPE: PlaneType = 'spitfire';
@@ -52,9 +52,22 @@ const PLANE_INFO: Record<PlaneType, PlaneTypeInfo> = {
   },
 };
 
-/** Konfiguracja fizyki/uzbrojenia danego typu (JSON walidowany przy imporcie loadera). */
-export function planeConfigOf(type: PlaneType): PlaneConfig {
-  return PLANE_INFO[type].config;
+/** Konfiguracje ze wszystkimi uzbrojeniami: 0 = podstawowe, dalej `loadouts` z JSON. */
+export function withLoadouts(plane: PlaneConfig): readonly PlaneConfig[] {
+  const others = plane.loadouts ?? [];
+  return [plane, ...others.map(({ armament, massKg = plane.massKg }) => ({ ...plane, armament, massKg }))];
+}
+
+const CONFIGS = new Map(PLANE_TYPES.map((type) => [type, withLoadouts(PLANE_INFO[type].config)]));
+
+/**
+ * Konfiguracja fizyki i uzbrojenia danego typu. Wołać raz na życie samolotu (serwer przy odrodzeniu, klient w `PlaneView` i `OwnPlane`),
+ * a broń czytać dalej z wyniku, bo sam typ nie mówi, z którym wariantem samolot leci.
+ */
+export function planeConfigOf(type: PlaneType, loadout = 0): PlaneConfig {
+  const config = CONFIGS.get(type)?.[loadout];
+  if (!config) throw new PlaneConfigError(`${type}: nie ma uzbrojenia nr ${String(loadout)}`);
+  return config;
 }
 
 /** Krótka etykieta typu do UI (HUD przy markerze, lobby). */

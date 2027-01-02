@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { PLANE_LOOKS } from '../packages/client/src/planes';
 import { islandLightKey, SUN_DIR } from '../packages/client/src/island-light';
 import { drawnTerrainHeightM } from '../packages/client/src/wreck-pose';
+import { PLANE_TYPES } from '../packages/shared/src/planes/plane-type';
 import { createTerrain } from '../packages/shared/src/world/terrain';
 import { readGlb, root, verticesOf } from './read-glb';
 
@@ -32,6 +33,9 @@ const inWorld = (name: string, mesh: Mesh = kit.mesh(name)): Vector3[] => {
 };
 
 describe('stanowisko postojowe', () => {
+  it('obejmuje wszystkie samoloty z gry', () => {
+    expect(PLANES.map((p) => p.type)).toEqual([...PLANE_TYPES]);
+  });
   it('ustawione na bieżącym terenie i słońcu', () => {
     expect(key, 'teren się zmienił — uruchom tools/blender/apron.py').toBe(islandLightKey(terrain));
   });

@@ -1,11 +1,13 @@
 import { type Object3D, type Quaternion, type Scene, Vector3, Vector4 } from 'three';
 import {
+  CANNON_DAMAGE_THRESHOLD,
   feedPowerFrac,
   getForward,
   getUp,
   planeConfigOf,
   SEA_LEVEL_M,
   ZONE_ROLES,
+  type Armament,
   type EntityDamage,
   type EntitySnapshot,
   type LifePhase,
@@ -21,13 +23,14 @@ import type { Effects } from '../effects';
 import type { Explosions } from '../explosion';
 import type { GroundMarks } from '../ground-marks';
 import { shadowGround } from '../ground-shadow';
-import type { Shooter } from '../gunfire';
+import type { Gunner } from '../gunfire';
 import { addHotAir } from '../heat-haze';
 import { LandingFx } from '../landing-fx';
 import type { Pose } from '../net/interpolation';
 import type { Predictor } from '../net/prediction';
 import { WING_SIDES, type WingSide } from '../plane-damage';
 import type { PlaneModel } from '../plane-mesh';
+import { PLANE_LOOKS, visualMuzzles } from '../planes';
 import {
   FIRE_TIER,
   GROUND_FIRE_TIER,
@@ -137,8 +140,9 @@ const dir = new Vector3();
 const up = new Vector3();
 const shadowPlane = new Vector4();
 
-export class PlaneView implements Shooter {
+export class PlaneView implements Gunner {
   readonly config: PlaneConfig;
+  readonly muzzlesM: Gunner['muzzlesM'];
   /** Faza życia na ekranie, czyli spóźniona względem snapshotu o bufor interpolacji; null = jeszcze go nie pokazaliśmy. */
   life: LifePhase | null = null;
   /** Integralność konstrukcji 0..1. */
@@ -167,11 +171,16 @@ export class PlaneView implements Shooter {
     private readonly stage: PlaneStage,
   ) {
     this.config = planeConfigOf(type);
+    this.muzzlesM = visualMuzzles(type, this.armament);
     this.vaporKeys = { L: `${String(id)}L`, R: `${String(id)}R` };
   }
 
   get object(): Object3D {
     return this.model.object;
+  }
+
+  get armament(): Armament {
+    return this.config.armament;
   }
 
   get alive(): boolean {
@@ -413,9 +422,10 @@ export class PlaneView implements Shooter {
   private createVoices(local: boolean): PlaneVoices {
     const { audio } = this.stage;
     const host = local ? undefined : this.model.object;
+    const cannon = this.armament.groups.some((g) => g.damagePerHit >= CANNON_DAMAGE_THRESHOLD);
     return {
       engine: audio.createEngine(this.type, local, host),
-      gun: audio.createGun(this.type, local, host),
+      gun: audio.createGun({ rate: PLANE_LOOKS[this.type].gunRate, cannon }, local, host),
       landing: audio.createLanding(host),
     };
   }

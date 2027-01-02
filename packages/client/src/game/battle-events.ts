@@ -27,7 +27,7 @@ export class BattleEvents {
         case 'muzzle': {
           const from = fleet.get(ev.ownerId);
           if (!from) break;
-          gunfire.volley(ev.ownerId, from.type, from, ev.seed, ev.groupShots, cameraPos);
+          gunfire.volley(ev.ownerId, from, ev.seed, ev.groupShots, cameraPos);
           from.noteShot();
           break;
         }

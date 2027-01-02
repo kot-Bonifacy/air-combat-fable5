@@ -1,8 +1,8 @@
 import { type Mesh, Object3D, PerspectiveCamera, Scene, Texture, Vector3 } from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { planeConfigOf, PLANE_TYPES, ZONE_ROLES } from '@air-combat/shared';
-import { Gunfire, hitPointBody, type Shooter } from './gunfire';
-import { PLANE_LOOKS } from './planes';
+import { planeConfigOf, type PlaneType, PLANE_TYPES, ZONE_ROLES } from '@air-combat/shared';
+import { Gunfire, type Gunner, hitPointBody, type Shooter } from './gunfire';
+import { PLANE_LOOKS, visualMuzzles } from './planes';
 
 const DT = 1 / 60;
 const camera = new PerspectiveCamera();
@@ -19,6 +19,10 @@ const plane = (velocity = new Vector3(), at = new Vector3(0, 500, 0)): Shooter =
   object.position.copy(at);
   return { object, velocity };
 };
+const armed = (type: PlaneType, from = plane()): Gunner => {
+  const { armament } = planeConfigOf(type);
+  return { ...from, armament, muzzlesM: visualMuzzles(type, armament) };
+};
 const flying = () => gunfire.bullets.filter((b) => b.active);
 const instances = (name: string) => {
   const m = scene.getObjectByName(name) as Mesh;
@@ -28,14 +32,14 @@ const instances = (name: string) => {
 describe('salwa', () => {
   it('pocisk dziedziczy prędkość samolotu, tak jak na serwerze', () => {
     const velocity = new Vector3(0, -21, 118); // tor 10° pod nosem, jak w wirażu 5 G
-    gunfire.volley(1, 'spitfire', plane(velocity), 7, [8, 0], camera.position);
+    gunfire.volley(1, armed('spitfire', plane(velocity)), 7, [8, 0], camera.position);
     const v0 = planeConfigOf('spitfire').armament.groups[0]!.muzzleVelocityMs;
     expect(flying()).toHaveLength(8);
     for (const b of flying()) expect(b.velocity.clone().sub(velocity).length()).toBeCloseTo(v0, 3);
   });
 
   it.each(['bf109', 'zero'] as const)('%s: samo działko strzela z luf działka, swoją balistyką', (type) => {
-    gunfire.volley(1, type, plane(), 7, [0, 2], camera.position);
+    gunfire.volley(1, armed(type), 7, [0, 2], camera.position);
     const cannon = planeConfigOf(type).armament.groups[1]!;
     const muzzles = PLANE_LOOKS[type].muzzlesM.slice(planeConfigOf(type).armament.groups[0]!.muzzles.length);
     expect(flying().map((b) => b.origin.x)).toEqual(muzzles.map((m) => m[0]));
@@ -46,7 +50,7 @@ describe('salwa', () => {
   });
 
   it('co trzeci pocisk świeci, licząc osobno dla każdej broni', () => {
-    for (let i = 0; i < 6; i++) gunfire.volley(1, 'bf109', plane(), i, [2, i % 3 === 0 ? 2 : 0], camera.position);
+    for (let i = 0; i < 6; i++) gunfire.volley(1, armed('bf109'), i, [2, i % 3 === 0 ? 2 : 0], camera.position);
     const lit = (cannon: boolean) => flying().filter((b) => b.damage > 10 === cannon && b.tracer).length;
     expect(lit(false)).toBe(4); // z 12
     expect(lit(true)).toBe(2); // z 4
@@ -54,7 +58,7 @@ describe('salwa', () => {
 
   it('płomień trzyma się lufy lecącego samolotu i gaśnie w ułamku sekundy', () => {
     const from = plane();
-    gunfire.volley(1, 'zero', from, 7, [2, 2], camera.position);
+    gunfire.volley(1, armed('zero', from), 7, [2, 2], camera.position);
     gunfire.update(0.025, camera, 1080);
     from.object.position.x = 300;
     gunfire.update(0.001, camera, 1080);
@@ -66,7 +70,7 @@ describe('salwa', () => {
   });
 
   it('smugacz działka ma dodatkową kreskę dymu', () => {
-    gunfire.volley(1, 'bf109', plane(), 7, [0, 1], camera.position);
+    gunfire.volley(1, armed('bf109'), 7, [0, 1], camera.position);
     gunfire.step(DT, camera.position);
     gunfire.update(DT, camera, 1080);
     expect(instances('tracers')).toBe(2);
@@ -75,15 +79,15 @@ describe('salwa', () => {
 
 describe('trafienie', () => {
   it('zatrzymuje najbliższy pocisk strzelca właściwego kalibru i tylko jego', () => {
-    gunfire.volley(1, 'bf109', plane(), 7, [2, 2], camera.position);
-    gunfire.volley(2, 'bf109', plane(), 7, [2, 2], camera.position);
+    gunfire.volley(1, armed('bf109'), 7, [2, 2], camera.position);
+    gunfire.volley(2, armed('bf109'), 7, [2, 2], camera.position);
     gunfire.hit(1, plane(), 'spitfire', 0, true, new Vector3(0, 500, -300));
     expect(flying().filter((b) => b.ownerId === 2)).toHaveLength(4);
     expect(flying().filter((b) => b.ownerId === 1 && b.damage > 10)).toHaveLength(1);
   });
 
   it('daleki pocisk leci dalej, a błysk i tak się pojawia', () => {
-    gunfire.volley(1, 'spitfire', plane(), 7, [8, 0], camera.position);
+    gunfire.volley(1, armed('spitfire'), 7, [8, 0], camera.position);
     gunfire.hit(1, plane(new Vector3(), new Vector3(0, 500, 900)), 'zero', -1, false, null);
     gunfire.update(DT, camera, 1080);
     expect(flying()).toHaveLength(8);
@@ -107,9 +111,9 @@ describe('pudło', () => {
   const diveFire = () => {
     const from = plane(new Vector3(), new Vector3(0, 60, 0));
     from.object.rotation.x = Math.PI / 4; // nos w dół
-    gunfire.volley(1, 'spitfire', from, 7, [8, 0], camera.position);
+    gunfire.volley(1, armed('spitfire', from), 7, [8, 0], camera.position);
     gunfire.clear(); // bez dymu z luf: liczymy same bryzgi
-    gunfire.volley(1, 'spitfire', from, 7, [8, 0], new Vector3(0, 0, 1e6));
+    gunfire.volley(1, armed('spitfire', from), 7, [8, 0], new Vector3(0, 0, 1e6));
     for (let i = 0; i < 30; i++) gunfire.step(DT, camera.position);
     gunfire.update(0.001, camera, 1080);
   };
@@ -129,7 +133,7 @@ describe('pudło', () => {
 
   it('po wyczyszczeniu nic nie zostaje', () => {
     diveFire();
-    gunfire.volley(1, 'zero', plane(), 1, [2, 2], camera.position);
+    gunfire.volley(1, armed('zero'), 1, [2, 2], camera.position);
     gunfire.clear();
     gunfire.update(DT, camera, 1080);
     expect(flying()).toHaveLength(0);
