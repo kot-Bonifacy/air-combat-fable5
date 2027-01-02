@@ -3,20 +3,18 @@ import tseslint from 'typescript-eslint';
 import prettier from 'eslint-config-prettier';
 
 /** Reguła pilnująca warstw monorepo (twardy niezmiennik z CLAUDE.md). */
-function forbidLayerImports(forbidden, message) {
+function forbidLayerImports(forbidden, message, extra = []) {
+  const layers = forbidden.flatMap((layer) => [
+    `@air-combat/${layer}`,
+    `@air-combat/${layer}/*`,
+    `**/packages/${layer}/**`,
+  ]);
   return {
-    'no-restricted-imports': [
-      'error',
-      {
-        patterns: forbidden.flatMap((layer) => [
-          `@air-combat/${layer}`,
-          `@air-combat/${layer}/*`,
-          `**/packages/${layer}/**`,
-        ]).map((pattern) => ({ group: [pattern], message })),
-      },
-    ],
+    'no-restricted-imports': ['error', { patterns: [...layers.map((pattern) => ({ group: [pattern], message })), ...extra] }],
   };
 }
+
+const CLIENT_LAYERS = [['server'], 'client nie importuje z server'];
 
 export default tseslint.config(
   // assets/ = vendored content (modele, tekstury, dekoder Draco) — nigdy nasz kod źródłowy.
@@ -35,7 +33,20 @@ export default tseslint.config(
   },
   {
     files: ['packages/client/**/*.ts'],
-    rules: forbidLayerImports(['server'], 'client nie importuje z server'),
+    rules: forbidLayerImports(...CLIENT_LAYERS),
+  },
+  {
+    // późniejsza reguła zastępuje wcześniejszą w całości, więc warstwy trzeba tu powtórzyć
+    files: ['packages/client/src/session/**/*.ts'],
+    rules: forbidLayerImports(...CLIENT_LAYERS, [
+      { group: ['three', 'three/*', '**/game/*', '**/hud/*'], message: 'session/ nie zna sceny ani HUD-u (ekrany podaje SessionScreens)' },
+    ]),
+  },
+  {
+    files: ['packages/client/src/game/**/*.ts'],
+    rules: forbidLayerImports(...CLIENT_LAYERS, [
+      { group: ['**/net/net-client', '**/session/*'], message: 'game/ nie zna sieci' },
+    ]),
   },
   {
     files: ['packages/server/**/*.ts'],

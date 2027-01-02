@@ -10,7 +10,6 @@ import {
   ARENA_WARNING_DISTANCE_M,
   EMPLACEMENT_POINTS,
   INPUT_HZ,
-  MATCH_LIVES,
   MAX_PLAYERS_PER_ROOM,
   MS_TO_KMH,
   DEFAULT_PLANE_TYPE,
@@ -36,14 +35,12 @@ import {
   readRecording,
   surfaceHeightM,
   tasToIasMs,
-  totalAmmo,
   vneWarnLevel,
   type EntitySnapshot,
   type GameEvent,
   type InputFrame,
   type KillCause,
   type LifePhase,
-  type MatchEndedMessage,
   type MatchMode,
   type PlaneConfig,
   type PlaneState,
@@ -77,15 +74,14 @@ import { GreyoutOverlay } from './greyout-overlay';
 import { Hud, fpsHudRow, type HudRow } from './hud';
 import { updateGroundShadows } from './ground-shadow';
 import { LandingFx } from './landing-fx';
-import { airfieldCaption, landingCrashReason, landingHint, landingReasons, type PlaneCondition } from './landing-guide';
-import { landingRows, ServiceCountdown } from './landing-hud';
+import { airfieldCaption, landingHint, landingReasons, type PlaneCondition } from './landing-guide';
+import { landingRows } from './landing-hud';
 import { getLang, onLangChange, t, type MessageKey } from './i18n';
 import { KeyboardInput } from './input';
 import { RELIEF_MAX_M } from './island-relief';
 import { MouseAim, projectDirToScreen } from './mouse-aim';
-import { SnapshotInterpolator, createInterpolatedState } from './net/interpolation';
+import { createInterpolatedState } from './net/interpolation';
 import { NetDebugOverlay } from './net/net-debug-overlay';
-import { Predictor } from './net/prediction';
 import { createRenderPipeline, type RenderPipeline } from './render-pipeline';
 import { LiveView } from './replay/live-view';
 import { ReplayBar, type ReplayMark } from './replay/replay-bar';
@@ -110,9 +106,11 @@ import {
 import { CAMERA_FAR_M, createSkyEnvironment, createWorld } from './world';
 import { Gunfire } from './gunfire';
 import { buildEmplacements, type EmplacementView } from './emplacement-mesh';
-import { Fleet } from './game/fleet';
 import { GunSites } from './game/gun-sites';
-import type { OwnPilot, PlaneView } from './game/plane-view';
+import { KILL_FEED_TTL_S, Match, type Seat } from './game/match';
+import type { OwnDeath } from './game/own-death';
+import { type OwnPlane, secondaryAmmoMaxOf } from './game/own-plane';
+import type { PlaneStage } from './game/plane-view';
 import { addGroundObjects } from './ground-objects';
 import { createMenuScene, type MenuScene } from './menu-scene';
 import { MenuUI } from './menu/menu-ui';
@@ -136,37 +134,13 @@ import {
   saveSolo,
 } from './player-settings';
 import { AudioManager } from './audio/audio-manager';
-import type { WindVoice } from './audio/voices';
 
-// Tryb online faza 10 — lobby + pokoje. Klient łączy się LENIWIE (przy pierwszej akcji
-// w lobby), dzięki czemu hello niesie aktualny nick. Token sesji z welcome trzymamy w
-// localStorage → przy odświeżeniu próbujemy reconnectu do tego samego samolotu. Render +
-// input + predykcja działają tylko w fazie 'playing'; w lobby pokazujemy ekrany DOM.
-// Predykcja/interpolacja jak w fazie 9. Faza 11: broń online — spust w INPUT, pociski
-// autorytatywne na serwerze; klient rysuje smugacze z eventu MUZZLE i pokazuje hit marker /
-// kill feed z eventów HIT / KILL (zero hit-detekcji po stronie klienta). Faza 13: pętla
-// meczu FFA — scoreboard na Tab (standings), ekran wyników z rewanżem (matchEnded), HUD
-// z zegarem i wynikiem; wszystko AUTORYTATYWNE z serwera (klient tylko wyświetla).
-// Faza 14: parytet wizualny z SP — wybuchy (KILL), dym uszkodzeń (healthFrac), błysk luf
-// (lokalny MUZZLE), markery wrogów ze spottingiem, celownik + znacznik nosa, ostrzeżenie
-// granicy areny, lista uczestników i pełny HUD-G (G-LOC/stall/szarzenie + sztuczny horyzont).
-// Dane lotu z lokalnej predykcji (Predictor.sim — bez zmiany protokołu); amunicja ze
-// snapshotu (protokół v3: +1 bajt) — predykcja nie symuluje ognia.
-// Faza 16: kliencka warstwa śmierci (parytet z SP) — zestrzelony gracz STERUJE własnym
-// spadającym wrakiem (lokalna predykcja `stepWreckPiloted` dla 'dying', ta sama ścieżka co
-// serwer), dym wraku (WRECK_TIER), wybuch dopiero przy uderzeniu w ziemię (dying→dead),
-// nakładka decyzji (DownedOverlay: obserwator / tabela / opuść pokój), tryb obserwatora
-// (LPM cyklicznie zmienia oglądany samolot) i kamera orbitalna (klawisz C). Brak „pustego
-// kadru" po zestrzeleniu. Bez zmian protokołu.
+// Skleja grę w przeglądarce: renderer i scenę, sterowanie, HUD, ekrany i pętlę klatki. Połączeniem, pokojem i przejściami między
+// ekranami rządzi `session/`, a tym, co żyje jeden mecz, `game/match.ts`. Serwer jest autorytetem: klient przewiduje tylko własny
+// lot, obcych interpoluje, a pociski rysuje z jego zdarzeń i nie liczy trafień.
 
-// Lokalny samolot gracza (faza 19b): TYP ujawnia się w pierwszym snapshocie — własna encja niesie
-// planeType (protokół v4). Konfiguracja steruje predykcją, HUD-G i amunicją; zmianę typu obsługuje
-// setLocalPlane (odbudowa predyktora + błysku luf). Domyślny Spitfire do pierwszego snapshotu.
-let localPlaneType: PlaneType = DEFAULT_PLANE_TYPE;
-let localPlane = planeConfigOf(localPlaneType);
-let localAmmoMax = totalAmmo(localPlane.armament);
-/** Pełny zapas amunicji grupy WTÓRNEJ lokalnego samolotu (działko 20 mm Bf 109); 0 = brak grupy. */
-let localSecondaryMax = secondaryAmmoMaxOf(localPlane);
+/** Mecz albo powtórka na ekranie; null w menu i w poczekalni. */
+let match: Match | null = null;
 const INPUT_DT_S = 1 / INPUT_HZ;
 // Kolory pilotów (życzenie usera 2026-12-30): gracz i sojusznicy zieloni, wszyscy wrogowie czerwoni, także w walce
 // każdy z każdym. Jedno źródło dla znaczników, listy pilotów i panelu widza (entityColorHex).
@@ -179,17 +153,11 @@ function cssColor(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;
 }
 
-/** Pełny zapas amunicji grupy WTÓRNEJ samolotu (działko 20 mm Bf 109); 0, gdy ma jedną grupę broni. */
-function secondaryAmmoMaxOf(plane: typeof localPlane): number {
-  const g = plane.armament.groups[1];
-  return g ? g.ammoPerGun * g.muzzles.length : 0;
-}
-
 /** Kolor pilota według frakcji z ostatniej tabeli wyników; bez drużyn każdy ma własną frakcję. */
-function entityColorHex(id: number): number {
-  const faction = factionById.get(id);
-  if (localFaction === null && matchMode === 'team') return TEAM_COLORS[faction ?? 0] ?? FOE_COLOR;
-  return localFaction !== null && faction === localFaction ? FRIEND_COLOR : FOE_COLOR;
+function entityColorHex(game: Match, id: number): number {
+  const faction = game.factionOf(id);
+  if (game.faction === null && game.mode === 'team') return TEAM_COLORS[faction ?? 0] ?? FOE_COLOR;
+  return game.faction !== null && faction === game.faction ? FRIEND_COLOR : FOE_COLOR;
 }
 
 function requireEl(id: string): HTMLElement {
@@ -279,34 +247,6 @@ camera.position.set(0, 1500, -1000);
 camera.lookAt(0, 800, 0);
 const chaseCamera = new ChaseCamera(camera, renderer.domElement);
 const orbit = new OrbitCamera(camera, renderer.domElement);
-let cameraMode: 'pościgowa' | 'orbitalna' = 'pościgowa';
-
-// --- stan śmierci gracza (faza 16, parytet z SP) ---
-// 'none' — żyje; 'wreck' — spadający wrak gracza (steruje klawiaturą) lub po jego rozbiciu,
-// czeka na respawn (overlay decyzji); 'spectating' — wybrał tryb obserwatora (LPM cyklicznie).
-type PlayerDeath = 'none' | 'wreck' | 'spectating';
-let playerDeath: PlayerDeath = 'none';
-let prevLocalLife: LifePhase = 'alive';
-// Czy stan śmierci wiąże się ze STEROWALNYM spadającym wrakiem ('dying'): true dla zestrzelenia/
-// kolizji (faza 'dying'), false dla rozbicia prosto w ziemię (alive→dead) — wtedy nie ma czym
-// sterować, więc DownedOverlay chowa podpowiedź o wraku. Zob. updateDeathState.
-let downedFlyableWreck = true;
-// Przyczyna ostatniej śmierci LOKALNEGO gracza (z eventu KILL) — dobiera komunikat: ogień wroga →
-// ZESTRZELONY, zderzenie z samolotem → KOLIZJA, rozbicie o teren/wodę → ROZBITY. null poza śmiercią.
-let localDeathCause: KillCause | null = null;
-// Moduł najpewniej odpowiedzialny za śmierć (faza 22 cz.4): „SILNIK"/„PILOT"/„SKRZYDŁO"/„POŻAR"… z
-// poziomów stref lokalnej encji w chwili zestrzelenia. Wzbogaca komunikat śmierci („wiem, co mnie
-// zabiło"). null, gdy zwykłe dobicie integralności (brak strefy krytycznej) albo poza śmiercią.
-let localDeathModule: string | null = null;
-// Dlaczego lądowanie skończyło się rozbiciem (landing-guide.ts); null = to nie było lądowanie.
-let localLandingCrash: string | null = null;
-/** Czy w poprzedniej klatce własny samolot jechał po ziemi: rozbicie kasuje `onGround`. */
-let localWasOnGround = false;
-/** Id obserwowanego pilota po wejściu w tryb obserwatora; null = wybór automatyczny (pierwszy żywy). */
-let spectatorTargetId: number | null = null;
-/** Położenie obserwowanego samolotu z tej klatki, dla kamery; ważne tylko przy `spectatedValid`. */
-const spectated = createInterpolatedState();
-let spectatedValid = false;
 
 // teren z TYM SAMYM seedem co serwer (TERRAIN_SEED) — świat zgodny po obu stronach
 const terrain: DrawnTerrain = createTerrain();
@@ -328,9 +268,6 @@ setClickSound(() => audio.uiClick());
 const unlockAudio = (): void => audio.unlock();
 window.addEventListener('pointerdown', unlockAudio);
 window.addEventListener('keydown', unlockAudio);
-/** Świst opływu i drgania własnego samolotu; powstaje po wczytaniu sampli. */
-let wind: WindVoice | null = null;
-
 // Słońce (światło kierunkowe) tworzy createWorld; światło rozproszone i odbicia dodaje mapa z nieba.
 scene.environment = createSkyEnvironment(renderer);
 
@@ -383,7 +320,7 @@ function syncMouseButtons(buttons: number): void {
 renderer.domElement.addEventListener('pointerdown', (e) => {
   // w trybie obserwatora LPM przełącza oglądany samolot (akcja na wciśnięcie, nie stan trzymania);
   // żywy gracz: stan spustu/zoomu bierzemy z bitmaski poniżej.
-  if (e.button === 0 && isSpectating()) cycleSpectatorTarget(1);
+  if (e.button === 0 && match?.spectating) match.spectator.next();
   // Klik LPM, który dopiero PRZEJMUJE mysz (celownik jeszcze niewidoczny → !mouseAim.locked): bramkuj
   // spust do puszczenia LPM. requestPointerLock z mouse-aim leci async, więc tu lock jest jeszcze false
   // i wiemy, że to ten klik odsłania celownik — strzał byłby niewycelowany.
@@ -408,9 +345,9 @@ window.addEventListener('keydown', (e) => {
   // Blokujemy domyślną zmianę fokusu.
   if (e.code === 'Tab') {
     e.preventDefault();
-    if (matchResultsShown) {
+    if (match?.resultsShown) {
       if (!e.repeat) toggleResultsVisible();
-    } else if (inGame()) {
+    } else if (match) {
       scoreboard.show();
     }
   }
@@ -419,7 +356,7 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'Space') triggerKey = false;
   if (e.code === 'Tab') {
     e.preventDefault();
-    if (!matchResultsShown) scoreboard.hide(); // koniec podglądu (w fazie wyników Tab działa jak toggle)
+    if (!match?.resultsShown) scoreboard.hide(); // koniec podglądu (w fazie wyników Tab działa jak toggle)
   }
 });
 function triggerHeld(): boolean {
@@ -433,8 +370,8 @@ function triggerHeld(): boolean {
 // myszą, mysz-celownik wyłączona; pościgowa = celowanie myszą, gdy gracz żyje. updateMouseAimEnabled
 // spina stan myszy z trybem kamery i stanem śmierci.
 /** Włącza/wyłącza chwilową kamerę orbitalną (rozglądanie pod trzymanym Lewym Altem). */
-function setOrbitCamera(active: boolean): void {
-  cameraMode = active ? 'orbitalna' : 'pościgowa';
+function setOrbitCamera(game: Match, active: boolean): void {
+  game.cameraMode = active ? 'orbitalna' : 'pościgowa';
   orbit.enabled = active; // w pościgowej OrbitCamera ignoruje mysz (patrz klasa)
   updateMouseAimEnabled();
   // Wejście w orbitalną też więzi kursor (keydown Alta = gest użytkownika) — bez tego kursor byłby
@@ -452,28 +389,28 @@ function setOrbitCamera(active: boolean): void {
 }
 window.addEventListener('keydown', (e) => {
   // e.repeat odsiewa autopowtarzanie keydown podczas trzymania (inaczej requestLock w kółko).
-  if (e.code === 'AltLeft' && !e.repeat && session.phase === 'playing' && !live && !screenOpen()) {
+  if (e.code === 'AltLeft' && !e.repeat && match?.own && !screenOpen()) {
     e.preventDefault(); // Alt sam z siebie aktywuje pasek menu przeglądarki (Firefox) / gubi fokus
-    setOrbitCamera(true);
+    setOrbitCamera(match, true);
   }
 });
 window.addEventListener('keyup', (e) => {
   // Puszczenie Alta zawsze wraca do pościgowej (także gdy keydown padł przy innym stanie, np. menu
   // pauzy otwarte z trzymanym Altem) — nie zostawiaj kamery „zatrzaśniętej" w orbitalnej.
-  if (e.code === 'AltLeft' && session.phase === 'playing' && !live && cameraMode === 'orbitalna') {
+  if (e.code === 'AltLeft' && match?.own && match.cameraMode === 'orbitalna') {
     e.preventDefault();
-    setOrbitCamera(false);
+    setOrbitCamera(match, false);
   }
 });
 // Utrata fokusu okna (Alt+Tab) podczas trzymania Alta nie wysyła keyup → ręcznie wracamy do
 // pościgowej, by kamera nie utknęła w orbitalnej.
 window.addEventListener('blur', () => {
-  if (session.phase === 'playing' && !live && cameraMode === 'orbitalna') setOrbitCamera(false);
+  if (match?.own && match.cameraMode === 'orbitalna') setOrbitCamera(match, false);
 });
 
 /** Czy na meczu leży ekran, do którego należą mysz i klawisze. */
 function screenOpen(): boolean {
-  return pause.visible || matchResultsShown;
+  return pause.visible || match?.resultsShown === true;
 }
 
 // Esc w meczu otwiera pauzę; gdy jest już otwarta, klawisz zużywa ona sama (`defaultPrevented`).
@@ -485,12 +422,12 @@ window.addEventListener('keydown', (e) => {
 
 /** Mecz leci dalej, pauza tylko oddaje mysz i klawisze przyciskom. Po meczu zamiast niej są od razu wyniki. */
 function openPause(): void {
-  if (matchEndData) {
-    showResults();
+  if (match?.end) {
+    showResults(match);
     return;
   }
   const { solo, withHumans } = session;
-  if (live) pause.open(!solo && withHumans ? 'watchingHumans' : 'watching');
+  if (match?.live) pause.open(!solo && withHumans ? 'watchingHumans' : 'watching');
   else pause.open(solo ? 'solo' : withHumans ? 'humans' : 'bots');
   updateMouseAimEnabled();
 }
@@ -517,27 +454,24 @@ function endMission(): void {
 /** Czy aktywne jest przybliżenie PPM (luneta): tylko w kamerze pościgowej (mysz steruje samolotem),
  *  gdy gracz żyje i nie leży na meczu żaden ekran. W kamerze orbitalnej PPM służy do obrotu kamery → zoom OFF. */
 function aimZoomActive(): boolean {
-  return (
-    rmbZoomHeld &&
-    cameraMode === 'pościgowa' &&
-    session.phase === 'playing' &&
-    playerDeath === 'none' &&
-    !screenOpen()
-  );
+  return rmbZoomHeld && match?.cameraMode === 'pościgowa' && inControl();
+}
+
+/** Gracz leci swoim samolotem i nie leży na meczu żaden ekran. */
+function inControl(): boolean {
+  return match?.own != null && match.death.state === 'none' && !screenOpen();
 }
 
 /** Mysz-celownik aktywna tylko w kamerze pościgowej, gdy gracz żyje (nie wrak/obserwator) i nie
  *  leży na meczu żaden ekran (pauza i wyniki potrzebują kursora). */
 function updateMouseAimEnabled(): void {
-  const wantEnabled =
-    session.phase === 'playing' && !live && cameraMode === 'pościgowa' && playerDeath === 'none' && !screenOpen();
-  mouseAim.enabled = wantEnabled;
+  mouseAim.enabled = match?.cameraMode === 'pościgowa' && inControl();
   // Ukryj systemowy kursor NAD widokiem gry przez CAŁY aktywny lot — w OBU trybach kamery (życzenie
   // usera: także w swobodnej/orbitalnej, sterowanej klawiaturą). W pościgowej mysz celuje (pointer lock
   // sam chowa kursor; to zasłania luki tuż po spawnie/utracie fokusu), w orbitalnej mysz przeciąga widok.
   // Ustawiamy na CANVAS, nie na całej stronie — nakładki (menu pauzy/wyniki/poczekalnia) to osobne
   // elementy DOM z własnym kursorem, więc pozostają klikalne. Kursor wraca po śmierci/pauzie (UI/wrak).
-  const hideCursor = session.phase === 'playing' && !live && playerDeath === 'none' && !screenOpen();
+  const hideCursor = inControl();
   renderer.domElement.style.cursor = hideCursor ? 'none' : '';
   // Pointer lock trzymamy przez CAŁY aktywny lot — w OBU trybach kamery (życzenie usera 2026-07-12:
   // kursor nie może wyjeżdżać na zakładki/UI przeglądarki). Zwalniamy dopiero, gdy kursor ma być
@@ -550,46 +484,38 @@ function updateMouseAimEnabled(): void {
 /** Pokazuje ekrany, o których decyduje `Session`. */
 const screens: SessionScreens = {
   showMenu: (screen, item) => {
+    closeMatch();
     menu.forgetRoom();
-    matchResultsShown = false;
-    resetGameState();
     openMenuScene();
-    scoreboard.hide();
-    results.hide();
     menu.open(screen, item);
   },
   showRoom: (room) => {
-    matchResultsShown = false;
-    resetGameState();
-    scoreboard.hide();
-    results.hide();
+    closeMatch();
     openMenuScene();
     menu.openRoom(room);
   },
   refreshRoom: (room) => menu.updateRoom(room),
   showMatch: (room) => {
-    matchResultsShown = false;
     keyboard.throttle = 0.8; // inaczej rewanż zaczynałby się na gazie z końca poprzedniego lotu
-    closeMenuScene();
-    resetGameState();
-    scoreboard.hide();
-    results.hide();
-    menu.hide();
+    const view = isObserver(room) ? new LiveView() : null;
+    openMatch(view ? { kind: 'live', view } : { kind: 'pilot', id: room.youId });
     applyWantedQuality(); // zmiana poziomu tuż przed meczem
     startLoading();
-    if (isObserver(room)) startWatching();
-    else scoreboard.setLocalId(myId());
+    if (view) startWatching(view);
   },
-  showResults: onMatchEnded,
+  showResults: (msg) => {
+    pause.hide(); // gracz mógł mieć otwartą pauzę
+    updateMouseAimEnabled();
+    match?.finish(msg); // tabelę pokaże pętla klatki, gdy gracz nie będzie już spadał
+  },
   dropResults: () => {
-    matchEndData = null;
-    sinceLocalImpactS = null;
+    if (match) match.end = null;
     scoreboard.hide();
     results.hide();
   },
   clearChat: () => menu.clearChat(),
   announceObservers: (nicks) => {
-    for (const nick of nicks) pushKillFeed(t('observe.joined', { nick }));
+    for (const nick of nicks) match?.note(t('observe.joined', { nick }));
   },
   showRefusal: (code, text) => {
     if (code === 'noReplay') failReplay();
@@ -616,36 +542,18 @@ const session = new Session(screens, {
   onReplayChunk: receiveReplay,
 });
 
-/** Mecz albo powtórka na ekranie, a nie menu. */
-function inGame(): boolean {
-  return session.phase === 'playing' || session.phase === 'replay';
-}
-
-/** Oglądana powtórka (faza `replay`); własnego samolotu wtedy nie ma. */
-let replay: ReplaySession | null = null;
 let replayBar: ReplayBar | null = null;
+let liveBar: LiveBar | null = null;
 /** Powtórka w trakcie pobierania. */
 let replayDownload: { summary: ReplaySummary; file: Uint8Array | null; got: number } | null = null;
-/** Mecz oglądany na żywo (rola obserwatora); własnego samolotu wtedy też nie ma, więc predykcja stoi. */
-let live: LiveView | null = null;
-let liveBar: LiveBar | null = null;
 /** Krok bez dźwięku: pauza powtórki albo szybkie dojście do chwili, w którą przewinięto. */
 let quietStep = false;
 
-/** Kto jest „mną” na listach i w kolorach: w meczu własny pilot, w powtórce ten, którym gracz wtedy leciał; widz nie ma nikogo. */
-function myId(): number | null {
-  if (live) return null;
-  return replay ? replay.summary.youId : (session.net?.localPlayerId ?? null);
-}
-
 /** Skład meczu albo powtórki. */
 function pilots(): readonly RoomPlayer[] {
-  return replay ? replay.line.roster : (session.room?.players ?? []);
+  return match?.replay?.line.roster ?? session.room?.players ?? [];
 }
 
-// --- predykcja + interpolacja (odtwarzane przy wejściu do nowego meczu) ---
-let predictor = new Predictor(localPlane, terrain);
-let interpolator = new SnapshotInterpolator();
 const overlay = new NetDebugOverlay();
 
 // --- sonda pomiarowa E2E (fizyka v2 R0, docs/fizyka-v2-rekalibracja.md §8.3): ring-buffer
@@ -704,8 +612,6 @@ let telemetryClockS = 0;
 let e2eScript: AcInputScript | null = null;
 let e2eScriptElapsedS = 0;
 let e2eScriptBaseThrottle = 0.8;
-/** Bieżący indeks klap ze skryptu E2E (0 domyślnie) — przepisywany do localFlapIndex gdy skrypt aktywny. */
-let e2eFlapIndex = 0;
 /** Pilot testów w przeglądarce (tylko DEV): dostaje gotowy input i może go nadpisać. */
 let e2ePilot: ((input: InputFrame, state: PlaneState) => void) | null = null;
 /** Reżyser kadru dla `tools/gfx-shots.mjs` (tylko DEV): wołany tuż przed renderem, po grze i kamerze. */
@@ -716,9 +622,8 @@ const telUp = new Vector3();
 const telFwd = new Vector3();
 
 /** Próbka telemetrii po ticku predykcji (wywoływane WYŁĄCZNIE w gałęzi DEV sendInputTick). */
-function recordTelemetry(dtS: number): void {
+function recordTelemetry(dtS: number, { predictor, config }: OwnPlane): void {
   telemetryClockS += dtS;
-  if (!predictor.ready) return;
   const s = predictor.sim.state;
   getUp(s.orientation, telUp);
   getForward(s.orientation, telFwd);
@@ -741,7 +646,7 @@ function recordTelemetry(dtS: number): void {
     redout01: predictor.sim.gLoadEffects.redoutFactor,
     throttle: s.throttle,
     wep: s.wepActive,
-    vneLevel: vneWarnLevel(s.iasMs, localPlane),
+    vneLevel: vneWarnLevel(s.iasMs, config),
   };
   if (telemetryBuf.length < TELEMETRY_CAP) telemetryBuf.push(sample);
   else telemetryBuf[telemetryWriteIdx] = sample;
@@ -876,7 +781,8 @@ if (import.meta.env.DEV) {
   };
   (window as Window & { __acDebug?: AcDebug }).__acDebug = {
     sample: () => {
-      if (!predictor.ready) return null;
+      const predictor = match?.own?.predictor;
+      if (!predictor?.ready) return null;
       const s = predictor.sim.state;
       getUp(s.orientation, dbgUp);
       const bankMag = (Math.acos(Math.min(1, Math.max(-1, dbgUp.y))) * 180) / Math.PI;
@@ -978,13 +884,13 @@ if (import.meta.env.DEV) {
     pilot: (fn) => {
       e2ePilot = fn;
     },
-    world: () => ({ terrain, plane: localPlane }),
+    world: () => ({ terrain, plane: match?.own?.config ?? planeConfigOf(DEFAULT_PLANE_TYPE) }),
     gfx: {
       scene,
       camera,
       renderer,
       pipeline,
-      localMesh: () => ownPlane()?.model.object ?? null,
+      localMesh: () => match?.ownView?.model.object ?? null,
       groundHeightM: drawnSurfaceM,
       wreckPose: (at, turn) => wreckPose(terrain, at, turn),
       grove: () => scene.getObjectByName('forest_impostor')?.userData.grove as { x: number; z: number },
@@ -999,15 +905,15 @@ if (import.meta.env.DEV) {
       leave: () => {
         session.leave('main');
       },
-      localModel: () => ownPlane()?.model ?? null,
-      models: () => [...fleet].map((plane) => plane.model),
-      controls: () => [...fleet].map((plane) => ({ own: plane === ownPlane(), now: { ...plane.controls.now } })),
+      localModel: () => match?.ownView?.model ?? null,
+      models: () => [...(match?.fleet ?? [])].map((plane) => plane.model),
+      controls: () => [...(match?.fleet ?? [])].map((plane) => ({ own: plane === match?.ownView, now: { ...plane.controls.now } })),
       get emplacements() {
         return gunSites.views;
       },
       aaVolley: (index, dir) => gunSites.volley(index, 1, 6, dir, camera.position),
       effects: () => ({ explosions, sprites: effects, debris, marks: groundMarks, vapor: wingVapor, gunfire }),
-      landing: () => ownPlane()?.landing ?? new LandingFx(),
+      landing: () => match?.ownView?.landing ?? new LandingFx(),
       recomputeWaves: world.recomputeWaves,
       redrawReflections: world.redrawReflections,
       setQuality: setGraphicsQuality,
@@ -1023,26 +929,11 @@ if (import.meta.env.DEV) {
   };
 }
 
-const remoteScratch: EntitySnapshot[] = [];
-
 // --- walka (faza 11): pociski są autorytatywne na serwerze; klient rysuje WYŁĄCZNIE
 //     kosmetyczne płomienie, smugacze i trafienia (`gunfire.ts`), a kill feed z eventów KILL.
 //     Żadnej hit-detekcji po stronie klienta. Strzelec nie dostaje znacznika ani dźwięku trafienia:
 //     widzi je tylko na samolocie wroga (iskry, wybuch, dziury, dym). ---
 const killFeedEl = requireEl('kill-feed');
-const KILL_FEED_TTL_S = 6;
-interface KillFeedLine {
-  text: string;
-  ageS: number;
-}
-const killFeed: KillFeedLine[] = [];
-/** Ułamek integralności konstrukcji własnego samolotu z ostatniego snapshotu (HUD sylwetki) —
- *  to autorytatywne serwerowe `health` (dawne „globalne HP"); 1 = nienaruszona, 0 = rozpad. */
-let localHealthFrac = 1;
-/** Ułamek amunicji własnego samolotu z ostatniego snapshotu (HUD) — ogień liczy serwer (faza 14). */
-let localAmmoFrac = 1;
-/** Ułamek amunicji grupy WTÓRNEJ (działko 20 mm Bf 109) z ostatniego snapshotu (protokół v5). */
-let localAmmoSecondaryFrac = 1;
 
 // --- wizualia walki (faza 14, parytet z SP) ---
 /** Odcinki smug i obrazki naraz: dziesięć wraków z pełną smugą (6,5 s co 0,1 s), płomienie, odłamki i kilka wybuchów. */
@@ -1091,28 +982,12 @@ const gunfire = new Gunfire(
 );
 gunfire.density = QUALITY_PRESETS[graphicsQuality].effectDensity;
 const gunSites = new GunSites(buildEmplacements(scene, terrain), gunfire, effects, audio);
-/** Samoloty meczu albo powtórki. */
-const fleet = new Fleet({ scene, terrain, audio, effects, explosions, debris, groundMarks, wingVapor });
+/** Scena wspólna dla wszystkich meczów. */
+const stage: PlaneStage = { scene, terrain, audio, effects, explosions, debris, groundMarks, wingVapor };
 world.onGroundMoved = () => {
-  fleet.settle();
+  match?.fleet.settle();
   groundMarks.settle();
 };
-/** Samolot, którym leci gracz. */
-const ownPilot: OwnPilot = {
-  get id() {
-    return session.net?.localPlayerId ?? null;
-  },
-  get predictor() {
-    return predictor;
-  },
-  get command() {
-    return inputFrame;
-  },
-};
-/** Własny samolot na scenie; do pierwszego snapshotu go nie ma. */
-function ownPlane(): PlaneView | undefined {
-  return fleet.get(ownPilot.id);
-}
 const greyoutOverlay = new GreyoutOverlay();
 const roster = new RosterOverlay();
 // pasek kontroli strefy KotH (faza 17, parytet z SP) — fronty z autorytatywnych standings
@@ -1169,9 +1044,9 @@ function startLoading(): void {
 
 /** Modele 3D samolotów meczu; bez nich widać bryły zastępcze. */
 function planesLoaded(): number {
-  if (!inGame()) return menuScene.settled ? 1 : 0;
-  const ready = fleet.loadedFrac;
-  return session.phase === 'playing' && !live && !predictor.ready ? Math.min(ready, 0.99) : ready; // nie wiadomo jeszcze, gdzie lecimy
+  if (!match) return menuScene.settled ? 1 : 0;
+  const ready = match.fleet.loadedFrac;
+  return match.own && !match.own.predictor.ready ? Math.min(ready, 0.99) : ready; // nie wiadomo jeszcze, gdzie lecimy
 }
 
 /** Wołać co klatkę, dopóki widać ekran wczytywania. Zwraca, czy tę klatkę narysować. */
@@ -1200,7 +1075,7 @@ function advanceLoading(nowMs: number): boolean {
   loading.setProgress(done, missing === 'graphics');
   switch (finish) {
     case 'waiting':
-      if (missing === 'graphics' || (stalled && (!inGame() || loaded.planes === 1))) finish = 'announced';
+      if (missing === 'graphics' || (stalled && (!match || loaded.planes === 1))) finish = 'announced';
       return false;
     case 'announced':
       if (!shadersCold || graphicsQuality === 'low' || stalled) {
@@ -1225,53 +1100,29 @@ function shadersCompiled(): void {
   if (finish === 'compiling') finish = 'drawing';
 }
 
-/** Usuwa samoloty i zatrzymuje wszystkie pętle dźwięku: żadna nie kończy się sama, więc grałyby też poza meczem. */
-function clearPlanes(): void {
-  fleet.clear();
-  gunSites.silence();
-  wind?.dispose();
-  wind = null; // pętla klatki odtworzy go w następnym meczu
+/** Nowy mecz albo powtórka od czystego stanu; poprzedni, jeśli jeszcze był na ekranie, znika. */
+function openMatch(seat: Seat): void {
+  closeMenuScene();
+  closeMatch();
+  match = new Match(stage, seat, inputFrame);
+  scoreboard.setLocalId(match.meId);
+  menu.hide();
+  updateMouseAimEnabled();
 }
 
-/** Świeży stan gry przy wejściu do meczu (nowy mecz / reconnect): zero starych encji. */
-function resetGameState(): void {
-  clearPlanes();
-  // świeży lokalny samolot: domyślny typ do pierwszego snapshotu (odbuduje predyktor/błysk/amunicję);
-  // własny typ ujawni się w 1. snapshocie i setLocalPlane przestawi go na właściwy (faza 19b)
-  setLocalPlane(DEFAULT_PLANE_TYPE);
-  interpolator = new SnapshotInterpolator();
-  hasPrevLocal = false;
-  chaseCamera.reset();
-  mouseAim.recenter(); // nowy mecz/reconnect: celownik na środek
-  clearEffects();
-  killFeed.length = 0;
-  localHealthFrac = 1;
-  localAmmoFrac = 1;
-  localAmmoSecondaryFrac = 1;
-  localFlapIndex = 0; // nowy mecz/reconnect — klapy schowane
-  localServicing = false;
-  e2eFlapIndex = 0;
+/** Zamyka mecz i wszystko, co na nim leżało; gdy żaden nie trwa, nie szkodzi. */
+function closeMatch(): void {
+  stopWatching();
+  match?.dispose();
+  match = null;
+  gunSites.silence();
   gunSites.rebuild();
-  localDeathCause = null; // nowy mecz — zapomnij przyczynę śmierci z poprzedniego
-  localDeathModule = null;
-  localLandingCrash = null;
-  matchEndData = null; // świeży mecz — żadnych odłożonych/aktywnych wyników z poprzedniego
-  sinceLocalImpactS = null;
-  latestStandings = null;
-  matchMode = 'ffa';
-  factionById.clear();
-  localFaction = null;
-  // stan śmierci/obserwatora/kamery do wartości startowych (nowy mecz / reconnect / poczekalnia)
-  playerDeath = 'none';
-  prevLocalLife = 'alive';
-  downedFlyableWreck = true;
-  spectatorTargetId = null;
-  spectatedValid = false;
-  cameraMode = 'pościgowa';
-  orbit.enabled = false; // start meczu w pościgowej — OrbitCamera nie łapie myszy (nie blokuje pointer locka)
-  // świeży mecz / wyjście: zamknij pauzę i wyczyść stan wycofania (nowy mecz wciąga z powrotem)
+  clearEffects();
+  chaseCamera.reset();
+  mouseAim.recenter();
   pause.hide();
-  updateMouseAimEnabled();
+  scoreboard.hide();
+  results.hide();
   hideCombatOverlays();
 }
 
@@ -1283,9 +1134,8 @@ function clearEffects(): void {
   wingVapor.clear();
 }
 
-/** Scena pod ekranami menu. Wołać po ustawieniu `phase`. */
+/** Scena pod ekranami menu. Wołać po `closeMatch`. */
 function openMenuScene(): void {
-  clearEffects(); // poza meczem czas efektów stoi, więc dym wisiałby nad lotniskiem
   menuScene.show(loadPlane());
   menuScene.enter();
   world.setCloudShadows(false);
@@ -1303,7 +1153,6 @@ function closeMenuScene(): void {
 
 /** Chowa nakładki walki (markery, roster, celownik, alert, szarzenie, horyzont) — poza meczem. */
 function hideCombatOverlays(): void {
-  stopWatching();
   for (const m of markers) m.hide();
   airfieldMarker.hide();
   roster.hide();
@@ -1318,72 +1167,37 @@ function hideCombatOverlays(): void {
 }
 
 function handleSnapshot(snap: Snapshot): void {
-  if (session.phase !== 'playing') return;
-  if (live) live.entities = snap.entities;
-  remoteScratch.length = 0;
-  for (const e of snap.entities) {
-    if (e.isLocal) {
-      // własny typ ujawnia się tu (FFA: wybór gracza; drużynowy: wg strony) — przestaw lokalny
-      // samolot PRZED reconcile, by predykcja od pierwszego kroku liczyła właściwą kopertą osiągów.
-      if (e.planeType !== localPlaneType) setLocalPlane(e.planeType);
-      if (!predictor.ready) adoptControls(e);
-      predictor.reconcile(e, snap.ackSeq);
-      localServicing = e.servicing;
-      localHealthFrac = e.healthFrac;
-      localAmmoFrac = e.ammoFrac;
-      localAmmoSecondaryFrac = e.ammoSecondaryFrac;
-    } else {
-      remoteScratch.push(e);
-    }
-  }
-  interpolator.ingest(snap.serverTick, remoteScratch);
-  fleet.sync(snap.entities);
-}
-
-/** Gaz i podwozie zaczynają od stanu z serwera, a klawisze wciśnięte wcześniej (w menu) przepadają. */
-function adoptControls(own: EntitySnapshot): void {
-  keyboard.throttle = own.throttle;
-  localGearDown = own.gearDown;
+  if (!match || match.replay) return;
+  const first = match.ingest(snap);
+  if (!first) return;
+  // gaz zaczyna od stanu z serwera, a klawisze wciśnięte wcześniej (w menu) przepadają
+  keyboard.throttle = first.throttle;
   keyboard.consumeGearToggle();
   keyboard.consumeFlapCycle();
 }
 
-/**
- * Przestawia lokalny samolot na nowy typ (faza 19b): świeży predyktor (kolejny reconcile ustawi
- * autorytet) i zaktualizowany zapas amunicji do HUD. Wołane z
- * handleSnapshot, gdy własna encja zmienia typ (start meczu / zmiana wyboru).
- */
-function setLocalPlane(type: PlaneType): void {
-  localPlaneType = type;
-  localPlane = planeConfigOf(type);
-  localAmmoMax = totalAmmo(localPlane.armament);
-  localSecondaryMax = secondaryAmmoMaxOf(localPlane);
-  localFlapIndex = 0; // inny typ = inny zestaw pozycji klap — schowaj (uniknij indeksu poza zakresem)
-  predictor = new Predictor(localPlane, terrain);
-}
-
 // --- zdarzenia walki (faza 11): MUZZLE → smugacze, HIT → iskry i dźwięk u ofiary, KILL → feed ---
 function handleEvents(events: GameEvent[]): void {
-  if (!inGame()) return;
-  const localId = replay ? null : (session.net?.localPlayerId ?? null);
+  if (!match) return;
+  const { fleet, own } = match;
   for (const ev of events) {
     if (ev.kind === 'muzzle') {
       const from = fleet.get(ev.ownerId);
       if (from) gunfire.volley(ev.ownerId, from.type, from, ev.seed, ev.groupShots, camera.position);
       from?.noteShot();
     } else if (ev.kind === 'hit') {
-      if (ev.victimId === localId) audio.hitTaken(ev.cannon); // słyszy tylko trafiony
+      if (ev.victimId === own?.id) audio.hitTaken(ev.cannon); // słyszy tylko trafiony
       const victim = fleet.get(ev.victimId);
       const shooterPos = fleet.get(ev.shooterId)?.object.position ?? null;
       if (victim) gunfire.hit(ev.shooterId, victim, victim.type, ev.zone, ev.cannon, shooterPos);
     } else if (ev.kind === 'kill') {
-      onKill(ev.killerId, ev.victimId, ev.cause, localId);
+      onKill(match, ev.killerId, ev.victimId, ev.cause);
     } else if (ev.kind === 'aaFire') {
       gunSites.volley(ev.index, ev.seed, ev.shots, ev.dir, camera.position);
       if (!quietStep) gunSites.rattle(ev.index);
     } else if (ev.kind === 'aaDestroyed') {
       gunSites.setDestroyed(ev.index, true);
-      if (ev.killerId === localId) pushKillFeed(`✕ stanowisko ogniowe  +${String(EMPLACEMENT_POINTS)}`);
+      if (ev.killerId === own?.id) match.note(`✕ stanowisko ogniowe  +${String(EMPLACEMENT_POINTS)}`);
     }
   }
 }
@@ -1401,20 +1215,14 @@ function deathReason(cause: KillCause): string {
   return t(keys[cause]);
 }
 
-function onKill(killerId: number, victimId: number, cause: KillCause, localId: number | null): void {
+function onKill(game: Match, killerId: number, victimId: number, cause: KillCause): void {
   const victim = playerName(victimId);
-  // przyczyna WŁASNEJ śmierci → komunikat (ZESTRZELONY/KOLIZJA/ROZBITY) w nakładce wraku i alercie
-  if (victimId === localId) {
-    localDeathCause = cause;
-    // moduł krytyczny z ostatniego znanego stanu uszkodzeń (snapshot v8) — „ZESTRZELONY — SILNIK"
-    const own = fleet.get(localId);
-    localDeathModule = own ? criticalZoneLabel(own.damage) : null;
-  }
+  if (victimId === game.own?.id) game.death.noteKill(cause, game.ownView ? criticalZoneLabel(game.ownView.damage) : null);
   if (cause === 'air') {
     // teamkill (friendly fire ON w drużynowym) — serwer NIE kredytuje, więc oznaczamy w feedzie
     // „(sojusznik!)".
-    const teamkill = matchMode === 'team' && factionById.get(killerId) === factionById.get(victimId);
-    pushKillFeed(
+    const teamkill = game.mode === 'team' && game.factionOf(killerId) === game.factionOf(victimId);
+    game.note(
       t('feed.kill', {
         killer: playerName(killerId),
         victim,
@@ -1422,15 +1230,10 @@ function onKill(killerId: number, victimId: number, cause: KillCause, localId: n
       }),
     );
   } else {
-    pushKillFeed(t('feed.death', { victim, reason: deathReason(cause) }));
+    game.note(t('feed.death', { victim, reason: deathReason(cause) }));
   }
   // rozbity o ziemię wybucha dopiero przy uderzeniu (`PlaneView`), więc tu bez błysku, żeby efekt się nie dublował
-  if (cause !== 'ground') fleet.get(victimId)?.burst();
-}
-
-function pushKillFeed(text: string): void {
-  killFeed.push({ text, ageS: 0 });
-  if (killFeed.length > 5) killFeed.shift();
+  if (cause !== 'ground') game.fleet.get(victimId)?.burst();
 }
 
 function playerName(id: number): string {
@@ -1457,45 +1260,27 @@ function localizeLobbyError(code: string, serverMessage: string): string {
  * stan strzałek wskazujących. Własny wiersz czytamy z żywego showOffscreenArrows (natychmiast po
  * przełączeniu, zanim wróci roster), obcych z rozgłoszonej flagi rostera (offscreenArrows).
  */
-/** Stracony samolot (wyeliminowany): wyczerpał życia (MATCH_LIVES) i nie żyje ani nie spada (wrak =
- *  wciąż w walce, jak SP). Fazę życia bierzemy z samolotu na ekranie (snapshot binarny
- *  nie niesie liczby żyć), niezależnie od trybu. Wspólne dla RosterOverlay (główny ekran) i tabeli
- *  wyników (Tab/koniec meczu) → identyczne wyszarzenie w obu miejscach. */
-function isRowLost(r: StandingRow): boolean {
-  const life = fleet.get(r.id)?.life;
-  return r.deaths >= MATCH_LIVES && life !== 'alive' && life !== 'dying';
-}
-
-/**
- * Buduje dane dodatkowe wierszy (samolot/info/isLost) łączone po id z rosterem poczekalni.
- * `atEnd` = ekran KOŃCA meczu: świat zamrożony (serwer nie wysyła snapshotów w 'ended'), więc faza życia
- * stoi na ostatniej klatce — ostatnio zestrzelony zostaje na zawsze w fazie 'dying' i isRowLost fałszywie
- * traktowałby go jak żywego (spadający wrak = „wciąż w walce"). Po rozstrzygnięciu meczu to nieprawda:
- * wyszarzamy po samym wyczerpaniu żyć (`deaths ≥ MATCH_LIVES`) — zwycięzca ma 0, reszta ≥1. W TAB podczas
- * gry (atEnd=false) zostaje isRowLost (żywy snapshot, spójnie z RosterOverlay).
- */
 function buildStandingExtras(
+  game: Match,
   rows: readonly StandingRow[],
   atEnd = false,
 ): Map<number, StandingExtra> {
   const byId = new Map<number, RoomPlayer>();
   for (const p of pilots()) byId.set(p.id, p);
-  const localId = replay ? null : (session.net?.localPlayerId ?? null);
   const map = new Map<number, StandingExtra>();
   for (const r of rows) {
     const p = byId.get(r.id);
-    const plane = planeLabelOf(p?.planeType ?? fleet.typeOf(r.id));
+    const plane = planeLabelOf(p?.planeType ?? game.fleet.typeOf(r.id));
     let info: string;
     if (r.isBot) {
       info = p?.botDifficulty
         ? t('info.botLevel', { level: difficultyLabelOf(p.botDifficulty) })
         : t('info.botLevelUnknown');
     } else {
-      const on = r.id === localId ? showOffscreenArrows : (p?.offscreenArrows ?? false);
+      const on = r.id === game.own?.id ? showOffscreenArrows : (p?.offscreenArrows ?? false);
       info = t('info.arrows', { state: on ? t('info.on') : t('info.off') });
     }
-    const isLost = atEnd ? r.deaths >= MATCH_LIVES : isRowLost(r);
-    map.set(r.id, { plane, info, isLost });
+    map.set(r.id, { plane, info, isLost: game.isLost(r, atEnd) });
   }
   return map;
 }
@@ -1521,7 +1306,7 @@ function localizeFlapName(name: string | undefined): string | undefined {
   return key ? t(key) : name;
 }
 
-function deathLabel(cause: KillCause | null, module: string | null = null): string {
+function deathLabel({ cause, module, landingCrash }: OwnDeath): string {
   const baseKey: MessageKey =
     cause === 'collision'
       ? 'death.collision'
@@ -1536,7 +1321,7 @@ function deathLabel(cause: KillCause | null, module: string | null = null): stri
   // moduł tylko przy zestrzeleniach (air/flak), a przy rozbiciu przyczyna nieudanego lądowania;
   // 'overheat'/'structure' same mówią o przyczynie
   const shotDown = cause === null || cause === 'air' || cause === 'flak';
-  const detail = shotDown ? module : cause === 'ground' ? localLandingCrash : null;
+  const detail = shotDown ? module : cause === 'ground' ? landingCrash : null;
   return detail ? t('death.withModule', { base, module: detail }) : base;
 }
 
@@ -1672,57 +1457,9 @@ const results = new ResultsScreen({
   onLeave: () => session.leave(session.solo ? 'main' : 'multiplayer'),
 });
 
-/** Ostatnia tabela wyników z serwera (HUD + scoreboard); null poza meczem. */
-let latestStandings: StandingsMessage | null = null;
-/** Czy ekran wyników jest już ODSŁONIĘTY (od tego momentu Tab go CHOWA/PRZYWRACA, a nie podgląda scoreboard). */
-let matchResultsShown = false;
-/**
- * Finalne dane meczu z `matchEnded`, trzymane do odsłonięcia/togglowania ekranu wyników (null poza fazą
- * końca). Ekranu NIE pokazujemy od razu (życzenie usera 2026-06-28): póki gracz spada własnym wrakiem
- * ('dying'), zasłaniałby upadek; po uderzeniu w ziemię/wodę odczekujemy RESULTS_AFTER_IMPACT_S. W całym
- * tym oknie tabelę można podejrzeć Tabem (matchResultsShown=false). maybeRevealResults pilnuje timingu. */
-let matchEndData: { msg: MatchEndedMessage; localId: number | null; localFaction: number | null } | null = null;
-/**
- * Czas [s] od ostatniego LOKALNEGO uderzenia w teren/wodę (życie 'dead'); null = w powietrzu (alive/dying,
- * brak świeżego upadku do odliczania). Świat zamarza serwerowo w 'ended', ale klient predykuje wrak dalej
- * (brak snapshotów = brak reconcile), więc wrak uderza lokalnie i licznik rusza. Steruje opóźnieniem wyników. */
-let sinceLocalImpactS: number | null = null;
-/** Ekran wyników pojawia się dopiero tyle sekund PO uderzeniu wraku w ziemię/wodę (życzenie usera). */
-const RESULTS_AFTER_IMPACT_S = 5;
-
-// --- tryb meczu + frakcje (faza 18 cz.2): serwer NIE niesie frakcji w snapshocie binarnym
-//     (bez bumpu protokołu), więc czytamy je z tabeli wyników (standings, JSON 2 Hz). Kolory
-//     markerów/rostera, kill-feed teamkill, status strefy i zakres obserwatora zależą od trybu. ---
-let matchMode: MatchMode = 'ffa';
-/** Frakcja per id z ostatnich standings (FFA: frakcja = id; drużynowy: 0/1). */
-const factionById = new Map<number, number>();
-/** Frakcja własnego samolotu (z wiersza standings o własnym id). FFA: = własne id. null = widz albo jeszcze nie wiadomo. */
-let localFaction: number | null = null;
-
-/** Przebudowuje mapę frakcji i własną frakcję z wierszy tabeli wyników (każdy broadcast). */
-function rebuildFactions(rows: readonly StandingRow[]): void {
-  factionById.clear();
-  const localId = myId();
-  localFaction = null;
-  for (const r of rows) {
-    factionById.set(r.id, r.faction);
-    if (r.id === localId) localFaction = r.faction;
-  }
-}
-
-/** Czy gracz ma w tym meczu sojuszników (slot tej samej frakcji) — tylko tryb drużynowy. */
-function playerHasTeammates(): boolean {
-  if (matchMode !== 'team') return false;
-  const localId = session.net?.localPlayerId ?? null;
-  for (const [id, fac] of factionById) {
-    if (id !== localId && fac === localFaction) return true;
-  }
-  return false;
-}
-
 // --- warstwa śmierci gracza (faza 16): nakładka decyzji + tryb obserwatora ---
 const downedOverlay = new DownedOverlay(
-  () => choosePlayerSpectate(), // tryb obserwatora (gdy jest kogo oglądać)
+  () => spectate(), // gdy jest kogo oglądać
   () => scoreboard.toggle(), // tabela wyników (poza tym też na Tab)
   () => endMission(),
 );
@@ -1745,163 +1482,38 @@ window.addEventListener('keydown', (e) => {
   pause.refresh();
 });
 
-/** Wejście w stan śmierci gracza. `flyableWreck` = true dla zestrzelenia/kolizji (steruje spadającym
- *  wrakiem, lokalna predykcja 'dying'); false dla rozbicia prosto w ziemię (alive→dead, brak wraku do
- *  sterowania). W obu wypadkach pokazujemy nakładkę z trybem obserwatora i zakończeniem misji. */
-function enterPlayerWreck(flyableWreck: boolean): void {
-  playerDeath = 'wreck';
-  downedFlyableWreck = flyableWreck;
-  spectatorTargetId = null;
-  updateMouseAimEnabled(); // kursor wolny do nakładki, ster (wrak) z klawiatury
-}
-
-/** Respawn gracza (serwer dał 'alive' po cyklu wraku): powrót do normalnej gry. */
-function onLocalRespawn(): void {
-  playerDeath = 'none';
-  spectatorTargetId = null;
-  localDeathCause = null; // świeże życie — zapomnij przyczynę poprzedniej śmierci
-  localDeathModule = null;
-  localLandingCrash = null;
+/** Gracz po stracie samolotu wybiera tryb obserwatora. */
+function spectate(): void {
+  if (match?.death.state !== 'wreck') return;
+  match.death.state = 'spectating';
   downedOverlay.hide();
-  mouseAim.recenter(); // celownik na środek (nie dziedzicz offsetu z poprzedniego życia)
-  updateMouseAimEnabled();
-}
-
-/** Gracz (wrak / po rozbiciu) wybiera tryb obserwatora — ogląda pozostałych przy życiu. */
-function choosePlayerSpectate(): void {
-  if (playerDeath !== 'wreck') return;
-  playerDeath = 'spectating';
-  spectatorTargetId = firstSpectatable();
-  downedOverlay.hide();
-}
-
-function isSpectating(): boolean {
-  return session.phase === 'playing' && playerDeath === 'spectating';
-}
-
-/**
- * Czy encję można obserwować: obca (nie własna) i żywa. W trybie drużynowym z sojusznikami
- * zakres zawęża się do żywych SOJUSZNIKÓW (ta sama frakcja) — parytet z SP (isSpectatable).
- */
-function isSpectatable(id: number): boolean {
-  const localId = session.net?.localPlayerId ?? null;
-  if (id === localId || !fleet.get(id)?.alive) return false;
-  return playerHasTeammates() ? factionById.get(id) === localFaction : true;
-}
-
-function firstSpectatable(): number | null {
-  for (const { id } of fleet) if (isSpectatable(id)) return id;
-  return null;
-}
-
-function spectatableCount(): number {
-  let n = 0;
-  for (const { id } of fleet) if (isSpectatable(id)) n++;
-  return n;
-}
-
-function canSpectate(): boolean {
-  return spectatableCount() > 0;
-}
-
-/** Obecnie obserwowany id (wybrany, póki żywy; inaczej pierwszy obserwowalny — fallback). */
-function currentSpectateId(): number | null {
-  if (spectatorTargetId !== null && isSpectatable(spectatorTargetId)) return spectatorTargetId;
-  spectatorTargetId = firstSpectatable();
-  return spectatorTargetId;
-}
-
-/** Przełącza oglądany samolot na następny obserwowalny (cyklicznie, stała kolejność wg id). */
-function cycleSpectatorTarget(dir: 1 | -1): void {
-  if (!isSpectating()) return;
-  const ids: number[] = [];
-  for (const { id } of fleet) if (isSpectatable(id)) ids.push(id);
-  if (ids.length === 0) {
-    spectatorTargetId = null;
-    return;
-  }
-  ids.sort((a, b) => a - b);
-  const cur = spectatorTargetId === null ? -1 : ids.indexOf(spectatorTargetId);
-  const next = ((cur < 0 ? (dir === 1 ? 0 : ids.length - 1) : cur + dir) + ids.length) % ids.length;
-  spectatorTargetId = ids[next] ?? null;
-}
-
-/** Maszyna stanu śmierci gracza (co klatkę): wykrywa zestrzelenie i respawn po lokalnym życiu. */
-function updateDeathState(): void {
-  if (!predictor.ready) return;
-  const life = predictor.sim.state.life;
-  // alive→dying: zestrzelenie/kolizja → sterowalny spadający wrak. alive→dead (z pominięciem 'dying'):
-  // rozbicie prosto o teren/wodę → brak wraku do sterowania, ale wciąż dajemy obserwatora/zakończenie
-  // (bez tej gałęzi gracz po rozbiciu zostawał „uwięziony" na ekranie ROZBITY — życzenie usera 2026-06-23).
-  if (prevLocalLife === 'alive' && life === 'dying') enterPlayerWreck(true);
-  else if (prevLocalLife === 'alive' && life === 'dead') {
-    localDeathCause ??= 'ground'; // zdarzenie KILL przychodzi chwilę po własnej predykcji
-    localLandingCrash = landingCrashReason(predictor.sim.state, localPlane, localWasOnGround);
-    enterPlayerWreck(false);
-  }
-  else if (life === 'alive' && prevLocalLife !== 'alive') onLocalRespawn();
-  localWasOnGround = predictor.sim.state.onGround;
-  prevLocalLife = life;
 }
 
 function applyStandings(msg: StandingsMessage): void {
-  latestStandings = msg;
-  matchMode = msg.mode;
-  rebuildFactions(msg.rows);
-  scoreboard.update(msg.rows, msg.mode, localFaction, buildStandingExtras(msg.rows));
+  if (!match) return;
+  match.applyStandings(msg);
+  scoreboard.update(msg.rows, msg.mode, match.faction, buildStandingExtras(match, msg.rows));
   // synchronizacja stanu stanowisk (v6) — dla późno dołączających i na wypadek zgubionego eventu
   msg.aaDestroyed.forEach((destroyed, i) => gunSites.setDestroyed(i, destroyed));
 }
 
-function onMatchEnded(msg: MatchEndedMessage): void {
-  pause.hide(); // gracz mógł mieć otwartą pauzę
-  updateMouseAimEnabled();
-  const localId = myId();
-  // własna frakcja z finalnej tabeli (robustnie — gdyby standings nie dotarły tuż przed końcem)
-  const localFac = msg.rows.find((r) => r.id === localId)?.faction ?? localFaction;
-  // Nie pokazujemy ekranu od razu: maybeRevealResults odsłoni go, gdy gracz nie spada już własnym wrakiem
-  // i minęło RESULTS_AFTER_IMPACT_S od uderzenia (zwycięzca w locie / dawno martwy → natychmiast).
-  matchEndData = { msg, localId, localFaction: localFac };
-  maybeRevealResults();
-}
-
-/**
- * Odsłania ekran wyników z właściwym opóźnieniem (życzenie usera 2026-06-28): póki gracz spada własnym
- * wrakiem ('dying') — czeka (tabelę widać tylko Tabem, by nie zasłaniać upadku); po uderzeniu w teren/wodę
- * — czeka RESULTS_AFTER_IMPACT_S od uderzenia; brak upadku (zwycięzca w locie / dawno martwy) — od razu.
- * Wołane co klatkę po updateDeathState oraz raz z onMatchEnded. Idempotentne (matchResultsShown bramkuje).
- */
-function maybeRevealResults(): void {
-  if (!matchEndData || matchResultsShown) return;
-  const life = predictor.ready ? predictor.sim.state.life : 'alive';
-  if (life === 'dying') return; // wciąż spada — czekaj na uderzenie (Tab podejrzy)
-  if (sinceLocalImpactS !== null && sinceLocalImpactS < RESULTS_AFTER_IMPACT_S) return; // odczekaj 5 s od uderzenia
-  showResults();
-}
-
-function showResults(): void {
-  if (!matchEndData) return;
-  matchResultsShown = true;
+function showResults(game: Match): void {
+  if (!game.end) return;
+  game.resultsShown = true;
   scoreboard.hide();
-  results.open({
-    ...matchEndData,
-    extras: buildStandingExtras(matchEndData.msg.rows, true), // koniec meczu → wyszarzenie po deaths (świat zamrożony)
-    solo: session.solo,
-  });
+  results.open({ ...game.end, extras: buildStandingExtras(game, game.end.msg.rows, true), solo: session.solo });
   updateMouseAimEnabled(); // zwycięzca ma jeszcze przejętą mysz, a potrzebuje kursora
 }
 
 /** Tab w fazie wyników: chowa i przywraca ekran, żeby było widać świat. */
 function toggleResultsVisible(): void {
   if (results.visible) results.hide();
-  else showResults();
+  else if (match) showResults(match);
 }
 
 // --- obserwator (docs/obserwator-i-5v5.md): mecz na żywo bez własnego samolotu, w panelu widza jak powtórka ---
 
-function startWatching(): void {
-  const view = new LiveView();
-  live = view;
+function startWatching(view: LiveView): void {
   liveBar = new LiveBar({
     changePilot: (step) => view.changePilot(step),
     toggleCamera: toggleWatchCamera,
@@ -1909,16 +1521,16 @@ function startWatching(): void {
     exit: openPause,
   });
   openWatchView((id) => (view.viewedId = id));
-  updateMouseAimEnabled(); // widz potrzebuje kursora
 }
 
-/** Idempotentne: woła je każde wyjście z meczu. */
 function stopWatching(): void {
-  if (!live) return;
-  live = null;
   liveBar?.dispose();
-  liveBar = null;
-  closeWatchView();
+  replayBar?.dispose();
+  liveBar = replayBar = null;
+  orbit.lockPointer = true;
+  orbit.enabled = false;
+  roster.onPick = null;
+  for (const m of markers) m.setCaption('');
 }
 
 /** Wspólne dla meczu na żywo i powtórki: kamera pod myszą z wolnym kursorem i lista pilotów do klikania. */
@@ -1926,22 +1538,13 @@ function openWatchView(onPick: (id: number) => void): void {
   orbit.lockPointer = false;
   orbit.enabled = true; // pierwsze przeciągnięcie myszą samo włącza swobodną kamerę
   roster.onPick = onPick;
-  scoreboard.setLocalId(myId());
 }
 
-function closeWatchView(): void {
-  orbit.lockPointer = true;
-  orbit.enabled = false;
-  roster.onPick = null;
-  for (const m of markers) m.setCaption('');
-}
-
-function updateLive(frameDtS: number): void {
-  if (!live || !liveBar) return;
-  live.update(frameDtS, (id) => fleet.get(id)?.alive === true);
+function updateLive(game: Match, live: LiveView, frameDtS: number): void {
+  live.update(frameDtS, (id) => game.fleet.get(id)?.alive === true);
   const { viewedId, viewed } = live;
-  if (interpolator.sample(viewedId, watchedPose)) followWatched(frameDtS);
-  if (viewedId >= 0) liveBar.update(updateWatchView(viewed, viewedId));
+  if (game.interpolator.sample(viewedId, watchedPose)) followWatched(game, frameDtS);
+  if (viewedId >= 0) liveBar?.update(updateWatchView(game, viewed, viewedId));
 }
 
 // --- powtórki (docs/bot-as-v3.md, T6): plik przychodzi od serwera, a scenę rysuje ten sam kod co w meczu ---
@@ -1976,17 +1579,14 @@ function receiveReplay(chunk: Uint8Array): void {
 function failReplay(): void {
   replayDownload = null;
   loading.hide();
-  if (replay) exitReplay();
+  if (match?.replay) exitReplay();
   menu.showNotice(t('replays.failed'));
 }
 
 function enterReplay(summary: ReplaySummary, file: Uint8Array): void {
   const replaying = new ReplaySession(readRecording(file), summary, { restage: restageReplay, step: stepReplay, silence: silenceReplay });
   session.enterReplay();
-  closeMenuScene();
-  resetGameState();
-  menu.hide();
-  replay = replaying;
+  openMatch({ kind: 'replay', session: replaying });
   startLoading(); // pasek idzie dalej od miejsca, w którym skończyło się pobieranie
   openWatchView((id) => (replaying.viewedId = id));
   replayBar = new ReplayBar(
@@ -2005,12 +1605,7 @@ function enterReplay(summary: ReplaySummary, file: Uint8Array): void {
 }
 
 function exitReplay(): void {
-  const id = replay?.summary.id;
-  replayBar?.dispose();
-  replayBar = null;
-  replay = null;
-  closeWatchView();
-  session.openMenu('replays', `replay${id ?? ''}`);
+  session.openMenu('replays', `replay${match?.replay?.summary.id ?? ''}`);
 }
 
 /** Straty na osi czasu, z punktu widzenia gracza: zielone po stronie wroga, czerwone po własnej; u widza bez barw. */
@@ -2033,28 +1628,29 @@ function replayMarks({ line, summary }: ReplaySession): ReplayMark[] {
 }
 
 function stepReplay(dtS: number, quiet: boolean): void {
-  if (!replay) return;
-  const { line } = replay;
+  if (!match?.replay) return;
+  const { line } = match.replay;
   quietStep = quiet;
   const before = line.standings;
   line.advance(dtS, handleEvents);
   if (line.standings && line.standings !== before) applyStandings(line.standings);
-  fleet.sync(line.entities);
-  updatePlanes(dtS);
-  updateWorldVisuals(dtS);
+  match.fleet.sync(line.entities);
+  match.movePlanes(dtS, quiet);
+  updateWorldVisuals(match, dtS);
   gunSites.update(dtS);
   quietStep = false;
 }
 
 function silenceReplay(): void {
-  fleet.silence();
+  match?.fleet.silence();
   gunSites.silence();
 }
 
 /** Scena po skoku w czasie: cofa wraki i uszkodzenia, a rozbite wcześniej samoloty kładzie bez wybuchu. */
 function restageReplay(): void {
-  if (!replay) return;
-  const { line } = replay;
+  if (!match?.replay) return;
+  const { fleet, killFeed } = match;
+  const { line } = match.replay;
   clearEffects();
   killFeed.length = 0;
   fleet.forgetHistory();
@@ -2069,31 +1665,30 @@ function restageReplay(): void {
 /** Położenie oglądanego samolotu, w powtórce i na żywo. */
 const watchedPose = createInterpolatedState();
 
-function setWatchCamera(mode: typeof cameraMode): void {
-  cameraMode = mode;
+function setWatchCamera(game: Match, mode: Match['cameraMode']): void {
+  game.cameraMode = mode;
   if (mode === 'orbitalna') orbit.startFrom(watchedPose.position);
   else chaseCamera.reset();
 }
 function toggleWatchCamera(): void {
-  setWatchCamera(cameraMode === 'orbitalna' ? 'pościgowa' : 'orbitalna');
+  if (match) setWatchCamera(match, match.cameraMode === 'orbitalna' ? 'pościgowa' : 'orbitalna');
 }
 window.addEventListener(
   'pointermove',
   (e) => {
     const dragged = (e.buttons & 1) !== 0 && e.target === renderer.domElement;
-    if ((replay || live) && cameraMode === 'pościgowa' && dragged) setWatchCamera('orbitalna');
+    if (match && !match.own && match.cameraMode === 'pościgowa' && dragged) setWatchCamera(match, 'orbitalna');
   },
   { capture: true }, // przed OrbitCamera, żeby ten sam ruch już obracał
 );
 
-function updateReplay(frameDtS: number): void {
-  if (!replay || !replayBar) return;
+function updateReplay(game: Match, replay: ReplaySession, frameDtS: number): void {
   const dtS = replay.frame(loading.visible ? 0 : frameDtS);
   const { line, viewedId } = replay;
-  if (line.sample(viewedId, watchedPose)) followWatched(frameDtS);
-  updateCombatVisuals(dtS);
-  replayBar.update({
-    ...updateWatchView(line.entity(viewedId) ?? null, viewedId),
+  if (line.sample(viewedId, watchedPose)) followWatched(game, frameDtS);
+  updateKillFeed(game, dtS);
+  replayBar?.update({
+    ...updateWatchView(game, line.entity(viewedId) ?? null, viewedId),
     timeS: line.timeS,
     playing: replay.playing,
     ended: line.ended,
@@ -2101,14 +1696,15 @@ function updateReplay(frameDtS: number): void {
   });
 }
 
-function followWatched(frameDtS: number): void {
+function followWatched(game: Match, frameDtS: number): void {
   const { position, orientation, velocity, onGround, life } = watchedPose;
   // rozbity samolot kamera ogląda z poziomu, jak stojący: z góry patrzyłaby prosto w jego dym
-  followPlane(frameDtS, position, orientation, velocity, 0, onGround || life === 'dead');
+  followPlane(game, frameDtS, position, orientation, velocity, 0, onGround || life === 'dead');
 }
 
 /** Znaczniki, lista pilotów, strefa i przyrządy oglądanego samolotu; oddaje treść panelu widza. */
-function updateWatchView(entity: EntitySnapshot | null, viewedId: number): WatchState {
+function updateWatchView(game: Match, entity: EntitySnapshot | null, viewedId: number): WatchState {
+  const { fleet } = game;
   const w = app.clientWidth;
   const h = app.clientHeight;
   camera.updateMatrixWorld(); // znaczniki liczą się z kamery ustawionej przed chwilą
@@ -2118,13 +1714,13 @@ function updateWatchView(entity: EntitySnapshot | null, viewedId: number): Watch
     const marker = markers[used++];
     if (!marker) break;
     marker.setCaption(playerName(id));
-    marker.setColorHex(entityColorHex(id));
+    marker.setColorHex(entityColorHex(game, id));
     marker.update(object.position, watchedPose.position, camera, w, h, showOffscreenArrows);
     marker.setOpacity(1);
   }
   for (; used < markers.length; used++) markers[used]!.hide();
-  roster.update(rosterRows(viewedId), matchMode, localFaction);
-  updateZoneBar();
+  roster.update(rosterRows(game, viewedId), game.mode, game.faction);
+  updateZoneBar(game);
 
   const pilot = pilots().find((p) => p.id === viewedId);
   const flying = watchedPose.life !== 'dead';
@@ -2133,10 +1729,10 @@ function updateWatchView(entity: EntitySnapshot | null, viewedId: number): Watch
   const iasMs = tasToIasMs(watchedPose.velocity.length(), airDensityKgM3(watchedPose.position.y));
   const percent = (frac: number): number => Math.round(frac * 100);
   return {
-    camera: cameraMode === 'orbitalna' ? 'replay.camera.orbit' : 'replay.camera.chase',
+    camera: game.cameraMode === 'orbitalna' ? 'replay.camera.orbit' : 'replay.camera.chase',
     pilot: playerName(viewedId),
     plane: [planeLabelOf(fleet.typeOf(viewedId)), ...(pilot?.botDifficulty ? [difficultyLabelOf(pilot.botDifficulty)] : [])].join(', '),
-    colorCss: cssColor(entityColorHex(viewedId)),
+    colorCss: cssColor(entityColorHex(game, viewedId)),
     data:
       entity && flying
         ? [
@@ -2157,12 +1753,6 @@ const scratchNose = new Vector3();
 const scratchBufferSize = new Vector2();
 const scratchAim = new Vector3();
 let sequence = 0;
-/** Żądany indeks pozycji klap (fizyka v2 R3): cyklowany klawiszem F modulo liczba pozycji lokalnego
- *  samolotu. Wysyłany w inputFrame.flaps; serwer aplikuje aero i obrażenia urwania. Reset do 0 przy
- *  nowym meczu/spawnie (resetGameState) i po zmianie typu (setLocalPlane — inny zestaw pozycji). */
-let localFlapIndex = 0;
-/** Żądane podwozie (klawisz G); na początku życia i po powrocie do meczu przejmowane ze snapshotu. */
-let localGearDown = false;
 const inputFrame: InputFrame = {
   sequence: 0,
   ackServerTick: 0,
@@ -2179,10 +1769,11 @@ const inputFrame: InputFrame = {
   aimZ: 1,
 };
 
-function sendInputTick(dtS: number): void {
+function sendInputTick(own: OwnPlane, dtS: number): void {
   // przed pierwszym snapshotem nie znamy gazu ani podwozia: po powrocie do meczu domyślne wartości ruszyłyby samolot
   // stojący na lotnisku albo schowały podwozie w podejściu
   const { net } = session;
+  const { predictor } = own;
   if (!net || !predictor.ready) return;
   keyboard.update(dtS);
   let pitchUp = keyboard.pitchDeflection;
@@ -2223,7 +1814,7 @@ function sendInputTick(dtS: number): void {
     yawRight = yr;
     fireCmd = fi;
     wepCmd = we;
-    e2eFlapIndex = fl;
+    own.flapIndex = fl;
     scriptActive = true;
     if (e2eScriptElapsedS >= e2eScript.durationS) {
       e2eScript = null;
@@ -2261,15 +1852,10 @@ function sendInputTick(dtS: number): void {
   inputFrame.fire = fireCmd;
   inputFrame.wep = wepCmd;
   // klapy (R3): F cyklicznie przełącza pozycje 0..n−1 lokalnego samolotu. Skrypt E2E steruje wprost.
-  if (scriptActive) {
-    localFlapIndex = e2eFlapIndex;
-  } else if (keyboard.consumeFlapCycle()) {
-    const nPos = localPlane.flaps.positions.length;
-    localFlapIndex = nPos > 0 ? (localFlapIndex + 1) % nPos : 0;
-  }
-  inputFrame.flaps = localFlapIndex;
-  if (keyboard.consumeGearToggle()) localGearDown = !localGearDown;
-  inputFrame.gear = localGearDown;
+  if (!scriptActive && keyboard.consumeFlapCycle()) own.nextFlaps();
+  inputFrame.flaps = own.flapIndex;
+  if (keyboard.consumeGearToggle()) own.gearDown = !own.gearDown;
+  inputFrame.gear = own.gearDown;
   inputFrame.aimX = scratchAim.x;
   inputFrame.aimY = scratchAim.y;
   inputFrame.aimZ = scratchAim.z;
@@ -2278,24 +1864,18 @@ function sendInputTick(dtS: number): void {
   net.sendInput(inputFrame);
   predictor.predict(inputFrame, inputFrame.sequence);
   // telemetria sondy E2E — po predict, więc próbka widzi stan PO ticku (spójnie z HUD)
-  if (import.meta.env.DEV) recordTelemetry(dtS);
+  if (import.meta.env.DEV) recordTelemetry(dtS, own);
 }
 
 // --- HUD / status połączenia ---
-const serviceCountdown = new ServiceCountdown();
-/** Trwa obsługa na lotnisku (bit ze snapshotu). */
-let localServicing = false;
-/** Od kiedy własny samolot stoi bez ruchu [s]. */
-let standingS = 0;
 // Pełny HUD-G jak w SP (faza 14): dane lotu z lokalnej predykcji (Predictor.sim — bez zmiany
 // protokołu), amunicja ze snapshotu. Sztuczny horyzont + ostrzeżenia stall/buffet/szarzenie
 // renderuje klasa Hud; tu tylko zbieramy pola. Greyout (G-LOC) tylko gdy żyjemy.
-function updateHud(frameDtS: number): void {
-  if (!predictor.ready) return; // przed pierwszym snapshotem — ekran ładowania
+function updateHud(game: Match, own: OwnPlane, frameDtS: number): void {
+  const { predictor, config } = own;
+  const damage = game.ownView?.damage ?? null;
+  own.updateInstruments(frameDtS, damage?.onFire ?? false);
   const s = predictor.sim.state;
-  // wariometr: EMA prędkości pionowej (world Y = pion) — uwidacznia wymianę wysokość↔IAS
-  const varioAlpha = 1 - Math.exp(-frameDtS / VARIO_SMOOTH_TAU_S);
-  varioSmoothedMs += varioAlpha * (s.velocity.y - varioSmoothedMs);
   const gLoad = predictor.sim.gLoadEffects;
   const stall = predictor.sim.stallEffects;
   const tasMs = s.velocity.length();
@@ -2309,29 +1889,25 @@ function updateHud(frameDtS: number): void {
 
   // etykieta klap (R3): nazwa pozycji gdy wysunięte, „URWANE" gdy skrzydło zbyt uszkodzone (poziomy
   // ze snapshotu v8 — te same, którymi liczy się aero). Schowane/sprawne → undefined (bez wiersza HUD).
-  const localFlapDamage = localAlive ? (ownPlane()?.damage.levels ?? null) : null;
+  const localFlapDamage = localAlive ? (damage?.levels ?? null) : null;
   let flapsLabel: string | undefined;
   let flapsTorn = false;
-  if (localAlive && localFlapIndex > 0) {
+  if (localAlive && own.flapIndex > 0) {
     if (flapsAvailable(localFlapDamage)) {
-      flapsLabel = localizeFlapName(localPlane.flaps.positions[localFlapIndex]?.name);
+      flapsLabel = localizeFlapName(config.flaps.positions[own.flapIndex]?.name);
     } else {
       flapsLabel = t('hud.flaps.torn');
       flapsTorn = true;
     }
   }
 
-  const nAvail = nAvailG(qPa, localPlane);
-  const onFire = ownPlane()?.damage.onFire ?? false;
-  const standing = s.onGround && s.velocity.lengthSq() === 0;
-  const serviceLeftS = serviceCountdown.update(frameDtS, localAlive && localServicing, onFire, standing);
-  standingS = standing ? standingS + frameDtS : 0;
+  const nAvail = nAvailG(qPa, config);
 
   hud.update({
     iasKmh: s.iasMs * MS_TO_KMH,
     tasKmh: tasMs * MS_TO_KMH,
     altM: s.position.y,
-    verticalSpeedMs: varioSmoothedMs,
+    verticalSpeedMs: own.climbMs,
     throttle01: s.throttle,
     nG: s.loadFactor,
     nAvailG: nAvail,
@@ -2343,24 +1919,24 @@ function updateHud(frameDtS: number): void {
     stallPhase: stall.phase,
     // buffet/blackout tylko z perspektywy własnego samolotu (parytet z SP: viewC !== player → 0).
     // Przy obserwacji cudzego predictor.sim to nasz wrak — zeruj, by HUD nie migał resztkami.
-    buffetIntensity: isSpectating() ? 0 : stall.buffetIntensity,
+    buffetIntensity: game.spectating ? 0 : stall.buffetIntensity,
     bankRad: Math.atan2(-scratchRight.y, scratchUp.y),
     pitchRad: Math.asin(Math.min(1, Math.max(-1, scratchFwd.y))),
     controlMode: mouseAim.locked ? 'mysz' : 'klawiatura',
     // autorytet lotek po sztywnieniu z prędkością (ostrzeżenie „lotki sztywne — zwolnij" przy IAS: kanoniczna
     // słabość Zero powyżej ~370 km/h, u innych dopiero w głębokim nurkowaniu); przy małej prędkości milczy
-    rollAuthority01: aileronStiffnessFrac(s.iasMs, localPlane),
+    rollAuthority01: aileronStiffnessFrac(s.iasMs, config),
     // ostrzeżenie „pusty bak" tylko w locie — wrak/obserwator nie ma silnika do zgaszenia
     fuel01: localAlive ? s.fuelFrac : 1,
     // temperatura silnika (predykowana lokalnie pod wskaźnik; skutek przegrzania idzie przez poziomy v8)
     engineHeat01: localAlive ? s.engineHeatFrac : 0,
     // wartość °C wskaźnika (per samolot: anchory coldTempC/redlineTempC z JSON Merlin/DB 601)
-    engineTempC: engineDisplayTempC(localAlive ? s.engineHeatFrac : 0, localPlane.engineThermal),
+    engineTempC: engineDisplayTempC(localAlive ? s.engineHeatFrac : 0, config.engineThermal),
     // WEP aktywny (dopalacz, fizyka v2 R2): wskaźnik „WEP" + ostrzeżenie o grzaniu; tylko w locie
     wepActive: localAlive && s.wepActive,
     // czy samolot MA WEP (Zero/Sakae: wepBoostFrac=0 → brak). HUD pokazuje wyszarzone „bez WEP", ale tylko
     // gdy gracz PRÓBUJE WEP (poniżej), żeby L.Shift nie sugerował dopalacza tam, gdzie go nie ma (zgł. usera)
-    wepCapable: localPlane.wepBoostFrac > 0,
+    wepCapable: config.wepBoostFrac > 0,
     // surowy sygnał „gracz trzyma L.Shift na pełnym gazie" (intencja WEP, niezależna od wepBoostFrac) —
     // dla Zera steruje chwilowym „bez WEP" (znika po puszczeniu Shifta → gracz uczy się, że nie warto trzymać)
     wepRequested: localAlive && keyboard.wepHeld,
@@ -2368,14 +1944,14 @@ function updateHud(frameDtS: number): void {
     flapsLabel,
     flapsTorn,
     // podwozie i obsługa; w locie ze schowanym podwoziem nic
-    statusRows: localAlive ? landingRows(s, localPlane, localGearDown, serviceLeftS) : [],
+    statusRows: localAlive ? landingRows(s, config, own.gearDown, own.serviceLeftS) : [],
     // poziom ostrzeżenia Vne (0/1/2): zbliżanie → ostrzeżenie, przekroczenie → alarm „FLATTER — ZWOLNIJ"
-    vneLevel: localAlive ? vneWarnLevel(s.iasMs, localPlane) : 0,
-    ammo: Math.round(localAmmoFrac * localAmmoMax),
-    ammoMax: localAmmoMax,
+    vneLevel: localAlive ? vneWarnLevel(s.iasMs, config) : 0,
+    ammo: Math.round(own.ammoFrac * own.ammoMax),
+    ammoMax: own.ammoMax,
     // osobny licznik działka 20 mm — tylko dla samolotów z grupą wtórną (Bf 109); HUD domyśla się „20 mm"
-    secondaryAmmo: localSecondaryMax > 0 ? Math.round(localAmmoSecondaryFrac * localSecondaryMax) : undefined,
-    secondaryAmmoMax: localSecondaryMax > 0 ? localSecondaryMax : undefined,
+    secondaryAmmo: own.secondaryAmmoMax > 0 ? Math.round(own.secondaryAmmoFrac * own.secondaryAmmoMax) : undefined,
+    secondaryAmmoMax: own.secondaryAmmoMax > 0 ? own.secondaryAmmoMax : undefined,
     extraRows: hudExtraRows(),
   });
 
@@ -2383,9 +1959,9 @@ function updateHud(frameDtS: number): void {
   // ('dying'), by gracz do końca widział, co go dobiło (życzenie usera 2026-06-28: nie znikać przy
   // zestrzeleniu). Znika dopiero przy uderzeniu w ziemię/wodę ('dead') albo po wejściu w tryb
   // obserwatora. Poziomy stref ze snapshotu v8 (te same, którymi predykcja liczy modyfikatory → HUD
-  // zgodny z lotem) + integralność konstrukcji (`localHealthFrac`) na obrysie/odczycie sylwetki.
-  const showOwnDamage = (localAlive || s.life === 'dying') && !isSpectating();
-  damageHud.update(showOwnDamage ? (ownPlane()?.damage ?? null) : null, localHealthFrac);
+  // zgodny z lotem) + integralność konstrukcji (`healthFrac`) na obrysie/odczycie sylwetki.
+  const showOwnDamage = (localAlive || s.life === 'dying') && !game.spectating;
+  damageHud.update(showOwnDamage ? damage : null, own.healthFrac);
 }
 
 /** Wiersze dodatkowe HUD online: ping, FPS.
@@ -2407,7 +1983,7 @@ function updateConnMessage(): void {
     return;
   }
   if (trouble.kind === 'retrying') {
-    message.set({ title: t('conn.reconnecting'), text: t(live ? 'conn.reconnectingWatching' : 'conn.reconnectingMsg', { s: trouble.leftS }) });
+    message.set({ title: t('conn.reconnecting'), text: t(match?.live ? 'conn.reconnectingWatching' : 'conn.reconnectingMsg', { s: trouble.leftS }) });
     return;
   }
   const [title, label]: [MessageKey, MessageKey] =
@@ -2417,25 +1993,18 @@ function updateConnMessage(): void {
   if (document.pointerLockElement) document.exitPointerLock();
 }
 
-// --- render walki (faza 11): kill feed ---
-function updateCombatVisuals(frameDtS: number): void {
-  if (killFeed.length > 0) {
-    for (let i = killFeed.length - 1; i >= 0; i--) {
-      const line = killFeed[i]!;
-      line.ageS += frameDtS;
-      if (line.ageS >= KILL_FEED_TTL_S) killFeed.splice(i, 1);
-    }
-    killFeedEl.replaceChildren(
-      ...killFeed.map((line) => {
-        const div = document.createElement('div');
-        div.textContent = line.text;
-        div.style.opacity = Math.min(1, KILL_FEED_TTL_S - line.ageS).toFixed(2);
-        return div;
-      }),
-    );
-  } else if (killFeedEl.childElementCount > 0) {
-    killFeedEl.replaceChildren();
-  }
+function updateKillFeed(game: Match, frameDtS: number): void {
+  game.ageKillFeed(frameDtS);
+  const { killFeed } = game;
+  if (killFeed.length === 0 && killFeedEl.childElementCount === 0) return;
+  killFeedEl.replaceChildren(
+    ...killFeed.map((line) => {
+      const div = document.createElement('div');
+      div.textContent = line.text;
+      div.style.opacity = Math.min(1, KILL_FEED_TTL_S - line.ageS).toFixed(2);
+      return div;
+    }),
+  );
 }
 
 // --- render wizualiów świata (faza 14 + uszkodzenia 22 cz.4): wybuchy, dym/ogień, strzelanie ---
@@ -2448,28 +2017,18 @@ function updateEffects(dtS: number): void {
   wingVapor.update(dtS, camera);
 }
 
-function updateWorldVisuals(frameDtS: number): void {
+function updateWorldVisuals({ fleet }: Match, frameDtS: number): void {
   if (import.meta.env.DEV && gfxEffectsStaged) return;
   fleet.emit(frameDtS, QUALITY_PRESETS[graphicsQuality].effectDensity);
   updateEffects(frameDtS);
 }
 
 // --- nakładki HUD (faza 14): markery+spotting, celownik/nos, alert granicy, szarzenie, roster ---
-/** Stan własnego samolotu dla podpowiedzi o lotnisku. */
-function localCondition(): PlaneCondition {
-  return {
-    fuelFrac: predictor.sim.state.fuelFrac,
-    ammoFrac: localAmmoFrac,
-    secondaryAmmoFrac: localSecondaryMax > 0 ? localAmmoSecondaryFrac : 1,
-    healthFrac: localHealthFrac,
-    zoneLevels: ownPlane()?.damage.levels ?? [],
-  };
-}
-
 /** Znacznik lotniska: gdy jest po co lądować albo podwozie jest wysunięte; nad samym lotniskiem znika. */
-function updateAirfieldMarker(s: PlaneState, viewPos: Vector3, w: number, h: number): void {
-  const reasons = landingReasons(localCondition());
-  const wanted = reasons.length > 0 || localGearDown;
+function updateAirfieldMarker(own: OwnPlane, condition: PlaneCondition, viewPos: Vector3, w: number, h: number): void {
+  const s = own.predictor.sim.state;
+  const reasons = landingReasons(condition);
+  const wanted = reasons.length > 0 || own.gearDown;
   if (s.life !== 'alive' || !wanted || inServiceArea(s.position.x, s.position.z)) {
     airfieldMarker.hide();
     return;
@@ -2478,18 +2037,20 @@ function updateAirfieldMarker(s: PlaneState, viewPos: Vector3, w: number, h: num
   airfieldMarker.update(nearestToroidalImage(airfieldPos, viewPos, airfieldImage), viewPos, camera, w, h, true);
 }
 
-function updateHudOverlays(): void {
-  if (!predictor.ready) return;
+function updateHudOverlays(game: Match, own: OwnPlane): void {
+  const { fleet, death, spectator } = game;
+  const { predictor } = own;
+  const damage = game.ownView?.damage;
+  const condition = own.condition(damage?.levels ?? []);
   const w = app.clientWidth;
   const h = app.clientHeight;
-  const localId = session.net?.localPlayerId ?? null;
   const s = predictor.sim.state;
   const localAlive = s.life === 'alive';
   const wreck = s.life === 'dying'; // własny spadający wrak (steruje nim gracz)
   // perspektywa, z której patrzymy: obserwowany samolot albo własny (żywy / wrak / katastrofa)
-  const spectate = isSpectating() && spectatedValid;
-  const viewPos = spectate ? spectated.position : predictor.renderPosition;
-  const viewId = spectate ? currentSpectateId() : localId;
+  const watching = game.spectating && spectator.valid;
+  const viewPos = watching ? spectator.pose.position : predictor.renderPosition;
+  const viewId = watching ? spectator.targetId : own.id;
 
   // markery wrogów: TYLKO żywe, obce względem obserwowanej maszyny, w zasięgu (≤ SPOT_RANGE_M).
   // Poza zasięgiem widać goły mesh — trzeba wypatrzyć wroga, nie lecieć na gotowy znacznik (jak SP).
@@ -2501,13 +2062,13 @@ function updateHudOverlays(): void {
     const marker = markers[mi]!;
     mi++;
     marker.setCaption(`${playerName(id)}\n${planeLabelOf(type)}`);
-    marker.setFoe(factionById.get(id) !== localFaction);
+    marker.setFoe(game.factionOf(id) !== game.faction);
     marker.update(object.position, viewPos, camera, w, h, showOffscreenArrows);
     // cel schowany w chmurze → znacznik przygasa (faza 20: taktyczne krycie się)
     marker.setOpacity(1 - 0.8 * world.cloudCoverAt(object.position));
   }
   for (; mi < markers.length; mi++) markers[mi]!.hide();
-  updateAirfieldMarker(s, viewPos, w, h);
+  updateAirfieldMarker(own, condition, viewPos, w, h);
 
   // celownik myszy — tylko żywy gracz z aktywną myszą (wrak strzela Spacją, bez celownika myszy).
   // Model osiadający (War Thunder): pozycja = RZUT aimDir (świat) na bieżącą kamerę, więc celownik
@@ -2538,17 +2099,17 @@ function updateHudOverlays(): void {
 
   // alert pełnoekranowy: obserwator / wrak (środek czysty — sterowanie + nakładka) / zestrzelony
   // (P1: brak respawnu — overlay daje obserwatora/wyjście) > ostrzeżenie o granicy (tylko żywy gracz)
-  if (playerDeath === 'spectating') {
+  if (game.spectating) {
     // nick obserwowanego (zgł. usera 2026-07-12: przy przełączaniu nie było widać kogo się ogląda)
-    const specId = currentSpectateId();
+    const specId = spectator.targetId;
     const who = specId !== null ? t('alert.spectatingWho', { name: playerName(specId) }) : t('alert.spectating');
-    alertEl.textContent = spectatableCount() > 1 ? t('alert.spectateSwitch', { who }) : who;
+    alertEl.textContent = spectator.count > 1 ? t('alert.spectateSwitch', { who }) : who;
     alertEl.className = '';
     alertEl.style.opacity = '1';
   } else if (wreck || downedOverlay.visible) {
     alertEl.style.opacity = '0'; // komunikat i akcje są na pasku u dołu
   } else if (!localAlive) {
-    alertEl.textContent = deathLabel(localDeathCause, localDeathModule); // +moduł krytyczny (faza 22 cz.4)
+    alertEl.textContent = deathLabel(death); // +moduł krytyczny (faza 22 cz.4)
     alertEl.className = 'is-bad';
     alertEl.style.opacity = '1';
   } else {
@@ -2561,14 +2122,14 @@ function updateHudOverlays(): void {
       const { x, z } = s.position;
       const hint = landingHint({
         state: s,
-        plane: localPlane,
-        condition: localCondition(),
+        plane: own.config,
+        condition,
         surfaceM: surfaceHeightM(terrain, x, z),
-        wantDown: localGearDown,
-        servicing: localServicing,
-        onFire: ownPlane()?.damage.onFire ?? false,
-        standingS,
-        nAvailG: nAvailG(dynamicPressurePa(airDensityKgM3(s.position.y), s.velocity.length()), localPlane),
+        wantDown: own.gearDown,
+        servicing: own.servicing,
+        onFire: damage?.onFire ?? false,
+        standingS: own.standingS,
+        nAvailG: nAvailG(dynamicPressurePa(airDensityKgM3(s.position.y), s.velocity.length()), own.config),
       });
       if (hint) {
         alertEl.textContent = t(hint);
@@ -2582,29 +2143,25 @@ function updateHudOverlays(): void {
   // (wrak lub czeka na respawn) i nie leży na meczu inny ekran. Po
   // KOŃCU meczu (matchEndData) chowamy ją także w oknie odliczania, by widok upadku był czysty
   // (wyniki i tak nadejdą; akcje końca są bez sensu w zamrożonym pokoju 'ended').
-  if (
-    playerDeath === 'wreck' &&
-    !screenOpen() &&
-    !matchEndData
-  ) {
+  if (death.state === 'wreck' && !screenOpen() && !game.end) {
     downedOverlay.show(
-      canSpectate(),
-      deathLabel(localDeathCause, localDeathModule),
-      !downedFlyableWreck ? 'none' : ownPlane()?.wingLost ? 'spinning' : 'flyable',
+      spectator.count > 0,
+      deathLabel(death),
+      !death.flyableWreck ? 'none' : game.ownView?.wingLost ? 'spinning' : 'flyable',
     );
   } else {
     downedOverlay.hide();
   }
 
   // wygaszanie i czerwienienie obrazu przy przeciążeniu — tylko żywy gracz (patrząc z własnego)
-  const vision = localAlive && !spectate ? predictor.sim.gLoadEffects : null;
+  const vision = localAlive && !watching ? predictor.sim.gLoadEffects : null;
   greyoutOverlay.update(vision?.blackoutFactor ?? 0, vision?.redoutFactor ?? 0);
 
   // lista uczestników (kille/asysty) z tabeli wyników serwera, kolory spójne z markerami
-  roster.update(rosterRows(viewId), matchMode, localFaction);
+  roster.update(rosterRows(game, viewId), game.mode, game.faction);
 
   // pasek kontroli strefy KotH (faza 17): status z bieżącej okupacji, fronty z czasu kontroli
-  updateZoneBar();
+  updateZoneBar(game);
 }
 
 /**
@@ -2613,30 +2170,30 @@ function updateHudOverlays(): void {
  * (przejmujesz/wróg/sporna/wolna) z bieżącej okupacji (standings.zone). Ukryty na ekranie
  * wyników (zasłoniłby go modal) i poza meczem (standings null).
  */
-function updateZoneBar(): void {
-  const zoneStatus = latestStandings?.zone;
-  if (!zoneStatus || matchResultsShown) {
+function updateZoneBar({ standings, faction, mode, resultsShown }: Match): void {
+  if (!standings?.zone || resultsShown) {
     zoneBar.setVisible(false);
     return;
   }
-  if (localFaction === null) {
-    updateNeutralZoneBar(zoneStatus);
+  const { zone, rows } = standings;
+  if (faction === null) {
+    updateNeutralZoneBar(zone, rows, mode);
     return;
   }
   // fronty po FRAKCJI: własna drużyna vs najlepsza wroga (drużynowy: skrzydłowi współdzielą
   // czas strefy; FFA: frakcja = id, więc redukuje się do „własny vs najlepszy wróg" jak w f17).
   let mySec = 0;
   let enemySec = 0;
-  for (const r of latestStandings!.rows) {
-    if (r.faction === localFaction) mySec = Math.max(mySec, r.zoneSeconds);
+  for (const r of rows) {
+    if (r.faction === faction) mySec = Math.max(mySec, r.zoneSeconds);
     else if (r.zoneSeconds > enemySec) enemySec = r.zoneSeconds;
   }
   const state: ZoneBarState =
-    zoneStatus.controlling === null
-      ? zoneStatus.occupied
+    zone.controlling === null
+      ? zone.occupied
         ? 'contested'
         : 'neutral'
-      : zoneStatus.controlling === localFaction
+      : zone.controlling === faction
         ? 'own'
         : 'enemy';
   zoneBar.setVisible(true);
@@ -2644,10 +2201,10 @@ function updateZoneBar(): void {
 }
 
 /** Pasek strefy u widza: drużyny A i B, a w walce każdy z każdym dwaj piloci, którzy mają najwięcej czasu. */
-function updateNeutralZoneBar({ controlling, occupied }: ZoneStatus): void {
-  const secondsOf = new Map(latestStandings!.rows.map((r) => [r.faction, r.zoneSeconds]));
+function updateNeutralZoneBar({ controlling, occupied }: ZoneStatus, rows: readonly StandingRow[], mode: MatchMode): void {
+  const secondsOf = new Map(rows.map((r) => [r.faction, r.zoneSeconds]));
   const [left, right] =
-    matchMode === 'team' ? [0, 1] : [...secondsOf.keys()].sort((a, b) => secondsOf.get(b)! - secondsOf.get(a)! || a - b);
+    mode === 'team' ? [0, 1] : [...secondsOf.keys()].sort((a, b) => secondsOf.get(b)! - secondsOf.get(a)! || a - b);
   const free = occupied ? 'contested' : 'neutral';
   const state: ZoneBarState = controlling === null ? free : controlling === left ? 'enemy' : 'own';
   zoneBar.setVisible(true);
@@ -2655,24 +2212,23 @@ function updateNeutralZoneBar({ controlling, occupied }: ZoneStatus): void {
 }
 
 /** Wiersze listy pilotów z autorytatywnej tabeli wyników (standings) serwera; `viewId` = z czyjego samolotu patrzymy. */
-function rosterRows(viewId: number | null): readonly RosterRow[] {
-  if (!latestStandings) return [];
-  const localId = myId();
-  return latestStandings.rows.map((r: StandingRow): RosterRow => {
-    const isPlayer = r.id === localId;
-    // P1 (2026-06-19): OBA tryby eliminacyjne → wyeliminowany wg isRowLost (współdzielone z tabelą wyników).
+function rosterRows(game: Match, viewId: number | null): readonly RosterRow[] {
+  if (!game.standings) return [];
+  return game.standings.rows.map((r: StandingRow): RosterRow => {
+    const isPlayer = r.id === game.meId;
+    // P1 (2026-06-19): OBA tryby eliminacyjne → wyeliminowany wg isLost (współdzielone z tabelą wyników).
     return {
       id: r.id,
       name: r.nick,
       isBot: r.isBot,
       faction: r.faction,
-      plane: planeLabelOf(fleet.typeOf(r.id)),
+      plane: planeLabelOf(game.fleet.typeOf(r.id)),
       kills: r.kills,
       assists: r.assists,
-      colorCss: cssColor(entityColorHex(r.id)),
+      colorCss: cssColor(entityColorHex(game, r.id)),
       isPlayer,
       isViewed: r.id === viewId,
-      isLost: isRowLost(r),
+      isLost: game.isLost(r),
     };
   });
 }
@@ -2714,8 +2270,6 @@ let inputAccumS = 0;
 const PING_REFRESH_S = 1;
 let displayedPingMs = 0;
 let pingRefreshAccumS = PING_REFRESH_S; // pierwsza klatka od razu ustawia świeżą wartość
-const prevLocalPos = new Vector3();
-let hasPrevLocal = false;
 const TELEPORT_JUMP_M = 1000;
 
 // licznik FPS do HUD (jak w SP main.ts): średnia z okna ~0,5 s, niezależna od fps fizyki
@@ -2723,30 +2277,61 @@ let fpsFrames = 0;
 let fpsWindowS = 0;
 let fpsValue = 0;
 
-// wariometr HUD: prędkość pionowa wygładzona (instrument ma naturalną zwłokę; bez tego
-// liczba migotałaby co klatkę). Stała czasowa ~0,4 s.
-let varioSmoothedMs = 0;
-const VARIO_SMOOTH_TAU_S = 0.4;
-
-/** Samoloty na scenie: położenie, uszkodzenia, wraki, dźwięk. W meczu i w powtórce to samo. */
-function updatePlanes(frameDtS: number): void {
-  const others = replay ? replay.line : interpolator;
-  const spectateId = isSpectating() ? currentSpectateId() : null; // przed ruchem: kto spada w tej klatce, tego jeszcze widać
-  fleet.update(frameDtS, others, replay ? null : ownPilot, quietStep);
-  spectatedValid = spectateId !== null && others.sample(spectateId, spectated);
-}
-
 /** Kamera za wskazanym samolotem albo swobodna wokół niego. */
-function followPlane(dtS: number, pos: Vector3, quat: Quaternion, vel: Vector3, buffet: number, onGround: boolean): void {
+function followPlane(game: Match, dtS: number, pos: Vector3, quat: Quaternion, vel: Vector3, buffet: number, onGround: boolean): void {
   // zawinięcie torusa / przeskok na innego obserwowanego = teleport → reset kamery (bez smużenia)
-  if (hasPrevLocal && prevLocalPos.distanceTo(pos) > TELEPORT_JUMP_M) chaseCamera.reset();
-  prevLocalPos.copy(pos);
-  hasPrevLocal = true;
-  if (cameraMode === 'orbitalna') orbit.update(pos);
+  if (game.followed && game.followed.distanceTo(pos) > TELEPORT_JUMP_M) chaseCamera.reset();
+  (game.followed ??= new Vector3()).copy(pos);
+  if (game.cameraMode === 'orbitalna') orbit.update(pos);
   else chaseCamera.update(dtS, pos, quat, vel, buffet, onGround);
   // kamera nigdy pod powierzchnią (wrak/orbita nisko nad ziemią wbijały ją w teren)
   const cameraFloorM = drawnSurfaceM(camera.position.x, camera.position.z) + 3;
   if (camera.position.y < cameraFloorM) camera.position.y = cameraFloorM;
+}
+
+/** Klatka meczu na żywo. */
+function updateMatch(game: Match, frameDtS: number): void {
+  const { own, live, spectator } = game;
+  inputAccumS = Math.min(inputAccumS + frameDtS, 0.25);
+  while (inputAccumS >= INPUT_DT_S) {
+    if (own) sendInputTick(own, INPUT_DT_S);
+    inputAccumS -= INPUT_DT_S;
+  }
+  // ułamek niewykorzystanego akumulatora: bez niego własny samolot „schodkuje” przy fps > 60 Hz
+  const change = game.advance(frameDtS, inputAccumS / INPUT_DT_S);
+  if (change === 'respawned') {
+    downedOverlay.hide();
+    mouseAim.recenter(); // nowe życie nie dziedziczy wychylenia celownika
+  }
+  if (change) updateMouseAimEnabled(); // pasek po zestrzeleniu potrzebuje kursora
+  if (game.resultsDue) showResults(game);
+
+  const flying = own?.predictor.ready === true;
+  if (own && flying) {
+    // patrzymy z obserwowanego samolotu, jeśli gracz go wybrał, inaczej z własnego: w locie, we wraku i w miejscu katastrofy
+    const { sim, renderPosition, renderOrientation } = own.predictor;
+    if (game.spectating && spectator.valid) {
+      const { position, orientation, velocity, onGround } = spectator.pose;
+      followPlane(game, frameDtS, position, orientation, velocity, 0, onGround);
+    } else {
+      followPlane(game, frameDtS, renderPosition, renderOrientation, sim.state.velocity, sim.stallEffects.buffetIntensity, sim.state.onGround);
+    }
+    game.updateWind();
+  }
+  // ping w HUD odświeżany co ~1 s (decyzja użytkownika 2026-06-21 — był aktualizowany co klatkę)
+  pingRefreshAccumS += frameDtS;
+  if (pingRefreshAccumS >= PING_REFRESH_S) {
+    pingRefreshAccumS = 0;
+    displayedPingMs = session.net?.rttMs ?? 0;
+  }
+  updateKillFeed(game, frameDtS);
+  updateWorldVisuals(game, frameDtS);
+  gunSites.update(frameDtS);
+  if (live) updateLive(game, live, frameDtS);
+  else if (own && flying) {
+    updateHud(game, own, frameDtS);
+    updateHudOverlays(game, own);
+  }
 }
 
 renderer.setAnimationLoop(() => {
@@ -2772,63 +2357,9 @@ renderer.setAnimationLoop(() => {
   }
   mouseAim.aimSensitivityScale = camera.fov / BASE_FOV;
 
-  if (session.phase === 'playing') {
-    inputAccumS = Math.min(inputAccumS + frameDtS, 0.25);
-    while (inputAccumS >= INPUT_DT_S) {
-      sendInputTick(INPUT_DT_S);
-      inputAccumS -= INPUT_DT_S;
-    }
-
-    // alpha = ułamek niewykorzystanego akumulatora inputu → interpolacja pozy lokalnego gracza
-    // między tickami fizyki (bez tego mesh „schodkuje" przy fps > 60 Hz; obce już interpoluje buffer)
-    predictor.updateRender(frameDtS, inputAccumS / INPUT_DT_S);
-    interpolator.update(frameDtS);
-
-    updatePlanes(frameDtS);
-    updateDeathState();
-
-    // odliczanie od lokalnego uderzenia w teren/wodę (steruje opóźnieniem ekranu wyników): 'dead' →
-    // narasta, w powietrzu (alive/dying) → null. Po końcu meczu maybeRevealResults odsłoni tabelę 5 s
-    // po uderzeniu (a póki gracz spada — dopiero po uderzeniu), nie zasłaniając widoku upadku.
-    const localLife = predictor.ready ? predictor.sim.state.life : 'alive';
-    sinceLocalImpactS = localLife === 'dead' ? (sinceLocalImpactS ?? 0) + frameDtS : null;
-    maybeRevealResults();
-
-    if (predictor.ready) {
-      const s = predictor.sim.state;
-      // źródło widoku: obserwowany samolot (po wyborze trybu obserwatora), inaczej własny
-      // (żywy / spadający wrak / miejsce katastrofy). Położenie obserwowanego zapisuje `updatePlanes`.
-      const spectate = isSpectating() && spectatedValid;
-      const viewPos = spectate ? spectated.position : predictor.renderPosition;
-      const viewQuat = spectate ? spectated.orientation : predictor.renderOrientation;
-      const viewVel = spectate ? spectated.velocity : s.velocity;
-      // trzęsienie kamery przy buffecie tylko z perspektywy własnego samolotu (dane lokalne z predykcji)
-      const buffet = spectate ? 0 : predictor.sim.stallEffects.buffetIntensity;
-      followPlane(frameDtS, viewPos, viewQuat, viewVel, buffet, spectate ? spectated.onGround : s.onGround);
-      // świst opływu (rośnie z IAS) + buffet przeciągnięcia — z WŁASNej maszyny (obserwacja/wrak → gaśnie)
-      if (audio.ready) {
-        wind ??= audio.createWind();
-        const ownActive = !isSpectating() && s.life === 'alive';
-        wind.update(s.iasMs, predictor.sim.stallEffects.buffetIntensity, ownActive);
-      }
-    }
-    // ping w HUD odświeżany co ~1 s (decyzja użytkownika 2026-06-21 — był aktualizowany co klatkę)
-    pingRefreshAccumS += frameDtS;
-    if (pingRefreshAccumS >= PING_REFRESH_S) {
-      pingRefreshAccumS = 0;
-      displayedPingMs = session.net?.rttMs ?? 0;
-    }
-    updateCombatVisuals(frameDtS);
-    updateWorldVisuals(frameDtS);
-    gunSites.update(frameDtS);
-    if (live) updateLive(frameDtS);
-    else {
-      updateHud(frameDtS);
-      updateHudOverlays();
-    }
-  } else if (session.phase === 'replay') {
-    updateReplay(frameDtS);
-  } else {
+  if (match?.replay) updateReplay(match, match.replay, frameDtS);
+  else if (match) updateMatch(match, frameDtS);
+  else {
     const { room } = session;
     const mine = room?.players.find((p) => p.id === room.youId);
     if (mine && !session.soloStarting) menuScene.show(mine.planeType);
@@ -2843,10 +2374,10 @@ renderer.setAnimationLoop(() => {
     gfxDirector?.();
     if (gfxEffectsStaged) updateEffects(0); // czas stoi, ale sortowanie i wstęgi zależą od kamery ujęcia
   }
-  const viewedId = replay?.viewedId ?? live?.viewedId ?? (isSpectating() ? currentSpectateId() : null) ?? session.net?.localPlayerId ?? -1;
-  const viewedPos = fleet.get(viewedId)?.object.position ?? menuScene.planePosition;
+  const viewedId = match?.replay?.viewedId ?? match?.live?.viewedId ?? (match?.spectating ? match.spectator.targetId : null) ?? match?.own?.id ?? null;
+  const viewedPos = match?.fleet.get(viewedId)?.object.position ?? menuScene.planePosition;
   world.update(camera, viewedPos, effects.center);
-  fleet.castGroundShadows();
+  match?.fleet.castGroundShadows();
   updateGroundShadows(camera, renderer.getDrawingBufferSize(scratchBufferSize));
   const { net } = session;
   if (net) {
@@ -2854,17 +2385,17 @@ renderer.setAnimationLoop(() => {
       status: net.status,
       rttMs: net.rttMs,
       conditions: net.conditions,
-      reconcile: predictor.metrics,
-      bufferMs: interpolator.bufferMs,
-      lostSnapshots: interpolator.lostSnapshots,
-      remoteCount: fleet.othersShown,
-      extrapolatingCount: fleet.othersExtrapolated,
+      reconcile: match?.own?.predictor.metrics ?? null,
+      bufferMs: match?.interpolator.bufferMs ?? 0,
+      lostSnapshots: match?.interpolator.lostSnapshots ?? 0,
+      remoteCount: match?.fleet.othersShown ?? 0,
+      extrapolatingCount: match?.fleet.othersExtrapolated ?? 0,
     });
   }
   // przy lunecie obraz ma być ostry, bo wtedy się celuje
-  pipeline.motionBlur = motionBlur && inGame() && camera.fov === BASE_FOV;
-  pipeline.wetness = !inGame() ? 0 : world.wetness;
-  if (inGame()) fleet.heatExhausts(camera.position);
+  pipeline.motionBlur = motionBlur && match !== null && camera.fov === BASE_FOV;
+  pipeline.wetness = match ? world.wetness : 0;
+  match?.fleet.heatExhausts(camera.position);
   pipeline.render(scene, camera);
 });
 

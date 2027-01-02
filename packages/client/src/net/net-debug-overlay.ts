@@ -10,12 +10,15 @@ export interface NetDebugData {
   status: string;
   rttMs: number;
   conditions: NetConditionsConfig;
-  reconcile: ReconcileMetrics;
+  /** null = gracz nie ma własnego samolotu, więc nic się nie przewiduje. */
+  reconcile: ReconcileMetrics | null;
   bufferMs: number;
   lostSnapshots: number;
   remoteCount: number;
   extrapolatingCount: number;
 }
+
+const NO_CORRECTIONS: ReconcileMetrics = { count: 0, lastM: 0, avgM: 0, maxM: 0, belowSnapFraction: 1 };
 
 export class NetDebugOverlay {
   private readonly el: HTMLDivElement;
@@ -52,7 +55,7 @@ export class NetDebugOverlay {
 
   update(d: NetDebugData): void {
     if (!this.shown) return;
-    const r = d.reconcile;
+    const r = d.reconcile ?? NO_CORRECTIONS;
     const pct = (r.belowSnapFraction * 100).toFixed(2);
     const sim = d.conditions.enabled
       ? `${String(d.conditions.latencyMs)}ms ±${String(d.conditions.jitterMs)} / ${(d.conditions.loss * 100).toFixed(0)}% loss`
