@@ -30,6 +30,7 @@ const REFUSAL_KEYS: Partial<Record<string, MessageKey>> = {
   notHost: 'error.notHost',
   badCode: 'error.badCode',
   full: 'error.full',
+  serverFull: 'error.serverFull',
 };
 
 /** Odmowa serwera; jego własny tekst jest tylko po polsku, więc zostaje na kody nieznane klientowi. */

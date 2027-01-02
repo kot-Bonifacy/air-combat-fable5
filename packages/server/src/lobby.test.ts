@@ -4,7 +4,7 @@ import {
   RECONNECT_WINDOW_MS,
   isValidRoomCode,
 } from '@air-combat/shared';
-import { Lobby } from './lobby';
+import { Lobby, MAX_ROOMS, ServerFullError } from './lobby';
 import type { RoomMember } from './game-room';
 
 const member = (): RoomMember => ({ sendControl() {}, sendSnapshotBytes() {} });
@@ -71,6 +71,23 @@ describe('Lobby — rejestr pokoi', () => {
     expect(lobby.roomCount).toBe(1); // pokój żyje dalej (host)
     expect(room.hostId).toBe(hostId);
     expect(lobby.tryReconnect('tok-leaver', member())).toBeNull(); // sesja ducha sprzątnięta — token nie wskrzesza slotu
+  });
+
+  it('limit pokoi: nowego nie założy nikt, ale do istniejących można wchodzić', () => {
+    const lobby = new Lobby();
+    for (let i = 0; i < MAX_ROOMS; i++) lobby.createRoom('as', `tok-${String(i)}`, member(), 0, 'normalny', 'ffa', false, i > 0);
+    expect(() => lobby.createRoom('as', 'nowy', member())).toThrow(ServerFullError);
+    expect(lobby.roomCount).toBe(MAX_ROOMS);
+    expect(lobby.tryReconnect('nowy', member())).toBeNull();
+
+    const open = lobby.quickPlay('gość', 'tok-g', member()); // jedyny jawny pokój
+    expect(open.room.playerCount).toBe(2);
+    open.room.addObserver('a', 'a', member());
+    while (open.room.hasFreeSlot) open.room.addBot('latwy');
+    expect(() => lobby.quickPlay('gość', 'tok-h', member())).toThrow(ServerFullError);
+
+    lobby.leave('tok-1', 0);
+    expect(lobby.createRoom('as', 'nowy', member()).playerId).toBe(0);
   });
 
   it('brak wycieku pokoi: 100 cykli utwórz→rozłącz→wygaśnięcie', () => {

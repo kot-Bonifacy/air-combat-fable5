@@ -1240,7 +1240,19 @@ export interface ServerShutdownMessage {
 /** Serwer → klient: odrzucenie/błąd. Część kodów zamyka połączenie, część zostaje w lobby. */
 export interface ErrorMessage {
   t: 'error';
-  code: 'version' | 'malformed' | 'full' | 'internal' | 'badCode' | 'notHost' | 'notInRoom' | 'noReplay';
+  code:
+    | 'version'
+    | 'malformed'
+    | 'full'
+    | 'internal'
+    | 'badCode'
+    | 'notHost'
+    | 'notInRoom'
+    | 'noReplay'
+    /** Limit pokoi: nowego nie da się założyć, do istniejących można wejść. */
+    | 'serverFull'
+    /** Limit połączeń z jednego adresu; serwer zaraz zamknie to połączenie. */
+    | 'tooManyConnections';
   message: string;
 }
 

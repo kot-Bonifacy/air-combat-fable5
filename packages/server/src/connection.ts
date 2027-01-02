@@ -26,7 +26,7 @@ import {
 import { MAX_BOTS_PER_ROOM } from './bot-manager';
 import type { DbLogger, DbSession } from './db-logger';
 import type { GameRoom, RoomMember } from './game-room';
-import type { Lobby } from './lobby';
+import { ServerFullError, type Lobby } from './lobby';
 import type { ReplayStore } from './replay-store';
 
 /** Domyślny poziom trudności botów, gdy host nie poda (lub poda nieznany). */
@@ -74,6 +74,8 @@ const MAX_INPUTS_PER_SEC = INPUT_HZ * 2;
 const MAX_CONTROL_PER_SEC = 20;
 /** Po tylu odrzuconych pakietach z rzędu rozłączamy uparcie złośliwego klienta. */
 const MAX_VIOLATIONS = 240;
+/** Tyle pytań bez odpowiedzi oznacza martwe połączenie. */
+const MAX_MISSED_PONGS = 2;
 
 type ConnState = 'handshaking' | 'lobby' | 'inRoom' | 'closed';
 
@@ -88,6 +90,7 @@ export class Connection implements RoomMember {
   /** Numer ostatniej prośby o powtórkę; nowsza przerywa wysyłanie poprzedniej. */
   private replayRequest = 0;
   private violations = 0;
+  private missedPongs = 0;
   // uchwyt otwartego wiersza sesji w MySQL (logowanie „kto/kiedy gra"); null = brak/domknięty
   private dbSession: DbSession | null = null;
   // okno rate-limitu ramek INPUT
@@ -101,7 +104,7 @@ export class Connection implements RoomMember {
     private readonly socket: WebSocket,
     private readonly lobby: Lobby,
     private readonly log: Logger,
-    private readonly remote: string,
+    readonly remote: string,
     // logger sesji do MySQL (opcjonalny — bez niego zachowanie bez zmian; wyłączony w testach/dev)
     private readonly dbLogger?: DbLogger,
     /** Nagrania walk; brak = serwer nie nagrywa. */
@@ -117,6 +120,7 @@ export class Connection implements RoomMember {
         this.flagViolation();
       }
     });
+    socket.on('pong', () => (this.missedPongs = 0));
     socket.on('close', () => this.cleanup());
     socket.on('error', (err: Error) => {
       this.log.warn({ remote: this.remote, err: err.message }, 'błąd socketu');
@@ -138,6 +142,20 @@ export class Connection implements RoomMember {
    *  pominie, bo slot trzyma już nowe połączenie. */
   close(): void {
     this.socket.close();
+  }
+
+  /**
+   * Pyta, czy po drugiej stronie ktoś jest (odpowiada sama przeglądarka, także w karcie w tle). Zerwane łącze nie zawsze
+   * się zamyka: bez tego gracz zostawałby w pokoju jako połączony, aż zauważy to TCP, czyli nawet kilkanaście minut.
+   */
+  checkAlive(): void {
+    if (this.missedPongs >= MAX_MISSED_PONGS) {
+      this.log.info({ remote: this.remote }, 'połączenie milczy — rozłączam');
+      this.socket.terminate();
+      return;
+    }
+    this.missedPongs++;
+    this.socket.ping();
   }
 
   // --- tekst: handshake + wiadomości lobby ---
@@ -236,25 +254,24 @@ export class Connection implements RoomMember {
         const difficulty = validDifficulty(msg.difficulty);
         // mode klampuje connection (clampMatchMode) — surowa wartość bezpieczna (faza 18;
         // niezmiennik nr 11: brak zaufania do klienta)
-        const { room, playerId } = this.lobby.createRoom(
-          this.nick,
-          this.token,
-          this,
-          bots,
-          difficulty,
-          clampMatchMode(msg.mode),
-          msg.observe === true,
-          msg.hidden === true,
+        this.enterNewRoom(() =>
+          this.lobby.createRoom(
+            this.nick,
+            this.token,
+            this,
+            bots,
+            difficulty,
+            clampMatchMode(msg.mode),
+            msg.observe === true,
+            msg.hidden === true,
+          ),
         );
-        this.enterRoom(room, playerId);
         return;
       }
-      case 'quickPlay': {
+      case 'quickPlay':
         if (this.state === 'inRoom') return;
-        const { room, playerId } = this.lobby.quickPlay(this.nick, this.token, this);
-        this.enterRoom(room, playerId);
+        this.enterNewRoom(() => this.lobby.quickPlay(this.nick, this.token, this));
         return;
-      }
       case 'joinRoom': {
         if (this.state === 'inRoom') return;
         const result = this.lobby.joinRoom(msg.code, this.nick, this.token, this, msg.observe === true);
@@ -431,6 +448,20 @@ export class Connection implements RoomMember {
       this.log.warn({ remote: this.remote, id, err: errMsg(err) }, 'nie udało się wysłać powtórki');
       this.sendControl({ t: 'error', code: 'noReplay', message: 'nie udało się wczytać powtórki' });
     }
+  }
+
+  /** Gdy na nowy pokój nie ma miejsca, gracz dostaje odmowę i zostaje w lobby. */
+  private enterNewRoom(open: () => { room: GameRoom; playerId: number }): void {
+    let entered;
+    try {
+      entered = open();
+    } catch (err) {
+      if (!(err instanceof ServerFullError)) throw err;
+      this.log.warn({ remote: this.remote }, 'limit pokoi — odmowa nowego');
+      this.sendControl({ t: 'error', code: 'serverFull', message: err.message });
+      return;
+    }
+    this.enterRoom(entered.room, entered.playerId);
   }
 
   private enterRoom(room: GameRoom, playerId: number): void {

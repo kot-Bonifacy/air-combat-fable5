@@ -265,6 +265,8 @@ const pl = {
   'error.notHost': 'Może to zrobić tylko gospodarz pokoju.',
   'error.badCode': 'Nieprawidłowy lub nieistniejący kod pokoju.',
   'error.full': 'Pokój jest pełny.',
+  'error.serverFull': 'Serwer jest zajęty i nie założy teraz nowego pokoju. Spróbuj za chwilę albo wejdź do istniejącego.',
+  'error.tooManyConnections': 'Z Twojej sieci jest już za dużo połączeń z grą. Zamknij inne karty z grą i spróbuj ponownie.',
 
   // --- HUD: etykiety wierszy ---
   'hud.alt': 'alt',
@@ -693,6 +695,8 @@ const en: Record<MessageKey, string> = {
   'error.notHost': 'Only the host can do that.',
   'error.badCode': 'Invalid or unknown room code.',
   'error.full': 'The room is full.',
+  'error.serverFull': 'The server is busy and cannot open a new room right now. Try again in a moment or join an existing one.',
+  'error.tooManyConnections': 'There are too many connections to the game from your network. Close other tabs with the game and try again.',
 
   'hud.alt': 'alt',
   'hud.climb': 'climb',

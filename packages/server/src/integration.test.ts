@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { WebSocket } from 'ws';
+import { WebSocket, type ClientOptions } from 'ws';
 import {
   FIXED_DT_S,
   INPUT_BYTES,
@@ -27,7 +27,8 @@ import {
   type Snapshot,
   type WelcomeMessage,
 } from '@air-combat/shared';
-import { MAX_MESSAGE_BYTES, createGameServer, type GameServer } from './server';
+import { MAX_ROOMS } from './lobby';
+import { MAX_CONNECTIONS_PER_ADDRESS, MAX_MESSAGE_BYTES, createGameServer, type GameServer } from './server';
 import type { Logger } from './connection';
 import { GameRoom } from './game-room';
 import { ReplayStore } from './replay-store';
@@ -49,8 +50,8 @@ afterEach(async () => {
   server = undefined;
 });
 
-async function startServer(): Promise<number> {
-  server = createGameServer(0, { log: silentLog });
+async function startServer(heartbeatMs?: number): Promise<number> {
+  server = createGameServer(0, { log: silentLog, heartbeatMs });
   return server.ready;
 }
 
@@ -62,8 +63,8 @@ class TestClient {
   readonly events: GameEvent[] = [];
   readonly replay: Buffer[] = [];
 
-  constructor(port: number) {
-    this.ws = new WebSocket(`ws://localhost:${port}`);
+  constructor(port: number, options?: ClientOptions) {
+    this.ws = new WebSocket(`ws://localhost:${port}`, options);
     this.ws.binaryType = 'arraybuffer';
     clients.push(this.ws);
     this.ws.on('message', (data, isBinary) => {
@@ -266,6 +267,66 @@ describe('integracja klient↔serwer (faza 10: lobby + gra)', () => {
     // slot trzymany na reconnect (okno 60 s) — pokój NIE znika natychmiast
     await sleep(50);
     expect(server!.lobby.roomCount).toBe(1);
+  });
+});
+
+describe('limity serwera', () => {
+  const closedWith = (client: TestClient): Promise<number> => new Promise((resolve) => client.ws.once('close', resolve));
+  const at = (address: string): ClientOptions => ({ headers: { 'x-client-address': address } });
+
+  it('nadmiarowe połączenie z jednego adresu dostaje powód i znika, a inne adresy wchodzą', async () => {
+    const port = await startServer();
+    const crowd = Array.from({ length: MAX_CONNECTIONS_PER_ADDRESS }, () => new TestClient(port, at('1.1.1.1')));
+    await Promise.all(crowd.map((client) => client.open()));
+
+    const extra = new TestClient(port, at('1.1.1.1'));
+    const code = closedWith(extra);
+    expect((await extra.waitControl('error')).code).toBe('tooManyConnections');
+    expect(await code).toBe(1008);
+
+    const stranger = new TestClient(port, at('2.2.2.2'));
+    await stranger.open();
+    await stranger.hostMatch();
+    await crowd[0]!.hostMatch(); // obecni grają dalej
+
+    crowd[1]!.ws.close();
+    await closedWith(crowd[1]!);
+    await sleep(20);
+    const next = new TestClient(port, at('1.1.1.1'));
+    await next.open();
+    await next.hostMatch();
+  });
+
+  it('pełny serwer odmawia nowego pokoju, ale nie rozłącza', async () => {
+    const port = await startServer();
+    for (let i = 0; i < MAX_ROOMS; i++) server!.lobby.createRoom('as', `t${String(i)}`, { sendControl: () => {}, sendSnapshotBytes: () => {} });
+    const client = new TestClient(port);
+    await client.open();
+    client.send({ t: 'hello', v: PROTOCOL_VERSION, nick: 'Ania' });
+    client.send({ t: 'createRoom' });
+    expect((await client.waitControl('error')).code).toBe('serverFull');
+    client.send({ t: 'listRooms' });
+    const { rooms } = await client.waitControl('roomList');
+    client.send({ t: 'joinRoom', code: rooms[0]!.code });
+    expect((await client.waitControl('roomJoined')).code).toBe(rooms[0]!.code);
+  });
+
+  it('milczące połączenie znika, a jego miejsce czeka na powrót; odpowiadające zostaje', async () => {
+    const port = await startServer(40);
+    const silent = new TestClient(port, { autoPong: false });
+    const honest = new TestClient(port);
+    await Promise.all([silent.open(), honest.open()]);
+    const { welcome, joined } = await silent.hostMatch('Cichy');
+    await honest.hostMatch();
+    const code = closedWith(silent);
+    expect(await code).toBe(1006); // zerwane bez pożegnania
+    await sleep(200);
+    expect(honest.ws.readyState).toBe(WebSocket.OPEN);
+
+    const back = new TestClient(port);
+    await back.open();
+    back.send({ t: 'hello', v: PROTOCOL_VERSION, token: welcome.sessionToken });
+    expect((await back.waitControl('roomJoined')).youId).toBe(joined.youId);
   });
 });
 

@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { WebSocketServer } from 'ws';
+import { WebSocketServer, type WebSocket } from 'ws';
 import {
   FIXED_DT_S,
   FixedStepLoop,
@@ -10,8 +10,10 @@ import {
   STANDINGS_BROADCAST_HZ,
   TERRAIN_SEED,
   snapshotByteLength,
+  type ErrorMessage,
   type ServerShutdownMessage,
 } from '@air-combat/shared';
+import { clientAddress } from './client-address';
 import { Connection, type Logger } from './connection';
 import type { DbLogger } from './db-logger';
 import { Lobby } from './lobby';
@@ -35,6 +37,8 @@ export interface GameServerOptions {
   recordDir?: string;
   /** Najwięcej bajtów na nagrania; potem znikają najstarsze. */
   recordLimitBytes?: number;
+  /** Co ile [ms] pytać połączenia, czy żyją; testy skracają. */
+  heartbeatMs?: number;
 }
 
 export interface GameServer {
@@ -54,6 +58,13 @@ const SNAPSHOT_CAPACITY = MAX_PLAYERS_PER_ROOM;
 
 /** Największa wiadomość od klienta (`ws` domyślnie przyjmuje 100 MB). Uczciwe maksimum to usunięcie całej listy powtórek, ok. 25 KB. */
 export const MAX_MESSAGE_BYTES = 64 * 1024;
+
+/** Milczące połączenie znika po dwóch pytaniach bez odpowiedzi, czyli po 30–45 s. */
+const HEARTBEAT_MS = 15_000;
+/** Najwięcej połączeń z jednego adresu: kilka osób za wspólnym routerem się mieści, skrypt nie zajmie całego serwera. */
+export const MAX_CONNECTIONS_PER_ADDRESS = 10;
+/** Kod zamknięcia WebSocket „naruszenie zasad”. */
+const CLOSE_POLICY_VIOLATION = 1008;
 
 const SHUTDOWN_MESSAGE = 'Serwer jest restartowany — odśwież stronę za chwilę.';
 
@@ -84,11 +95,23 @@ export function createGameServer(port: number, options: GameServerOptions = {}):
   const connections = new Set<Connection>();
 
   wss.on('connection', (socket, request) => {
-    const remote = clientIp(request);
+    const remote = clientAddress(request);
+    let open = 0;
+    for (const conn of connections) if (conn.remote === remote) open++;
+    if (open >= MAX_CONNECTIONS_PER_ADDRESS) {
+      log.warn({ remote }, 'limit połączeń z jednego adresu — odmowa');
+      refuse(socket);
+      return;
+    }
     const conn = new Connection(socket, lobby, log, remote, options.dbLogger, replays);
     connections.add(conn);
     socket.on('close', () => connections.delete(conn));
   });
+
+  const heartbeat = setInterval(() => {
+    for (const conn of connections) conn.checkAlive();
+  }, options.heartbeatMs ?? HEARTBEAT_MS);
+  heartbeat.unref?.();
 
   const snapshotScratch = new Uint8Array(snapshotByteLength(SNAPSHOT_CAPACITY));
   const loop = new FixedStepLoop(FIXED_DT_S, (dtS) => {
@@ -150,25 +173,19 @@ export function createGameServer(port: number, options: GameServerOptions = {}):
     close: () =>
       new Promise<void>((resolve) => {
         clearInterval(timer);
+        clearInterval(heartbeat);
         for (const client of wss.clients) client.terminate();
         wss.close(() => httpServer.close(() => resolve()));
       }),
   };
 }
 
-/**
- * Prawdziwe IP klienta za reverse proxy. Łańcuch: klient → NPM → nginx frontu → backend,
- * więc surowe `remoteAddress` to IP nginx. Bierzemy PIERWSZY wpis X-Forwarded-For (klient),
- * a nginx frontu musi ten nagłówek przekazywać (patrz deploy/nginx.conf, blok /ws).
- */
-function clientIp(req: IncomingMessage): string {
-  const xff = req.headers['x-forwarded-for'];
-  const raw = Array.isArray(xff) ? xff[0] : xff;
-  if (typeof raw === 'string' && raw.length > 0) {
-    const first = raw.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  return req.socket.remoteAddress ?? '?';
+/** Odmowa po nawiązaniu połączenia: odrzucony handshake przeglądarka pokazałaby jako zwykły brak serwera. */
+function refuse(socket: WebSocket): void {
+  socket.on('error', () => {}); // bez słuchacza błąd gniazda wywróciłby serwer
+  const message = 'za dużo połączeń z tego adresu';
+  socket.send(JSON.stringify({ t: 'error', code: 'tooManyConnections', message } satisfies ErrorMessage));
+  socket.close(CLOSE_POLICY_VIOLATION);
 }
 
 /** Obsługa zwykłych żądań HTTP: tylko healthcheck /health (reszta 404). */

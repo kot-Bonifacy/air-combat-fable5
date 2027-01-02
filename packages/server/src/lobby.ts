@@ -16,6 +16,17 @@ import { GameRoom, type RoomMember } from './game-room';
 const QUICKPLAY_BOTS = 3;
 const QUICKPLAY_DIFFICULTY: DifficultyLevel = 'normalny';
 
+/** Najwięcej pokoi naraz. Pokój żyje jeszcze minutę po zerwaniu łącza i cały czas liczy fizykę, więc bez limitu skrypt nazbierałby ich setki. */
+export const MAX_ROOMS = 50;
+
+/** Nie ma miejsca na kolejny pokój. */
+export class ServerFullError extends Error {
+  constructor() {
+    super('serwer jest pełny: za dużo pokoi naraz');
+    this.name = 'ServerFullError';
+  }
+}
+
 // Rejestr pokoi (faza 10). Trzyma żywe pokoje po kodzie, generuje kody (alfabet bez
 // mylących znaków) i tokeny sesji, kojarzy token→pokój dla reconnectu. Sprzątanie:
 // po wyjściu ostatniego gracza (i wygaśnięciu okien reconnectu) pokój znika — żadnych
@@ -87,6 +98,7 @@ export class Lobby {
    * Tworzy nowy pokój, wprowadza gracza jako hosta i dokłada `botCount` botów (faza 12).
    * `botCount` jest klampowany do [0, MAX_BOTS_PER_ROOM] (obrona — connection waliduje wcześniej) i do wolnych
    * miejsc. `observe` = zakładający tylko ogląda, `hidden` = pokoju nie ma na liście.
+   * Przy MAX_ROOMS pokojach rzuca ServerFullError.
    */
   createRoom(
     nick: string,
@@ -98,6 +110,7 @@ export class Lobby {
     observe = false,
     hidden = false,
   ): { room: GameRoom; playerId: number } {
+    if (this.rooms.size >= MAX_ROOMS) throw new ServerFullError();
     const room = new GameRoom(this.uniqueCode(), this.seed, this.onRoomError, this.onRoomInfo);
     this.onRoomCreated?.(room);
     // tryb meczu MUSI być ustawiony PRZED addPlayer: enterWorld przydziela frakcję wg trybu (faza 18)

@@ -200,9 +200,10 @@ export class NetClient {
         this.onServerShutdown?.(msg);
         break;
       case 'error':
-        if (msg.code === 'version') {
+        if (msg.code === 'version' || msg.code === 'tooManyConnections') {
+          // serwer zaraz zamknie połączenie; status 'error' zachowa powód
           this.status = 'error';
-          this.statusMessage = t('error.version');
+          this.statusMessage = t(`error.${msg.code}`);
         } else {
           this.onLobbyError?.(msg.code, msg.message);
         }

@@ -29,6 +29,7 @@ describe('połączenie słowami', () => {
   it('odmowa w języku gracza, a nieznany kod słowami serwera', () => {
     setLang('en');
     expect(refusalText('full', 'pokój pełny')).toBe(t('error.full'));
+    expect(refusalText('serverFull', 'serwer pełny')).toBe(t('error.serverFull'));
     expect(refusalText('nowy', 'coś innego')).toBe('coś innego');
   });
 });
