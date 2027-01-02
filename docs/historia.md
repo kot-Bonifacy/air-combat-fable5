@@ -9,6 +9,10 @@ Zaległe punkty „⏳ user” z tych wpisów zbiera dodatek B w [`refaktoryzacj
 
 ## 2027-01-02
 
+**Refaktoryzacja v2, S5 (2027-01-02, 1895 testów zielonych, BEZ zmiany protokołu — v12, do wdrożenia sam front):** sterowanie i kamera są w `controls/`, napisy na obrazie w `hud/`, grafika, wczytywanie i menu w `app/`, widz i pole walki w `game/`,
+a hak dla narzędzi w `debug/`. `online-main.ts` ma 482 linie zamiast 2408. Poprawione: angielski napis o zniszczonym stanowisku, strzelanie po Alt+Tab z wciśniętą Spacją, liczba iskier po zmianie poziomu grafiki. Szczegóły: „Wynik S5” w `docs/refaktoryzacja-v2.md`.
+⏳ user: po wdrożeniu w Chromie i w Firefoksie: pierwszy klik (ma tylko złapać mysz), strzelanie z lunetą, lewy Alt, Esc na pełnym ekranie; poza tym nadal gra według dodatku B.
+
 **Refaktoryzacja v2, S4 (2027-01-02, 1848 testów zielonych, BEZ zmiany protokołu — v12, do wdrożenia sam front):** przejścia między menu, poczekalnią i meczem oraz powrót po zerwaniu łącza są w `session/`, a stan meczu w jednym obiekcie (`game/match.ts`),
 który powstaje przy wejściu i znika przy wyjściu. `online-main.ts` krótszy o 901 linii. W czasie zerwania łącza własny samolot leci dalej, zamiast zamierać. Szczegóły: „Wynik S4” w `docs/refaktoryzacja-v2.md`.
 ⏳ user: po wdrożeniu mecz z drugą osobą: zerwać łącze na kilka sekund, odświeżyć stronę w locie, wycofać się, zagrać rewanż; poza tym nadal gra według dodatku B.

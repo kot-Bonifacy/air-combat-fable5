@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Refaktoryzacja v2 S5 — decyzje](project_refaktoryzacja_s5_decisions.md) — losowe klawisze i mysz na starym i nowym sterowaniu, getter ze skutkiem ubocznym, kolejność słuchaczy z podsłuchu, skrypt nad sterami w jednym miejscu
 - [Refaktoryzacja v2 S4 — decyzje](project_refaktoryzacja_s4_decisions.md) — stary i nowy kod na losowych zdarzeniach, czynność wywołująca następne zdarzenie, wyniki tylko z pętli klatki, „Zakończ” w czasie zerwania łącza
 - [Refaktoryzacja v2 S3 — decyzje](project_refaktoryzacja_s3_decisions.md) — stary kod wycięty z gita obok nowego na tych samych nagraniach, dobór nagrań po liczbie strat, faza `respawning`, położenie do kamery osobno od modelu
 - [Refaktoryzacja v2 S2 — decyzje](project_refaktoryzacja_s2_decisions.md) — siatkę testów sprawdzać psuciem kodu, podmiana pliku w pamięci przez wtyczkę vitest, luki złotych meczów, wyścig po odświeżeniu strony

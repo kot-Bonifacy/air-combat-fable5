@@ -321,7 +321,7 @@ który sprawdza na prawdziwych siatkach, że kamera w całym zakresie w nic nie 
 - Ekran „Samoloty” włącza swoje ujęcie przez `menuScene.setView('planes')`, powrót to `setView('main')`. Samolot zmienia `menuScene.show(typ)`;
   w pokoju `online-main.ts` robi to sam według wyboru z serwera.
 - Kontener ekranów ma `pointer-events: none`, a kontrolki `auto`. Dzięki temu mysz poza nimi obraca kamerę; nowe ekrany muszą to zachować.
-- `openMenuScene` i `closeMenuScene` to jedyne wejście i wyjście. Klasa `in-menu` na `body` chowa resztki HUD.
+- `openMenuScene` i `openMatch` w `online-main.ts` to jedyne wejście i wyjście. Klasa `in-menu` na `body` chowa resztki HUD.
 - Pierwszy samolot pojawia się na pustym lotnisku dopiero po wczytaniu. Zasłoni to ekran pierwszego wczytania z M8.
 
 Decyzje i pułapki:
@@ -532,7 +532,7 @@ z podziałką w zagłębionym okienku (`index.html`, `loading-screen.ts`): przy 
 | F5 w meczu (4–6 s) | ekran znikał, a obraz stał jeszcze do 1,7 s | ekran znika, gdy pierwsza klatka jest narysowana |
 | Mecz, powtórka | stary pasek | ten sam pasek; pojawia się po 0,35 s, więc przy zwykłym starcie nie miga |
 
-- **Ekran zdejmuje tylko `advanceLoading`** w `online-main.ts`, wołane co klatkę; nowe czekanie zaczyna `startLoading()`. Postęp liczy `loading-progress.ts`.
+- **Ekran zdejmuje tylko `LoadingFlow.advance`** (`app/loading-flow.ts`), wołane co klatkę; nowe czekanie zaczyna `LoadingFlow.start`. Postęp liczy `loading-progress.ts`.
 - **Nową rzecz, na którą scena czeka, dopisać do `LOAD_STEPS`** i do `world.loaded`. Pasek musi być na ekranie klatkę przed ciężką pracą, bo w jej trakcie strona się nie odmalowuje.
 - **Pasek tylko się wypełnia, nigdy nie jeździ ani się nie cofa** (zgłoszenie usera, 2026-12-30). Zanim ruszy kod gry i odezwie się serwer, dochodzi sam powoli do
   25 % (`loading-begin` w `index.html`), a prawdziwy postęp rośnie od miejsca, w którym go zastał (`BarLevel`).

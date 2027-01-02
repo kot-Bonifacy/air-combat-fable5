@@ -1,6 +1,6 @@
 # Refaktoryzacja v2: dwa największe pliki, `CLAUDE.md` i miejsce na nowe samoloty, mapę i uzbrojenie
 
-**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1–S4 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
+**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1–S5 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
 Zastępuje `docs/refaktoring.md` (plan RF0–RF11 z lipca 2026). Protokół zostaje **v12**, fizyka i boty bez zmian.
 
 ---
@@ -61,7 +61,7 @@ księguje siedem prawie identycznych funkcji.
 | B1 | Serwer nie ogranicza rozmiaru wiadomości, więc biblioteka `ws` przyjmie do 100 MB naraz | S0 ✅ |
 | B2 | Nie ma limitu pokoi ani połączeń z jednego adresu. Pokój żyje 60 s po zerwaniu, więc skrypt może ich nazbierać setki, a każdy liczy fizykę | S6 |
 | B3 | Serwer nie sprawdza, czy milczące połączenie jeszcze żyje (brak ping/pong) | S6 |
-| B4 | Angielska wersja gry pokazuje po polsku „✕ stanowisko ogniowe” po zniszczeniu działka | S5 |
+| B4 | Angielska wersja gry pokazuje po polsku „✕ stanowisko ogniowe” po zniszczeniu działka | S5 ✅ |
 | B5 | Loader przyjmuje trzy i więcej grup broni, choć snapshot i zdarzenie strzału niosą tylko dwie; trzecia znikałaby bez słowa | S7 |
 | B6 | `scripts/` i `tools/*.ts` nie przechodzą kontroli typów (dziś są czyste, sprawdzone osobno) | S1 |
 | B7 | Martwy kod: `combatant.ts`, zależność `uplot`, stałe i funkcje po trybie jednoosobowym | S1 |
@@ -97,13 +97,16 @@ packages/client/src/
     gun-sites.ts        # S3: stanowiska AA: model, dźwięk, dym
     own-death.ts        # S4: śmierć gracza, obserwator, opóźnienie wyników
     watching.ts         # S5: widz na żywo i powtórka
+    battlefield.ts      # S5: dymy, wybuchy, pociski i stanowiska wspólne dla wszystkich meczów
+    battle-events.ts    # S5: zdarzenia walki na ekranie
   controls/             # S5
-    pilot-input.ts      #   klawiatura i mysz → InputFrame, spust, klapy, podwozie
+    pilot-input.ts      #   klawiatura i mysz → InputFrame, klapy, podwozie
+    mouse-buttons.ts    #   spust i luneta
     view-control.ts     #   kamera, rozglądanie, luneta, kursor
   hud/                  # S5
-    own-hud.ts  overlays.ts  alerts.ts  kill-feed.ts  standings-view.ts  zone-status.ts
+    own-hud.ts  overlays.ts  alerts.ts  kill-feed.ts  standings-view.ts  zone-status.ts  plane-markers.ts  frame-stats.ts
   app/                  # S5
-    graphics.ts  loading-flow.ts  menu-wiring.ts
+    graphics.ts  loading-flow.ts  menu-wiring.ts  match-keys.ts  replays.ts  session-texts.ts
   debug/ac-debug.ts     # S5: hak dla narzędzi, tylko DEV
   planes/               # S7: wygląd i dźwięk każdego samolotu w jednym pliku
 
@@ -346,6 +349,29 @@ i nie strzela. Wszystkie opisy tych miejsc przechodzą z kodem.
 **Gotowe, gdy** `online-main.ts` ma najwyżej 500 linii, narzędzia `gfx-shots.mjs` działają bez zmian, a w plikach produkcyjnych nadal nie ma `__acDebug`.
 **Wdrożenie:** sam front; user sprawdza mysz, Alt, lunetę i Esc w Chromie i w Firefoksie.
 
+#### Wynik S5 (2027-01-02, 1895 testów zielonych, BEZ zmiany protokołu — v12, do wdrożenia sam front)
+
+- **`online-main.ts`: 2408 → 482 linie** (na początku refaktoryzacji 3859). Zostało tworzenie obiektów, ekrany dla `Session`, otwieranie i zamykanie meczu oraz pętla klatki.
+- **`controls/`:** `mouse-buttons.ts` (spust i luneta z maski `buttons`, pierwszy klik nie strzela), `view-control.ts` (kamery, luneta, Alt, kursor) i `pilot-input.ts` (klawisze i mysz → `InputFrame`, 60 Hz).
+- **`hud/`:** `alerts.ts` (napis na środku: jedna funkcja z jawną kolejnością), `zone-status.ts`, `standings-view.ts` (nazwy, barwy, wiersze list), `kill-feed.ts`, `own-hud.ts`, `overlays.ts`, a ponad plan `plane-markers.ts` i `frame-stats.ts`.
+- **`game/`:** `watching.ts` (widz i powtórka), a ponad plan `battlefield.ts` (dymy, wybuchy, pociski, stanowiska AA wspólne dla wszystkich meczów) i `battle-events.ts` (zdarzenia walki).
+- **`app/`:** `graphics.ts`, `loading-flow.ts`, `menu-wiring.ts`, a ponad plan `match-keys.ts` (Esc, Tab, M, N), `replays.ts` (od listy powtórek do odtwarzacza) i `session-texts.ts`.
+- **`debug/ac-debug.ts` (478 linii, połowa to opis typów):** skrypt i pilot testowy podmieniają stery w jednym miejscu (`PilotInput.probe`). W plikach produkcyjnych nie ma `__acDebug`.
+- **ESLint:** `game/`, `hud/` i `controls/` nie znają `net-client`, `session/` ani `app/`.
+- **Testy:** 47 nowych. Z 26 celowych błędów wykryły najpierw 22, po uzupełnieniu testów wszystkie.
+- **Porównanie ze starym kodem:** stare funkcje wycięte z gita i nowy kod dostały to samo: HUD 6000 losowych klatek, sterowanie i kamera 150 przebiegów po 500 klatek z losowymi klawiszami i myszą, widz i powtórka 24 nagrania
+  z przewijaniem i 12 na żywo. Wszystko wyszło tak samo, poza poprawką Spacji z listy niżej, którą porównanie celowo omijało. Porównania były jednorazowe i nie ma ich w repo.
+- **`npm run smoke`:** pięć scenariuszy zielonych.
+- **Narzędzia:** `gfx-shots.mjs` bez zmian w kodzie robi wszystkie ujęcia, a w pomiarze `--stery` samolot odpowiada na każdy klawisz. `--stery` puszczać z jednym ujęciem (`--shots poscig`): po wszystkich ujęciach
+  wyszły same zera, najpewniej dlatego, że walka zdążyła się skończyć.
+- **Czas klatki:** w granicach szumu względem pomiaru tuż przed etapem. „Ultra” na RTX 5070 Ti: `osiemlot` 1,04 → 1,05 ms, `gestwina` 3,70 → 3,66 ms; „niska” na Radeonie z procesora: 12,39 → 12,34 i 10,55 → 10,61 ms.
+- **Zmiany zachowania:**
+  - B4: po zniszczeniu stanowiska angielska wersja pisze „✕ gun emplacement”;
+  - Spacja trzymana przy przełączeniu okna (Alt+Tab) przestaje strzelać. Dotąd samolot strzelał dalej, aż do następnego naciśnięcia Spacji;
+  - po zmianie poziomu grafiki w trakcie gry od razu zmienia się też liczba iskier i dymów z luf. Dotąd zostawała taka jak przy uruchomieniu gry.
+- **Czego to nie sprawdza:** prawdziwej blokady kursora i pełnego ekranu, zwłaszcza w Firefoksie. To zostaje dla usera: mysz, pierwszy klik, lewy Alt, luneta ze strzelaniem i Esc, w obu przeglądarkach.
+- **Zauważone, niezmienione:** podgląd sieci pod klawiszem N jest tylko po polsku.
+
 ### S6. Serwer: podział pokoju i limity
 
 - `room/` i `combat/` według §4. `step()` zostaje w `GameRoom` jako czytelna lista kroków w tej samej kolejności.
@@ -437,7 +463,7 @@ Po każdym etapie gra nadaje się do wdrożenia. **Największy zysk dają S1–S
 | S2 | Złote mecze i przejście przez grę w przeglądarce | ✅ |
 | S3 | Klient: samolot jako jeden obiekt | ✅ |
 | S4 | Klient: sesja, fazy, stan meczu | ✅ zostaje gra z drugą osobą i zerwaniem łącza |
-| S5 | Klient: sterowanie, HUD, reszta | ⬜ |
+| S5 | Klient: sterowanie, HUD, reszta | ✅ zostaje próba myszy, Alt, lunety i Esc w Chromie i w Firefoksie |
 | S6 | Serwer: podział pokoju, limity | ⬜ |
 | S7 | Samoloty i uzbrojenie w jednym miejscu | ⬜ |
 | S8 | Mapa jako obiekt | ⬜ |

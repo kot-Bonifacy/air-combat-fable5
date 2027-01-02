@@ -50,9 +50,11 @@ packages/shared/src/     # bez Node API i bez DOM
   testing/               #   sondy i manewry dla testów
 packages/server/src/     # game-room.ts (symulacja pokoju), lobby, connection, bot-manager, replay-store, db-logger
                          #   *-probe.ts, tactics-*.ts, frozen-ace.ts: pomiary botów, nie gra
-packages/client/src/     # online-main.ts skleja całość; obok pliki grafiki, HUD-u, kamery i sterowania
+packages/client/src/     # online-main.ts skleja całość i trzyma pętlę klatki; obok pliki grafiki i elementy, z których korzystają katalogi
   session/               #   połączenie, pokój i przejścia między ekranami; nie zna sceny
-  game/                  #   wszystko, co żyje jeden mecz (match.ts), samoloty i stanowiska AA; nie zna sieci
+  game/                  #   wszystko, co żyje jeden mecz (match.ts), samoloty, efekty, widz i powtórka; nie zna sieci
+  controls/ hud/         #   klawisze, mysz i kamera; przyrządy, znaczniki i napisy na obrazie; nie znają sieci
+  app/ debug/            #   grafika, wczytywanie, ustawienia menu, klawisze meczu; hak __acDebug dla narzędzi (tylko DEV)
   menu/ replay/          #   ekrany menu i meczu; odtwarzacz powtórek i panel widza
   net/ audio/            #   NetClient, predykcja, interpolacja; dźwięki
 scripts/                 # testy assetów i zgodności plików między pakietami oraz Blenderem, raporty fizyki
@@ -121,10 +123,10 @@ Kolumna „Pilnuje”: „test” = złamanie reguły zatrzyma test, „pamięć
 
 ## Menu i ekrany
 
-- Scenę menu otwiera i zamyka tylko `openMenuScene` i `closeMenuScene`.
+- Scenę menu otwiera i zamyka tylko `openMenuScene` i `openMatch`.
 - Ekran z klawiaturą to klasa po `Panel`, a zużyty klawisz ma `defaultPrevented`. Ekran z danymi z serwera to `LiveScreen`, inaczej odświeżenie przerywa pisanie.
 - Treść do czytania idzie na `paper()`, nowy przycisk do listy selektorów z `--plate-h` w `menu.css`.
-- Ekran wczytywania zaczyna `startLoading`, zdejmuje tylko `advanceLoading`, a nowy krok trafia do `LOAD_STEPS`.
+- Ekran wczytywania zaczyna `LoadingFlow.start`, zdejmuje tylko `LoadingFlow.advance`, a nowy krok trafia do `LOAD_STEPS`.
 
 ## Obowiązujące decyzje usera
 
