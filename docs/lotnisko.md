@@ -153,7 +153,7 @@ Nowych danych do klienta nie trzeba: amunicja, paliwo, wytrzymałość i uszkodz
 
 ### N1. Fizyka i protokół (shared)
 **Zakres:**
-- `world/airfield.ts`: położenie lotniska, obszar lądowania i obsługi. Test porównuje je z węzłami w `ground.json`, żeby pas w fizyce nie rozjechał się z narysowanym.
+- `world/airfield.ts`: położenie lotniska (od S8 w `world/island.ts`), obszar lądowania i obsługi. Test porównuje je z węzłami w `ground.json`, żeby pas w fizyce nie rozjechał się z narysowanym.
 - Sekcja `gear` w JSON i loaderze, `gearFrac`, opór podwozia, `groundStep`, przyziemienie i oderwanie, protokół v12.
 - Sonda `testing/landing-probe.ts`: podejście prostego pilota, dobieg, start; do strojenia i do testów.
 - `PLAN.md`: usunięcie lądowania z listy rzeczy, których nie robimy.

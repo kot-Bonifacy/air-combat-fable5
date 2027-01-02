@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Refaktoryzacja v2 S8 — decyzje](project_refaktoryzacja_s8_decisions.md) — sztuczna mapa z wszystkim w innym miejscu niż wyspa, zdarzenia dopiero z `sendSnapshots`, czego wymaga druga mapa
 - [Refaktoryzacja v2 S7 — decyzje](project_refaktoryzacja_s7_decisions.md) — przepis sprawdzać próbnym samolotem, długość `PLANE_TYPES` zmienia złote mecze, wariant uzbrojenia jako numer, test przez podmianę `planeConfigOf`
 - [Refaktoryzacja v2 S6 — decyzje](project_refaktoryzacja_s6_decisions.md) — metody przenosić skryptem z numerów linii, pułapki losowego porównania pokoi, komu nginx wierzy w adres gracza, `add_header` w `location`
 - [Refaktoryzacja v2 S5 — decyzje](project_refaktoryzacja_s5_decisions.md) — losowe klawisze i mysz na starym i nowym sterowaniu, getter ze skutkiem ubocznym, kolejność słuchaczy z podsłuchu, skrypt nad sterami w jednym miejscu

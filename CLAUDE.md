@@ -11,7 +11,7 @@ Przeglądarkowa gra walk powietrznych z 1940 r. (DOGFIGHT): Spitfire Mk IIa, Bf 
 Serwer jest autorytatywny, także w „Walce z botami”; trybu bez serwera nie ma. Działa na `https://dogfight.tatanga.eu`.
 
 - Gotowe: fizyka v3, grafika v3, menu v2, lotnisko, powtórki, obserwator, bot „as” v3 (otwarte zostały walki doświadczonego gracza, etap T7 w `docs/bot-as-v3.md`).
-- **W toku: refaktoryzacja v2, `docs/refaktoryzacja-v2.md`, etapy S0–S8** (stan w §9 tego pliku; został S8). Lista do sprawdzenia przez usera: dodatek B tamże.
+- **Refaktoryzacja v2 zakończona (`docs/refaktoryzacja-v2.md`, etapy S0–S8).** Została lista do sprawdzenia przez usera: dodatek B tamże.
 - **Protokół v12** (`PROTOCOL_VERSION` w `shared/src/net/protocol.ts`, znaczenie numerów na końcu `docs/historia.md`).
 
 ## Stack

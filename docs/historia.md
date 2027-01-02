@@ -9,6 +9,10 @@ Zaległe punkty „⏳ user” z tych wpisów zbiera dodatek B w [`refaktoryzacj
 
 ## 2027-01-02
 
+**Refaktoryzacja v2, S8 (2027-01-02, 1924 testy zielone, BEZ zmiany protokołu — v12, do wdrożenia front+back):** strefa, lotnisko, stanowiska AA, pierścień startowy i pułap krążenia botów należą do mapy (`world/game-map.ts`, dane wyspy w `world/island.ts`),
+a pliki graficzne wyspy opisuje `client/src/map-files.ts`. Nagranie zapisuje nazwę mapy. Gra bez zmian i nadal ma jedną mapę; czego brakuje do drugiej, mówi „Wynik S8” w `docs/refaktoryzacja-v2.md`. To ostatni etap refaktoryzacji.
+⏳ user: po wdrożeniu jedna zwykła walka z lądowaniem i jedna powtórka, poza tym nadal gra według dodatku B.
+
 **Refaktoryzacja v2, S7 (2027-01-02, 1916 testów zielonych, BEZ zmiany protokołu — v12, wdrożone front+back):** wszystko, czym samolot różni się na ekranie i w głośnikach, jest w jednym pliku w `client/src/planes/`, a brak wpisu zatrzymuje kompilację.
 Przepis na nowy samolot, sprawdzony na próbnym czwartym: `docs/nowy-samolot.md`. Jest też miejsce na warianty uzbrojenia (`loadouts` w JSON), ale żaden samolot jeszcze go nie ma, a gracz nie ma wyboru. Gra bez zmian. Szczegóły: „Wynik S7” w `docs/refaktoryzacja-v2.md`.
 ⏳ user: jedna zwykła walka, poza tym nadal gra według dodatku B.
