@@ -13,7 +13,6 @@ import {
   MATCH_LIVES,
   MAX_PLAYERS_PER_ROOM,
   MS_TO_KMH,
-  PORT,
   DEFAULT_PLANE_TYPE,
   SEA_LEVEL_M,
   SPOT_RANGE_M,
@@ -50,7 +49,6 @@ import {
   type PlaneState,
   type PlaneType,
   type ReplaySummary,
-  type RoomJoinedMessage,
   type RoomPlayer,
   type Snapshot,
   type StandingRow,
@@ -85,7 +83,6 @@ import { getLang, onLangChange, t, type MessageKey } from './i18n';
 import { KeyboardInput } from './input';
 import { RELIEF_MAX_M } from './island-relief';
 import { MouseAim, projectDirToScreen } from './mouse-aim';
-import { NetClient, defaultServerUrl } from './net/net-client';
 import { SnapshotInterpolator, createInterpolatedState } from './net/interpolation';
 import { NetDebugOverlay } from './net/net-debug-overlay';
 import { Predictor } from './net/prediction';
@@ -119,27 +116,24 @@ import type { OwnPilot, PlaneView } from './game/plane-view';
 import { addGroundObjects } from './ground-objects';
 import { createMenuScene, type MenuScene } from './menu-scene';
 import { MenuUI } from './menu/menu-ui';
+import { Session, type SessionScreens } from './session/session';
 import './hud.css'; // po menu.css z menu-ui: korzysta z jego krojów i barw
 import type { MenuScreen } from './menu/menu-nav';
-import { isObserver, withPlayer, type RoomView } from './menu/room-view';
-import { soloBots } from './menu/solo-setup';
+import { isObserver } from './menu/room-view';
 import { difficultyLabelOf, pilotNameOf } from './labels';
 import {
   loadFullscreen,
   loadMotionBlur,
   loadNick,
   loadOffscreenArrows,
-  loadPilotKey,
   loadPlane,
   loadSolo,
-  loadSoloRoom,
   saveFullscreen,
   saveMotionBlur,
   saveNick,
   saveOffscreenArrows,
   savePlane,
   saveSolo,
-  saveSoloRoom,
 } from './player-settings';
 import { AudioManager } from './audio/audio-manager';
 import type { WindVoice } from './audio/voices';
@@ -174,13 +168,6 @@ let localAmmoMax = totalAmmo(localPlane.armament);
 /** Pełny zapas amunicji grupy WTÓRNEJ lokalnego samolotu (działko 20 mm Bf 109); 0 = brak grupy. */
 let localSecondaryMax = secondaryAmmoMaxOf(localPlane);
 const INPUT_DT_S = 1 / INPUT_HZ;
-const TOKEN_STORAGE_KEY = 'air-combat:token';
-/** Okno automatycznego ponawiania powrotu do meczu po zerwaniu sieci [ms] — w tym czasie serwer
- *  trzyma slot (okno 60 s), a samolot leci w auto-stabilizacji. Po wyczerpaniu → nakładka ręczna. */
-const AUTO_RECONNECT_WINDOW_MS = 12_000;
-/** Odstęp kolejnych prób wznowienia w oknie [ms]. */
-const RECONNECT_RETRY_MS = 1_500;
-
 // Kolory pilotów (życzenie usera 2026-12-30): gracz i sojusznicy zieloni, wszyscy wrogowie czerwoni, także w walce
 // każdy z każdym. Jedno źródło dla znaczników, listy pilotów i panelu widza (entityColorHex).
 const FRIEND_COLOR = 0x33dd66;
@@ -204,8 +191,6 @@ function entityColorHex(id: number): number {
   if (localFaction === null && matchMode === 'team') return TEAM_COLORS[faction ?? 0] ?? FOE_COLOR;
   return localFaction !== null && faction === localFaction ? FRIEND_COLOR : FOE_COLOR;
 }
-
-type Phase = 'lobby' | 'playing' | 'replay';
 
 function requireEl(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -306,10 +291,6 @@ let prevLocalLife: LifePhase = 'alive';
 // kolizji (faza 'dying'), false dla rozbicia prosto w ziemię (alive→dead) — wtedy nie ma czym
 // sterować, więc DownedOverlay chowa podpowiedź o wraku. Zob. updateDeathState.
 let downedFlyableWreck = true;
-// Gracz wycofał się z trwającego meczu, zostając w pokoju (leaveMatch): ogląda poczekalnię, choć
-// pokój wciąż 'playing'. Blokuje wciągnięcie z powrotem do gry przez roomUpdate i ekran wyników;
-// znika, gdy pokój wróci do 'waiting' (koniec bieżącego meczu) albo przy pełnym wyjściu/nowym meczu.
-let withdrawnToWaiting = false;
 // Przyczyna ostatniej śmierci LOKALNEGO gracza (z eventu KILL) — dobiera komunikat: ogień wroga →
 // ZESTRZELONY, zderzenie z samolotem → KOLIZJA, rozbicie o teren/wodę → ROZBITY. null poza śmiercią.
 let localDeathCause: KillCause | null = null;
@@ -372,7 +353,7 @@ renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefa
 // DOM nad canvasem — listener z canvasa ich nie łapie). Poza grą (lobby/wyniki/pola tekstowe) menu
 // przeglądarki zostaje nietknięte.
 window.addEventListener('contextmenu', (event) => {
-  if (phase === 'playing' && !isEditingText()) event.preventDefault();
+  if (session.phase === 'playing' && !isEditingText()) event.preventDefault();
 });
 
 // spust (faza 11): LPM przy aktywnej myszy albo Spacja. Pierwsze kliknięcie wchodzi
@@ -429,7 +410,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (matchResultsShown) {
       if (!e.repeat) toggleResultsVisible();
-    } else if (phase !== 'lobby') {
+    } else if (inGame()) {
       scoreboard.show();
     }
   }
@@ -471,7 +452,7 @@ function setOrbitCamera(active: boolean): void {
 }
 window.addEventListener('keydown', (e) => {
   // e.repeat odsiewa autopowtarzanie keydown podczas trzymania (inaczej requestLock w kółko).
-  if (e.code === 'AltLeft' && !e.repeat && phase === 'playing' && !live && !screenOpen()) {
+  if (e.code === 'AltLeft' && !e.repeat && session.phase === 'playing' && !live && !screenOpen()) {
     e.preventDefault(); // Alt sam z siebie aktywuje pasek menu przeglądarki (Firefox) / gubi fokus
     setOrbitCamera(true);
   }
@@ -479,7 +460,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   // Puszczenie Alta zawsze wraca do pościgowej (także gdy keydown padł przy innym stanie, np. menu
   // pauzy otwarte z trzymanym Altem) — nie zostawiaj kamery „zatrzaśniętej" w orbitalnej.
-  if (e.code === 'AltLeft' && phase === 'playing' && !live && cameraMode === 'orbitalna') {
+  if (e.code === 'AltLeft' && session.phase === 'playing' && !live && cameraMode === 'orbitalna') {
     e.preventDefault();
     setOrbitCamera(false);
   }
@@ -487,7 +468,7 @@ window.addEventListener('keyup', (e) => {
 // Utrata fokusu okna (Alt+Tab) podczas trzymania Alta nie wysyła keyup → ręcznie wracamy do
 // pościgowej, by kamera nie utknęła w orbitalnej.
 window.addEventListener('blur', () => {
-  if (phase === 'playing' && !live && cameraMode === 'orbitalna') setOrbitCamera(false);
+  if (session.phase === 'playing' && !live && cameraMode === 'orbitalna') setOrbitCamera(false);
 });
 
 /** Czy na meczu leży ekran, do którego należą mysz i klawisze. */
@@ -497,7 +478,7 @@ function screenOpen(): boolean {
 
 // Esc w meczu otwiera pauzę; gdy jest już otwarta, klawisz zużywa ona sama (`defaultPrevented`).
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Escape' || e.defaultPrevented || phase !== 'playing') return;
+  if (e.code !== 'Escape' || e.defaultPrevented || session.phase !== 'playing') return;
   e.preventDefault();
   if (!e.repeat) openPause(); // przytrzymany Esc zamyka pełny ekran, a pauza ma zostać
 });
@@ -508,8 +489,9 @@ function openPause(): void {
     showResults();
     return;
   }
-  if (live) pause.open(!inSoloRoom() && otherHumansPresent() ? 'watchingHumans' : 'watching');
-  else pause.open(inSoloRoom() ? 'solo' : otherHumansPresent() ? 'humans' : 'bots');
+  const { solo, withHumans } = session;
+  if (live) pause.open(!solo && withHumans ? 'watchingHumans' : 'watching');
+  else pause.open(solo ? 'solo' : withHumans ? 'humans' : 'bots');
   updateMouseAimEnabled();
 }
 
@@ -524,41 +506,12 @@ function onFullscreenChange(lost: boolean, byEsc: boolean): void {
   menu.refresh();
   // to samo, co zwykły Esc: „Wróć” w menu, pauza w locie, wyjście z powtórki
   if (byEsc) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', cancelable: true }));
-  else if (lost && phase === 'playing' && !screenOpen()) openPause();
+  else if (lost && session.phase === 'playing' && !screenOpen()) openPause();
 }
 
-/** Czy w pokoju jest co najmniej JEDEN inny człowiek (poza nami) — decyduje o trybie zakończenia:
- *  same boty → koniec całego meczu; inni ludzie → powrót do poczekalni bez kończenia im gry. */
-function otherHumansPresent(): boolean {
-  if (!roomView) return false;
-  let humans = roomView.observers.length;
-  for (const p of roomView.players) if (!p.isBot) humans++;
-  return humans > 1;
-}
-
-/**
- * Zakończenie misji wg kontekstu (życzenie usera 2026-06-23): gdy w grze są SAME boty — host kończy
- * cały mecz (endMatch → serwer wraca pokojem do 'waiting' → poczekalnia przez roomUpdate); gdy grają
- * inni ludzie — wycofujemy się z meczu bez kończenia go pozostałym (leaveMatch) i od razu pokazujemy
- * poczekalnię. Walka z botami wraca do swojego ekranu ustawień. Wołane z pauzy oraz z paska po zestrzeleniu (DownedOverlay).
- */
-function endMissionContextual(): void {
+function endMission(): void {
   pause.hide();
-  if (inSoloRoom()) leaveToMenu('solo');
-  else if (otherHumansPresent()) {
-    net?.leaveMatch();
-    enterWaitingFromWithdraw();
-  } else {
-    net?.endMatch(); // przejście do poczekalni zrobi onRoomUpdate (state='waiting' z abortMatch)
-  }
-}
-
-/** Wycofany gracz przechodzi do poczekalni TEGO pokoju, choć mecz wciąż trwa (state='playing').
- *  Flaga withdrawnToWaiting trzyma go w poczekalni do końca bieżącego meczu (patrz onRoomUpdate). */
-function enterWaitingFromWithdraw(): void {
-  if (!roomView) return;
-  withdrawnToWaiting = true;
-  enterWaiting(roomView);
+  session.endMission();
 }
 
 /** Czy aktywne jest przybliżenie PPM (luneta): tylko w kamerze pościgowej (mysz steruje samolotem),
@@ -567,7 +520,7 @@ function aimZoomActive(): boolean {
   return (
     rmbZoomHeld &&
     cameraMode === 'pościgowa' &&
-    phase === 'playing' &&
+    session.phase === 'playing' &&
     playerDeath === 'none' &&
     !screenOpen()
   );
@@ -577,14 +530,14 @@ function aimZoomActive(): boolean {
  *  leży na meczu żaden ekran (pauza i wyniki potrzebują kursora). */
 function updateMouseAimEnabled(): void {
   const wantEnabled =
-    phase === 'playing' && !live && cameraMode === 'pościgowa' && playerDeath === 'none' && !screenOpen();
+    session.phase === 'playing' && !live && cameraMode === 'pościgowa' && playerDeath === 'none' && !screenOpen();
   mouseAim.enabled = wantEnabled;
   // Ukryj systemowy kursor NAD widokiem gry przez CAŁY aktywny lot — w OBU trybach kamery (życzenie
   // usera: także w swobodnej/orbitalnej, sterowanej klawiaturą). W pościgowej mysz celuje (pointer lock
   // sam chowa kursor; to zasłania luki tuż po spawnie/utracie fokusu), w orbitalnej mysz przeciąga widok.
   // Ustawiamy na CANVAS, nie na całej stronie — nakładki (menu pauzy/wyniki/poczekalnia) to osobne
   // elementy DOM z własnym kursorem, więc pozostają klikalne. Kursor wraca po śmierci/pauzie (UI/wrak).
-  const hideCursor = phase === 'playing' && !live && playerDeath === 'none' && !screenOpen();
+  const hideCursor = session.phase === 'playing' && !live && playerDeath === 'none' && !screenOpen();
   renderer.domElement.style.cursor = hideCursor ? 'none' : '';
   // Pointer lock trzymamy przez CAŁY aktywny lot — w OBU trybach kamery (życzenie usera 2026-07-12:
   // kursor nie może wyjeżdżać na zakładki/UI przeglądarki). Zwalniamy dopiero, gdy kursor ma być
@@ -593,13 +546,80 @@ function updateMouseAimEnabled(): void {
   if (!hideCursor && document.pointerLockElement) document.exitPointerLock();
 }
 
-// --- stan sieci/lobby ---
-let net: NetClient | null = null;
-let phase: Phase = 'lobby';
-let attemptingResume = false;
-let roomView: RoomView | null = null;
-/** „Walka z botami” wysłała serię wiadomości i czeka na mecz; poczekalnia się wtedy nie pokazuje. */
-let soloStarting = false;
+// --- ekrany i sieć ---
+/** Pokazuje ekrany, o których decyduje `Session`. */
+const screens: SessionScreens = {
+  showMenu: (screen, item) => {
+    menu.forgetRoom();
+    matchResultsShown = false;
+    resetGameState();
+    openMenuScene();
+    scoreboard.hide();
+    results.hide();
+    menu.open(screen, item);
+  },
+  showRoom: (room) => {
+    matchResultsShown = false;
+    resetGameState();
+    scoreboard.hide();
+    results.hide();
+    openMenuScene();
+    menu.openRoom(room);
+  },
+  refreshRoom: (room) => menu.updateRoom(room),
+  showMatch: (room) => {
+    matchResultsShown = false;
+    keyboard.throttle = 0.8; // inaczej rewanż zaczynałby się na gazie z końca poprzedniego lotu
+    closeMenuScene();
+    resetGameState();
+    scoreboard.hide();
+    results.hide();
+    menu.hide();
+    applyWantedQuality(); // zmiana poziomu tuż przed meczem
+    startLoading();
+    if (isObserver(room)) startWatching();
+    else scoreboard.setLocalId(myId());
+  },
+  showResults: onMatchEnded,
+  dropResults: () => {
+    matchEndData = null;
+    sinceLocalImpactS = null;
+    scoreboard.hide();
+    results.hide();
+  },
+  clearChat: () => menu.clearChat(),
+  announceObservers: (nicks) => {
+    for (const nick of nicks) pushKillFeed(t('observe.joined', { nick }));
+  },
+  showRefusal: (code, text) => {
+    if (code === 'noReplay') failReplay();
+    else menu.showNotice(localizeLobbyError(code, text));
+  },
+  onClosed: () => {
+    if (replayDownload) failReplay();
+  },
+  get offscreenArrows() {
+    return showOffscreenArrows;
+  },
+};
+
+const session = new Session(screens, {
+  onSnapshot: handleSnapshot,
+  onEvents: handleEvents,
+  onStandings: applyStandings,
+  onChat: (msg) => menu.appendChat(msg),
+  onRoomList: ({ rooms }) => menu.setRooms(rooms),
+  onReplayList: (list) => menu.setReplays(list),
+  onReplayStart: ({ id, bytes }) => {
+    if (replayDownload?.summary.id === id) replayDownload.file = new Uint8Array(bytes);
+  },
+  onReplayChunk: receiveReplay,
+});
+
+/** Mecz albo powtórka na ekranie, a nie menu. */
+function inGame(): boolean {
+  return session.phase === 'playing' || session.phase === 'replay';
+}
 
 /** Oglądana powtórka (faza `replay`); własnego samolotu wtedy nie ma. */
 let replay: ReplaySession | null = null;
@@ -615,27 +635,13 @@ let quietStep = false;
 /** Kto jest „mną” na listach i w kolorach: w meczu własny pilot, w powtórce ten, którym gracz wtedy leciał; widz nie ma nikogo. */
 function myId(): number | null {
   if (live) return null;
-  return replay ? replay.summary.youId : (net?.localPlayerId ?? null);
+  return replay ? replay.summary.youId : (session.net?.localPlayerId ?? null);
 }
 
 /** Skład meczu albo powtórki. */
 function pilots(): readonly RoomPlayer[] {
-  return replay ? replay.line.roster : (roomView?.players ?? []);
+  return replay ? replay.line.roster : (session.room?.players ?? []);
 }
-
-/** Czy bieżący pokój założyła „Walka z botami”: po meczu wraca się do jej ustawień, a nie do poczekalni. */
-function inSoloRoom(): boolean {
-  return roomView !== null && roomView.code === loadSoloRoom();
-}
-
-// --- auto-reconnect po krótkim zerwaniu sieci (powrót do swojego samolotu bez przeładowania strony) ---
-/** Trwa automatyczne ponawianie wznowienia sesji (banner „Wznawianie połączenia…"). */
-let reconnecting = false;
-/** Moment [performance.now ms], po którym rezygnujemy z auto-ponawiania → nakładka ręczna. */
-let reconnectDeadlineMs = 0;
-let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-/** Serwer zgłosił zamknięcie (serverShutdown) — nie ma do czego wracać, pomiń auto-reconnect. */
-let serverWentAway = false;
 
 // --- predykcja + interpolacja (odtwarzane przy wejściu do nowego meczu) ---
 let predictor = new Predictor(localPlane, terrain);
@@ -747,7 +753,7 @@ function recordTelemetry(dtS: number): void {
 //     by zmierzyć realną reakcję sterów w przeglądarce i porównać ją z harnessem shared
 //     (kalibracja 2026-07-09; sonda telemetrii/skrypt wejścia — fizyka v2 R0).
 interface AcDebugSample {
-  phase: Phase;
+  phase: Session['phase'];
   life: LifePhase;
   iasKmh: number;
   rollRateDegS: number;
@@ -884,7 +890,7 @@ if (import.meta.env.DEV) {
       const aimAngleDeg =
         (Math.acos(Math.min(1, Math.max(-1, dbgAim.dot(dbgCamFwd)))) * 180) / Math.PI;
       return {
-        phase,
+        phase: session.phase,
         life: s.life,
         iasKmh: s.iasMs * MS_TO_KMH,
         rollRateDegS: (s.angularRates.roll * 180) / Math.PI,
@@ -991,7 +997,7 @@ if (import.meta.env.DEV) {
         menu.open(screen);
       },
       leave: () => {
-        leaveToMenu('main');
+        session.leave('main');
       },
       localModel: () => ownPlane()?.model ?? null,
       models: () => [...fleet].map((plane) => plane.model),
@@ -1094,7 +1100,7 @@ world.onGroundMoved = () => {
 /** Samolot, którym leci gracz. */
 const ownPilot: OwnPilot = {
   get id() {
-    return net?.localPlayerId ?? null;
+    return session.net?.localPlayerId ?? null;
   },
   get predictor() {
     return predictor;
@@ -1163,9 +1169,9 @@ function startLoading(): void {
 
 /** Modele 3D samolotów meczu; bez nich widać bryły zastępcze. */
 function planesLoaded(): number {
-  if (phase === 'lobby') return menuScene.settled ? 1 : 0;
+  if (!inGame()) return menuScene.settled ? 1 : 0;
   const ready = fleet.loadedFrac;
-  return phase === 'playing' && !live && !predictor.ready ? Math.min(ready, 0.99) : ready; // nie wiadomo jeszcze, gdzie lecimy
+  return session.phase === 'playing' && !live && !predictor.ready ? Math.min(ready, 0.99) : ready; // nie wiadomo jeszcze, gdzie lecimy
 }
 
 /** Wołać co klatkę, dopóki widać ekran wczytywania. Zwraca, czy tę klatkę narysować. */
@@ -1185,7 +1191,7 @@ function advanceLoading(nowMs: number): boolean {
     return false;
   }
   if (replayDownload) return false; // postęp pokazuje `receiveReplay`
-  if (phase === 'lobby' && !menu.visible) return false; // F5: serwer jeszcze nie powiedział, czy wracamy do meczu
+  if (session.phase === 'start') return false; // F5: serwer jeszcze nie powiedział, czy wracamy do meczu
   const { ground, forest, clouds } = world.loaded;
   const loaded: Loaded = { ground, forest, clouds, planes: planesLoaded(), graphics: 0 };
   const done = loadProgress.update(loaded, nowMs);
@@ -1194,7 +1200,7 @@ function advanceLoading(nowMs: number): boolean {
   loading.setProgress(done, missing === 'graphics');
   switch (finish) {
     case 'waiting':
-      if (missing === 'graphics' || (stalled && (phase === 'lobby' || loaded.planes === 1))) finish = 'announced';
+      if (missing === 'graphics' || (stalled && (!inGame() || loaded.planes === 1))) finish = 'announced';
       return false;
     case 'announced':
       if (!shadersCold || graphicsQuality === 'low' || stalled) {
@@ -1265,7 +1271,6 @@ function resetGameState(): void {
   orbit.enabled = false; // start meczu w pościgowej — OrbitCamera nie łapie myszy (nie blokuje pointer locka)
   // świeży mecz / wyjście: zamknij pauzę i wyczyść stan wycofania (nowy mecz wciąga z powrotem)
   pause.hide();
-  withdrawnToWaiting = false;
   updateMouseAimEnabled();
   hideCombatOverlays();
 }
@@ -1313,7 +1318,7 @@ function hideCombatOverlays(): void {
 }
 
 function handleSnapshot(snap: Snapshot): void {
-  if (phase !== 'playing' || !net) return;
+  if (session.phase !== 'playing') return;
   if (live) live.entities = snap.entities;
   remoteScratch.length = 0;
   for (const e of snap.entities) {
@@ -1359,8 +1364,8 @@ function setLocalPlane(type: PlaneType): void {
 
 // --- zdarzenia walki (faza 11): MUZZLE → smugacze, HIT → iskry i dźwięk u ofiary, KILL → feed ---
 function handleEvents(events: GameEvent[]): void {
-  if (phase === 'lobby') return;
-  const localId = replay ? null : (net?.localPlayerId ?? null);
+  if (!inGame()) return;
+  const localId = replay ? null : (session.net?.localPlayerId ?? null);
   for (const ev of events) {
     if (ev.kind === 'muzzle') {
       const from = fleet.get(ev.ownerId);
@@ -1475,7 +1480,7 @@ function buildStandingExtras(
 ): Map<number, StandingExtra> {
   const byId = new Map<number, RoomPlayer>();
   for (const p of pilots()) byId.set(p.id, p);
-  const localId = replay ? null : (net?.localPlayerId ?? null);
+  const localId = replay ? null : (session.net?.localPlayerId ?? null);
   const map = new Map<number, StandingExtra>();
   for (const r of rows) {
     const p = byId.get(r.id);
@@ -1570,45 +1575,11 @@ function setGraphicsQuality(quality: GraphicsQuality): void {
 
 function setOffscreenArrows(enabled: boolean): void {
   showOffscreenArrows = enabled;
-  net?.setOffscreenArrows(enabled); // rozgłoś do pokoju → tabela wyników pokazuje, kto lata z pomocą
-}
-
-/** Zakłada pokój albo do niego wchodzi. Serwer wykonuje wiadomości po kolei, więc samolot z menu jest już wybrany. */
-function enterRoom(enter: (c: NetClient) => void): void {
-  soloStarting = false;
-  withConnection((c) => {
-    enter(c);
-    c.selectPlane(loadPlane());
-  });
-}
-
-/** Cała „Walka z botami” idzie jedną serią: najwyżej 13 wiadomości przy limicie serwera 20 na sekundę. */
-function startSolo(): void {
-  if (soloStarting) return;
-  soloStarting = true;
-  const setup = loadSolo();
-  withConnection((c) => {
-    c.createRoom(0, setup.difficulty, setup.mode, setup.observe, true);
-    c.selectPlane(loadPlane());
-    for (const bot of soloBots(setup, Math.random)) c.addBot(bot.team, bot.difficulty, bot.plane);
-    c.startMatch();
-  });
-}
-
-function leaveToMenu(screen: MenuScreen): void {
-  net?.leaveRoom();
-  enterMenu(screen);
-}
-
-/** Zmiana pokazana od razu, zanim potwierdzi ją serwer. */
-function updateRoomPlayer(id: number, change: Partial<RoomPlayer>): void {
-  if (!roomView) return;
-  roomView = withPlayer(roomView, id, change);
-  menu.updateRoom(roomView);
+  session.net?.setOffscreenArrows(enabled); // rozgłoś do pokoju → tabela wyników pokazuje, kto lata z pomocą
 }
 
 const menu = new MenuUI({
-  startSolo,
+  startSolo: () => session.startSolo(),
   quit: () => {
     fullscreen.set(false); // bez zapisu w ustawieniach: następne uruchomienie znów włączy pełny ekran
     window.close(); // przeglądarka zamknie tylko kartę bez historii
@@ -1620,66 +1591,17 @@ const menu = new MenuUI({
   set solo(setup) {
     saveSolo(setup);
   },
-  rooms: {
-    createRoom: (observe) => enterRoom((c) => c.createRoom(0, undefined, 'ffa', observe)),
-    joinRoom: (code, observe) => enterRoom((c) => c.joinRoom(code, observe)),
-  },
-  room: {
-    startMatch: () => net?.startMatch(),
-    leaveRoom: () => leaveToMenu('multiplayer'),
-    setObserver: (observe) => {
-      net?.setObserver(observe);
-      if (observe) return;
-      // nowe miejsce pilota: serwer zna o nim tylko pseudonim
-      net?.selectPlane(loadPlane());
-      net?.setOffscreenArrows(showOffscreenArrows);
-    },
-    watchMatch: () => {
-      if (roomView?.state !== 'playing') {
-        net?.returnToWaiting(); // walka właśnie się skończyła: serwer odpowie poczekalnią przed następną
-        return;
-      }
-      withdrawnToWaiting = false;
-      enterPlaying();
-    },
-    selectPlane: (plane) => {
-      savePlane(plane);
-      net?.selectPlane(plane);
-      if (roomView) updateRoomPlayer(roomView.youId, { planeType: plane, ready: false });
-    },
-    selectTeam: (team) => {
-      net?.selectTeam(team);
-      if (roomView) updateRoomPlayer(roomView.youId, { faction: team, ready: false });
-    },
-    setReady: (ready) => {
-      net?.setReady(ready);
-      if (roomView) updateRoomPlayer(roomView.youId, { ready });
-    },
-    setMode: (mode) => net?.updateRoom({ mode }), // podział na drużyny zna dopiero serwer
-    addBot: (team, difficulty, plane) => net?.addBot(team ?? undefined, difficulty, plane ?? undefined),
-    removeBot: (botId) => net?.removeBot(botId),
-    editBot: (botId, { team, difficulty }) => {
-      net?.editBot(botId, { team, difficulty });
-      updateRoomPlayer(botId, {
-        ...(team === undefined ? {} : { faction: team }),
-        ...(difficulty === undefined ? {} : { botDifficulty: difficulty }),
-      });
-    },
-    sendChat: (text) => net?.sendChat(text),
-  },
+  rooms: session.roomsActions,
+  room: session.roomActions,
   replays: {
     watchReplay: (summary) => downloadReplay(summary),
-    deleteReplays: (ids) => net?.deleteReplays(ids),
+    deleteReplays: (ids) => session.net?.deleteReplays(ids),
   },
   onScreen: (screen) => {
     if (screen !== 'settings') applyWantedQuality();
-    // gracz przeszedł dalej, zanim serwer odpowiedział: nie wciągaj go potem do pokoju
-    if (pendingAction) {
-      pendingAction = null;
-      soloStarting = false;
-    }
-    if (screen === 'multiplayer') net?.requestRoomList();
-    if (screen === 'replays') net?.requestReplays();
+    session.noteScreen();
+    if (screen === 'multiplayer') session.net?.requestRoomList();
+    if (screen === 'replays') session.net?.requestReplays();
     menuScene.setView(screen === 'planes' ? 'planes' : 'main');
     menuScene.show(loadPlane());
   },
@@ -1735,6 +1657,7 @@ const menu = new MenuUI({
 function updateMenuStatus(): void {
   if (!menu.visible) return;
   const parts = [loadNick()];
+  const { net } = session;
   if (!net || net.status === 'error' || net.status === 'closed') parts.push(t('menu.offline'));
   else if (net.status !== 'connected') parts.push(t('menu.connecting'));
   else parts.push(t('menu.connected'), ...(net.rttMs > 0 ? [t('menu.ping', { ms: net.rttMs })] : []));
@@ -1744,30 +1667,11 @@ function updateMenuStatus(): void {
 // --- tabela pod Tab i ekran końca meczu (faza 13) ---
 const scoreboard = new Scoreboard();
 const results = new ResultsScreen({
-  onReturn: () => returnToWaitingFromResults(), // każdy zamyka tabelę SAM → poczekalnia
-  onReplay: () => leaveToMenu('replays'),
-  onLeave: () => leaveToMenu(inSoloRoom() ? 'main' : 'multiplayer'),
+  onReturn: () => session.closeResults(),
+  onReplay: () => session.leave('replays'),
+  onLeave: () => session.leave(session.solo ? 'main' : 'multiplayer'),
 });
 
-/**
- * „Wróć do poczekalni" z tabeli wyników (2026-06-27): tabela NIE znika sama — każdy gracz zamyka ją
- * niezależnie. Prosimy serwer o powrót pokoju ended→waiting (idempotentne; dowolny członek budzi pokój)
- * i od razu pokazujemy poczekalnię. roomView ustawiamy optymistycznie na 'waiting' (serwer potwierdzi
- * roomUpdate), żeby poczekalnia nie mignęła w stanie „mecz w toku".
- */
-function returnToWaitingFromResults(): void {
-  if (!roomView) {
-    enterMenu();
-    return;
-  }
-  if (inSoloRoom()) {
-    leaveToMenu('solo');
-    return;
-  }
-  net?.returnToWaiting();
-  roomView = { ...roomView, state: 'waiting' };
-  enterWaiting(roomView);
-}
 /** Ostatnia tabela wyników z serwera (HUD + scoreboard); null poza meczem. */
 let latestStandings: StandingsMessage | null = null;
 /** Czy ekran wyników jest już ODSŁONIĘTY (od tego momentu Tab go CHOWA/PRZYWRACA, a nie podgląda scoreboard). */
@@ -1809,7 +1713,7 @@ function rebuildFactions(rows: readonly StandingRow[]): void {
 /** Czy gracz ma w tym meczu sojuszników (slot tej samej frakcji) — tylko tryb drużynowy. */
 function playerHasTeammates(): boolean {
   if (matchMode !== 'team') return false;
-  const localId = net?.localPlayerId ?? null;
+  const localId = session.net?.localPlayerId ?? null;
   for (const [id, fac] of factionById) {
     if (id !== localId && fac === localFaction) return true;
   }
@@ -1820,13 +1724,13 @@ function playerHasTeammates(): boolean {
 const downedOverlay = new DownedOverlay(
   () => choosePlayerSpectate(), // tryb obserwatora (gdy jest kogo oglądać)
   () => scoreboard.toggle(), // tabela wyników (poza tym też na Tab)
-  () => endMissionContextual(), // „zakończ misję" = koniec meczu (same boty) lub powrót do poczekalni (są ludzie)
+  () => endMission(),
 );
 
 /** Głośność w ustawieniach i w pauzie; wyciszenie (klawisz M) czyta się jako 0. */
 const pause = new PauseScreen({
   resume,
-  end: () => endMissionContextual(),
+  end: () => endMission(),
   get volume() {
     return audio.isMuted ? 0 : audio.masterVolume;
   },
@@ -1872,7 +1776,7 @@ function choosePlayerSpectate(): void {
 }
 
 function isSpectating(): boolean {
-  return phase === 'playing' && playerDeath === 'spectating';
+  return session.phase === 'playing' && playerDeath === 'spectating';
 }
 
 /**
@@ -1880,7 +1784,7 @@ function isSpectating(): boolean {
  * zakres zawęża się do żywych SOJUSZNIKÓW (ta sama frakcja) — parytet z SP (isSpectatable).
  */
 function isSpectatable(id: number): boolean {
-  const localId = net?.localPlayerId ?? null;
+  const localId = session.net?.localPlayerId ?? null;
   if (id === localId || !fleet.get(id)?.alive) return false;
   return playerHasTeammates() ? factionById.get(id) === localFaction : true;
 }
@@ -1940,134 +1844,6 @@ function updateDeathState(): void {
   prevLocalLife = life;
 }
 
-function loadToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-function saveToken(token: string): void {
-  try {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  } catch {
-    /* localStorage niedostępny — reconnect po reloadzie po prostu nie zadziała */
-  }
-}
-
-/** Tworzy NetClient z bieżącym nickiem (lub używa istniejącego) i wykonuje akcję po welcome. */
-function withConnection(action: (c: NetClient) => void): void {
-  const nick = loadNick();
-  if (net && net.status === 'connected' && connectedNick === nick) {
-    action(net);
-    return;
-  }
-  if (net && connectedNick === nick && (net.status === 'connecting' || net.status === 'handshaking')) {
-    pendingAction = action;
-    return;
-  }
-  // nick się zmienił lub brak połączenia → (re)połącz z aktualnym nickiem
-  if (net) net.close();
-  pendingAction = action;
-  connectedNick = nick;
-  net = createNet(nick, loadToken());
-}
-
-let connectedNick = '';
-let pendingAction: ((c: NetClient) => void) | null = null;
-
-function createNet(nick: string, token: string | null): NetClient {
-  const c = new NetClient(defaultServerUrl(PORT), nick, token, loadPilotKey());
-  c.onSnapshot = handleSnapshot;
-  c.onEvents = handleEvents;
-  c.onWelcome = (msg) => {
-    // świeże połączenie (nie reconnect) → zapisz token i pokaż lobby. Podczas wznawiania sesji NIE
-    // nadpisujemy zapisanego tokenu: udany resume zwraca ten sam token (więc zapis zbędny), a gdyby
-    // serwer wyjątkowo zepchnął nas do lobby ze ŚWIEŻYM tokenem, zapisanie go „zatrułoby" kolejne
-    // próby (token lobby nie wskazuje już slotu w pokoju) → pętla wznawiania.
-    if (!attemptingResume) saveToken(msg.sessionToken);
-    // inny token niż wysłany = serwer nie znalazł naszego slotu; po zerwaniu w trakcie meczu ponowi watchdog
-    else if (!reconnecting && msg.sessionToken !== token && !menu.visible) enterMenu('title');
-    if (!roomView) {
-      c.requestRoomList();
-      c.requestReplays(); // ekran powtórek mógł się otworzyć przed połączeniem
-    }
-    attemptingResume = false;
-    const queued = pendingAction;
-    pendingAction = null;
-    queued?.(c);
-  };
-  c.onRoomList = (msg) => menu.setRooms(msg.rooms);
-  c.onReplayList = (msg) => menu.setReplays(msg);
-  c.onReplayStart = (msg) => {
-    if (replayDownload?.summary.id === msg.id) replayDownload.file = new Uint8Array(msg.bytes);
-  };
-  c.onReplayChunk = (chunk) => receiveReplay(chunk);
-  c.onRoomJoined = (msg) => onRoomJoined(msg);
-  c.onChat = (msg) => menu.appendChat(msg); // czat poczekalni (historia + broadcast)
-  c.onRoomUpdate = (msg) => {
-    if (!roomView) return;
-    if (phase === 'playing' && msg.state === 'playing') noteNewObservers(roomView, msg.observers);
-    roomView = {
-      ...roomView,
-      state: msg.state,
-      mode: msg.mode,
-      players: msg.players,
-      observers: msg.observers,
-      hostId: msg.hostId,
-    };
-    if (msg.state === 'playing') {
-      // wycofany gracz CZEKA w poczekalni mimo trwającego meczu (np. inny gracz się rozłączył →
-      // roomUpdate 'playing'); NIE wciągaj go z powrotem do gry — odśwież tylko poczekalnię.
-      if (withdrawnToWaiting && phase === 'lobby') menu.updateRoom(roomView);
-      else if (phase !== 'playing') enterPlaying();
-    } else if (msg.state === 'waiting') {
-      // bieżący mecz się skończył (też dla wycofanego) → znów normalny uczestnik poczekalni
-      withdrawnToWaiting = false;
-      // Tabela wyników NIE znika sama (2026-06-27): jeśli gracz wciąż ją czyta LUB czeka na jej odsłonięcie
-      // (matchEndData — spada/odlicza 5 s po uderzeniu), NIE wyrzucaj go z fazy końca tym roomUpdate (pokój
-      // mógł wrócić do 'waiting' bo INNY gracz zamknął tabelę). roomView już zaktualizowane → po kliknięciu
-      // „Wróć do poczekalni" zobaczy świeży skład. Gracz przejdzie do poczekalni dopiero własnym przyciskiem.
-      if (matchResultsShown || matchEndData) return;
-      results.hide();
-      if (phase === 'playing') enterWaiting(roomView);
-      else menu.updateRoom(roomView);
-    }
-    // 'ended' obsługuje onMatchEnded (overlay wyników); roomView już zaktualizowane
-  };
-  c.onMatchStarted = () => {
-    if (!roomView) return; // gracz zdążył wyjść z pokoju
-    // Gracz mógł zostać na tabeli wyników (każdy zamyka ją sam) lub czekać na jej odsłonięcie
-    // (matchEndData), gdy host wystartował nowy mecz z poczekalni. phase jest wtedy wciąż 'playing'
-    // (nie wyszliśmy), więc enterPlaying miałby early-return — wymuś świeże wejście (patrz onRoomJoined).
-    if (matchResultsShown || matchEndData) phase = 'lobby';
-    enterPlaying();
-  };
-  c.onStandings = (msg) => applyStandings(msg);
-  c.onMatchEnded = (msg) => onMatchEnded(msg);
-  c.onServerShutdown = () => {
-    // serwer się zamyka — auto-reconnect nie ma do czego wracać; pokaż komunikat (nie banner wznawiania)
-    serverWentAway = true;
-    stopAutoReconnect();
-    // status 'error' (ustawiony w NetClient) wyświetli komunikat zamiast spinnera;
-    // chowamy nakładki meczu, żeby nie zasłaniały, i kasujemy odłożone wyniki (serwer zniknął)
-    matchEndData = null;
-    sinceLocalImpactS = null;
-    scoreboard.hide();
-    results.hide();
-  };
-  c.onLobbyError = (code, message) => {
-    soloStarting = false;
-    if (code === 'noReplay') {
-      failReplay();
-      return;
-    }
-    menu.showNotice(localizeLobbyError(code, message));
-  };
-  c.onClose = () => handleUnexpectedClose(); // niezamierzone zerwanie → spróbuj wznowić w trakcie meczu
-  return c;
-}
-
 function applyStandings(msg: StandingsMessage): void {
   latestStandings = msg;
   matchMode = msg.mode;
@@ -2077,70 +1853,7 @@ function applyStandings(msg: StandingsMessage): void {
   msg.aaDestroyed.forEach((destroyed, i) => gunSites.setDestroyed(i, destroyed));
 }
 
-// --- auto-reconnect: po niezamierzonym zerwaniu w trakcie meczu wznawiamy sesję tokenem BEZ
-// przeładowania strony (świat/modele zostają w pamięci). Serwer trzyma slot (okno 60 s) i leci
-// samolotem w auto-stabilizacji, więc gracz wraca do TEJ SAMEJ maszyny. Ponawiamy przez
-// AUTO_RECONNECT_WINDOW_MS; potem zostaje nakładka ręczna („Połącz ponownie" = reload). ---
-
-/** Wywoływane przez NetClient przy niezamierzonym `close`. Startuje auto-ponawianie tylko w trakcie
- *  meczu (poczekalnia/lobby → istniejąca nakładka ręczna). Próby reconnectu, które padają, NIE
- *  retriggerują tego — pętlę napędza watchdog (reconnectTimer). */
-function handleUnexpectedClose(): void {
-  if (replayDownload) failReplay();
-  if (serverWentAway) return; // serwer zgłosił zamknięcie — nie ma do czego wracać
-  if (reconnecting) return; // próba w toku — watchdog ponowi
-  if (phase !== 'playing') return; // auto-powrót tylko z trwającego meczu
-  if (!loadToken()) return; // bez tokenu reconnect i tak nie zadziała → nakładka ręczna
-  startAutoReconnect();
-}
-
-function startAutoReconnect(): void {
-  if (reconnecting) return;
-  reconnecting = true;
-  reconnectDeadlineMs = performance.now() + AUTO_RECONNECT_WINDOW_MS;
-  tryReconnectOnce();
-}
-
-function tryReconnectOnce(): void {
-  clearReconnectTimer();
-  if (!reconnecting) return;
-  if (performance.now() >= reconnectDeadlineMs) {
-    // wyczerpane okno: zostaw ostatnią (nieudaną) próbę domkniętą → updateConnOverlay pokaże „Rozłączono"
-    reconnecting = false;
-    attemptingResume = false;
-    if (net && net.status !== 'connected') net.close();
-    return;
-  }
-  attemptingResume = true; // onWelcome nie wciągnie do lobby; czekamy na roomJoined ze slotem
-  if (net) net.close(); // zamknij poprzednią próbę (deliberate → bez onClose) przed nową
-  net = createNet(connectedNick, loadToken());
-  reconnectTimer = setTimeout(tryReconnectOnce, RECONNECT_RETRY_MS);
-}
-
-/** Sukces wznowienia — wołane z onRoomJoined, gdy wróciliśmy do pokoju w trakcie auto-reconnectu. */
-function finishAutoReconnect(): void {
-  reconnecting = false;
-  clearReconnectTimer();
-}
-
-/** Przerywa auto-ponawianie (serwer odpadł / sprzątanie) bez zamykania bieżącego połączenia. */
-function stopAutoReconnect(): void {
-  reconnecting = false;
-  clearReconnectTimer();
-}
-
-function clearReconnectTimer(): void {
-  if (reconnectTimer !== null) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = null;
-  }
-}
-
 function onMatchEnded(msg: MatchEndedMessage): void {
-  if (!roomView) return;
-  // wycofany do poczekalni gracz (phase 'lobby') NIE dostaje ekranu wyników — jest już w poczekalni
-  // i nie przerywamy mu tego widoku; po powrocie pokoju do 'waiting' wróci normalnym uczestnikiem.
-  if (phase !== 'playing') return;
   pause.hide(); // gracz mógł mieć otwartą pauzę
   updateMouseAimEnabled();
   const localId = myId();
@@ -2173,7 +1886,7 @@ function showResults(): void {
   results.open({
     ...matchEndData,
     extras: buildStandingExtras(matchEndData.msg.rows, true), // koniec meczu → wyszarzenie po deaths (świat zamrożony)
-    solo: inSoloRoom(),
+    solo: session.solo,
   });
   updateMouseAimEnabled(); // zwycięzca ma jeszcze przejętą mysz, a potrzebuje kursora
 }
@@ -2182,126 +1895,6 @@ function showResults(): void {
 function toggleResultsVisible(): void {
   if (results.visible) results.hide();
   else showResults();
-}
-
-function onRoomJoined(msg: RoomJoinedMessage): void {
-  // Utrwal token AKTYWNEGO połączenia jako token reconnectu: jesteśmy w pokoju, więc ten token
-  // wskazuje NASZ slot. Kluczowe dla F5 — bez tego powstawał „duch gracza": po nieudanym wznowieniu
-  // onWelcome świadomie NIE zapisuje świeżego tokenu (żeby nie zatruć), ale gdy potem założymy/dołączymy
-  // pokój na tym połączeniu, slot dostaje token, którego NIE ma w localStorage → F5 wznawia starym,
-  // nieaktualnym tokenem → pudło → nowy gracz w lobby, a stary slot wisi jako duplikat. Zapis tutaj
-  // domyka desync (na udanym wznowieniu token jest ten sam — zapis idempotentny).
-  if (net?.sessionToken) saveToken(net.sessionToken);
-  roomView = {
-    code: msg.code,
-    state: msg.state,
-    mode: msg.mode, // render poczekalni: drużynowy pokazuje selektor drużyny (samolot wybierany niezależnie)
-    players: msg.players,
-    observers: msg.observers,
-    hostId: msg.hostId,
-    youId: msg.youId,
-  };
-  if (soloStarting) saveSoloRoom(msg.code);
-  else if (!inSoloRoom()) saveSoloRoom(null);
-  scoreboard.setLocalId(msg.youId);
-  // dośle serwerowi stan „strzałek wskazujących" z localStorage (domyślnie false na nowym slocie),
-  // by roster/tabela wyników od razu pokazały naszą pomoc HUD i innym graczom (2026-07-19)
-  net?.setOffscreenArrows(showOffscreenArrows);
-  menu.clearChat(); // świeży pokój — czyść log PRZED historią z serwera (przychodzi tuż po roomJoined)
-  const wasReconnecting = reconnecting;
-  if (wasReconnecting) finishAutoReconnect(); // wróciliśmy do swojego slotu — koniec ponawiania
-  if (msg.state === 'playing') {
-    // wznowienie w trakcie meczu: phase jest już 'playing' (nigdy nie wyszliśmy), więc enterPlaying
-    // miałby early-return. Wymuś pełne wejście (świeży predyktor/interpolator/meshe), by stan po
-    // przerwie zsynchronizował się od zera — modele są w cache, ekran ładowania mignie krótko.
-    if (wasReconnecting) phase = 'lobby';
-    enterPlaying();
-  } else if (!soloStarting) {
-    // Pokój w 'ended' (np. reconnect po tokenem podczas oglądania tabeli wyników — od 2026-06-27 pokój
-    // NIE wraca sam do 'waiting'): obudź go do poczekalni, inaczej widok pokazałby „mecz w toku" bez
-    // Startu (ślepy zaułek dla hosta solo). Idempotentne (returnToWaiting); roomView optymistycznie.
-    if (msg.state === 'ended') {
-      net?.returnToWaiting();
-      roomView = { ...roomView, state: 'waiting' };
-    }
-    enterWaiting(roomView);
-  }
-}
-
-// Odświeżanie listy pokoi poza pokojem: serwer nie pushuje listy, więc odpytujemy ją cyklicznie.
-// Odpowiedź mierzy też ping w menu.
-const ROOM_POLL_INTERVAL_MS = 3000;
-let roomPollTimer: ReturnType<typeof setInterval> | null = null;
-function startRoomPolling(): void {
-  if (roomPollTimer !== null) return;
-  net?.requestRoomList();
-  roomPollTimer = setInterval(() => {
-    if (phase === 'lobby' && !roomView) net?.requestRoomList();
-    else stopRoomPolling();
-  }, ROOM_POLL_INTERVAL_MS);
-}
-function stopRoomPolling(): void {
-  if (roomPollTimer === null) return;
-  clearInterval(roomPollTimer);
-  roomPollTimer = null;
-}
-
-/** Menu poza pokojem. */
-function enterMenu(screen: MenuScreen = 'main', item?: string): void {
-  phase = 'lobby';
-  roomView = null;
-  soloStarting = false;
-  menu.forgetRoom();
-  matchResultsShown = false;
-  resetGameState();
-  openMenuScene();
-  scoreboard.hide();
-  results.hide();
-  menu.open(screen, item);
-  startRoomPolling();
-}
-
-function enterWaiting(view: RoomView): void {
-  if (inSoloRoom()) {
-    leaveToMenu('solo'); // walka z botami nie ma poczekalni
-    return;
-  }
-  phase = 'lobby';
-  matchResultsShown = false;
-  matchEndData = null; // wyjście z fazy końca (enterWaiting omija resetGameState)
-  sinceLocalImpactS = null;
-  stopRoomPolling(); // jesteśmy już w pokoju — przestań odpytywać listę otwartych gier
-  // z meczu do poczekalni („zakończ misję"/wycofanie): usuń encje i ZATRZYMAJ ich silniki/świst — inaczej
-  // pętle audio grają dalej w poczekalni (render bramkuje audio przez phase==='playing', ale pętle żyją same).
-  // NIE wołamy pełnego resetGameState (zeruje withdrawnToWaiting, ustawiane przed enterWaiting w wycofaniu).
-  clearPlanes();
-  pause.hide(); // mecz mógł zakończyć gospodarz
-  scoreboard.hide();
-  results.hide();
-  hideCombatOverlays(); // z meczu do poczekalni: zgaś markery/roster/horyzont/alert (render staje)
-  openMenuScene(); // przywraca też kursor (enterWaiting omija resetGameState)
-  menu.openRoom(view);
-}
-
-function enterPlaying(): void {
-  if (phase === 'playing') return;
-  phase = 'playing';
-  soloStarting = false;
-  matchResultsShown = false;
-  serverWentAway = false; // świeże wejście do meczu — pozwól na auto-reconnect przy ewentualnym zerwaniu
-  stopRoomPolling();
-  // Parytet z SP (P5.1): spawnCombatant resetuje gaz do 0.8 przy każdym wejściu do gry —
-  // bez tego rewanż dziedziczyłby ostatni gaz gracza zamiast startować na połowie mocy.
-  keyboard.throttle = 0.8;
-  closeMenuScene();
-  resetGameState();
-  scoreboard.hide();
-  results.hide();
-  menu.hide();
-  applyWantedQuality(); // zmiana poziomu tuż przed meczem
-  startLoading();
-  if (roomView && isObserver(roomView)) startWatching();
-  else scoreboard.setLocalId(myId());
 }
 
 // --- obserwator (docs/obserwator-i-5v5.md): mecz na żywo bez własnego samolotu, w panelu widza jak powtórka ---
@@ -2343,13 +1936,6 @@ function closeWatchView(): void {
   for (const m of markers) m.setCaption('');
 }
 
-/** Pilot ma wiedzieć, że ktoś mu się przygląda. */
-function noteNewObservers(before: RoomView, now: RoomView['observers']): void {
-  for (const { id, nick } of now) {
-    if (id !== before.youId && !before.observers.some((o) => o.id === id)) pushKillFeed(t('observe.joined', { nick }));
-  }
-}
-
 function updateLive(frameDtS: number): void {
   if (!live || !liveBar) return;
   live.update(frameDtS, (id) => fleet.get(id)?.alive === true);
@@ -2361,6 +1947,7 @@ function updateLive(frameDtS: number): void {
 // --- powtórki (docs/bot-as-v3.md, T6): plik przychodzi od serwera, a scenę rysuje ten sam kod co w meczu ---
 
 function downloadReplay(summary: ReplaySummary): void {
+  const { net } = session;
   if (!net || net.status !== 'connected') {
     menu.showNotice(t('menu.offline'));
     return;
@@ -2394,27 +1981,26 @@ function failReplay(): void {
 }
 
 function enterReplay(summary: ReplaySummary, file: Uint8Array): void {
-  const session = new ReplaySession(readRecording(file), summary, { restage: restageReplay, step: stepReplay, silence: silenceReplay });
-  stopRoomPolling();
-  phase = 'replay';
+  const replaying = new ReplaySession(readRecording(file), summary, { restage: restageReplay, step: stepReplay, silence: silenceReplay });
+  session.enterReplay();
   closeMenuScene();
   resetGameState();
   menu.hide();
-  replay = session;
+  replay = replaying;
   startLoading(); // pasek idzie dalej od miejsca, w którym skończyło się pobieranie
-  openWatchView((id) => (session.viewedId = id));
+  openWatchView((id) => (replaying.viewedId = id));
   replayBar = new ReplayBar(
     {
-      togglePlay: () => session.togglePlay(),
-      seek: (timeS, settle) => session.seek(timeS, settle),
-      changeSpeed: (step) => session.changeSpeed(step),
-      changePilot: (step) => session.changePilot(step),
+      togglePlay: () => replaying.togglePlay(),
+      seek: (timeS, settle) => replaying.seek(timeS, settle),
+      changeSpeed: (step) => replaying.changeSpeed(step),
+      changePilot: (step) => replaying.changePilot(step),
       toggleCamera: toggleWatchCamera,
       click: () => audio.uiClick(),
       exit: exitReplay,
     },
-    session.line.durationS,
-    replayMarks(session),
+    replaying.line.durationS,
+    replayMarks(replaying),
   );
 }
 
@@ -2424,7 +2010,7 @@ function exitReplay(): void {
   replayBar = null;
   replay = null;
   closeWatchView();
-  enterMenu('replays', `replay${id ?? ''}`);
+  session.openMenu('replays', `replay${id ?? ''}`);
 }
 
 /** Straty na osi czasu, z punktu widzenia gracza: zielone po stronie wroga, czerwone po własnej; u widza bez barw. */
@@ -2596,6 +2182,7 @@ const inputFrame: InputFrame = {
 function sendInputTick(dtS: number): void {
   // przed pierwszym snapshotem nie znamy gazu ani podwozia: po powrocie do meczu domyślne wartości ruszyłyby samolot
   // stojący na lotnisku albo schowały podwozie w podejściu
+  const { net } = session;
   if (!net || !predictor.ready) return;
   keyboard.update(dtS);
   let pitchUp = keyboard.pitchDeflection;
@@ -2813,28 +2400,20 @@ function hudExtraRows(): HudRow[] {
 }
 
 function updateConnMessage(): void {
-  if (webglLost || phase === 'replay') return;
-  if (reconnecting) {
-    // auto-powrót do meczu w toku: odliczanie zamiast „Rozłączono"
-    const leftS = Math.max(0, Math.ceil((reconnectDeadlineMs - performance.now()) / 1000));
-    const text = t(live ? 'conn.reconnectingWatching' : 'conn.reconnectingMsg', { s: leftS });
-    message.set({ title: t('conn.reconnecting'), text });
-    return;
-  }
-  // samo menu działa bez serwera i pokazuje stan na dolnym pasku; komunikat dopiero, gdy gracz czegoś chciał
-  if (!net || (menu.visible && !roomView && !pendingAction && !soloStarting)) {
+  if (webglLost || session.phase === 'replay') return;
+  const { trouble } = session;
+  if (!trouble) {
     message.set(null);
     return;
   }
-  const broken = net.status === 'error' || net.status === 'closed';
-  if (!broken) {
-    message.set(null);
+  if (trouble.kind === 'retrying') {
+    message.set({ title: t('conn.reconnecting'), text: t(live ? 'conn.reconnectingWatching' : 'conn.reconnectingMsg', { s: trouble.leftS }) });
     return;
   }
   const [title, label]: [MessageKey, MessageKey] =
-    net.status === 'error' ? ['conn.errorHead', 'conn.tryAgain'] : ['conn.closedHead', 'conn.reconnect'];
-  if (phase === 'playing') loading.hide(); // zerwanie w trakcie wczytywania meczu
-  message.set({ title: t(title), text: net.statusMessage, action: { label: t(label), run: () => location.reload() } });
+    trouble.kind === 'error' ? ['conn.errorHead', 'conn.tryAgain'] : ['conn.closedHead', 'conn.reconnect'];
+  if (session.phase === 'playing') loading.hide(); // zerwanie w trakcie wczytywania meczu
+  message.set({ title: t(title), text: trouble.text, action: { label: t(label), run: () => location.reload() } });
   if (document.pointerLockElement) document.exitPointerLock();
 }
 
@@ -2903,7 +2482,7 @@ function updateHudOverlays(): void {
   if (!predictor.ready) return;
   const w = app.clientWidth;
   const h = app.clientHeight;
-  const localId = net?.localPlayerId ?? null;
+  const localId = session.net?.localPlayerId ?? null;
   const s = predictor.sim.state;
   const localAlive = s.life === 'alive';
   const wreck = s.life === 'dying'; // własny spadający wrak (steruje nim gracz)
@@ -3115,12 +2694,12 @@ window.addEventListener('keydown', (event) => {
   if (isEditingText()) return;
   if (event.code === 'KeyN') {
     overlay.toggle();
-  } else if (event.code === 'KeyP' && import.meta.env.DEV && net) {
+  } else if (event.code === 'KeyP' && import.meta.env.DEV && session.net) {
     if (conditionsPanel) {
       conditionsPanel.toggle();
     } else if (!panelLoading) {
       panelLoading = true;
-      const conditions = net.conditions;
+      const { conditions } = session.net;
       void import('./net/net-conditions-panel').then((m) => {
         conditionsPanel = m.createNetConditionsPanel(conditions);
       });
@@ -3193,7 +2772,7 @@ renderer.setAnimationLoop(() => {
   }
   mouseAim.aimSensitivityScale = camera.fov / BASE_FOV;
 
-  if (phase === 'playing') {
+  if (session.phase === 'playing') {
     inputAccumS = Math.min(inputAccumS + frameDtS, 0.25);
     while (inputAccumS >= INPUT_DT_S) {
       sendInputTick(INPUT_DT_S);
@@ -3237,7 +2816,7 @@ renderer.setAnimationLoop(() => {
     pingRefreshAccumS += frameDtS;
     if (pingRefreshAccumS >= PING_REFRESH_S) {
       pingRefreshAccumS = 0;
-      displayedPingMs = net?.rttMs ?? 0;
+      displayedPingMs = session.net?.rttMs ?? 0;
     }
     updateCombatVisuals(frameDtS);
     updateWorldVisuals(frameDtS);
@@ -3247,11 +2826,12 @@ renderer.setAnimationLoop(() => {
       updateHud(frameDtS);
       updateHudOverlays();
     }
-  } else if (phase === 'replay') {
+  } else if (session.phase === 'replay') {
     updateReplay(frameDtS);
   } else {
-    const mine = roomView?.players.find((p) => p.id === roomView?.youId);
-    if (mine && !soloStarting) menuScene.show(mine.planeType);
+    const { room } = session;
+    const mine = room?.players.find((p) => p.id === room.youId);
+    if (mine && !session.soloStarting) menuScene.show(mine.planeType);
     menuScene.update(frameDtS);
   }
 
@@ -3263,11 +2843,12 @@ renderer.setAnimationLoop(() => {
     gfxDirector?.();
     if (gfxEffectsStaged) updateEffects(0); // czas stoi, ale sortowanie i wstęgi zależą od kamery ujęcia
   }
-  const viewedId = replay?.viewedId ?? live?.viewedId ?? (isSpectating() ? currentSpectateId() : null) ?? net?.localPlayerId ?? -1;
+  const viewedId = replay?.viewedId ?? live?.viewedId ?? (isSpectating() ? currentSpectateId() : null) ?? session.net?.localPlayerId ?? -1;
   const viewedPos = fleet.get(viewedId)?.object.position ?? menuScene.planePosition;
   world.update(camera, viewedPos, effects.center);
   fleet.castGroundShadows();
   updateGroundShadows(camera, renderer.getDrawingBufferSize(scratchBufferSize));
+  const { net } = session;
   if (net) {
     overlay.update({
       status: net.status,
@@ -3281,9 +2862,9 @@ renderer.setAnimationLoop(() => {
     });
   }
   // przy lunecie obraz ma być ostry, bo wtedy się celuje
-  pipeline.motionBlur = motionBlur && phase !== 'lobby' && camera.fov === BASE_FOV;
-  pipeline.wetness = phase === 'lobby' ? 0 : world.wetness;
-  if (phase !== 'lobby') fleet.heatExhausts(camera.position);
+  pipeline.motionBlur = motionBlur && inGame() && camera.fov === BASE_FOV;
+  pipeline.wetness = !inGame() ? 0 : world.wetness;
+  if (inGame()) fleet.heatExhausts(camera.position);
   pipeline.render(scene, camera);
 });
 
@@ -3293,17 +2874,4 @@ const applyPageLang = (): void => {
 applyPageLang();
 onLangChange(applyPageLang);
 
-// --- start: wróć do meczu po odświeżeniu strony (token z poprzedniej sesji) albo pokaż ekran tytułowy ---
-const savedToken = loadToken();
-connectedNick = loadNick();
-if (savedToken) {
-  // ekran ładowania zostaje do odpowiedzi serwera: `onRoomJoined` prowadzi do meczu, `onWelcome` z nowym tokenem do menu
-  attemptingResume = true;
-  net = createNet(connectedNick, savedToken);
-  setTimeout(() => {
-    if (phase === 'lobby' && !roomView && !menu.visible) enterMenu('title'); // serwer milczy
-  }, 1500);
-} else {
-  enterMenu('title');
-  net = createNet(connectedNick, null); // w tle: lista pokoi i ping
-}
+session.start();
