@@ -60,7 +60,7 @@ export class Lineup {
   }
 
   /** Deterministyczny seed strumienia RNG bota (stały dla danego id) — używany przy add i przy
-   *  odtworzeniu kontrolera po zmianie poziomu (setBotDifficulty), żeby zachowanie było powtarzalne. */
+   *  odtworzeniu kontrolera po zmianie poziomu (hostEditBot), żeby zachowanie było powtarzalne. */
   private botSeed(id: number): number {
     return (id + 1) ^ 0x0b07;
   }

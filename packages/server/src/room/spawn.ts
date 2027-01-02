@@ -105,19 +105,17 @@ export class Spawner {
    * Ustawia samolot gracza na bieżące życie wg wyboru z poczekalni (selectedType, faza 19b). Gdy typ się zmienił
    * (zmiana wyboru, przydział drużyny, late-join): podmienia konfigurację, RE-TWORZY kontrolę ognia
    * (liczba grup broni różni się: Spitfire 1, Bf 109 2 — resetFireControl nie zmienia długości)
-   * i HP, po czym przebudowuje źródła snapshotu (ammoMax/planeType/ref fire). Zwraca true, gdy
-   * doszło do zmiany (caller nie musi już resetować HP/ognia — są świeże).
+   * i HP, po czym przebudowuje źródła snapshotu (ammoMax/planeType/ref fire).
    */
-  private applyPlaneSelection(player: ServerPlayer): boolean {
+  private applyPlaneSelection(player: ServerPlayer): void {
     const type = player.selectedType;
-    if (type === player.planeType) return false;
+    if (type === player.planeType) return;
     player.planeType = type;
     player.plane = planeConfigOf(type);
     player.health = createHealth(player.plane.hpPool);
     player.fire = createFireControl(player.plane.armament);
     player.damage = createDamageState(player.plane.zones); // inne strefy/HP per typ (faza 22)
     this.planeChanged(); // nowe ref fire/health + ammoMax + planeType per encja
-    return true;
   }
 
   /**
@@ -126,8 +124,6 @@ export class Spawner {
    * bez niego (start meczu / wejście do poczekalni) bierze stały slot gracza (równy rozrzut).
    */
   spawn(player: ServerPlayer, useSelection = false): void {
-    // typ samolotu na to życie (faza 19b): drużynowy wg strony, FFA wg wyboru gracza. Gdy się
-    // zmienił, applyPlaneSelection podmienił już plane/fire/health i przebudował źródła snapshotu.
     this.applyPlaneSelection(player);
     const slotIndex = useSelection ? this.chooseSpawnSlot(player) : player.slot;
     const ring = this.spawnRing[slotIndex]!;

@@ -30,7 +30,7 @@ import { Predictor } from './prediction';
 // odwzorowuje GameRoom.nextInput (klient nie może importować serwera): jeden input na tick, nadmiar
 // ponad cel przeskakiwany, pusta kolejka = powtórzenie ostatniego.
 
-/** Jak INPUT_QUEUE_TARGET w server/game-room.ts. */
+/** Jak INPUT_QUEUE_TARGET w server/room/pilots.ts. */
 const INPUT_QUEUE_TARGET = 3;
 
 /** `uszkodzony` = mysz z ciężko uszkodzonym skrzydłem i ogonem, `korkociąg` = wrak bez skrzydła. */

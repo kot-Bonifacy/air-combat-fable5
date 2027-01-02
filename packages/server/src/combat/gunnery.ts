@@ -301,8 +301,8 @@ export class Gunnery {
         if (healthDestroyed || criticalDestroyed) {
           // pocisk AA → zestrzelenie z ziemi (flak, bez sprawcy-gracza); inaczej zwykłe zestrzelenie
           // (także pilot kill / utrata skrzydła od ognia wroga — kredyt należy do strzelca).
-          if (fromAa) this.losses.onAaKill(target);
-          else this.losses.onAirKill(target, b.ownerId);
+          if (fromAa) this.losses.recordLoss(target, 'flak');
+          else this.losses.recordLoss(target, 'air', b.ownerId);
         } else if (target.isBot) {
           // bot trafiony, ale żywy → reakcja AI (zryw obronny na „trudnym"; niższe poziomy ignorują)
           this.botManager.notifyHit(target.id);
@@ -356,8 +356,8 @@ export class Gunnery {
           )
         )
           continue;
-        this.losses.onCollisionDeath(a);
-        this.losses.onCollisionDeath(b);
+        this.losses.recordLoss(a, 'collision');
+        this.losses.recordLoss(b, 'collision');
         break;
       }
     }

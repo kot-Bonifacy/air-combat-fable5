@@ -44,8 +44,15 @@ export function stepFireDamage(players: Players, losses: Losses, dtS: number): v
   for (const player of players.values()) {
     if (player.sim.state.life !== 'alive' || !player.damage.onFire) continue;
     const dot = stepFire(player.damage, player.plane.damage, dtS);
-    if (dot > 0 && applyDamage(player.health, dot) === 'destroyed') losses.onFireKill(player);
+    if (dot > 0 && applyDamage(player.health, dot) === 'destroyed') burnDown(player, losses);
   }
+}
+
+/** Dobicie ogniem liczy się temu, kto ogień wzniecił: graczowi, działu albo nikomu (przegrzany silnik). */
+function burnDown(victim: ServerPlayer, losses: Losses): void {
+  if (victim.fireSelfInflicted) losses.recordLoss(victim, 'overheat');
+  else if (!victim.fireFromAa && victim.fireStarterId >= 0) losses.recordLoss(victim, 'air', victim.fireStarterId);
+  else losses.recordLoss(victim, 'flak');
 }
 
 /**
@@ -98,12 +105,23 @@ function triggerOverheatFailure(player: ServerPlayer): void {
   player.fireFromAa = false;
 }
 
+/** Obrażenia obu skrzydeł naraz; utrata któregokolwiek to rozpad konstrukcji, strata bez sprawcy. */
+function damageWings(player: ServerPlayer, losses: Losses, dmg: number): void {
+  const { zones } = player.plane;
+  let destroyed = false;
+  for (const role of ['wingL', 'wingR'] as const) {
+    const i = zones.findIndex((z) => z.role === role);
+    if (i >= 0 && applyZoneHit(zones, player.damage, i, dmg).zoneDestroyed) destroyed = true;
+  }
+  if (destroyed) losses.recordLoss(player, 'structure');
+}
+
 /**
  * Flutter / przekroczenie Vne (fizyka v2 R2, §6.2), co tick po ruchu — tylko dla LUDZI (jak
  * przegrzanie: boty konsekwencji nie odczuwają). Powyżej prędkości nieprzekraczalnej (IAS ≥ Vne)
  * drżenie strukturalne aplikuje obrażenia proporcjonalne do WZGLĘDNEGO przekroczenia (flutterWingDamageHp)
  * do OBU stref skrzydeł symetrycznie. Gdy którekolwiek skrzydło padnie (0 HP) → rozpad konstrukcji
- * (onStructureKill: wrak, cause 'structure', bez kredytu — śmierć z własnej winy). Skutek (poziom stref)
+ * (damageWings: wrak, cause 'structure', bez kredytu — śmierć z własnej winy). Skutek (poziom stref)
  * jedzie w snapshocie v8 → klient predykuje uszkodzony lot spójnie; ostrzeżenie HUD (vneWarnLevel) jest
  * czysto klienckie. Poniżej Vne dmg=0 → tania ścieżka (bez findIndex), sprawne skrzydła bez zmian.
  */
@@ -112,12 +130,7 @@ export function stepFlutterDamage(players: Players, losses: Losses, dtS: number)
     if (player.sim.state.life !== 'alive' || player.isBot) continue;
     const dmg = flutterWingDamageHp(player.sim.state.iasMs, player.plane, dtS);
     if (dmg <= 0) continue;
-    let destroyed = false;
-    const lIdx = player.plane.zones.findIndex((z) => z.role === 'wingL');
-    if (lIdx >= 0 && applyZoneHit(player.plane.zones, player.damage, lIdx, dmg).zoneDestroyed) destroyed = true;
-    const rIdx = player.plane.zones.findIndex((z) => z.role === 'wingR');
-    if (rIdx >= 0 && applyZoneHit(player.plane.zones, player.damage, rIdx, dmg).zoneDestroyed) destroyed = true;
-    if (destroyed) losses.onStructureKill(player);
+    damageWings(player, losses, dmg);
   }
 }
 
@@ -128,7 +141,7 @@ export function stepFlutterDamage(players: Players, losses: Losses, dtS: number)
  * (flapRipWingDamageHp) do OBU stref skrzydeł. Gdy skrzydło osiągnie poziom FLAP_DISABLE_WING_LEVEL,
  * effectiveFlapIndex spada do 0 (klapy urwane trwale) i obrażenia ustają — mechanizm SAM się ogranicza
  * (normalnie skrzydła nie giną). Rzadki combo do 0 HP (już wcześniej postrzelone skrzydło) → rozpad
- * konstrukcji jak flutter (onStructureKill). Efektywny indeks liczony z `sim.state.flapIndex` (żądanie
+ * konstrukcji jak flutter (damageWings). Efektywny indeks liczony z `sim.state.flapIndex` (żądanie
  * gracza z tego ticku, ustawione w stepPilotedPlane) i `sim.damageLevels` (poziomy z początku ticku).
  */
 export function stepFlapRipDamage(players: Players, losses: Losses, dtS: number): void {
@@ -137,11 +150,6 @@ export function stepFlapRipDamage(players: Players, losses: Losses, dtS: number)
     const effIndex = effectiveFlapIndex(player.sim.state.flapIndex, player.sim.damageLevels, player.plane);
     const dmg = flapRipWingDamageHp(effIndex, player.sim.state.iasMs, player.plane, dtS);
     if (dmg <= 0) continue;
-    let destroyed = false;
-    const lIdx = player.plane.zones.findIndex((z) => z.role === 'wingL');
-    if (lIdx >= 0 && applyZoneHit(player.plane.zones, player.damage, lIdx, dmg).zoneDestroyed) destroyed = true;
-    const rIdx = player.plane.zones.findIndex((z) => z.role === 'wingR');
-    if (rIdx >= 0 && applyZoneHit(player.plane.zones, player.damage, rIdx, dmg).zoneDestroyed) destroyed = true;
-    if (destroyed) losses.onStructureKill(player);
+    damageWings(player, losses, dmg);
   }
 }

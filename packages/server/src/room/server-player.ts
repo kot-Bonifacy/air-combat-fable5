@@ -183,7 +183,7 @@ export function isPilotless(player: ServerPlayer): boolean {
 }
 
 /** Wariant samolotu bota losowany deterministycznie z id (różnorodność w pokoju + powtarzalność
- *  testów; faza 19b). W trybie drużynowym i tak nadpisywany sprzętem strony (effectiveType). */
+ *  testów; faza 19b). */
 function randomBotType(id: number): PlaneType {
   const h = ((id + 1) * 2654435761) >>> 0;
   return PLANE_TYPES[h % PLANE_TYPES.length] ?? DEFAULT_PLANE_TYPE;

@@ -300,7 +300,7 @@ export const LAGCOMP_HISTORY_TICKS = 20;
 /**
  * Górny limit rewindu celów przy hit-detekcji [ms] (faza-11.md, decyzja designerska):
  * gracze z bardzo wysokim pingiem muszą wyprzedzać, ale dla pozostałych nie istnieje
- * „śmierć zza ściany czasu". Łączny rewind liczymy DOKŁADNIE z echa ticku (server/game-room.ts
+ * „śmierć zza ściany czasu". Łączny rewind liczymy DOKŁADNIE z echa ticku (server/combat/gunnery.ts
  * computeRewindTicks): rewind = (tick − ostatni potwierdzony tick) + bufor interpolacji =
  * RTT + bufor (wierne odtworzenie tego, co strzelec WIDZIAŁ — nie przybliżenie ping/2).
  * 250 ms pokrywa w pełni ping ≤ 150 ms przy buforze 100 ms (kryterium fazy „co widzę, to trafiam").

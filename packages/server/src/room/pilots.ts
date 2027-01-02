@@ -15,8 +15,10 @@ import {
   type Terrain,
 } from '@air-combat/shared';
 import { BOT_THINK_INTERVAL, type BotManager } from '../bot-manager';
+import type { Losses } from '../combat/losses';
 import type { BotSituation } from './bot-situation';
 import { isPilotless, type ServerPlayer } from './server-player';
+import type { Spawner } from './spawn';
 
 // Ruch samolotów w jednym ticku: człowiek z kolejki inputów, bot z decyzji AI, rozłączony na autopilocie, wrak do uderzenia w ziemię.
 
@@ -57,13 +59,6 @@ const autopilotCommand: PilotCommand = {
   aimY: 0,
   aimZ: 1,
 };
-
-/** Co lot zgłasza pokojowi. */
-export interface FlightOutcome {
-  onGroundDeath(player: ServerPlayer): void;
-  /** Wraca do walki w trakcie meczu. */
-  respawn(player: ServerPlayer): void;
-}
 
 /** Dokłada input do kolejki gracza (już zwalidowany przez warstwę połączenia). `lastAckServerTick`
  *  (świeżość widoku klienta dla rewindu lag-comp) bierzemy z NAJŚWIEŻSZEGO odbioru — niezależnie
@@ -151,7 +146,8 @@ export class Pilots {
     private readonly terrain: Terrain,
     private readonly botManager: BotManager,
     private readonly situation: BotSituation,
-    private readonly outcome: FlightOutcome,
+    private readonly losses: Losses,
+    private readonly spawner: Spawner,
   ) {}
 
   /** Bot i gracz różnią się TYLKO źródłem sterowania (AI vs input) — dalej identyczna ścieżka. */
@@ -182,7 +178,7 @@ export class Pilots {
         `serwer ${this.code}: gracz ${String(player.id)}`,
       );
       fixWrapPrev(player);
-      if (event === 'crashed') this.outcome.onGroundDeath(player);
+      if (event === 'crashed') this.losses.recordLoss(player, 'ground');
     } else if (state.life === 'dying') {
       // spadający wrak gracza (faza 15): silnik martwy, ster ograniczony; steruje gracz
       // klawiaturą wprost. TA SAMA ścieżka co predykcja wraku u klienta (faza 16,
@@ -201,7 +197,7 @@ export class Pilots {
       );
       fixWrapPrev(player);
     } else if (updateLifecycle(state, this.terrain, dtS, player.plane) === 'respawnReady' && canRespawn(player)) {
-      this.outcome.respawn(player);
+      this.spawner.spawn(player, true);
     }
   }
 
@@ -245,7 +241,7 @@ export class Pilots {
       wrapToArena(state.position, scratchBotWrap);
       validatePlaneState(state, `serwer ${this.code}: bot ${String(player.id)}`);
       fixWrapPrev(player);
-      if (updateLifecycle(state, this.terrain, dtS, player.plane) === 'crashed') this.outcome.onGroundDeath(player);
+      if (updateLifecycle(state, this.terrain, dtS, player.plane) === 'crashed') this.losses.recordLoss(player, 'ground');
     } else if (state.life === 'dying') {
       // wrak bota: neutralny opad balistyczny (bez AI) — command null; wreckImpact w środku
       // → 'dead' → odliczanie respawnu. Ta sama ścieżka co wrak gracza (stepWreckPiloted).
@@ -260,7 +256,7 @@ export class Pilots {
       );
       fixWrapPrev(player);
     } else if (updateLifecycle(state, this.terrain, dtS, player.plane) === 'respawnReady' && canRespawn(player)) {
-      this.outcome.respawn(player);
+      this.spawner.spawn(player, true);
     }
   }
 }

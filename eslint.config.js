@@ -53,6 +53,12 @@ export default tseslint.config(
     rules: forbidLayerImports(['client'], 'server nie importuje z client'),
   },
   {
+    files: ['room', 'combat'].map((dir) => `packages/server/src/${dir}/**/*.ts`),
+    rules: forbidLayerImports(['client'], 'server nie importuje z client', [
+      { group: ['**/game-room', '**/connection', '**/lobby', '**/server'], message: 'room/ i combat/ nie znają całego pokoju ani sieci (składa je game-room.ts)' },
+    ]),
+  },
+  {
     // narzędzia: Node + funkcje wykonywane w stronie przez CDP
     files: ['tools/**/*.mjs'],
     languageOptions: {

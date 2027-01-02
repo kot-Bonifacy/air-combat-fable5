@@ -44,10 +44,8 @@ export type { RoomMember } from './room/server-player';
 // żeby rozsyłać im wiadomości lobby (JSON) i snapshoty (binarnie). Faza 11 dokłada WALKĘ:
 // pociski symulowane TU (balistyka z shared), hit detection z lag-compensation, HP/kill
 // credit po stronie serwera (niezmiennik nr 5), eventy MUZZLE/HIT/KILL do klientów.
-// Faza 13 dokłada PĘTLĘ MECZU FFA: zegar meczu i wynik liczone TU (niezmiennik: klient
-// tylko wyświetla), koniec przy limicie zestrzeleń albo czasu (shared/world/ffa), tabela
-// wyników (standings, JSON poza hot pathem), respawn z ochroną + wyborem miejsca z dala od
-// wrogów (shared/world/spawn), rewanż (ended → playing) i auto-powrót ended → waiting.
+// Wynik meczu też liczy serwer, klient tylko go wyświetla: koniec przez strefę albo eliminację,
+// tabela wyników (JSON poza hot pathem), potem rewanż (ended → playing) albo poczekalnia (ended → waiting).
 //
 // Tu są pola, kolejność kroków symulacji i publiczne metody; tematy mają własne pliki w room/ i combat/.
 
@@ -91,10 +89,7 @@ export class GameRoom {
   ) {
     this.terrain = createTerrain(seed);
     this.gunnery = new Gunnery(this.seats.players, this.botManager, this.terrain, this.broadcast, this.losses);
-    this.pilots = new Pilots(code, this.terrain, this.botManager, this.situation, {
-      onGroundDeath: (player) => this.losses.onGroundDeath(player),
-      respawn: (player) => this.spawner.spawn(player, true),
-    });
+    this.pilots = new Pilots(code, this.terrain, this.botManager, this.situation, this.losses, this.spawner);
   }
 
   /** Rejestrator walki (fight-recording.ts): dostaje to samo co gracze; null = wyłączony. */
@@ -302,7 +297,7 @@ export class GameRoom {
 
   /**
    * Host startuje mecz (waiting → playing) albo rewanż (ended → playing, faza 13). Zeruje
-   * wynik, zegar meczu i licznik ekranu wyników; wszyscy gracze spawnują od nowa na swoich
+   * wynik; wszyscy gracze spawnują od nowa na swoich
    * slotach (rozrzut), z ochroną respawnu. Z innych stanów = no-op (idempotentne). Bez żadnego
    * samolotu (sami obserwatorzy) mecz nie rusza.
    */
@@ -313,9 +308,6 @@ export class GameRoom {
     this.clearMatch();
     // przydział drużyn na nowy mecz (faza 18): zbalansowane frakcje przed rozliczaniem życia
     this.lineup.assignFactions();
-    // świeży, kolizyjnie-bezpieczny rozrzut slotów: sticky player.slot churnuje się (nextSlot++
-    // przy przebudowie botów w poczekalni) i dwie encje mogły dostać ten sam slot → spawn w tym
-    // samym punkcie → zderzenie po wygaśnięciu ochrony. Przydzielamy odrębne sloty na każdy start.
     this.spawner.assignStartSlots();
     this.gunnery.rebuildEmplacements();
     for (const player of this.seats.players.values()) {
