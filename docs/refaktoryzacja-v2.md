@@ -1,6 +1,6 @@
 # Refaktoryzacja v2: dwa największe pliki, `CLAUDE.md` i miejsce na nowe samoloty, mapę i uzbrojenie
 
-**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1 i S2 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
+**Status: S0 wdrożone, czeka na grę użytkownika według dodatku B; S1–S3 ✅ (2027-01-02).** Realizacja w etapach **S0–S8**, jeden etap = jedna sesja od `/clear`.
 Zastępuje `docs/refaktoring.md` (plan RF0–RF11 z lipca 2026). Protokół zostaje **v12**, fizyka i boty bez zmian.
 
 ---
@@ -264,6 +264,26 @@ scenariusze, każdy w osobnym Chromie, równolegle, razem do 2 minut:
 
 **Gotowe, gdy** `online-main.ts` jest krótszy o ok. 600 linii. **Wdrożenie:** sam front.
 
+#### Wynik S3 (2027-01-02, 1790 testów zielonych, BEZ zmiany protokołu — v12, do wdrożenia sam front)
+
+- **`online-main.ts`: 3859 → 3309 linii** (−550). Zniknęło 16 map i zbiorów o samolotach, cztery tablice stanowisk i listy kasowań `dropMissingPlanes` i `forgetPlanes`.
+- **`game/plane-view.ts` (`PlaneView`, 421 linii):** jeden samolot: model, uszkodzenia, podwozie, stery, dym, dźwięk i wrak. Wrak to jedno pole: brak, na lądzie (czas, ułożenie) albo na wodzie (czas).
+  `update` ustawia samolot i dźwięk, `emit` wypuszcza dym, ogień, kurz i parę, `dispose` usuwa wszystko naraz.
+- **`game/fleet.ts` (`Fleet`, 146 linii):** wszystkie samoloty. `sync` przyjmuje snapshot, `update` bierze ruch z interpolacji albo z nagrania (ten sam interfejs `sample`), a własny samolot z predykcji. Jedna ścieżka kodu zamiast dwóch gałęzi.
+  Skok w powtórce (`forgetHistory`) tworzy nowe `PlaneView` na tych samych modelach, więc nie ma listy pól do zerowania.
+- **`game/gun-sites.ts` (`GunSites`, 88 linii):** stanowiska AA.
+- **Testy:** 15 nowych (`fleet.test.ts`, `gun-sites.test.ts`), po jednym na każdą pułapkę z listy wyżej. Z 13 celowych błędów wykryły 11; z dwóch pozostałych jeden niczego nie zmienia na ekranie, a na drugi
+  zaostrzono test.
+- **Porównanie ze starym kodem:** stare funkcje wycięte z gita i nowy `Fleet` dostały te same nagrania walk, w trybie powtórki ze skokami i w trybie meczu z predykcją. Każde wywołanie modelu, dźwięku i efektów było takie samo.
+  To porównanie wykryło jedyny błąd przenoszenia: wrak przestawał dymić w fazie `respawning`. Test był jednorazowy i nie ma go w repo.
+- **Czas klatki:** bez zmian w granicach szumu. „Ultra” na RTX 5070 Ti: `osiemlot` 1,04 → 1,03 ms, `gestwina` 3,65 → 3,70 ms; „niska” na Radeonie z procesora: 12,70 → 12,16 i 10,69 → 10,96 ms.
+  Te ujęcia mierzą samo rysowanie, więc kod samolotów zmierzono osobno. Sam kod samolotów kosztuje 7,0 zamiast 8,7 µs na klatkę przy dziesięciu samolotach.
+- **Zmiany zachowania** (żadnej nie widać w zwykłej grze):
+  - prędkość samolotu zaczyna od wartości ze snapshotu, a nie od zera albo od pilota o tym samym numerze z poprzedniego meczu (jedna z dwóch nieczyszczonych map); drugą był czas leżenia wraku;
+  - pasek wczytywania liczy modele, które są na scenie, a nie wszystkie utworzone od początku meczu;
+  - zmiana typu w trakcie meczu daje nowy samolot bez historii. Dziś się nie zdarza, bo w meczu jest jedno życie.
+- **Zostaje w `online-main.ts` na S4 i S5:** predyktor, interpolator, kamera obserwatora (`spectated`), świst wiatru i `quietStep`.
+
 ### S4. Klient: sesja, fazy i stan meczu
 
 Najbardziej ryzykowny etap. Zaczyna się od testów, bo dziś nie ma ani jednego.
@@ -391,7 +411,7 @@ Po każdym etapie gra nadaje się do wdrożenia. **Największy zysk dają S1–S
 | S0 | Wypchnięcie, wdrożenie, gra, limit wiadomości | 🟡 zostaje gra usera |
 | S1 | `CLAUDE.md`, martwy kod, `npm run check` | ✅ |
 | S2 | Złote mecze i przejście przez grę w przeglądarce | ✅ |
-| S3 | Klient: samolot jako jeden obiekt | ⬜ |
+| S3 | Klient: samolot jako jeden obiekt | ✅ |
 | S4 | Klient: sesja, fazy, stan meczu | ⬜ |
 | S5 | Klient: sterowanie, HUD, reszta | ⬜ |
 | S6 | Serwer: podział pokoju, limity | ⬜ |

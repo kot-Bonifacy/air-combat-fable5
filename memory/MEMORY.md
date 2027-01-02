@@ -1,5 +1,6 @@
 # MEMORY.md — indeks pamięci projektu
 
+- [Refaktoryzacja v2 S3 — decyzje](project_refaktoryzacja_s3_decisions.md) — stary kod wycięty z gita obok nowego na tych samych nagraniach, dobór nagrań po liczbie strat, faza `respawning`, położenie do kamery osobno od modelu
 - [Refaktoryzacja v2 S2 — decyzje](project_refaktoryzacja_s2_decisions.md) — siatkę testów sprawdzać psuciem kodu, podmiana pliku w pamięci przez wtyczkę vitest, luki złotych meczów, wyścig po odświeżeniu strony
 - [Refaktoryzacja v2 S1 — decyzje](project_refaktoryzacja_s1_decisions.md) — martwy kod sprawdzać porównaniem plików produkcyjnych, CRLF po przełączeniu gałęzi psuje testy czytające pliki
 - [Grafika v3 W17 — odbicia i domknięcie](project_grafika_v3_w17_decisions.md) — odbicia sprawdzać na samolocie z chromu, wolny start to kompilacja shaderów po kolei, jak mierzyć wczytywanie i pamięć

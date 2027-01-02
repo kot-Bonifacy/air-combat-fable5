@@ -9,6 +9,10 @@ Zaległe punkty „⏳ user” z tych wpisów zbiera dodatek B w [`refaktoryzacj
 
 ## 2027-01-02
 
+**Refaktoryzacja v2, S3 (2027-01-02, 1790 testów zielonych, BEZ zmiany protokołu — v12, do wdrożenia sam front):** samolot na ekranie to jeden obiekt (`game/plane-view.ts`, `game/fleet.ts`) zamiast 16 osobnych map, a stanowiska AA mają własny moduł
+(`game/gun-sites.ts`). `online-main.ts` krótszy o 550 linii, obraz i dźwięk bez zmian. Szczegóły: „Wynik S3” w `docs/refaktoryzacja-v2.md`.
+⏳ user: po wdrożeniu jedna zwykła walka i jedna powtórka z przewijaniem; poza tym nadal gra według dodatku B.
+
 **Refaktoryzacja v2, S2 (2027-01-02, 1775 testów zielonych, BEZ zmiany protokołu — v12, nic do wdrożenia):** siatka bezpieczeństwa przed podziałem dwóch największych plików. Cztery „złote mecze” liczą skrót wszystkiego, co wysyła pokój
 (`golden-match.test.ts`), a `npm run smoke` przechodzi przez grę w przeglądarce w pięciu scenariuszach. Oba sprawdzone na celowo zepsutym kodzie. Kod gry bez zmian. Szczegóły: „Wynik S2” w `docs/refaktoryzacja-v2.md`.
 ⏳ user: nic nowego; nadal gra według dodatku B.
